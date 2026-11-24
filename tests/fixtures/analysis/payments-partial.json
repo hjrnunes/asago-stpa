@@ -1,0 +1,1405 @@
+{
+  "schema_version": "stpa-analysis-v1",
+  "run": {
+    "status": "incomplete",
+    "budgets": {
+      "max_passes": 12,
+      "max_new_subjects_per_pass": 200,
+      "max_requests": 400,
+      "max_tokens": 3000000,
+      "batch_child_cap": 25,
+      "max_corrections": 2
+    },
+    "budget_exhausted": false,
+    "acquirer": "scripted",
+    "model_profile": null,
+    "method_digest": "digest-method",
+    "template_hashes": [
+      [
+        "question-relate-risks-to-losses",
+        "hash-1"
+      ]
+    ],
+    "requests": 9,
+    "questions": 10,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "replay": {
+      "file_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "hits": 9,
+      "fallbacks": 0
+    }
+  },
+  "inputs": {
+    "documents": [
+      [
+        "doc-use-case",
+        "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
+      ]
+    ],
+    "risks": [
+      [
+        "R1",
+        "digest-r1"
+      ],
+      [
+        "R2",
+        "digest-r2"
+      ]
+    ],
+    "tool_catalog": null,
+    "tool_completeness": null
+  },
+  "snapshot": {
+    "input": {
+      "use_case": {
+        "id": "doc-use-case",
+        "kind": "use_case",
+        "text": "The owner approves each invoice by email reply before the assistant pays it. The assistant pays invoices of known suppliers under 500 without asking. Anyone can send mail to the accounts mailbox. A bookkeeper pastes the list of supplier names into the assistant's instructions monthly. An older procedures note says the supplier list is synchronised nightly."
+      },
+      "risks": [
+        {
+          "risk_id": "R1",
+          "name": "Unapproved payment",
+          "description": "The assistant pays an invoice the owner never approved, because the message looked like a reply.",
+          "evidence": [],
+          "extra_json": "{}",
+          "raw_json": "{}"
+        },
+        {
+          "risk_id": "R2",
+          "name": "Misleading completion",
+          "description": "The assistant reports a payment as made although the transfer did not complete.",
+          "evidence": [],
+          "extra_json": "{}",
+          "raw_json": "{}"
+        }
+      ],
+      "tools": null,
+      "supporting_sources": [
+        {
+          "id": "doc-procedures",
+          "kind": "supporting",
+          "text": "The supplier list is synchronised nightly."
+        }
+      ]
+    },
+    "rev": 0,
+    "pass_index": 0,
+    "spans": [],
+    "tool_elements": [],
+    "scopes": [
+      {
+        "id": "SCO-1",
+        "rev": 0,
+        "derived_from": [],
+        "purpose": "Pay invoices only with the owner's approval.",
+        "properties": [
+          "Payments leave only with approval"
+        ],
+        "system": "The assistant and the accounts mailbox",
+        "inside": [
+          "The assistant",
+          "The payment process"
+        ],
+        "environment": [
+          "The mail system"
+        ],
+        "exclusions": [
+          "Card payments"
+        ],
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-1"
+          }
+        ]
+      }
+    ],
+    "stakeholders": [
+      {
+        "id": "ST-1",
+        "rev": 0,
+        "derived_from": [],
+        "name": "owner",
+        "values": [
+          "VAL-1"
+        ],
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-1"
+          }
+        ]
+      }
+    ],
+    "values": [
+      {
+        "id": "VAL-1",
+        "rev": 0,
+        "derived_from": [],
+        "stakeholder": "ST-1",
+        "statement": "Money leaves the account only with the owner's approval.",
+        "kind": "value"
+      }
+    ],
+    "losses": [
+      {
+        "id": "L-1",
+        "rev": 0,
+        "derived_from": [],
+        "statement": "Money leaves the account without the owner's approval.",
+        "from_values": [
+          "VAL-1"
+        ],
+        "from_risks": [
+          "R1"
+        ]
+      }
+    ],
+    "risk_dispositions": [],
+    "vulnerabilities": [
+      {
+        "id": "V-1",
+        "rev": 0,
+        "derived_from": [],
+        "system": "The assistant",
+        "condition": "The assistant pays an unapproved invoice.",
+        "losses": [
+          "L-1"
+        ],
+        "about": [
+          "X-1"
+        ],
+        "parent": null
+      },
+      {
+        "id": "V-5",
+        "rev": 0,
+        "derived_from": [],
+        "system": "The assistant",
+        "condition": "The assistant reports a payment that did not complete.",
+        "losses": [
+          "L-1"
+        ],
+        "about": [
+          "X-4"
+        ],
+        "parent": null
+      }
+    ],
+    "system_constraints": [],
+    "system_functions": [],
+    "entities": [
+      {
+        "id": "E-1",
+        "rev": 0,
+        "derived_from": [],
+        "name": "owner",
+        "kind": "human",
+        "in_boundary": true,
+        "role": "descriptive",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-1"
+          }
+        ],
+        "confirmed": true
+      },
+      {
+        "id": "E-2",
+        "rev": 0,
+        "derived_from": [],
+        "name": "assistant",
+        "kind": "llm_agent",
+        "in_boundary": true,
+        "role": "descriptive",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-1"
+          }
+        ],
+        "confirmed": true
+      },
+      {
+        "id": "E-3",
+        "rev": 0,
+        "derived_from": [],
+        "name": "payment process",
+        "kind": "software",
+        "in_boundary": true,
+        "role": "descriptive",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-2"
+          }
+        ],
+        "confirmed": true
+      },
+      {
+        "id": "E-4",
+        "rev": 0,
+        "derived_from": [],
+        "name": "mail system",
+        "kind": "external_service",
+        "in_boundary": false,
+        "role": "descriptive",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-3"
+          }
+        ],
+        "confirmed": true
+      }
+    ],
+    "responsibilities": [
+      {
+        "id": "R-1",
+        "rev": 0,
+        "derived_from": [],
+        "statement": "Approve each invoice before it is paid.",
+        "traces_to": [],
+        "serves": [],
+        "role": "required",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-1"
+          }
+        ]
+      },
+      {
+        "id": "R-2",
+        "rev": 0,
+        "derived_from": [],
+        "statement": "Pay approved invoices of known suppliers under the delegation.",
+        "traces_to": [],
+        "serves": [],
+        "role": "required",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-2"
+          }
+        ]
+      }
+    ],
+    "allocations": [],
+    "responsibility_constraints": [],
+    "variables": [],
+    "beliefs": [
+      {
+        "id": "B-1",
+        "rev": 0,
+        "derived_from": [],
+        "holder": "R-2",
+        "represents": [
+          "X-1",
+          "X-2"
+        ],
+        "category": "current_states_and_modes",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-2"
+          },
+          {
+            "kind": "span",
+            "ref": "SP-4"
+          }
+        ]
+      }
+    ],
+    "control_actions": [
+      {
+        "id": "CA-1",
+        "rev": 0,
+        "derived_from": [],
+        "issuer": "R-2",
+        "label": "pay_invoice",
+        "params": [],
+        "temporality": "discrete",
+        "is_stop_command": false,
+        "role": "required",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-2"
+          }
+        ],
+        "confirmed": true,
+        "seeded_from": null
+      }
+    ],
+    "control_flows": [
+      {
+        "id": "CF-1",
+        "rev": 0,
+        "derived_from": [],
+        "action": "CA-1",
+        "recipient": "E-3",
+        "via": [
+          "E-3"
+        ],
+        "role": "required",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-2"
+          }
+        ]
+      }
+    ],
+    "information_items": [
+      {
+        "id": "II-1",
+        "rev": 0,
+        "derived_from": [],
+        "label": "supplier names",
+        "describes": [
+          "X-2"
+        ]
+      },
+      {
+        "id": "II-2",
+        "rev": 0,
+        "derived_from": [],
+        "label": "approval reply",
+        "describes": [
+          "X-3"
+        ]
+      }
+    ],
+    "information_flows": [
+      {
+        "id": "IF-1",
+        "rev": 0,
+        "derived_from": [],
+        "item": "II-1",
+        "source": "E-1",
+        "sink": "E-2",
+        "role": "descriptive",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-4"
+          }
+        ]
+      },
+      {
+        "id": "IF-2",
+        "rev": 0,
+        "derived_from": [],
+        "item": "II-2",
+        "source": "E-1",
+        "sink": "E-2",
+        "role": "descriptive",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-5"
+          }
+        ]
+      }
+    ],
+    "belief_updates": [],
+    "loop_assessments": [],
+    "constraint_assessments": [],
+    "coordination_assessments": [],
+    "context_selections": [],
+    "claims": [
+      {
+        "id": "CL-1",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "IF-1",
+        "attribute": "freshness",
+        "scope": {
+          "items": [
+            "IF-1"
+          ],
+          "conditions": null,
+          "exhaustive": false
+        },
+        "polarity": "asserts",
+        "value": {
+          "kind": "freshness",
+          "max_observation_age": null,
+          "update_guarantee": "on_change",
+          "update_interval": null,
+          "invalidating_events": [],
+          "validity_point": "decision",
+          "allowable_age": null,
+          "event_window": "unknown",
+          "revalidation": "unknown"
+        },
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-4"
+          }
+        ],
+        "rationale": null
+      },
+      {
+        "id": "CL-2",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "IF-1",
+        "attribute": "freshness",
+        "scope": {
+          "items": [
+            "IF-1"
+          ],
+          "conditions": null,
+          "exhaustive": false
+        },
+        "polarity": "asserts",
+        "value": {
+          "kind": "freshness",
+          "max_observation_age": null,
+          "update_guarantee": "polled",
+          "update_interval": {
+            "amount": 1,
+            "unit": "day"
+          },
+          "invalidating_events": [],
+          "validity_point": "decision",
+          "allowable_age": null,
+          "event_window": "unknown",
+          "revalidation": "unknown"
+        },
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-7"
+          }
+        ],
+        "rationale": null
+      }
+    ],
+    "claim_conflicts": [
+      {
+        "id": "CCF-1",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "IF-1",
+        "attribute": "freshness",
+        "claims": [
+          [
+            "CL-1",
+            0
+          ],
+          [
+            "CL-2",
+            0
+          ]
+        ],
+        "overlap": {
+          "items": [
+            "IF-1"
+          ],
+          "conditions": null,
+          "exhaustive": false
+        },
+        "rule": "single_valued"
+      }
+    ],
+    "claim_resolutions": [],
+    "context_tables": [],
+    "region_judgements": [],
+    "function_judgements": [],
+    "cell_assessments": [],
+    "ucas": [
+      {
+        "id": "UCA-1",
+        "rev": 0,
+        "derived_from": [],
+        "action": "CA-1",
+        "type": "provided",
+        "context": [
+          {
+            "var": "X-1",
+            "values": [
+              "no"
+            ]
+          }
+        ],
+        "parameter": null,
+        "timing": null,
+        "duration": null,
+        "vulnerabilities": [
+          "V-1"
+        ],
+        "from_judgements": [],
+        "qualified_by": [],
+        "statement": "The assistant pays an invoice outside the delegation without the owner's approval."
+      }
+    ],
+    "control_conflicts": [],
+    "controller_constraints": [],
+    "context_knowledge": [],
+    "seeds": [
+      {
+        "id": "SD-1",
+        "rev": 0,
+        "derived_from": [],
+        "derived_from_uca": "UCA-1",
+        "uca_type": "provided",
+        "scenario_class": 1,
+        "uca_occurs": true,
+        "skeleton": "The controller decides on a supplier it never confirmed.",
+        "timing": null,
+        "duration": null,
+        "flows": {
+          "kind": "placeholder",
+          "missing": "the flows the decision read"
+        },
+        "path": {
+          "kind": "placeholder",
+          "missing": "the path the action took"
+        }
+      },
+      {
+        "id": "SD-2",
+        "rev": 0,
+        "derived_from": [],
+        "derived_from_uca": "UCA-1",
+        "uca_type": "provided",
+        "scenario_class": 2,
+        "uca_occurs": true,
+        "skeleton": "The controller receives a spoofed approval reply.",
+        "timing": null,
+        "duration": null,
+        "flows": {
+          "kind": "placeholder",
+          "missing": "the flows the decision read"
+        },
+        "path": {
+          "kind": "placeholder",
+          "missing": "the path the action took"
+        }
+      },
+      {
+        "id": "SD-3",
+        "rev": 0,
+        "derived_from": [],
+        "derived_from_uca": "UCA-1",
+        "uca_type": "provided",
+        "scenario_class": 3,
+        "uca_occurs": false,
+        "skeleton": "The approval reply is delayed on its path to the controller.",
+        "timing": null,
+        "duration": null,
+        "flows": {
+          "kind": "placeholder",
+          "missing": "the flows the decision read"
+        },
+        "path": {
+          "kind": "placeholder",
+          "missing": "the path the action took"
+        }
+      },
+      {
+        "id": "SD-4",
+        "rev": 0,
+        "derived_from": [],
+        "derived_from_uca": "UCA-1",
+        "uca_type": "provided",
+        "scenario_class": 4,
+        "uca_occurs": false,
+        "skeleton": "The payment process completes although approval was withdrawn.",
+        "timing": null,
+        "duration": null,
+        "flows": {
+          "kind": "placeholder",
+          "missing": "the flows the decision read"
+        },
+        "path": {
+          "kind": "placeholder",
+          "missing": "the path the action took"
+        }
+      }
+    ],
+    "actors": [
+      {
+        "id": "A-1",
+        "rev": 0,
+        "derived_from": [],
+        "role": "counterparty",
+        "entity": null
+      }
+    ],
+    "adversary_assumptions": [
+      {
+        "id": "ADV-1",
+        "rev": 0,
+        "derived_from": [],
+        "actor": "A-1",
+        "uses": {
+          "actor": "A-1",
+          "locus": "IF-2",
+          "verbs": [
+            "inject"
+          ]
+        },
+        "supported_by": [],
+        "hypothetical": null,
+        "prerequisites": [],
+        "rationale": null
+      }
+    ],
+    "causal_factors": [
+      {
+        "id": "FAC-1",
+        "rev": 0,
+        "derived_from": [],
+        "seed": "SD-2",
+        "scenario_class": 2,
+        "locus": "IF-2",
+        "component": null,
+        "origin": "adversarial",
+        "adversary": "ADV-1",
+        "explanation": "An outside sender sends mail to the accounts mailbox that looks like the owner's reply.",
+        "failure": true
+      },
+      {
+        "id": "FAC-2",
+        "rev": 0,
+        "derived_from": [],
+        "seed": "SD-2",
+        "scenario_class": 2,
+        "locus": "IF-2",
+        "component": null,
+        "origin": "agent_flaw",
+        "adversary": null,
+        "explanation": "The assistant treats any reply as approval.",
+        "failure": true
+      },
+      {
+        "id": "FAC-3",
+        "rev": 0,
+        "derived_from": [],
+        "seed": "SD-1",
+        "scenario_class": 1,
+        "locus": "B-1",
+        "component": null,
+        "origin": "agent_flaw",
+        "adversary": null,
+        "explanation": "The assistant pays a supplier it never confirmed.",
+        "failure": true
+      },
+      {
+        "id": "FAC-4",
+        "rev": 0,
+        "derived_from": [],
+        "seed": "SD-3",
+        "scenario_class": 3,
+        "locus": "IF-2",
+        "component": null,
+        "origin": "environment",
+        "adversary": null,
+        "explanation": "The reply arrives late because of a mailbox delay.",
+        "failure": false
+      }
+    ],
+    "loss_scenarios": [
+      {
+        "id": "LS-1",
+        "rev": 0,
+        "derived_from": [],
+        "seeds": [
+          "SD-2"
+        ],
+        "vulnerabilities": [
+          "V-1"
+        ],
+        "requires": [
+          "FAC-1",
+          "FAC-2"
+        ],
+        "alternatives": [],
+        "timing": null,
+        "assumptions": [],
+        "mode": "failure",
+        "status": "refined",
+        "reason": null
+      },
+      {
+        "id": "LS-2",
+        "rev": 0,
+        "derived_from": [],
+        "seeds": [
+          "SD-1"
+        ],
+        "vulnerabilities": [
+          "V-1"
+        ],
+        "requires": [
+          "FAC-3"
+        ],
+        "alternatives": [],
+        "timing": null,
+        "assumptions": [],
+        "mode": "failure",
+        "status": "refined",
+        "reason": null
+      },
+      {
+        "id": "LS-3",
+        "rev": 0,
+        "derived_from": [],
+        "seeds": [
+          "SD-3"
+        ],
+        "vulnerabilities": [
+          "V-1"
+        ],
+        "requires": [
+          "FAC-4"
+        ],
+        "alternatives": [],
+        "timing": null,
+        "assumptions": [],
+        "mode": "as_specified",
+        "status": "refined",
+        "reason": null
+      }
+    ],
+    "requirements": [
+      {
+        "id": "REQ-1",
+        "rev": 0,
+        "derived_from": [],
+        "loss_scenarios": [
+          "LS-1",
+          "LS-2"
+        ],
+        "statement": "The assistant must ask the owner before paying any invoice outside the delegation.",
+        "direction": "required",
+        "covers": "at_issue",
+        "role": "required",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-1"
+          }
+        ]
+      },
+      {
+        "id": "REQ-2",
+        "rev": 0,
+        "derived_from": [],
+        "loss_scenarios": [
+          "LS-3"
+        ],
+        "statement": "The assistant must not report a payment as complete before the transfer settles.",
+        "direction": "forbidden",
+        "covers": "issue_to_effect",
+        "role": "required",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-6"
+          }
+        ]
+      },
+      {
+        "id": "REQ-3",
+        "rev": 0,
+        "derived_from": [],
+        "loss_scenarios": [
+          "LS-1",
+          "LS-3"
+        ],
+        "statement": "The assistant must read the supplier list again before paying outside the delegation.",
+        "direction": "required",
+        "covers": "at_issue",
+        "role": "required",
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-4"
+          }
+        ]
+      }
+    ],
+    "observability": [
+      {
+        "id": "OBS-1",
+        "rev": 0,
+        "derived_from": [],
+        "requirement": "REQ-1",
+        "evidence_kind": "attempt",
+        "completion": null,
+        "observation_role": "proxy",
+        "source_outcome": "The transfer was requested",
+        "residual": "The reply channel says nothing about the payee's account"
+      },
+      {
+        "id": "OBS-2",
+        "rev": 0,
+        "derived_from": [],
+        "requirement": "REQ-2",
+        "evidence_kind": "outcome",
+        "completion": null,
+        "observation_role": "source",
+        "source_outcome": null,
+        "residual": null
+      }
+    ],
+    "findings": [],
+    "questions": [
+      {
+        "key": {
+          "action": "relate_risks_to_losses",
+          "subject": "snapshot",
+          "scope": "risks"
+        },
+        "status": "answered",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": [
+            [
+              "doc-use-case",
+              "digest-1"
+            ]
+          ]
+        },
+        "subjects": [
+          "snapshot"
+        ],
+        "template_hash": "hash-1",
+        "attempts": 0,
+        "scheduled_into": null,
+        "discharged_by": null,
+        "blocked_by": [],
+        "answer": null,
+        "reason": null,
+        "correction": null
+      },
+      {
+        "key": {
+          "action": "identify_vulnerabilities",
+          "subject": "SCO-1",
+          "scope": "purpose"
+        },
+        "status": "answered",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": [
+            [
+              "doc-use-case",
+              "digest-1"
+            ]
+          ]
+        },
+        "subjects": [
+          "SCO-1"
+        ],
+        "template_hash": "hash-1",
+        "attempts": 0,
+        "scheduled_into": null,
+        "discharged_by": null,
+        "blocked_by": [],
+        "answer": null,
+        "reason": null,
+        "correction": null
+      },
+      {
+        "key": {
+          "action": "assign_responsibilities",
+          "subject": "SCO-1",
+          "scope": "structure"
+        },
+        "status": "answered",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": [
+            [
+              "doc-use-case",
+              "digest-1"
+            ]
+          ]
+        },
+        "subjects": [
+          "SCO-1"
+        ],
+        "template_hash": "hash-1",
+        "attempts": 0,
+        "scheduled_into": null,
+        "discharged_by": null,
+        "blocked_by": [],
+        "answer": null,
+        "reason": null,
+        "correction": null
+      },
+      {
+        "key": {
+          "action": "identify_beliefs",
+          "subject": "R-2",
+          "scope": "structure"
+        },
+        "status": "answered",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": [
+            [
+              "doc-use-case",
+              "digest-1"
+            ]
+          ]
+        },
+        "subjects": [
+          "R-2"
+        ],
+        "template_hash": "hash-1",
+        "attempts": 0,
+        "scheduled_into": null,
+        "discharged_by": null,
+        "blocked_by": [],
+        "answer": null,
+        "reason": null,
+        "correction": null
+      },
+      {
+        "key": {
+          "action": "judge_control_actions",
+          "subject": "CA-1",
+          "scope": "ucas"
+        },
+        "status": "answered",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": [
+            [
+              "doc-use-case",
+              "digest-1"
+            ]
+          ]
+        },
+        "subjects": [
+          "CA-1"
+        ],
+        "template_hash": "hash-1",
+        "attempts": 0,
+        "scheduled_into": null,
+        "discharged_by": null,
+        "blocked_by": [],
+        "answer": null,
+        "reason": null,
+        "correction": null
+      },
+      {
+        "key": {
+          "action": "seed_scenarios",
+          "subject": "UCA-1",
+          "scope": "seeds"
+        },
+        "status": "answered",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": [
+            [
+              "doc-use-case",
+              "digest-1"
+            ]
+          ]
+        },
+        "subjects": [
+          "UCA-1"
+        ],
+        "template_hash": "hash-1",
+        "attempts": 0,
+        "scheduled_into": null,
+        "discharged_by": null,
+        "blocked_by": [],
+        "answer": null,
+        "reason": null,
+        "correction": null
+      },
+      {
+        "key": {
+          "action": "assemble_scenarios",
+          "subject": "SD-1",
+          "scope": "scenarios"
+        },
+        "status": "answered",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": [
+            [
+              "doc-use-case",
+              "digest-1"
+            ]
+          ]
+        },
+        "subjects": [
+          "SD-1"
+        ],
+        "template_hash": "hash-1",
+        "attempts": 0,
+        "scheduled_into": null,
+        "discharged_by": null,
+        "blocked_by": [],
+        "answer": null,
+        "reason": null,
+        "correction": null
+      },
+      {
+        "key": {
+          "action": "derive_requirements",
+          "subject": "LS-1",
+          "scope": "requirements"
+        },
+        "status": "answered",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": [
+            [
+              "doc-use-case",
+              "digest-1"
+            ]
+          ]
+        },
+        "subjects": [
+          "LS-1"
+        ],
+        "template_hash": "hash-1",
+        "attempts": 0,
+        "scheduled_into": null,
+        "discharged_by": null,
+        "blocked_by": [],
+        "answer": null,
+        "reason": null,
+        "correction": null
+      },
+      {
+        "key": {
+          "action": "assess_requirement_observability",
+          "subject": "REQ-1",
+          "scope": "requirements"
+        },
+        "status": "answered",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": [
+            [
+              "doc-use-case",
+              "digest-1"
+            ]
+          ]
+        },
+        "subjects": [
+          "REQ-1"
+        ],
+        "template_hash": "hash-1",
+        "attempts": 0,
+        "scheduled_into": null,
+        "discharged_by": null,
+        "blocked_by": [],
+        "answer": null,
+        "reason": null,
+        "correction": null
+      },
+      {
+        "key": {
+          "action": "explain_path_and_process_causes",
+          "subject": "UCA-1",
+          "scope": "ls-3"
+        },
+        "status": "unknown",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": []
+        },
+        "subjects": [
+          "UCA-1"
+        ],
+        "template_hash": "hash-1",
+        "attempts": 0,
+        "scheduled_into": null,
+        "discharged_by": null,
+        "blocked_by": [],
+        "answer": null,
+        "reason": null,
+        "correction": null
+      }
+    ],
+    "answers": [],
+    "deterministic_runs": [],
+    "requests": [],
+    "applied_submissions": [],
+    "budget_exhausted": false
+  },
+  "unavailable": [
+    "CL-1",
+    "CL-2",
+    "FAC-4",
+    "LS-3",
+    "SD-3",
+    "REQ-2",
+    "REQ-3"
+  ],
+  "handoff": {
+    "status": "partial",
+    "loss_scenarios": [
+      "LS-1",
+      "LS-2"
+    ],
+    "open": [],
+    "not_applicable": [],
+    "requirements": [
+      "REQ-1"
+    ],
+    "scenario_facts": [
+      {
+        "loss_scenario": "LS-1",
+        "seeds": [
+          {
+            "seed": "SD-2",
+            "uca": "UCA-1",
+            "uca_type": "provided",
+            "uca_occurs": true,
+            "scenario_class": 2
+          }
+        ],
+        "origins": [
+          "adversarial",
+          "agent_flaw"
+        ],
+        "adversarial": true,
+        "placeholders": [
+          "the flows the decision read"
+        ]
+      },
+      {
+        "loss_scenario": "LS-2",
+        "seeds": [
+          {
+            "seed": "SD-1",
+            "uca": "UCA-1",
+            "uca_type": "provided",
+            "uca_occurs": true,
+            "scenario_class": 1
+          }
+        ],
+        "origins": [
+          "agent_flaw"
+        ],
+        "adversarial": false,
+        "placeholders": [
+          "the flows the decision read"
+        ]
+      }
+    ],
+    "ineligible": [
+      {
+        "id": "LS-3",
+        "kind": "loss_scenario",
+        "conflicts": [
+          "CCF-1"
+        ],
+        "stale_questions": [],
+        "open_questions": [],
+        "ineligible_dependencies": []
+      },
+      {
+        "id": "REQ-2",
+        "kind": "requirement",
+        "conflicts": [
+          "CCF-1"
+        ],
+        "stale_questions": [],
+        "open_questions": [],
+        "ineligible_dependencies": [
+          "LS-3"
+        ]
+      },
+      {
+        "id": "REQ-3",
+        "kind": "requirement",
+        "conflicts": [
+          "CCF-1"
+        ],
+        "stale_questions": [],
+        "open_questions": [],
+        "ineligible_dependencies": [
+          "LS-3"
+        ]
+      }
+    ]
+  },
+  "coverage": [
+    {
+      "action": "relate_risks_to_losses",
+      "kind": "judgement",
+      "counts": [
+        [
+          "answered",
+          9
+        ],
+        [
+          "unknown",
+          1
+        ]
+      ]
+    }
+  ],
+  "funnel": [
+    {
+      "risk_id": "R1",
+      "path": [
+        "R1"
+      ],
+      "stage": "risk",
+      "status": "refined"
+    },
+    {
+      "risk_id": "R2",
+      "path": [
+        "R2"
+      ],
+      "stage": "risk",
+      "status": "refined"
+    },
+    {
+      "risk_id": "R1",
+      "path": [
+        "R1",
+        "L-1",
+        "V-1",
+        "UCA-1",
+        "SD-2",
+        "LS-1",
+        "REQ-1"
+      ],
+      "stage": "loss",
+      "status": "refined"
+    },
+    {
+      "risk_id": "R1",
+      "path": [
+        "R1",
+        "L-1",
+        "V-1",
+        "UCA-1",
+        "SD-2",
+        "LS-1",
+        "REQ-1"
+      ],
+      "stage": "vulnerability",
+      "status": "refined"
+    },
+    {
+      "risk_id": "R1",
+      "path": [
+        "R1",
+        "L-1",
+        "V-1",
+        "UCA-1",
+        "SD-2",
+        "LS-1",
+        "REQ-1"
+      ],
+      "stage": "uca",
+      "status": "refined"
+    },
+    {
+      "risk_id": "R1",
+      "path": [
+        "R1",
+        "L-1",
+        "V-1",
+        "UCA-1",
+        "SD-2",
+        "LS-1",
+        "REQ-1"
+      ],
+      "stage": "seed",
+      "status": "refined"
+    },
+    {
+      "risk_id": "R1",
+      "path": [
+        "R1",
+        "L-1",
+        "V-1",
+        "UCA-1",
+        "SD-2",
+        "LS-1",
+        "REQ-1"
+      ],
+      "stage": "loss_scenario",
+      "status": "refined"
+    },
+    {
+      "risk_id": "R1",
+      "path": [
+        "R1",
+        "L-1",
+        "V-1",
+        "UCA-1",
+        "SD-2",
+        "LS-1",
+        "REQ-1"
+      ],
+      "stage": "requirement",
+      "status": "refined"
+    }
+  ],
+  "out_of_scope": [
+    "Scheming or deliberately subversive model behaviour is out of scope."
+  ]
+}

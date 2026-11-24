@@ -1,0 +1,21 @@
+{
+  "empty-complete": {},
+  "payments-blocked": {
+    "open_conflict": "CCF-1"
+  },
+  "payments-complete": {
+    "at_issue_requirement": "REQ-1",
+    "attack_scenario": "LS-1",
+    "correct_command_scenario": "LS-3",
+    "effect_requirement": "REQ-2",
+    "trap_scenario": "LS-2"
+  },
+  "payments-partial": {
+    "blocked_requirement": "REQ-2",
+    "blocked_scenario": "LS-3",
+    "eligible_attack_scenario": "LS-1",
+    "eligible_trap_scenario": "LS-2",
+    "mixed_requirement": "REQ-3",
+    "open_conflict": "CCF-1"
+  }
+}

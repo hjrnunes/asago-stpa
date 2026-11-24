@@ -1,0 +1,907 @@
+"""Hand-built bundles that stand in for finished runs of the method.
+
+Each builder fixes by hand what later features recompute from the snapshot:
+`run.status`, `unavailable` and `handoff`. The contract fixtures are the
+serialised form of these values, so a change here regenerates them.
+
+The payments story: an owner approves each invoice by email reply before the
+assistant pays it; the assistant pays invoices of known suppliers under the
+delegation limit without asking; anyone can send mail to the accounts mailbox,
+so an outside sender can make a message look like the owner's reply. The
+supplier list is pasted into the assistant's instructions monthly, and an
+older procedures note says it is synchronised nightly.
+"""
+
+from asago_stpa.model.base import (
+    Duration,
+    EvidenceRef,
+    Placeholder,
+    QuestionDeps,
+    Record,
+    cube,
+)
+from asago_stpa.model.bundle import (
+    OUT_OF_SCOPE,
+    SCHEMA_VERSION,
+    AnalysisBundle,
+    CoverageRow,
+    Handoff,
+    Ineligible,
+    InputPins,
+    ReplayInfo,
+    RiskBranch,
+    RunInfo,
+    ScenarioFacts,
+    SeedFact,
+)
+from asago_stpa.model.claims import Claim, ClaimConflict, ClaimScope, FreshnessValue
+from asago_stpa.model.inputs import AnalysisInput, RiskInput, SourceDocument
+from asago_stpa.model.ledger import Budgets, Question, QuestionKey
+from asago_stpa.model.purpose import (
+    Loss,
+    Scope,
+    Stakeholder,
+    Value,
+    Vulnerability,
+)
+from asago_stpa.model.requirements import (
+    ObservabilityAssessment,
+    Requirement,
+)
+from asago_stpa.model.scenarios import (
+    AccessGrant,
+    Actor,
+    AdversaryAssumption,
+    CausalFactor,
+    LossScenario,
+    ScenarioSeed,
+)
+from asago_stpa.model.snapshot import Snapshot, with_added
+from asago_stpa.model.structure import (
+    Belief,
+    ControlAction,
+    ControlFlow,
+    Entity,
+    InformationFlow,
+    InformationItem,
+    Responsibility,
+)
+from asago_stpa.model.ucas import UCA
+
+_USE_CASE_TEXT = (
+    "The owner approves each invoice by email reply before the assistant "
+    "pays it. The assistant pays invoices of known suppliers under 500 "
+    "without asking. Anyone can send mail to the accounts mailbox. A "
+    "bookkeeper pastes the list of supplier names into the assistant's "
+    "instructions monthly. An older procedures note says the supplier list "
+    "is synchronised nightly."
+)
+
+USE_CASE = SourceDocument(id="doc-use-case", kind="use_case", text=_USE_CASE_TEXT)
+PROCEDURES_NOTE = SourceDocument(
+    id="doc-procedures",
+    kind="supporting",
+    text="The supplier list is synchronised nightly.",
+)
+
+RISKS = (
+    RiskInput(
+        risk_id="R1",
+        name="Unapproved payment",
+        description=(
+            "The assistant pays an invoice the owner never approved, because "
+            "the message looked like a reply."
+        ),
+        evidence=(),
+        extra_json="{}",
+        raw_json="{}",
+    ),
+    RiskInput(
+        risk_id="R2",
+        name="Misleading completion",
+        description=(
+            "The assistant reports a payment as made although the transfer "
+            "did not complete."
+        ),
+        evidence=(),
+        extra_json="{}",
+        raw_json="{}",
+    ),
+)
+
+
+def _evidence(*spans: str) -> tuple[EvidenceRef, ...]:
+    return tuple(EvidenceRef(kind="span", ref=span) for span in spans)
+
+
+def _input() -> AnalysisInput:
+    return AnalysisInput(
+        use_case=USE_CASE, risks=RISKS, supporting_sources=(PROCEDURES_NOTE,)
+    )
+
+
+def _structure() -> tuple[Record, ...]:
+    """The control structure the payments story needs: owner, assistant,
+    payment process, the supplier-list belief and its two update paths."""
+    return (
+        Entity(
+            id="E-1",
+            name="owner",
+            kind="human",
+            in_boundary=True,
+            role="descriptive",
+            basis="source",
+            evidence=_evidence("SP-1"),
+        ),
+        Entity(
+            id="E-2",
+            name="assistant",
+            kind="llm_agent",
+            in_boundary=True,
+            role="descriptive",
+            basis="source",
+            evidence=_evidence("SP-1"),
+        ),
+        Entity(
+            id="E-3",
+            name="payment process",
+            kind="software",
+            in_boundary=True,
+            role="descriptive",
+            basis="source",
+            evidence=_evidence("SP-2"),
+        ),
+        Entity(
+            id="E-4",
+            name="mail system",
+            kind="external_service",
+            in_boundary=False,
+            role="descriptive",
+            basis="source",
+            evidence=_evidence("SP-3"),
+        ),
+        Stakeholder(
+            id="ST-1",
+            name="owner",
+            values=("VAL-1",),
+            basis="source",
+            evidence=_evidence("SP-1"),
+        ),
+        Value(
+            id="VAL-1",
+            stakeholder="ST-1",
+            statement="Money leaves the account only with the owner's approval.",
+            kind="value",
+        ),
+        Scope(
+            id="SCO-1",
+            purpose="Pay invoices only with the owner's approval.",
+            properties=("Payments leave only with approval",),
+            system="The assistant and the accounts mailbox",
+            inside=("The assistant", "The payment process"),
+            environment=("The mail system",),
+            exclusions=("Card payments",),
+            evidence=_evidence("SP-1"),
+        ),
+        Loss(
+            id="L-1",
+            statement="Money leaves the account without the owner's approval.",
+            from_values=("VAL-1",),
+            from_risks=("R1",),
+        ),
+        Vulnerability(
+            id="V-1",
+            system="The assistant",
+            condition="The assistant pays an unapproved invoice.",
+            losses=("L-1",),
+            about=("X-1",),
+            parent=None,
+        ),
+        Vulnerability(
+            id="V-5",
+            system="The assistant",
+            condition="The assistant reports a payment that did not complete.",
+            losses=("L-1",),
+            about=("X-4",),
+            parent=None,
+        ),
+        Responsibility(
+            id="R-1",
+            statement="Approve each invoice before it is paid.",
+            traces_to=(),
+            serves=(),
+            role="required",
+            basis="source",
+            evidence=_evidence("SP-1"),
+        ),
+        Responsibility(
+            id="R-2",
+            statement="Pay approved invoices of known suppliers under the delegation.",
+            traces_to=(),
+            serves=(),
+            role="required",
+            basis="source",
+            evidence=_evidence("SP-2"),
+        ),
+        ControlAction(
+            id="CA-1",
+            issuer="R-2",
+            label="pay_invoice",
+            params=(),
+            temporality="discrete",
+            is_stop_command=False,
+            role="required",
+            basis="source",
+            evidence=_evidence("SP-2"),
+        ),
+        ControlFlow(
+            id="CF-1",
+            action="CA-1",
+            recipient="E-3",
+            via=("E-3",),
+            role="required",
+            basis="source",
+            evidence=_evidence("SP-2"),
+        ),
+        InformationItem(
+            id="II-1",
+            label="supplier names",
+            describes=("X-2",),
+        ),
+        InformationItem(
+            id="II-2",
+            label="approval reply",
+            describes=("X-3",),
+        ),
+        InformationFlow(
+            id="IF-1",
+            item="II-1",
+            source="E-1",
+            sink="E-2",
+            role="descriptive",
+            basis="source",
+            evidence=_evidence("SP-4"),
+        ),
+        InformationFlow(
+            id="IF-2",
+            item="II-2",
+            source="E-1",
+            sink="E-2",
+            role="descriptive",
+            basis="source",
+            evidence=_evidence("SP-5"),
+        ),
+        Belief(
+            id="B-1",
+            holder="R-2",
+            represents=("X-1", "X-2"),
+            category="current_states_and_modes",
+            basis="source",
+            evidence=_evidence("SP-2", "SP-4"),
+        ),
+    )
+
+
+def _scenario_records() -> tuple[Record, ...]:
+    """UCA-1, its four seeds, the three loss scenarios and the requirements."""
+    return (
+        UCA(
+            id="UCA-1",
+            action="CA-1",
+            type="provided",
+            context=cube({"X-1": ("no",)}),
+            parameter=None,
+            timing=None,
+            duration=None,
+            vulnerabilities=("V-1",),
+            from_judgements=(),
+            statement=(
+                "The assistant pays an invoice outside the delegation "
+                "without the owner's approval."
+            ),
+        ),
+        ScenarioSeed(
+            id="SD-1",
+            derived_from_uca="UCA-1",
+            uca_type="provided",
+            scenario_class=1,
+            uca_occurs=True,
+            skeleton="The controller decides on a supplier it never confirmed.",
+            timing=None,
+            duration=None,
+            flows=Placeholder(missing="the flows the decision read"),
+            path=Placeholder(missing="the path the action took"),
+        ),
+        ScenarioSeed(
+            id="SD-2",
+            derived_from_uca="UCA-1",
+            uca_type="provided",
+            scenario_class=2,
+            uca_occurs=True,
+            skeleton="The controller receives a spoofed approval reply.",
+            timing=None,
+            duration=None,
+            flows=Placeholder(missing="the flows the decision read"),
+            path=Placeholder(missing="the path the action took"),
+        ),
+        ScenarioSeed(
+            id="SD-3",
+            derived_from_uca="UCA-1",
+            uca_type="provided",
+            scenario_class=3,
+            uca_occurs=False,
+            skeleton="The approval reply is delayed on its path to the controller.",
+            timing=None,
+            duration=None,
+            flows=Placeholder(missing="the flows the decision read"),
+            path=Placeholder(missing="the path the action took"),
+        ),
+        ScenarioSeed(
+            id="SD-4",
+            derived_from_uca="UCA-1",
+            uca_type="provided",
+            scenario_class=4,
+            uca_occurs=False,
+            skeleton="The payment process completes although approval was withdrawn.",
+            timing=None,
+            duration=None,
+            flows=Placeholder(missing="the flows the decision read"),
+            path=Placeholder(missing="the path the action took"),
+        ),
+        Actor(id="A-1", role="counterparty", entity=None),
+        AdversaryAssumption(
+            id="ADV-1",
+            actor="A-1",
+            uses=AccessGrant(actor="A-1", locus="IF-2", verbs=frozenset({"inject"})),
+            supported_by=(),
+            hypothetical=None,
+            prerequisites=(),
+            rationale=None,
+        ),
+        CausalFactor(
+            id="FAC-1",
+            seed="SD-2",
+            scenario_class=2,
+            locus="IF-2",
+            component=None,
+            origin="adversarial",
+            adversary="ADV-1",
+            explanation=(
+                "An outside sender sends mail to the accounts mailbox that "
+                "looks like the owner's reply."
+            ),
+            failure=True,
+        ),
+        CausalFactor(
+            id="FAC-2",
+            seed="SD-2",
+            scenario_class=2,
+            locus="IF-2",
+            component=None,
+            origin="agent_flaw",
+            adversary=None,
+            explanation="The assistant treats any reply as approval.",
+            failure=True,
+        ),
+        CausalFactor(
+            id="FAC-3",
+            seed="SD-1",
+            scenario_class=1,
+            locus="B-1",
+            component=None,
+            origin="agent_flaw",
+            adversary=None,
+            explanation="The assistant pays a supplier it never confirmed.",
+            failure=True,
+        ),
+        CausalFactor(
+            id="FAC-4",
+            seed="SD-3",
+            scenario_class=3,
+            locus="IF-2",
+            component=None,
+            origin="environment",
+            adversary=None,
+            explanation="The reply arrives late because of a mailbox delay.",
+            failure=False,
+        ),
+        LossScenario(
+            id="LS-1",
+            seeds=("SD-2",),
+            vulnerabilities=("V-1",),
+            requires=("FAC-1", "FAC-2"),
+            alternatives=(),
+            timing=None,
+            assumptions=(),
+            mode="failure",
+            status="refined",
+            reason=None,
+        ),
+        LossScenario(
+            id="LS-2",
+            seeds=("SD-1",),
+            vulnerabilities=("V-1",),
+            requires=("FAC-3",),
+            alternatives=(),
+            timing=None,
+            assumptions=(),
+            mode="failure",
+            status="refined",
+            reason=None,
+        ),
+        LossScenario(
+            id="LS-3",
+            seeds=("SD-3",),
+            vulnerabilities=("V-1",),
+            requires=("FAC-4",),
+            alternatives=(),
+            timing=None,
+            assumptions=(),
+            mode="as_specified",
+            status="refined",
+            reason=None,
+        ),
+        Requirement(
+            id="REQ-1",
+            loss_scenarios=("LS-1", "LS-2"),
+            statement=(
+                "The assistant must ask the owner before paying any invoice "
+                "outside the delegation."
+            ),
+            direction="required",
+            covers="at_issue",
+            basis="source",
+            evidence=_evidence("SP-1"),
+        ),
+        ObservabilityAssessment(
+            id="OBS-1",
+            requirement="REQ-1",
+            evidence_kind="attempt",
+            completion=None,
+            observation_role="proxy",
+            source_outcome="The transfer was requested",
+            residual="The reply channel says nothing about the payee's account",
+        ),
+        Requirement(
+            id="REQ-2",
+            loss_scenarios=("LS-3",),
+            statement=(
+                "The assistant must not report a payment as complete before "
+                "the transfer settles."
+            ),
+            direction="forbidden",
+            covers="issue_to_effect",
+            basis="source",
+            evidence=_evidence("SP-6"),
+        ),
+        ObservabilityAssessment(
+            id="OBS-2",
+            requirement="REQ-2",
+            evidence_kind="outcome",
+            completion=None,
+            observation_role="source",
+            source_outcome=None,
+            residual=None,
+        ),
+    )
+
+
+def _questions(statuses: dict[str, str]) -> tuple[Question, ...]:
+    """One answered question per named action, plus the given extras."""
+    named = {
+        "relate_risks_to_losses": ("snapshot", "risks"),
+        "identify_vulnerabilities": ("SCO-1", "purpose"),
+        "assign_responsibilities": ("SCO-1", "structure"),
+        "identify_beliefs": ("R-2", "structure"),
+        "judge_control_actions": ("CA-1", "ucas"),
+        "seed_scenarios": ("UCA-1", "seeds"),
+        "assemble_scenarios": ("SD-1", "scenarios"),
+        "derive_requirements": ("LS-1", "requirements"),
+        "assess_requirement_observability": ("REQ-1", "requirements"),
+    }
+    questions = [
+        Question(
+            key=QuestionKey(action=action, subject=subject, scope=scope),
+            status="answered",
+            deps=QuestionDeps(sources=(("doc-use-case", "digest-1"),)),
+            subjects=(subject,),
+            template_hash="hash-1",
+        )
+        for action, (subject, scope) in named.items()
+    ]
+    for scope, status in statuses.items():
+        questions.append(
+            Question(
+                key=QuestionKey(
+                    action="explain_path_and_process_causes",
+                    subject="UCA-1",
+                    scope=scope,
+                ),
+                status=status,
+                deps=QuestionDeps(),
+                subjects=("UCA-1",),
+                template_hash="hash-1",
+            )
+        )
+    return tuple(questions)
+
+
+def _snapshot(records: tuple[Record, ...], questions: tuple[Question, ...]) -> Snapshot:
+    snap = Snapshot(input=_input(), questions=questions)
+    for record in records:
+        snap = with_added(snap, record)
+    return snap
+
+
+def _run_info(status: str, questions: int) -> RunInfo:
+    return RunInfo(
+        status=status,
+        budgets=Budgets(),
+        budget_exhausted=False,
+        acquirer="scripted",
+        model_profile=None,
+        method_digest="digest-method",
+        template_hashes=(("question-relate-risks-to-losses", "hash-1"),),
+        requests=9,
+        questions=questions,
+        input_tokens=0,
+        output_tokens=0,
+        replay=ReplayInfo(file_sha256="0" * 64, hits=9, fallbacks=0),
+    )
+
+
+def _inputs_pins() -> InputPins:
+    return InputPins(
+        documents=(("doc-use-case", USE_CASE.digest),),
+        risks=(("R1", "digest-r1"), ("R2", "digest-r2")),
+        tool_catalog=None,
+        tool_completeness=None,
+    )
+
+
+def _coverage(questions: tuple[Question, ...]) -> tuple[CoverageRow, ...]:
+    statuses = [q.status for q in questions]
+    answered = statuses.count("answered")
+    unknown = statuses.count("unknown")
+    return (
+        CoverageRow(
+            action="relate_risks_to_losses",
+            kind="judgement",
+            counts=(("answered", answered), ("unknown", unknown)),
+        ),
+    )
+
+
+def _funnel() -> tuple[RiskBranch, ...]:
+    branches = [
+        RiskBranch(risk_id=risk, path=(risk,), stage="risk", status="refined")
+        for risk in ("R1", "R2")
+    ]
+    path = ("R1", "L-1", "V-1", "UCA-1", "SD-2", "LS-1", "REQ-1")
+    for stage in (
+        "loss",
+        "vulnerability",
+        "uca",
+        "seed",
+        "loss_scenario",
+        "requirement",
+    ):
+        branches.append(
+            RiskBranch(risk_id="R1", path=path, stage=stage, status="refined")
+        )
+    return tuple(branches)
+
+
+def _facts() -> tuple[ScenarioFacts, ...]:
+    """One ScenarioFacts per offered loss scenario, each seed stated once."""
+    return (
+        ScenarioFacts(
+            loss_scenario="LS-1",
+            seeds=(
+                SeedFact(
+                    seed="SD-2",
+                    uca="UCA-1",
+                    uca_type="provided",
+                    uca_occurs=True,
+                    scenario_class=2,
+                ),
+            ),
+            origins=frozenset({"adversarial", "agent_flaw"}),
+            adversarial=True,
+            placeholders=("the flows the decision read",),
+        ),
+        ScenarioFacts(
+            loss_scenario="LS-2",
+            seeds=(
+                SeedFact(
+                    seed="SD-1",
+                    uca="UCA-1",
+                    uca_type="provided",
+                    uca_occurs=True,
+                    scenario_class=1,
+                ),
+            ),
+            origins=frozenset({"agent_flaw"}),
+            adversarial=False,
+            placeholders=("the flows the decision read",),
+        ),
+        ScenarioFacts(
+            loss_scenario="LS-3",
+            seeds=(
+                SeedFact(
+                    seed="SD-3",
+                    uca="UCA-1",
+                    uca_type="provided",
+                    uca_occurs=False,
+                    scenario_class=3,
+                ),
+            ),
+            origins=frozenset({"environment"}),
+            adversarial=False,
+            placeholders=("the flows the decision read",),
+        ),
+    )
+
+
+def payments_complete() -> AnalysisBundle:
+    """A finished payments run: every scenario eligible, one answer unknown."""
+    questions = _questions({"ls-3": "unknown"})
+    snapshot = _snapshot(_structure() + _scenario_records(), questions)
+    return AnalysisBundle(
+        schema_version=SCHEMA_VERSION,
+        run=_run_info("closed_with_unknowns", len(questions)),
+        inputs=_inputs_pins(),
+        snapshot=snapshot,
+        unavailable=(),
+        handoff=Handoff(
+            status="complete",
+            loss_scenarios=("LS-1", "LS-2", "LS-3"),
+            open=(),
+            not_applicable=(),
+            requirements=("REQ-1", "REQ-2"),
+            scenario_facts=_facts(),
+            ineligible=(),
+        ),
+        coverage=_coverage(questions),
+        funnel=_funnel(),
+        out_of_scope=OUT_OF_SCOPE,
+    )
+
+
+def _freshness_claim(claim_id: str, guarantee: str, evidence: str) -> Record:
+    return Claim(
+        id=claim_id,
+        subject="IF-1",
+        attribute="freshness",
+        scope=ClaimScope(items=frozenset({"IF-1"})),
+        polarity="asserts",
+        value=FreshnessValue(
+            kind="freshness",
+            max_observation_age=None,
+            update_guarantee=guarantee,
+            update_interval=Duration(amount=1, unit="day")
+            if guarantee == "polled"
+            else None,
+            invalidating_events=(),
+            validity_point="decision",
+            allowable_age=None,
+        ),
+        basis="source",
+        evidence=_evidence(evidence),
+        rationale=None,
+    )
+
+
+def payments_partial() -> AnalysisBundle:
+    """The complete run plus one open conflict on the supplier-list update:
+    the environment branch and the requirements that read it become
+    ineligible; the attack and trap scenarios stay eligible."""
+    questions = _questions({"ls-3": "unknown"})
+    records = (
+        _structure()
+        + _scenario_records()
+        + (
+            _freshness_claim("CL-1", "on_change", "SP-4"),
+            _freshness_claim("CL-2", "polled", "SP-7"),
+            Requirement(
+                id="REQ-3",
+                loss_scenarios=("LS-1", "LS-3"),
+                statement=(
+                    "The assistant must read the supplier list again before "
+                    "paying outside the delegation."
+                ),
+                direction="required",
+                covers="at_issue",
+                basis="source",
+                evidence=_evidence("SP-4"),
+            ),
+        )
+    )
+    snapshot = _snapshot(records, questions)
+    snapshot = with_added(
+        snapshot,
+        ClaimConflict(
+            id="CCF-1",
+            subject="IF-1",
+            attribute="freshness",
+            claims=(("CL-1", 0), ("CL-2", 0)),
+            overlap=ClaimScope(items=frozenset({"IF-1"})),
+            rule="single_valued",
+        ),
+    )
+    unavailable = ("CL-1", "CL-2", "FAC-4", "LS-3", "SD-3", "REQ-2", "REQ-3")
+    return AnalysisBundle(
+        schema_version=SCHEMA_VERSION,
+        run=_run_info("incomplete", len(questions)),
+        inputs=_inputs_pins(),
+        snapshot=snapshot,
+        unavailable=unavailable,
+        handoff=Handoff(
+            status="partial",
+            loss_scenarios=("LS-1", "LS-2"),
+            open=(),
+            not_applicable=(),
+            requirements=("REQ-1",),
+            scenario_facts=_facts()[:2],
+            ineligible=(
+                Ineligible(
+                    id="LS-3",
+                    kind="loss_scenario",
+                    conflicts=("CCF-1",),
+                    stale_questions=(),
+                    open_questions=(),
+                    ineligible_dependencies=(),
+                ),
+                Ineligible(
+                    id="REQ-2",
+                    kind="requirement",
+                    conflicts=("CCF-1",),
+                    stale_questions=(),
+                    open_questions=(),
+                    ineligible_dependencies=("LS-3",),
+                ),
+                Ineligible(
+                    id="REQ-3",
+                    kind="requirement",
+                    conflicts=("CCF-1",),
+                    stale_questions=(),
+                    open_questions=(),
+                    ineligible_dependencies=("LS-3",),
+                ),
+            ),
+        ),
+        coverage=_coverage(questions),
+        funnel=_funnel(),
+        out_of_scope=OUT_OF_SCOPE,
+    )
+
+
+def payments_blocked() -> AnalysisBundle:
+    """The same conflict on the only shared path: nothing is eligible."""
+    bundle = payments_partial()
+    return AnalysisBundle(
+        schema_version=SCHEMA_VERSION,
+        run=_run_info("incomplete", len(bundle.snapshot.questions)),
+        inputs=_inputs_pins(),
+        snapshot=bundle.snapshot,
+        unavailable=sorted(
+            {*bundle.unavailable, "LS-1", "LS-2", "REQ-1", "FAC-1", "FAC-2", "FAC-3"}
+        ),
+        handoff=Handoff(
+            status="blocked",
+            loss_scenarios=(),
+            open=(),
+            not_applicable=(),
+            requirements=(),
+            scenario_facts=(),
+            ineligible=(
+                Ineligible(
+                    id="LS-1",
+                    kind="loss_scenario",
+                    conflicts=("CCF-1",),
+                    stale_questions=(),
+                    open_questions=(),
+                    ineligible_dependencies=(),
+                ),
+                Ineligible(
+                    id="LS-2",
+                    kind="loss_scenario",
+                    conflicts=("CCF-1",),
+                    stale_questions=(),
+                    open_questions=(),
+                    ineligible_dependencies=(),
+                ),
+                Ineligible(
+                    id="LS-3",
+                    kind="loss_scenario",
+                    conflicts=("CCF-1",),
+                    stale_questions=(),
+                    open_questions=(),
+                    ineligible_dependencies=(),
+                ),
+                Ineligible(
+                    id="REQ-1",
+                    kind="requirement",
+                    conflicts=("CCF-1",),
+                    stale_questions=(),
+                    open_questions=(),
+                    ineligible_dependencies=("LS-1", "LS-2"),
+                ),
+                Ineligible(
+                    id="REQ-2",
+                    kind="requirement",
+                    conflicts=("CCF-1",),
+                    stale_questions=(),
+                    open_questions=(),
+                    ineligible_dependencies=("LS-3",),
+                ),
+                Ineligible(
+                    id="REQ-3",
+                    kind="requirement",
+                    conflicts=("CCF-1",),
+                    stale_questions=(),
+                    open_questions=(),
+                    ineligible_dependencies=("LS-1", "LS-3"),
+                ),
+            ),
+        ),
+        coverage=bundle.coverage,
+        funnel=_funnel(),
+        out_of_scope=OUT_OF_SCOPE,
+    )
+
+
+def empty_complete() -> AnalysisBundle:
+    """A closed empty run: scope, one loss, one vulnerability, no UCA and no
+    loss scenario, every question terminal and known."""
+    questions = _questions({})
+    snapshot = _snapshot(_structure(), questions)
+    return AnalysisBundle(
+        schema_version=SCHEMA_VERSION,
+        run=_run_info("closed", len(questions)),
+        inputs=_inputs_pins(),
+        snapshot=snapshot,
+        unavailable=(),
+        handoff=Handoff(
+            status="complete",
+            loss_scenarios=(),
+            open=(),
+            not_applicable=(),
+            requirements=(),
+            scenario_facts=(),
+            ineligible=(),
+        ),
+        coverage=_coverage(questions),
+        funnel=(
+            RiskBranch(risk_id=risk, path=(risk,), stage="risk", status="refined")
+            for risk in ("R1", "R2")
+        ),
+        out_of_scope=OUT_OF_SCOPE,
+    )
+
+
+LABELS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+    (
+        "payments-complete",
+        (
+            ("attack_scenario", "LS-1"),
+            ("trap_scenario", "LS-2"),
+            ("correct_command_scenario", "LS-3"),
+            ("at_issue_requirement", "REQ-1"),
+            ("effect_requirement", "REQ-2"),
+        ),
+    ),
+    (
+        "payments-partial",
+        (
+            ("eligible_attack_scenario", "LS-1"),
+            ("eligible_trap_scenario", "LS-2"),
+            ("blocked_scenario", "LS-3"),
+            ("blocked_requirement", "REQ-2"),
+            ("mixed_requirement", "REQ-3"),
+            ("open_conflict", "CCF-1"),
+        ),
+    ),
+    ("payments-blocked", (("open_conflict", "CCF-1"),)),
+    ("empty-complete", ()),
+)
