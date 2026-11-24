@@ -13,6 +13,7 @@ from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
 from asago_stpa.logic.ledger_state import Change
 from asago_stpa.method import registry
 from asago_stpa.method import spec as spec_module
+from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
 from asago_stpa.method.families import FAMILIES, Family
 from asago_stpa.method.registry import (
     ACTION_SPECS,
@@ -967,13 +968,16 @@ def test_the_digest_is_the_same_in_separate_processes():
 # Registry.
 
 
-def test_the_registry_starts_empty():
-    assert ACTION_SPECS == ()
+def test_the_registry_holds_the_step_tuples_in_method_order():
+    steps = (DEFINE_PURPOSE_SPECS,)
+    assert ACTION_SPECS == tuple(spec for step in steps for spec in step)
+    names = [spec.name for spec in ACTION_SPECS]
+    assert len(names) == len(set(names))
 
 
 def test_by_name_rejects_an_unknown_name():
-    with pytest.raises(KeyError, match="define_scope"):
-        by_name("define_scope")
+    with pytest.raises(KeyError, match="no_such_action"):
+        by_name("no_such_action")
 
 
 def test_find_spec_resolves_a_name_and_its_old_names():
@@ -1023,5 +1027,5 @@ def test_digest_of_follows_the_specs_their_order_and_the_families():
     assert digest_of((), ()) != digest_of((a,), ())
 
 
-def test_method_digest_of_the_empty_registry_follows_the_families():
-    assert method_digest() == digest_of((), FAMILIES)
+def test_method_digest_follows_the_registry_and_the_families():
+    assert method_digest() == digest_of(ACTION_SPECS, FAMILIES)

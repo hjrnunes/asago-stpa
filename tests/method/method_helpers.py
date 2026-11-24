@@ -1,0 +1,133 @@
+"""Helpers for the method tests: run one consequence and settle its handles.
+
+Nothing here uses the engine. `settle` stands in for the part of `apply` that
+gives new records canonical ids, so a test can add a delta to a snapshot and read
+the result.
+"""
+
+from collections import Counter
+from collections.abc import Iterable
+from typing import NamedTuple
+
+from asago_stpa.delta import CandidateDelta
+from asago_stpa.ids import next_ids, prefix_of
+from asago_stpa.method.registry import by_name
+from asago_stpa.method.spec import ActionSpec, Subject
+from asago_stpa.model.base import Record, deps_digest
+from asago_stpa.model.findings import Finding
+from asago_stpa.model.ledger import DeterministicRun
+from asago_stpa.model.snapshot import Snapshot, all_records, with_added
+
+
+class Applied(NamedTuple):
+    """One consequence applied to a snapshot.
+
+    `records` are the delta's new records, claims, findings and runs with
+    canonical ids, in that order; `created` counts them by type name. Edits are
+    not applied: read them from `delta`.
+    """
+
+    spec: ActionSpec
+    subject: Subject
+    delta: CandidateDelta
+    before: Snapshot
+    after: Snapshot
+    records: tuple[Record, ...]
+    created: dict[str, int]
+
+
+def consequence_of(
+    spec: ActionSpec,
+    snap: Snapshot,
+    sample: dict | None = None,
+    subject: Subject | None = None,
+) -> CandidateDelta:
+    """The delta of `spec` for `subject` (the first one it enumerates) on `snap`.
+
+    A judgement action reads `sample` as the reply payload; a deterministic one
+    ignores it.
+    """
+    chosen = spec.enumerate(snap)[0] if subject is None else subject
+    if spec.answer is None:
+        return spec.consequence(snap, chosen)
+    return spec.consequence(snap, chosen, spec.answer.validate(sample))
+
+
+def _allocate(snap: Snapshot, records: tuple[Record, ...]) -> dict[str, str]:
+    """The canonical id of each record, by the handle it holds now."""
+    held = [record.id for record in all_records(snap)]
+    mapping: dict[str, str] = {}
+    for record in records:
+        (new_id,) = next_ids(held, prefix_of(type(record).__name__), 1)
+        held.append(new_id)
+        mapping[record.id] = new_id
+    return mapping
+
+
+def _swap(value: object, mapping: dict[str, str]) -> object:
+    """`value` with every handle string, at any tuple depth, replaced."""
+    if isinstance(value, str):
+        return mapping.get(value, value)
+    if isinstance(value, tuple):
+        return tuple(_swap(item, mapping) for item in value)
+    return value
+
+
+def _settled(record: Record, mapping: dict[str, str]) -> Record:
+    fields = {
+        name: _swap(getattr(record, name), mapping)
+        for name in type(record).model_fields
+    }
+    return record.model_copy(update=fields)
+
+
+def settle(
+    snap: Snapshot, delta: CandidateDelta
+) -> tuple[Snapshot, tuple[Record, ...]]:
+    """`snap` with the delta's records added under canonical ids, and those records."""
+    held = (*(n.record for n in delta.new), *delta.claims, *delta.findings, *delta.runs)
+    mapping = _allocate(snap, held)
+    records = tuple(_settled(record, mapping) for record in held)
+    return with_added(snap, *records), records
+
+
+def apply_one(spec: ActionSpec, snap: Snapshot, case) -> Applied:
+    """Enumerate, take the first subject, run the sample answer or the check
+    through `consequence`, then add the result to the snapshot."""
+    subject = spec.enumerate(snap)[0]
+    delta = consequence_of(spec, snap, case.sample, subject)
+    after, records = settle(snap, delta)
+    created = dict(Counter(type(record).__name__ for record in records))
+    return Applied(spec, subject, delta, snap, after, records, created)
+
+
+def _run_record(
+    snap: Snapshot, spec: ActionSpec, subject: Subject, records: tuple[Record, ...]
+) -> DeterministicRun:
+    """The run that records one deterministic subject, with canonical ids."""
+    findings = tuple(r.id for r in records if isinstance(r, Finding))
+    outputs = tuple(r.id for r in records if not isinstance(r, Finding))
+    (run_id,) = next_ids((r.id for r in all_records(snap)), "DR", 1)
+    return DeterministicRun(
+        id=run_id,
+        action=spec.name,
+        subject=subject.key,
+        scope=subject.scope,
+        deps=subject.deps,
+        input_digest=deps_digest(subject.deps),
+        outcome="produced" if records else "no_output",
+        outputs=outputs,
+        findings=findings,
+    )
+
+
+def settle_deterministic_for_tests(snap: Snapshot, names: Iterable[str]) -> Snapshot:
+    """`snap` after each named deterministic action ran on every subject it
+    enumerates, with the records, claims and findings it returned and one
+    `DeterministicRun` per subject."""
+    for name in names:
+        spec = by_name(name)
+        for subject in spec.enumerate(snap):
+            snap, records = settle(snap, spec.consequence(snap, subject))
+            snap = with_added(snap, _run_record(snap, spec, subject, records))
+    return snap
