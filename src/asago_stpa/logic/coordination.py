@@ -10,8 +10,10 @@ A subject names what a reviewer must judge, and the kind says how to read it:
   a holder. The subject is the responsibility.
 - `shared_process_model`: beliefs of more than one holder represent one
   variable, so the holders' models can disagree. The subject is the variable.
-- `multi_process`: one controller's actions reach more than one process that
-  holds no responsibility of its own. The subject is the controller entity.
+- `multi_process`: the control flows of a controller's actions reach more than
+  one process. A controller is an entity that holds the responsibility issuing
+  an action, and a process is an entity that holds none of the controller's
+  responsibilities. The subject is the controller entity.
 """
 
 from collections import Counter
@@ -87,36 +89,50 @@ def _shared_models(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
     return _subjects("shared_process_model", ((v,) for v in holders if holders[v] > 1))
 
 
-def _holders_of(snap: Snapshot) -> dict[str, set[str]]:
-    holders: dict[str, set[str]] = {}
+def _responsibilities_by_holder(snap: Snapshot) -> dict[str, frozenset[str]]:
+    """The responsibilities that allocations give to each holder."""
+    held: dict[str, set[str]] = {}
     for a in snap.allocations:
-        holders.setdefault(a.responsibility, set()).add(a.holder)
-    return holders
+        held.setdefault(a.holder, set()).add(a.responsibility)
+    return {holder: frozenset(own) for holder, own in held.items()}
 
 
-def _processes_reached(snap: Snapshot, action_id: str, processes: set[str]) -> set[str]:
-    """The processes that receive a control flow of the action. A placeholder or
-    a recipient that is no process counts for nothing."""
+def _entity_recipients(snap: Snapshot, action_id: str, entities: set[str]) -> set[str]:
+    """The entities that receive a control flow of the action. A placeholder or
+    a recipient that is no entity counts for nothing."""
     return {
         f.recipient
         for f in snap.control_flows
         if f.action == action_id
         and isinstance(f.recipient, str)
-        and f.recipient in processes
+        and f.recipient in entities
     }
 
 
-def _multi_process(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
-    """Controllers whose actions reach more than one process. A process is an
-    entity that holds no allocation."""
-    holders_of = _holders_of(snap)
-    processes = {e.id for e in snap.entities} - {a.holder for a in snap.allocations}
+def _processes_reached(
+    snap: Snapshot, held: dict[str, frozenset[str]], entities: set[str]
+) -> dict[str, set[str]]:
+    """The processes that the control flows of each controller's actions reach.
+    A controller holds the responsibility that issues the action. A recipient is
+    a process of the controller when it holds none of the controller's
+    responsibilities, so a controller is never its own process."""
     reached: dict[str, set[str]] = {}
     for action in snap.control_actions:
-        for holder in holders_of.get(action.issuer, ()):
-            reached.setdefault(holder, set()).update(
-                _processes_reached(snap, action.id, processes)
-            )
+        recipients = _entity_recipients(snap, action.id, entities)
+        for holder, own in held.items():
+            if action.issuer in own:
+                reached.setdefault(holder, set()).update(
+                    r for r in recipients if own.isdisjoint(held.get(r, ()))
+                )
+    return reached
+
+
+def _multi_process(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
+    """Controllers whose actions' control flows reach more than one entity that
+    holds none of the controller's responsibilities."""
+    reached = _processes_reached(
+        snap, _responsibilities_by_holder(snap), {e.id for e in snap.entities}
+    )
     return _subjects("multi_process", ((e,) for e in reached if len(reached[e]) > 1))
 
 

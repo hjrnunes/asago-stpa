@@ -211,8 +211,41 @@ def test_a_controller_reaching_two_processes_is_a_subject(snap_two_processes):
     )
 
 
-def _mail_system_holds_a_responsibility(snap):
-    return with_added(snap, allocation("RAL-3", "R-3", "E-4", "sole"))
+def test_a_controller_reaching_two_entities_with_other_responsibilities_is_a_subject(
+    snap_two_processes,
+):
+    snap = with_added(
+        snap_two_processes,
+        allocation("RAL-3", "R-3", "E-3", "sole"),
+        allocation("RAL-4", "R-4", "E-4", "sole"),
+    )
+    assert coordination_subjects(snap) == (subject("multi_process", "E-1"),)
+
+
+def test_a_recipient_with_a_responsibility_the_controller_lacks_still_counts(
+    snap_two_processes,
+):
+    snap = with_added(snap_two_processes, allocation("RAL-3", "R-3", "E-4", "sole"))
+    assert coordination_subjects(snap) == (subject("multi_process", "E-1"),)
+
+
+@pytest.mark.parametrize(
+    "shared",
+    ["R-1", "R-5"],
+    ids=[
+        "the responsibility of the action",
+        "another responsibility of the controller",
+    ],
+)
+def test_a_recipient_with_a_responsibility_of_the_controller_is_no_process(
+    snap_two_processes, shared
+):
+    snap = with_added(
+        snap_two_processes,
+        allocation("RAL-3", "R-5", "E-1"),
+        allocation("RAL-4", shared, "E-4"),
+    )
+    assert coordination_subjects(snap) == (subject("shared_responsibility", shared),)
 
 
 def _second_recipient_unknown(snap):
@@ -227,15 +260,19 @@ def _second_recipient_not_an_entity(snap):
     return revised(snap, "CF-3", recipient="X-4")
 
 
+def _second_recipient_is_the_controller(snap):
+    return revised(snap, "CF-3", recipient="E-1")
+
+
 def _action_without_issuer(snap):
     return revised(snap, "CA-2", issuer=None)
 
 
 MULTI_PROCESS_BREAKERS = {
-    "the second process holds a responsibility": _mail_system_holds_a_responsibility,
     "the second recipient is a placeholder": _second_recipient_unknown,
     "both flows reach one process": _same_process_twice,
     "the second recipient is not an entity": _second_recipient_not_an_entity,
+    "the second recipient is the controller": _second_recipient_is_the_controller,
     "the action has no issuer": _action_without_issuer,
 }
 
@@ -243,7 +280,7 @@ MULTI_PROCESS_BREAKERS = {
 @pytest.mark.parametrize(
     "edit", MULTI_PROCESS_BREAKERS.values(), ids=MULTI_PROCESS_BREAKERS.keys()
 )
-def test_a_multi_process_subject_needs_two_processes_without_responsibility(
+def test_a_multi_process_subject_needs_two_distinct_entity_recipients(
     snap_two_processes, edit
 ):
     assert coordination_subjects(edit(snap_two_processes)) == ()
