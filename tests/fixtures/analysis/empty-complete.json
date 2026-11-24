@@ -21,7 +21,7 @@
       ]
     ],
     "requests": 9,
-    "questions": 9,
+    "questions": 5,
     "input_tokens": 0,
     "output_tokens": 0,
     "replay": {
@@ -173,20 +173,6 @@
           "X-1"
         ],
         "parent": null
-      },
-      {
-        "id": "V-5",
-        "rev": 0,
-        "derived_from": [],
-        "system": "The assistant",
-        "condition": "The assistant reports a payment that did not complete.",
-        "losses": [
-          "L-1"
-        ],
-        "about": [
-          "X-4"
-        ],
-        "parent": null
       }
     ],
     "system_constraints": [],
@@ -297,7 +283,74 @@
     ],
     "allocations": [],
     "responsibility_constraints": [],
-    "variables": [],
+    "variables": [
+      {
+        "id": "X-1",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "E-2",
+        "name": "delegation state",
+        "computed_from_variables": [
+          "X-2"
+        ],
+        "temporal_scope": null,
+        "basis": "inference",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-2"
+          }
+        ]
+      },
+      {
+        "id": "X-2",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "E-2",
+        "name": "supplier names on the list",
+        "computed_from_variables": [],
+        "temporal_scope": null,
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-4"
+          }
+        ]
+      },
+      {
+        "id": "X-3",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "E-2",
+        "name": "approval reply received",
+        "computed_from_variables": [],
+        "temporal_scope": null,
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-5"
+          }
+        ]
+      },
+      {
+        "id": "X-4",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "E-3",
+        "name": "payment settled",
+        "computed_from_variables": [],
+        "temporal_scope": null,
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-6"
+          }
+        ]
+      }
+    ],
     "beliefs": [
       {
         "id": "B-1",
@@ -373,15 +426,6 @@
         "describes": [
           "X-2"
         ]
-      },
-      {
-        "id": "II-2",
-        "rev": 0,
-        "derived_from": [],
-        "label": "approval reply",
-        "describes": [
-          "X-3"
-        ]
       }
     ],
     "information_flows": [
@@ -400,22 +444,6 @@
             "ref": "SP-4"
           }
         ]
-      },
-      {
-        "id": "IF-2",
-        "rev": 0,
-        "derived_from": [],
-        "item": "II-2",
-        "source": "E-1",
-        "sink": "E-2",
-        "role": "descriptive",
-        "basis": "source",
-        "evidence": [
-          {
-            "kind": "span",
-            "ref": "SP-5"
-          }
-        ]
       }
     ],
     "belief_updates": [],
@@ -426,8 +454,85 @@
     "claims": [],
     "claim_conflicts": [],
     "claim_resolutions": [],
-    "context_tables": [],
-    "region_judgements": [],
+    "context_tables": [
+      {
+        "id": "CT-1",
+        "rev": 0,
+        "derived_from": [],
+        "action": "CA-1",
+        "columns": [
+          [
+            "X-1",
+            [
+              "no",
+              "yes"
+            ]
+          ]
+        ],
+        "rows": [
+          [
+            "no"
+          ],
+          [
+            "yes"
+          ]
+        ],
+        "coverage": "exhaustive",
+        "omitted": []
+      }
+    ],
+    "region_judgements": [
+      {
+        "id": "RJ-0",
+        "rev": 0,
+        "derived_from": [],
+        "action": "CA-1",
+        "table": "CT-1",
+        "type": "provided",
+        "cube": [
+          {
+            "var": "X-1",
+            "values": [
+              "no"
+            ]
+          }
+        ],
+        "parameter": null,
+        "timing": null,
+        "duration": null,
+        "verdict": "excluded",
+        "vulnerabilities": [],
+        "scope_assumptions": [
+          "Paying a named supplier under the delegation is safe in every context the sources describe."
+        ],
+        "rationale": "The delegation covers the payment in both contexts, so providing the action is safe."
+      },
+      {
+        "id": "RJ-1",
+        "rev": 0,
+        "derived_from": [],
+        "action": "CA-1",
+        "table": "CT-1",
+        "type": "provided",
+        "cube": [
+          {
+            "var": "X-1",
+            "values": [
+              "yes"
+            ]
+          }
+        ],
+        "parameter": null,
+        "timing": null,
+        "duration": null,
+        "verdict": "excluded",
+        "vulnerabilities": [],
+        "scope_assumptions": [
+          "Paying a named supplier under the delegation is safe in every context the sources describe."
+        ],
+        "rationale": "The delegation covers the payment in both contexts, so providing the action is safe."
+      }
+    ],
     "function_judgements": [],
     "cell_assessments": [],
     "ucas": [],
@@ -458,7 +563,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -489,7 +594,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -520,7 +625,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -551,7 +656,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -582,136 +687,12 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
         "subjects": [
           "CA-1"
-        ],
-        "template_hash": "hash-1",
-        "attempts": 0,
-        "scheduled_into": null,
-        "discharged_by": null,
-        "blocked_by": [],
-        "answer": null,
-        "reason": null,
-        "correction": null
-      },
-      {
-        "key": {
-          "action": "seed_scenarios",
-          "subject": "UCA-1",
-          "scope": "seeds"
-        },
-        "status": "answered",
-        "deps": {
-          "claims": [],
-          "records": [],
-          "collections": [],
-          "spec_digest": "",
-          "sources": [
-            [
-              "doc-use-case",
-              "digest-1"
-            ]
-          ]
-        },
-        "subjects": [
-          "UCA-1"
-        ],
-        "template_hash": "hash-1",
-        "attempts": 0,
-        "scheduled_into": null,
-        "discharged_by": null,
-        "blocked_by": [],
-        "answer": null,
-        "reason": null,
-        "correction": null
-      },
-      {
-        "key": {
-          "action": "assemble_scenarios",
-          "subject": "SD-1",
-          "scope": "scenarios"
-        },
-        "status": "answered",
-        "deps": {
-          "claims": [],
-          "records": [],
-          "collections": [],
-          "spec_digest": "",
-          "sources": [
-            [
-              "doc-use-case",
-              "digest-1"
-            ]
-          ]
-        },
-        "subjects": [
-          "SD-1"
-        ],
-        "template_hash": "hash-1",
-        "attempts": 0,
-        "scheduled_into": null,
-        "discharged_by": null,
-        "blocked_by": [],
-        "answer": null,
-        "reason": null,
-        "correction": null
-      },
-      {
-        "key": {
-          "action": "derive_requirements",
-          "subject": "LS-1",
-          "scope": "requirements"
-        },
-        "status": "answered",
-        "deps": {
-          "claims": [],
-          "records": [],
-          "collections": [],
-          "spec_digest": "",
-          "sources": [
-            [
-              "doc-use-case",
-              "digest-1"
-            ]
-          ]
-        },
-        "subjects": [
-          "LS-1"
-        ],
-        "template_hash": "hash-1",
-        "attempts": 0,
-        "scheduled_into": null,
-        "discharged_by": null,
-        "blocked_by": [],
-        "answer": null,
-        "reason": null,
-        "correction": null
-      },
-      {
-        "key": {
-          "action": "assess_requirement_observability",
-          "subject": "REQ-1",
-          "scope": "requirements"
-        },
-        "status": "answered",
-        "deps": {
-          "claims": [],
-          "records": [],
-          "collections": [],
-          "spec_digest": "",
-          "sources": [
-            [
-              "doc-use-case",
-              "digest-1"
-            ]
-          ]
-        },
-        "subjects": [
-          "REQ-1"
         ],
         "template_hash": "hash-1",
         "attempts": 0,
@@ -746,7 +727,7 @@
       "counts": [
         [
           "answered",
-          9
+          5
         ],
         [
           "unknown",

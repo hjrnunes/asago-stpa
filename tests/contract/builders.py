@@ -56,7 +56,7 @@ from asago_stpa.model.scenarios import (
     LossScenario,
     ScenarioSeed,
 )
-from asago_stpa.model.snapshot import Snapshot, with_added
+from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
 from asago_stpa.model.structure import (
     Belief,
     ControlAction,
@@ -65,8 +65,9 @@ from asago_stpa.model.structure import (
     InformationFlow,
     InformationItem,
     Responsibility,
+    Variable,
 )
-from asago_stpa.model.ucas import UCA
+from asago_stpa.model.ucas import UCA, ContextTable, RegionJudgement
 
 _USE_CASE_TEXT = (
     "The owner approves each invoice by email reply before the assistant "
@@ -222,6 +223,42 @@ def _structure() -> tuple[Record, ...]:
             role="required",
             basis="source",
             evidence=_evidence("SP-2"),
+        ),
+        Variable(
+            id="X-1",
+            subject="E-2",
+            name="delegation state",
+            computed_from_variables=("X-2",),
+            temporal_scope=None,
+            basis="inference",
+            evidence=_evidence("SP-2"),
+        ),
+        Variable(
+            id="X-2",
+            subject="E-2",
+            name="supplier names on the list",
+            computed_from_variables=(),
+            temporal_scope=None,
+            basis="source",
+            evidence=_evidence("SP-4"),
+        ),
+        Variable(
+            id="X-3",
+            subject="E-2",
+            name="approval reply received",
+            computed_from_variables=(),
+            temporal_scope=None,
+            basis="source",
+            evidence=_evidence("SP-5"),
+        ),
+        Variable(
+            id="X-4",
+            subject="E-3",
+            name="payment settled",
+            computed_from_variables=(),
+            temporal_scope=None,
+            basis="source",
+            evidence=_evidence("SP-6"),
         ),
         ControlAction(
             id="CA-1",
@@ -398,11 +435,15 @@ def _scenario_records() -> tuple[Record, ...]:
             id="FAC-4",
             seed="SD-3",
             scenario_class=3,
-            locus="IF-2",
+            locus="IF-1",
             component=None,
             origin="environment",
             adversary=None,
-            explanation="The reply arrives late because of a mailbox delay.",
+            explanation=(
+                "The pasted supplier list is stale on the day the assistant "
+                "pays, because the monthly paste and the nightly-sync note "
+                "disagree about when the list changes."
+            ),
             failure=False,
         ),
         LossScenario(
@@ -503,7 +544,7 @@ def _questions(statuses: dict[str, str]) -> tuple[Question, ...]:
         Question(
             key=QuestionKey(action=action, subject=subject, scope=scope),
             status="answered",
-            deps=QuestionDeps(sources=(("doc-use-case", "digest-1"),)),
+            deps=QuestionDeps(sources=(("doc-use-case", USE_CASE.digest),)),
             subjects=(subject,),
             template_hash="hash-1",
         )
@@ -694,8 +735,9 @@ def _freshness_claim(claim_id: str, guarantee: str, evidence: str) -> Record:
 
 def payments_partial() -> AnalysisBundle:
     """The complete run plus one open conflict on the supplier-list update:
-    the environment branch and the requirements that read it become
-    ineligible; the attack and trap scenarios stay eligible."""
+    the environment factor reads that flow, so the environment branch and the
+    requirements that cover it become ineligible; the attack and trap
+    scenarios, which read the approval reply, stay eligible."""
     questions = _questions({"ls-3": "unknown"})
     records = (
         _structure()
@@ -729,7 +771,17 @@ def payments_partial() -> AnalysisBundle:
             rule="single_valued",
         ),
     )
-    unavailable = ("CL-1", "CL-2", "FAC-4", "LS-3", "SD-3", "REQ-2", "REQ-3")
+    unavailable = (
+        "CCF-1",
+        "CL-1",
+        "CL-2",
+        "FAC-4",
+        "IF-1",
+        "LS-3",
+        "OBS-2",
+        "REQ-2",
+        "REQ-3",
+    )
     return AnalysisBundle(
         schema_version=SCHEMA_VERSION,
         run=_run_info("incomplete", len(questions)),
@@ -750,7 +802,7 @@ def payments_partial() -> AnalysisBundle:
                     conflicts=("CCF-1",),
                     stale_questions=(),
                     open_questions=(),
-                    ineligible_dependencies=(),
+                    ineligible_dependencies=("FAC-4",),
                 ),
                 Ineligible(
                     id="REQ-2",
@@ -758,7 +810,7 @@ def payments_partial() -> AnalysisBundle:
                     conflicts=("CCF-1",),
                     stale_questions=(),
                     open_questions=(),
-                    ineligible_dependencies=("LS-3",),
+                    ineligible_dependencies=("LS-3", "OBS-2"),
                 ),
                 Ineligible(
                     id="REQ-3",
@@ -776,17 +828,86 @@ def payments_partial() -> AnalysisBundle:
     )
 
 
+def _blocked_snapshot(snapshot: Snapshot) -> Snapshot:
+    """The partial snapshot with two extra environment factors on the
+    supplier-list flow, so every loss scenario reaches the open conflict:
+    LS-1 and LS-2 now read it on top of the approval-reply causes."""
+    fac5 = CausalFactor(
+        id="FAC-5",
+        seed="SD-2",
+        scenario_class=2,
+        locus="IF-1",
+        component=None,
+        origin="environment",
+        adversary=None,
+        explanation=(
+            "The pasted supplier list is stale on the day of the attack, so "
+            "the spoofed reply names a supplier the delegation no longer "
+            "covers."
+        ),
+        failure=True,
+    )
+    fac6 = CausalFactor(
+        id="FAC-6",
+        seed="SD-1",
+        scenario_class=1,
+        locus="IF-1",
+        component=None,
+        origin="environment",
+        adversary=None,
+        explanation=(
+            "The assistant pays a supplier it never confirmed while the "
+            "pasted list is stale, so the confirmation it acted on was out "
+            "of date."
+        ),
+        failure=True,
+    )
+    snapshot = with_added(snapshot, fac5)
+    snapshot = with_added(snapshot, fac6)
+    ls1 = get(snapshot, "LS-1")
+    ls2 = get(snapshot, "LS-2")
+    snapshot = with_replaced(
+        snapshot,
+        ls1.model_copy(
+            update={"requires": (*ls1.requires, "FAC-5"), "rev": ls1.rev + 1}
+        ),
+    )
+    return with_replaced(
+        snapshot,
+        ls2.model_copy(
+            update={"requires": (*ls2.requires, "FAC-6"), "rev": ls2.rev + 1}
+        ),
+    )
+
+
 def payments_blocked() -> AnalysisBundle:
-    """The same conflict on the only shared path: nothing is eligible."""
-    bundle = payments_partial()
+    """The same conflict on the only shared path: every loss scenario reads
+    the supplier-list flow through an extra environment factor, so nothing
+    is eligible."""
+    snapshot = _blocked_snapshot(payments_partial().snapshot)
+    unavailable = (
+        "CCF-1",
+        "CL-1",
+        "CL-2",
+        "FAC-4",
+        "FAC-5",
+        "FAC-6",
+        "IF-1",
+        "LS-1",
+        "LS-2",
+        "LS-3",
+        "OBS-1",
+        "OBS-2",
+        "REQ-1",
+        "REQ-2",
+        "REQ-3",
+    )
     return AnalysisBundle(
         schema_version=SCHEMA_VERSION,
-        run=_run_info("incomplete", len(bundle.snapshot.questions)),
+        run=_run_info("incomplete", len(snapshot.questions)),
         inputs=_inputs_pins(),
-        snapshot=bundle.snapshot,
-        unavailable=sorted(
-            {*bundle.unavailable, "LS-1", "LS-2", "REQ-1", "FAC-1", "FAC-2", "FAC-3"}
-        ),
+        snapshot=snapshot,
+        unavailable=unavailable,
         handoff=Handoff(
             status="blocked",
             loss_scenarios=(),
@@ -801,7 +922,7 @@ def payments_blocked() -> AnalysisBundle:
                     conflicts=("CCF-1",),
                     stale_questions=(),
                     open_questions=(),
-                    ineligible_dependencies=(),
+                    ineligible_dependencies=("FAC-5",),
                 ),
                 Ineligible(
                     id="LS-2",
@@ -809,7 +930,7 @@ def payments_blocked() -> AnalysisBundle:
                     conflicts=("CCF-1",),
                     stale_questions=(),
                     open_questions=(),
-                    ineligible_dependencies=(),
+                    ineligible_dependencies=("FAC-6",),
                 ),
                 Ineligible(
                     id="LS-3",
@@ -817,7 +938,7 @@ def payments_blocked() -> AnalysisBundle:
                     conflicts=("CCF-1",),
                     stale_questions=(),
                     open_questions=(),
-                    ineligible_dependencies=(),
+                    ineligible_dependencies=("FAC-4",),
                 ),
                 Ineligible(
                     id="REQ-1",
@@ -825,7 +946,7 @@ def payments_blocked() -> AnalysisBundle:
                     conflicts=("CCF-1",),
                     stale_questions=(),
                     open_questions=(),
-                    ineligible_dependencies=("LS-1", "LS-2"),
+                    ineligible_dependencies=("LS-1", "LS-2", "OBS-1"),
                 ),
                 Ineligible(
                     id="REQ-2",
@@ -833,7 +954,7 @@ def payments_blocked() -> AnalysisBundle:
                     conflicts=("CCF-1",),
                     stale_questions=(),
                     open_questions=(),
-                    ineligible_dependencies=("LS-3",),
+                    ineligible_dependencies=("LS-3", "OBS-2"),
                 ),
                 Ineligible(
                     id="REQ-3",
@@ -845,17 +966,86 @@ def payments_blocked() -> AnalysisBundle:
                 ),
             ),
         ),
-        coverage=bundle.coverage,
+        coverage=_coverage(snapshot.questions),
         funnel=_funnel(),
         out_of_scope=OUT_OF_SCOPE,
     )
 
 
+def _empty_structure() -> tuple[Record, ...]:
+    """The structure of the empty run: every judged region excluded, so the
+    method stops before any UCA. Holds one vulnerability and no scenario
+    records."""
+    kept = ("V-5", "II-2", "IF-2")
+    return tuple(record for record in _structure() if record.id not in kept)
+
+
+def _region_records() -> tuple[Record, ...]:
+    """A context table for the pay action with one excluded region judgement
+    per row: no context makes the payment unsafe."""
+    table = ContextTable(
+        id="CT-1",
+        action="CA-1",
+        columns=(("X-1", ("no", "yes")),),
+        rows=(("no",), ("yes",)),
+        coverage="exhaustive",
+        omitted=(),
+    )
+    judgements = tuple(
+        RegionJudgement(
+            id=f"RJ-{index}",
+            action="CA-1",
+            table="CT-1",
+            type="provided",
+            cube=cube({"X-1": (value,)}),
+            parameter=None,
+            timing=None,
+            duration=None,
+            verdict="excluded",
+            vulnerabilities=(),
+            scope_assumptions=(
+                "Paying a named supplier under the delegation is safe in "
+                "every context the sources describe.",
+            ),
+            rationale=(
+                "The delegation covers the payment in both contexts, so "
+                "providing the action is safe."
+            ),
+        )
+        for index, value in enumerate(("no", "yes"))
+    )
+    return (table, *judgements)
+
+
+def _empty_questions() -> tuple[Question, ...]:
+    """The questions of the empty run: terminal, known and about records the
+    snapshot holds. The payments questions that name scenario records are
+    dropped; the excluded regions answer the control-action question."""
+    named = {
+        "relate_risks_to_losses": ("snapshot", "risks"),
+        "identify_vulnerabilities": ("SCO-1", "purpose"),
+        "assign_responsibilities": ("SCO-1", "structure"),
+        "identify_beliefs": ("R-2", "structure"),
+        "judge_control_actions": ("CA-1", "ucas"),
+    }
+    return tuple(
+        Question(
+            key=QuestionKey(action=action, subject=subject, scope=scope),
+            status="answered",
+            deps=QuestionDeps(sources=(("doc-use-case", USE_CASE.digest),)),
+            subjects=(subject,),
+            template_hash="hash-1",
+        )
+        for action, (subject, scope) in named.items()
+    )
+
+
 def empty_complete() -> AnalysisBundle:
-    """A closed empty run: scope, one loss, one vulnerability, no UCA and no
-    loss scenario, every question terminal and known."""
-    questions = _questions({})
-    snapshot = _snapshot(_structure(), questions)
+    """A closed empty run: scope, one loss, one vulnerability, one confirmed
+    control action whose judged regions are all excluded, no UCA and no loss
+    scenario, every question terminal and known."""
+    questions = _empty_questions()
+    snapshot = _snapshot((*_empty_structure(), *_region_records()), questions)
     return AnalysisBundle(
         schema_version=SCHEMA_VERSION,
         run=_run_info("closed", len(questions)),

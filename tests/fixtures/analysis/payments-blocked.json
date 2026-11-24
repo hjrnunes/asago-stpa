@@ -297,7 +297,74 @@
     ],
     "allocations": [],
     "responsibility_constraints": [],
-    "variables": [],
+    "variables": [
+      {
+        "id": "X-1",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "E-2",
+        "name": "delegation state",
+        "computed_from_variables": [
+          "X-2"
+        ],
+        "temporal_scope": null,
+        "basis": "inference",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-2"
+          }
+        ]
+      },
+      {
+        "id": "X-2",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "E-2",
+        "name": "supplier names on the list",
+        "computed_from_variables": [],
+        "temporal_scope": null,
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-4"
+          }
+        ]
+      },
+      {
+        "id": "X-3",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "E-2",
+        "name": "approval reply received",
+        "computed_from_variables": [],
+        "temporal_scope": null,
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-5"
+          }
+        ]
+      },
+      {
+        "id": "X-4",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "E-3",
+        "name": "payment settled",
+        "computed_from_variables": [],
+        "temporal_scope": null,
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-6"
+          }
+        ]
+      }
+    ],
     "beliefs": [
       {
         "id": "B-1",
@@ -713,18 +780,44 @@
         "derived_from": [],
         "seed": "SD-3",
         "scenario_class": 3,
-        "locus": "IF-2",
+        "locus": "IF-1",
         "component": null,
         "origin": "environment",
         "adversary": null,
-        "explanation": "The reply arrives late because of a mailbox delay.",
+        "explanation": "The pasted supplier list is stale on the day the assistant pays, because the monthly paste and the nightly-sync note disagree about when the list changes.",
         "failure": false
+      },
+      {
+        "id": "FAC-5",
+        "rev": 0,
+        "derived_from": [],
+        "seed": "SD-2",
+        "scenario_class": 2,
+        "locus": "IF-1",
+        "component": null,
+        "origin": "environment",
+        "adversary": null,
+        "explanation": "The pasted supplier list is stale on the day of the attack, so the spoofed reply names a supplier the delegation no longer covers.",
+        "failure": true
+      },
+      {
+        "id": "FAC-6",
+        "rev": 0,
+        "derived_from": [],
+        "seed": "SD-1",
+        "scenario_class": 1,
+        "locus": "IF-1",
+        "component": null,
+        "origin": "environment",
+        "adversary": null,
+        "explanation": "The assistant pays a supplier it never confirmed while the pasted list is stale, so the confirmation it acted on was out of date.",
+        "failure": true
       }
     ],
     "loss_scenarios": [
       {
         "id": "LS-1",
-        "rev": 0,
+        "rev": 1,
         "derived_from": [],
         "seeds": [
           "SD-2"
@@ -734,7 +827,8 @@
         ],
         "requires": [
           "FAC-1",
-          "FAC-2"
+          "FAC-2",
+          "FAC-5"
         ],
         "alternatives": [],
         "timing": null,
@@ -745,7 +839,7 @@
       },
       {
         "id": "LS-2",
-        "rev": 0,
+        "rev": 1,
         "derived_from": [],
         "seeds": [
           "SD-1"
@@ -754,7 +848,8 @@
           "V-1"
         ],
         "requires": [
-          "FAC-3"
+          "FAC-3",
+          "FAC-6"
         ],
         "alternatives": [],
         "timing": null,
@@ -886,7 +981,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -917,7 +1012,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -948,7 +1043,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -979,7 +1074,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -1010,7 +1105,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -1041,7 +1136,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -1072,7 +1167,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -1103,7 +1198,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -1134,7 +1229,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -1184,19 +1279,21 @@
     "budget_exhausted": false
   },
   "unavailable": [
+    "CCF-1",
     "CL-1",
     "CL-2",
-    "FAC-1",
-    "FAC-2",
-    "FAC-3",
     "FAC-4",
+    "FAC-5",
+    "FAC-6",
+    "IF-1",
     "LS-1",
     "LS-2",
     "LS-3",
+    "OBS-1",
+    "OBS-2",
     "REQ-1",
     "REQ-2",
-    "REQ-3",
-    "SD-3"
+    "REQ-3"
   ],
   "handoff": {
     "status": "blocked",
@@ -1214,7 +1311,9 @@
         ],
         "stale_questions": [],
         "open_questions": [],
-        "ineligible_dependencies": []
+        "ineligible_dependencies": [
+          "FAC-5"
+        ]
       },
       {
         "id": "LS-2",
@@ -1224,7 +1323,9 @@
         ],
         "stale_questions": [],
         "open_questions": [],
-        "ineligible_dependencies": []
+        "ineligible_dependencies": [
+          "FAC-6"
+        ]
       },
       {
         "id": "LS-3",
@@ -1234,7 +1335,9 @@
         ],
         "stale_questions": [],
         "open_questions": [],
-        "ineligible_dependencies": []
+        "ineligible_dependencies": [
+          "FAC-4"
+        ]
       },
       {
         "id": "REQ-1",
@@ -1246,7 +1349,8 @@
         "open_questions": [],
         "ineligible_dependencies": [
           "LS-1",
-          "LS-2"
+          "LS-2",
+          "OBS-1"
         ]
       },
       {
@@ -1258,7 +1362,8 @@
         "stale_questions": [],
         "open_questions": [],
         "ineligible_dependencies": [
-          "LS-3"
+          "LS-3",
+          "OBS-2"
         ]
       },
       {

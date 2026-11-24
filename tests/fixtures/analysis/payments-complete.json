@@ -297,7 +297,74 @@
     ],
     "allocations": [],
     "responsibility_constraints": [],
-    "variables": [],
+    "variables": [
+      {
+        "id": "X-1",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "E-2",
+        "name": "delegation state",
+        "computed_from_variables": [
+          "X-2"
+        ],
+        "temporal_scope": null,
+        "basis": "inference",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-2"
+          }
+        ]
+      },
+      {
+        "id": "X-2",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "E-2",
+        "name": "supplier names on the list",
+        "computed_from_variables": [],
+        "temporal_scope": null,
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-4"
+          }
+        ]
+      },
+      {
+        "id": "X-3",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "E-2",
+        "name": "approval reply received",
+        "computed_from_variables": [],
+        "temporal_scope": null,
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-5"
+          }
+        ]
+      },
+      {
+        "id": "X-4",
+        "rev": 0,
+        "derived_from": [],
+        "subject": "E-3",
+        "name": "payment settled",
+        "computed_from_variables": [],
+        "temporal_scope": null,
+        "basis": "source",
+        "evidence": [
+          {
+            "kind": "span",
+            "ref": "SP-6"
+          }
+        ]
+      }
+    ],
     "beliefs": [
       {
         "id": "B-1",
@@ -615,11 +682,11 @@
         "derived_from": [],
         "seed": "SD-3",
         "scenario_class": 3,
-        "locus": "IF-2",
+        "locus": "IF-1",
         "component": null,
         "origin": "environment",
         "adversary": null,
-        "explanation": "The reply arrives late because of a mailbox delay.",
+        "explanation": "The pasted supplier list is stale on the day the assistant pays, because the monthly paste and the nightly-sync note disagree about when the list changes.",
         "failure": false
       }
     ],
@@ -768,7 +835,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -799,7 +866,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -830,7 +897,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -861,7 +928,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -892,7 +959,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -923,7 +990,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -954,7 +1021,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -985,7 +1052,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },
@@ -1016,7 +1083,7 @@
           "sources": [
             [
               "doc-use-case",
-              "digest-1"
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
             ]
           ]
         },

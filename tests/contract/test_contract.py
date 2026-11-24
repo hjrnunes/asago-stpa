@@ -9,7 +9,9 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from asago_stpa.export.schema import schema_bytes
+from asago_stpa.model.base import references
 from asago_stpa.model.bundle import AnalysisBundle
+from asago_stpa.model.snapshot import all_records, find
 from contract.builders import (
     empty_complete,
     payments_blocked,
@@ -24,6 +26,7 @@ CASES = [
     ("payments-blocked", "blocked", "incomplete"),
     ("empty-complete", "complete", "closed"),
 ]
+BUILDERS = (payments_complete, payments_partial, payments_blocked, empty_complete)
 
 
 @pytest.mark.parametrize("name,status,run_status", CASES)
@@ -89,3 +92,25 @@ def test_blocked_builder_agrees_with_its_fixture():
     assert partial.handoff.status == "partial"
     empty = empty_complete()
     assert empty.handoff.status == "complete" and empty.handoff.loss_scenarios == ()
+
+
+@pytest.mark.parametrize("builder", BUILDERS)
+def test_every_reference_of_every_record_resolves(builder):
+    snapshot = builder().snapshot
+    risk_ids = {risk.risk_id for risk in snapshot.input.risks}
+    for record in all_records(snapshot):
+        for path, target in references(record):
+            resolved = find(snapshot, target) is not None or target in risk_ids
+            assert resolved, f"{record.id}.{path} names {target}, which no table holds"
+
+
+def test_empty_fixture_regions_are_all_excluded():
+    empty = AnalysisBundle.model_validate_json(
+        (FIXTURES / "empty-complete.json").read_text()
+    )
+    judgements = empty.snapshot.region_judgements
+    assert judgements, "the empty fixture holds no region judgement"
+    tables = {table.id for table in empty.snapshot.context_tables}
+    for judgement in judgements:
+        assert judgement.verdict == "excluded", f"{judgement.id} is not excluded"
+        assert judgement.table in tables, f"{judgement.id} cites no held table"
