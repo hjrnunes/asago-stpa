@@ -5,26 +5,32 @@ import hashlib
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from asago_stpa.delta import NewRecord
+from asago_stpa.delta import Edit, NewRecord
+from asago_stpa.logic.judgements import canonical
 from asago_stpa.method.common import (
     ANSWER_REF,
     PENDING,
     RUN_REF,
     added,
+    cited_by_run,
     collection,
     deps,
     documents,
     evidence,
+    merged,
+    next_handles,
     numbered,
     per_record,
     provenance,
     read_ref,
+    revision_of,
     template_path,
 )
 from asago_stpa.method.replies import Handle
 from asago_stpa.method.spec import Subject
 from asago_stpa.model.base import EvidenceRef, ProvenanceRef, QuestionDeps
-from asago_stpa.model.purpose import Loss
+from asago_stpa.model.findings import Finding
+from asago_stpa.model.purpose import Loss, Vulnerability
 from asago_stpa.model.snapshot import Snapshot, with_added
 
 HANDLE = TypeAdapter(Handle)
@@ -246,3 +252,105 @@ def test_numbered_with_no_item_adds_nothing():
 
 def test_template_path_names_the_question_template():
     assert template_path("x") == "prompts/templates/questions/x.j2"
+
+
+# Handles.
+
+
+def test_next_handles_follow_the_highest_one_taken():
+    assert next_handles((), 2) == ("n1", "n2")
+    assert next_handles(["n1", "n3"], 2) == ("n4", "n5")
+    assert next_handles(iter(["n2"]), 1) == ("n3",)
+
+
+def test_next_handles_compare_numbers_not_text():
+    assert next_handles(["n9", "n10"], 1) == ("n11",)
+    assert next_handles(["n10", "n9"], 2) == ("n11", "n12")
+
+
+def test_next_handles_for_a_count_of_zero_is_empty():
+    assert next_handles(["n1"], 0) == ()
+
+
+def test_next_handles_are_valid_handles():
+    assert all(HANDLE.validate_python(h) == h for h in next_handles(["n41"], 3))
+
+
+# Merging and revising.
+
+
+def test_merged_keeps_first_seen_order_and_drops_repeats():
+    assert merged(("X-2", "X-1"), ["X-1", "X-3"], iter(["X-2", "n1"])) == (
+        "X-2",
+        "X-1",
+        "X-3",
+        "n1",
+    )
+    assert merged() == () and merged((), ()) == ()
+
+
+def vulnerability(**update) -> Vulnerability:
+    fields = {
+        "id": "V-1",
+        "rev": 2,
+        "system": "The assistant",
+        "condition": "It pays an unapproved invoice.",
+        "losses": ("L-1",),
+        "about": ("X-1",),
+        "parent": None,
+    }
+    return Vulnerability(**(fields | update))
+
+
+def test_revision_of_sets_each_changed_field_as_canonical_json():
+    edits = revision_of(
+        vulnerability(), (("about", ("X-1", "n1")), ("system", "The payer"))
+    )
+    assert edits == (
+        Edit(
+            id="V-1",
+            rev=2,
+            fields=(("about", canonical(["X-1", "n1"])), ("system", '"The payer"')),
+        ),
+    )
+
+
+def test_revision_of_leaves_out_a_field_that_does_not_change():
+    edits = revision_of(
+        vulnerability(), (("system", "The assistant"), ("about", ("X-1", "n1")))
+    )
+    assert [name for name, _ in edits[0].fields] == ["about"]
+
+
+def test_revision_of_with_no_change_makes_no_edit():
+    record = vulnerability()
+    assert revision_of(record, (("system", "The assistant"), ("about", ("X-1",)))) == ()
+    assert revision_of(record, ()) == ()
+
+
+# Findings of a run.
+
+
+def finding(handle: str) -> Finding:
+    return Finding(
+        id=handle,
+        rule="risks.untraced",
+        kind="coverage_gap",
+        severity="warning",
+        subjects=(),
+        status="open",
+        message=f"finding {handle}",
+    )
+
+
+def test_cited_by_run_gives_each_finding_the_run_as_its_source():
+    cited = cited_by_run(iter([finding("n1"), finding("n2")]))
+    assert [f.derived_from for f in cited] == [(RUN_REF,), (RUN_REF,)]
+    assert [f.model_copy(update={"derived_from": ()}) for f in cited] == [
+        finding("n1"),
+        finding("n2"),
+    ]
+
+
+def test_cited_by_run_with_no_finding_is_empty():
+    assert cited_by_run(()) == ()

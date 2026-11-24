@@ -1,4 +1,5 @@
-"""The define_purpose actions: scope, stakeholders, values, losses and risks.
+"""The define_purpose actions: scope, stakeholders, values, losses and risks,
+then vulnerabilities, constraints, functions and variables.
 
 Each action is one `ActionSpec`: its data, an enumerator that yields the
 questions it asks and a consequence that turns a reply into a delta. A
@@ -11,34 +12,81 @@ import re
 from collections.abc import Iterable
 from typing import Literal, Self
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from asago_stpa.delta import CandidateDelta, Edit
-from asago_stpa.logic.checks import check_risk_loss_tracing
+from asago_stpa.ids import constraint_id
+from asago_stpa.logic.checks import (
+    SEVERITIES,
+    check_risk_loss_tracing,
+    check_variable_hierarchy,
+)
 from asago_stpa.logic.judgements import canonical
 from asago_stpa.method.common import (
-    RUN_REF,
     added,
+    cited_by_run,
     collection,
     deps,
     documents,
     evidence,
+    merged,
+    next_handles,
     numbered,
     per_record,
     provenance,
+    revision_of,
     template_path,
 )
 from asago_stpa.method.replies import AnswerSchema, Handle, HandleOr
 from asago_stpa.method.spec import ActionSpec, Citation, Subject
-from asago_stpa.model.base import Frozen, LossId, QuestionDeps, Record, SpanId
-from asago_stpa.model.purpose import Loss, RiskDisposition, Scope, Stakeholder, Value
+from asago_stpa.model.base import (
+    Frozen,
+    LossId,
+    ProvenanceRef,
+    QuestionDeps,
+    Record,
+    SpanId,
+    ValueId,
+    VarId,
+)
+from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
+from asago_stpa.model.findings import Finding
+from asago_stpa.model.purpose import (
+    Loss,
+    RiskDisposition,
+    Scope,
+    Stakeholder,
+    SystemConstraint,
+    SystemFunction,
+    Value,
+    Vulnerability,
+)
 from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.model.structure import Variable
 
 SOURCE = "STPA Handbook"
+THESIS = "Thomas thesis"
 FAMILY = "define_purpose"
+VULNERABILITY_FAMILY = "identify_vulnerabilities"
+VARIABLE_FAMILY = "identify_variables"
 # The scope tag of the question about one risk card.
 RISK_SCOPE = "risks"
 TRACING_KEY = "risks_and_losses"
+# The scope tag of the question about one goal.
+GOAL_SCOPE = "goal"
+HIERARCHY_KEY = "variable_hierarchy"
+# The wording tips of the Handbook, each asked as one question.
+WORDING_CRITERIA = (
+    "names_component",
+    "uses_unsafe_wording",
+    "describes_cause",
+    "is_outside_control",
+)
+# The forms of a system constraint, in the order they are asked.
+CONSTRAINT_FORMS = ("prevent", "detect_minimise")
+# The number of vulnerabilities the Handbook advises.
+WORDING_COUNT = (7, 10)
+UNSTATED_DOMAIN = "The sources do not state this domain; the model proposed it."
 
 _HANDLE = re.compile(r"n[1-9][0-9]*")
 
@@ -132,6 +180,112 @@ def _status_problem(answer: RelateRisksToLossesAnswer) -> str | None:
     return None
 
 
+class VulnerabilityItem(Frozen):
+    system: str
+    condition: str
+    losses: tuple[LossId, ...] = Field(min_length=1)
+
+
+class IdentifyVulnerabilitiesAnswer(Frozen):
+    kind: Literal["answer"]
+    vulnerabilities: tuple[VulnerabilityItem, ...]
+
+
+class Rewrite(Frozen):
+    system: str
+    condition: str
+
+
+class ReviewVulnerabilityWordingAnswer(Frozen):
+    """Whether the wording meets the criterion asked about.
+
+    A wording that fails names what is wrong and may give a rewrite; one that
+    passes gives neither.
+    """
+
+    kind: Literal["answer"]
+    adequate: bool
+    rewrite: Rewrite | None = None
+    issues: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _is_consistent(self) -> Self:
+        if self.adequate and (self.rewrite or self.issues):
+            raise ValueError("an adequate wording needs no rewrite and names no issue")
+        if not self.adequate and not self.issues:
+            raise ValueError("a wording that falls short needs at least one issue")
+        return self
+
+
+class DeriveSystemConstraintsAnswer(Frozen):
+    kind: Literal["answer"]
+    statement: str
+
+
+class FunctionItem(Frozen):
+    statement: str
+    from_goals: tuple[ValueId, ...]
+
+
+class IdentifySystemFunctionsAnswer(Frozen):
+    kind: Literal["answer"]
+    functions: tuple[FunctionItem, ...]
+
+
+def _require_distinct(handles: Iterable[str]) -> None:
+    """Raise when two new variables share a handle."""
+    declared = list(handles)
+    if len(set(declared)) != len(declared):
+        raise ValueError("a handle names two new variables")
+
+
+class NewVariable(Frozen):
+    handle: Handle
+    name: str
+    domain: tuple[str, ...] = Field(min_length=1)
+    spans: tuple[SpanId, ...]
+
+
+class IdentifyVulnerabilityVariablesAnswer(Frozen):
+    """The variables that bear on one vulnerability.
+
+    `existing` names variables the analysis holds; `variables` declares each
+    new one under its handle, with the values it may take.
+    """
+
+    kind: Literal["answer"]
+    existing: tuple[VarId, ...]
+    variables: tuple[NewVariable, ...]
+
+    @model_validator(mode="after")
+    def _handles_are_distinct(self) -> Self:
+        _require_distinct(item.handle for item in self.variables)
+        return self
+
+
+class Part(Frozen):
+    handle: Handle
+    name: str
+    domain: tuple[str, ...] = Field(min_length=1)
+
+
+class DecomposeVariablesAnswer(Frozen):
+    """What one variable is a function of, or that it is observable as it is."""
+
+    kind: Literal["answer"]
+    observable: bool
+    parts: tuple[Part, ...]
+
+    @model_validator(mode="after")
+    def _is_consistent(self) -> Self:
+        _require_distinct(part.handle for part in self.parts)
+        if self.observable and self.parts:
+            raise ValueError("an observable variable has no parts")
+        if not self.observable and not self.parts:
+            raise ValueError("a variable that is not observable needs parts")
+        return self
+
+
 # Enumerators.
 
 
@@ -198,6 +352,85 @@ def tracing_subjects(snap: Snapshot) -> tuple[Subject, ...]:
         *(loss.id for loss in snap.losses),
     )
     return (Subject(key=TRACING_KEY, subjects=subjects, deps=reads),)
+
+
+def vulnerability_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per loss."""
+    return per_record(snap, snap.losses)
+
+
+def _vulnerabilities_by(snap: Snapshot, scopes: tuple[str, ...]) -> tuple[Subject, ...]:
+    """One subject per vulnerability and scope tag, vulnerability by vulnerability."""
+    return tuple(
+        subject.model_copy(update={"scope": scope})
+        for subject in per_record(snap, snap.vulnerabilities)
+        for scope in scopes
+    )
+
+
+def wording_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per vulnerability and wording criterion."""
+    return _vulnerabilities_by(snap, WORDING_CRITERIA)
+
+
+def constraint_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per vulnerability and constraint form, the preventing form
+    first."""
+    return _vulnerabilities_by(snap, CONSTRAINT_FORMS)
+
+
+def function_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """The latest scope, then each stakeholder goal."""
+    goals = per_record(snap, (value for value in snap.values if value.kind == "goal"))
+    return (
+        *per_record(snap, snap.scopes[-1:]),
+        *(goal.model_copy(update={"scope": GOAL_SCOPE}) for goal in goals),
+    )
+
+
+def _constraints_of(
+    snap: Snapshot, vulnerability: Vulnerability
+) -> tuple[SystemConstraint, ...]:
+    return tuple(
+        c for c in snap.system_constraints if vulnerability.id in c.vulnerabilities
+    )
+
+
+def variable_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per vulnerability that has constraints: the vulnerability
+    and its constraints. It reads the variables held, so a new variable
+    reopens it."""
+    held = collection("variables", snap.variables)
+    asked = ((v, _constraints_of(snap, v)) for v in snap.vulnerabilities)
+    return tuple(
+        Subject(
+            key=vulnerability.id,
+            subjects=(vulnerability.id, *(c.id for c in constraints)),
+            deps=deps(snap, (vulnerability, *constraints), (held,)),
+        )
+        for vulnerability, constraints in asked
+        if constraints
+    )
+
+
+def decomposition_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per variable that is no part of another: the decomposition
+    stops at depth one."""
+    parts = {part for v in snap.variables for part in v.computed_from_variables}
+    return per_record(snap, (v for v in snap.variables if v.id not in parts))
+
+
+def hierarchy_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject over every variable and domain claim; it runs again when
+    either changes."""
+    domains = collection(
+        "domain_claims", (claim for claim in snap.claims if claim.attribute == "domain")
+    )
+    reads = QuestionDeps(
+        records=tuple((v.id, v.rev) for v in snap.variables), collections=(domains,)
+    )
+    subjects = tuple(v.id for v in snap.variables)
+    return (Subject(key=HIERARCHY_KEY, subjects=subjects, deps=reads),)
 
 
 # Consequences.
@@ -278,8 +511,8 @@ def losses_consequence(
 
 def _disposition_handle(new_losses: Iterable[NewLoss]) -> str:
     """A handle the reply's own new losses do not use."""
-    numbers = (int(loss.handle[1:]) for loss in new_losses)
-    return f"n{max(numbers, default=0) + 1}"
+    (handle,) = next_handles((loss.handle for loss in new_losses), 1)
+    return handle
 
 
 def _link_edits(
@@ -328,12 +561,189 @@ def risks_consequence(
 
 def tracing_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     """The check's findings, each citing the run that found it."""
-    return CandidateDelta(
-        findings=tuple(
-            finding.model_copy(update={"derived_from": (RUN_REF,)})
-            for finding in check_risk_loss_tracing(snap)
+    return CandidateDelta(findings=cited_by_run(check_risk_loss_tracing(snap)))
+
+
+def _held[T: Record](records: Iterable[T], item_id: str) -> T:
+    """The record with `item_id` among `records`."""
+    return next(record for record in records if record.id == item_id)
+
+
+def vulnerabilities_consequence(
+    snap: Snapshot, subject: Subject, answer: IdentifyVulnerabilitiesAnswer
+) -> CandidateDelta:
+    origin = provenance(snap, subject)
+
+    def build(handle: str, item: VulnerabilityItem) -> Record:
+        return Vulnerability(
+            id=handle,
+            system=item.system,
+            condition=item.condition,
+            losses=item.losses,
+            about=(),
+            parent=None,
+            derived_from=origin,
         )
+
+    return CandidateDelta(new=numbered(answer.vulnerabilities, build))
+
+
+def _count_findings(
+    snap: Snapshot, origin: tuple[ProvenanceRef, ...]
+) -> tuple[Finding, ...]:
+    """A review finding when the vulnerabilities number outside the range the
+    Handbook advises. It reads the vulnerabilities, so a new one makes it stale."""
+    total = len(snap.vulnerabilities)
+    low, high = WORDING_COUNT
+    if low <= total <= high:
+        return ()
+    held = collection("vulnerabilities", snap.vulnerabilities)
+    return (
+        Finding(
+            id="n1",
+            rule="purpose.wording_review",
+            kind="review",
+            severity=dict(SEVERITIES)["review"],
+            subjects=tuple(v.id for v in snap.vulnerabilities),
+            dependencies=QuestionDeps(collections=(held,)),
+            status="open",
+            message=f"the vulnerability count is {total}; the Handbook advises "
+            f"{low} to {high}",
+            derived_from=origin,
+        ),
     )
+
+
+def wording_consequence(
+    snap: Snapshot, subject: Subject, answer: ReviewVulnerabilityWordingAnswer
+) -> CandidateDelta:
+    """A rewrite revises the vulnerability. The count of vulnerabilities is a
+    finding to review, not a gate."""
+    vulnerability = _held(snap.vulnerabilities, subject.key)
+    rewrite = answer.rewrite
+    changes = (
+        ()
+        if rewrite is None
+        else (("system", rewrite.system), ("condition", rewrite.condition))
+    )
+    return CandidateDelta(
+        edits=revision_of(vulnerability, changes),
+        findings=_count_findings(snap, provenance(snap, subject)),
+    )
+
+
+def constraint_consequence(
+    snap: Snapshot, subject: Subject, answer: DeriveSystemConstraintsAnswer
+) -> CandidateDelta:
+    """The id follows the vulnerability and the form the question names, so it
+    is no handle."""
+    constraint = SystemConstraint(
+        id=constraint_id(subject.key, subject.scope),
+        vulnerabilities=(subject.key,),
+        form=subject.scope,
+        statement=answer.statement,
+        derived_from=provenance(snap, subject),
+    )
+    return CandidateDelta(new=added((constraint,)))
+
+
+def functions_consequence(
+    snap: Snapshot, subject: Subject, answer: IdentifySystemFunctionsAnswer
+) -> CandidateDelta:
+    origin = provenance(snap, subject)
+
+    def build(handle: str, item: FunctionItem) -> Record:
+        return SystemFunction(
+            id=handle,
+            statement=item.statement,
+            from_goals=item.from_goals,
+            derived_from=origin,
+        )
+
+    return CandidateDelta(new=numbered(answer.functions, build))
+
+
+def _system_variable(item: NewVariable, origin: tuple[ProvenanceRef, ...]) -> Variable:
+    """A variable no entity holds yet, grounded on the spans the reply cites."""
+    return Variable(
+        id=item.handle,
+        subject="system",
+        name=item.name,
+        computed_from_variables=(),
+        basis="source" if item.spans else "inference",
+        evidence=evidence(item.spans),
+        derived_from=origin,
+    )
+
+
+def _domain_claim(
+    handle: str, item: NewVariable, origin: tuple[ProvenanceRef, ...]
+) -> Claim:
+    """The values the variable may take, as the reply lists them."""
+    return Claim(
+        id=handle,
+        subject=item.handle,
+        attribute="domain",
+        scope=ClaimScope(items=frozenset(item.domain), exhaustive=True),
+        polarity="asserts",
+        value=DomainValue(kind="domain"),
+        basis="source" if item.spans else "assumption",
+        evidence=evidence(item.spans),
+        rationale=None if item.spans else UNSTATED_DOMAIN,
+        derived_from=origin,
+    )
+
+
+def variables_consequence(
+    snap: Snapshot, subject: Subject, answer: IdentifyVulnerabilityVariablesAnswer
+) -> CandidateDelta:
+    """Each new variable comes with a domain claim, filed under a handle after
+    the highest the reply declares. The vulnerability gains every variable the
+    reply names."""
+    origin = provenance(snap, subject)
+    handles = [item.handle for item in answer.variables]
+    claim_handles = next_handles(handles, len(handles))
+    vulnerability = _held(snap.vulnerabilities, subject.key)
+    about = merged(vulnerability.about, answer.existing, handles)
+    return CandidateDelta(
+        new=added(_system_variable(item, origin) for item in answer.variables),
+        claims=tuple(
+            _domain_claim(handle, item, origin)
+            for handle, item in zip(claim_handles, answer.variables, strict=True)
+        ),
+        edits=revision_of(vulnerability, (("about", about),)),
+    )
+
+
+def decomposition_consequence(
+    snap: Snapshot, subject: Subject, answer: DecomposeVariablesAnswer
+) -> CandidateDelta:
+    """Each part is a variable of the system that no entity holds yet; the
+    domains in the reply stay in the answer. The variable gains its parts."""
+    origin = provenance(snap, subject)
+    parent = _held(snap.variables, subject.key)
+
+    def build(part: Part) -> Variable:
+        return Variable(
+            id=part.handle,
+            subject="system",
+            name=part.name,
+            computed_from_variables=(),
+            basis="inference",
+            derived_from=origin,
+        )
+
+    handles = [part.handle for part in answer.parts]
+    parts = merged(parent.computed_from_variables, handles)
+    return CandidateDelta(
+        new=added(build(part) for part in answer.parts),
+        edits=revision_of(parent, (("computed_from_variables", parts),)),
+    )
+
+
+def hierarchy_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """The check's findings, each citing the run that found it."""
+    return CandidateDelta(findings=cited_by_run(check_variable_hierarchy(snap)))
 
 
 # The actions.
@@ -545,6 +955,276 @@ CHECK_RISK_LOSS_TRACING = ActionSpec(
     "current risks, losses and dispositions.",
 )
 
+IDENTIFY_VULNERABILITIES = ActionSpec(
+    name="identify_vulnerabilities",
+    title="State the vulnerabilities that lead to one loss",
+    renamed_from=("P7",),
+    step="define_purpose",
+    family=VULNERABILITY_FAMILY,
+    kind="judgement",
+    label="transcription",
+    sources=(Citation(source=SOURCE, locator="pp. 17-19, vulnerabilities"),),
+    substitutions=(),
+    procedure=(
+        "Read the loss and the values and risk cards it comes from.",
+        "State each condition of the system that, together with the worst-case "
+        "conditions in the environment, leads to the loss.",
+        "Write each vulnerability as the system, the condition and the losses "
+        "it leads to.",
+        "List every loss the vulnerability can lead to, not only the loss the "
+        "question names.",
+        "Describe a state of the system, not a cause or a component fault.",
+    ),
+    enumerate=vulnerability_subjects,
+    view=VULNERABILITY_FAMILY,
+    concepts=("loss", "vulnerability", "system_boundary", "environment"),
+    allowed_extensions=("risk_cards",),
+    question=template_path("identify_vulnerabilities"),
+    answer=AnswerSchema(content=IdentifyVulnerabilitiesAnswer),
+    consequence=vulnerabilities_consequence,
+    creates=("Vulnerability",),
+    revises=(),
+    requires=("derive_losses_from_values", "relate_risks_to_losses"),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every loss has its "
+    "vulnerabilities.",
+)
+
+REVIEW_VULNERABILITY_WORDING = ActionSpec(
+    name="review_vulnerability_wording",
+    title="Review one vulnerability against one wording tip",
+    renamed_from=("P8",),
+    step="define_purpose",
+    family=VULNERABILITY_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(Citation(source=SOURCE, locator="p. 20, wording tips"),),
+    substitutions=(
+        "The Handbook gives its wording tips as advice to the analyst; this "
+        "action asks each tip as a separate judgement, one question for each "
+        "vulnerability and tip.",
+        "The Handbook advises 7 to 10 vulnerabilities; a count outside that "
+        "range raises a review finding and stops nothing.",
+    ),
+    procedure=(
+        "Read the vulnerability and the wording tip the question names.",
+        "Judge whether the wording meets the tip.",
+        "If it does, answer that the wording is adequate and give no rewrite.",
+        "If it does not, name each problem you find.",
+        "Give a rewrite of the system and the condition that meets the tip "
+        "and keeps the meaning.",
+    ),
+    enumerate=wording_subjects,
+    view=VULNERABILITY_FAMILY,
+    concepts=("vulnerability", "wording_criterion"),
+    allowed_extensions=("risk_cards",),
+    question=template_path("review_vulnerability_wording"),
+    answer=AnswerSchema(content=ReviewVulnerabilityWordingAnswer),
+    consequence=wording_consequence,
+    creates=("Finding",),
+    revises=("Vulnerability",),
+    requires=("identify_vulnerabilities",),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every vulnerability is "
+    "reviewed against every wording tip.",
+)
+
+DERIVE_SYSTEM_CONSTRAINTS = ActionSpec(
+    name="derive_system_constraints",
+    title="Write the constraint of one form for one vulnerability",
+    renamed_from=("P9",),
+    step="define_purpose",
+    family=VULNERABILITY_FAMILY,
+    kind="judgement",
+    label="transcription",
+    sources=(Citation(source=SOURCE, locator="pp. 20-21, system constraints"),),
+    substitutions=(),
+    procedure=(
+        "Read the vulnerability and the form the question names.",
+        "For the preventing form, invert the vulnerability: state what the "
+        "system must do, or never do, so that the vulnerability does not arise.",
+        "For the detecting and minimising form, write: if the vulnerability "
+        "occurs, then state what must be done to prevent or minimise a loss.",
+        "Write one statement and nothing else.",
+    ),
+    enumerate=constraint_subjects,
+    view=VULNERABILITY_FAMILY,
+    concepts=("vulnerability", "system_constraint"),
+    allowed_extensions=("risk_cards",),
+    question=template_path("derive_system_constraints"),
+    answer=AnswerSchema(content=DeriveSystemConstraintsAnswer),
+    consequence=constraint_consequence,
+    creates=("SystemConstraint",),
+    revises=(),
+    requires=("identify_vulnerabilities", "review_vulnerability_wording"),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every vulnerability has a "
+    "constraint of each form.",
+)
+
+IDENTIFY_SYSTEM_FUNCTIONS = ActionSpec(
+    name="identify_system_functions",
+    title="State the functions the system must achieve",
+    renamed_from=("P10",),
+    step="define_purpose",
+    family=FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(source=THESIS, locator="section 4.5, the set of system functions"),
+    ),
+    substitutions=(
+        "The thesis takes the set of system functions as given; this action "
+        "asks for the set from the scope and the goals of the stakeholders.",
+    ),
+    procedure=(
+        "Read the scope, or the goal the question names.",
+        "State each function the system as a whole must achieve, including "
+        "each delegation of a task to the system that it must preserve.",
+        "Name the goals each function serves.",
+        "Leave out how any part of the system performs the function.",
+    ),
+    enumerate=function_subjects,
+    view=FAMILY,
+    concepts=("scope", "goal", "system_function", "delegation"),
+    allowed_extensions=("supporting_sources",),
+    question=template_path("identify_system_functions"),
+    answer=AnswerSchema(content=IdentifySystemFunctionsAnswer),
+    consequence=functions_consequence,
+    creates=("SystemFunction",),
+    revises=(),
+    requires=("define_scope", "identify_stakeholder_values"),
+    gates=("check_risk_loss_tracing",),
+    stop_when="The enumerator yields no new subject: the scope and every goal "
+    "have their functions.",
+)
+
+IDENTIFY_VULNERABILITY_VARIABLES = ActionSpec(
+    name="identify_vulnerability_variables",
+    title="Name the system states that bear on one vulnerability and its constraints",
+    renamed_from=("P11",),
+    step="define_purpose",
+    family=VARIABLE_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(source=THESIS, locator="section 3.2, Table 5"),
+        Citation(source=THESIS, locator="section 4.1, properties 5 and 6"),
+    ),
+    substitutions=(
+        "The thesis states the properties a set of variables must have; this "
+        "action asks which system states each constraint depends on and "
+        "proposes the values each may take, and it does not check those "
+        "properties.",
+    ),
+    procedure=(
+        "Read the vulnerability and its constraints.",
+        "List the states of the system that someone must know or control to "
+        "enforce each constraint.",
+        "Reuse a variable the analysis already holds when it names the same "
+        "state, and list it under the existing variables.",
+        "Declare each new variable under a handle, with a name that states "
+        "what is true of the system.",
+        "List the values each new variable may take.",
+        "Cite the sentences that mention the state.",
+    ),
+    enumerate=variable_subjects,
+    view=VARIABLE_FAMILY,
+    concepts=("vulnerability", "system_constraint", "variable", "domain"),
+    allowed_extensions=("spans",),
+    question=template_path("identify_vulnerability_variables"),
+    answer=AnswerSchema(content=IdentifyVulnerabilityVariablesAnswer),
+    consequence=variables_consequence,
+    creates=("Variable", "Claim"),
+    revises=("Vulnerability",),
+    requires=("derive_system_constraints",),
+    gates=("check_variable_hierarchy",),
+    stop_when="The enumerator yields no new subject: every vulnerability with "
+    "constraints has its variables.",
+)
+
+DECOMPOSE_VARIABLES = ActionSpec(
+    name="decompose_variables",
+    title="Say what one variable is a function of",
+    renamed_from=("P12",),
+    step="define_purpose",
+    family=VARIABLE_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(
+            source=THESIS,
+            locator="section 3.2, process functions that govern the "
+            "relationships between variables",
+        ),
+    ),
+    substitutions=(
+        "The thesis gives the functions that relate variables as part of its "
+        "model; this action asks what a variable is a function of, one level "
+        "deep, and records the names of the parts only.",
+    ),
+    procedure=(
+        "Read the variable and the sentences that mention it.",
+        "Ask what the variable is a function of: which other states fix its value.",
+        "If someone can observe or control the variable directly, say so and "
+        "list no parts.",
+        "Otherwise declare each part under a handle, with a name and the "
+        "values it may take.",
+        "Stop at one level: do not decompose a part.",
+    ),
+    enumerate=decomposition_subjects,
+    view=VARIABLE_FAMILY,
+    concepts=("variable", "decomposition", "domain"),
+    allowed_extensions=("spans",),
+    question=template_path("decompose_variables"),
+    answer=AnswerSchema(content=DecomposeVariablesAnswer),
+    consequence=decomposition_consequence,
+    creates=("Variable",),
+    revises=("Variable",),
+    requires=("identify_vulnerability_variables",),
+    gates=("check_variable_hierarchy",),
+    stop_when="The enumerator yields no new subject: every variable that is no "
+    "part is decomposed or marked observable.",
+)
+
+CHECK_VARIABLE_HIERARCHY = ActionSpec(
+    name="check_variable_hierarchy",
+    title="Check the depth and the domain size of the variable hierarchy",
+    renamed_from=("P13",),
+    step="define_purpose",
+    family=None,
+    kind="deterministic",
+    label="operationalisation",
+    sources=(
+        Citation(source=THESIS, locator="section 3.2, variables and their domains"),
+    ),
+    substitutions=(
+        "The depth cap of one level and the domain size of 2 to 4 values are "
+        "limits of this method, not of the thesis.",
+    ),
+    procedure=(
+        "Collect the variables and the parts each one is computed from.",
+        "Raise one finding for each variable whose decomposition runs deeper "
+        "than one level.",
+        "Collect the values that the domain claims of each variable assert.",
+        "Raise one finding for each variable whose domain has fewer than two "
+        "or more than four values.",
+    ),
+    enumerate=hierarchy_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=hierarchy_consequence,
+    creates=("Finding",),
+    revises=(),
+    requires=("identify_vulnerability_variables", "decompose_variables"),
+    gates=(),
+    stop_when="The enumerator yields no new subject: the last run saw the "
+    "current variables and domain claims.",
+)
+
 DEFINE_PURPOSE_SPECS: tuple[ActionSpec, ...] = (
     DEFINE_SCOPE,
     IDENTIFY_STAKEHOLDERS,
@@ -552,4 +1232,11 @@ DEFINE_PURPOSE_SPECS: tuple[ActionSpec, ...] = (
     DERIVE_LOSSES_FROM_VALUES,
     RELATE_RISKS_TO_LOSSES,
     CHECK_RISK_LOSS_TRACING,
+    IDENTIFY_VULNERABILITIES,
+    REVIEW_VULNERABILITY_WORDING,
+    DERIVE_SYSTEM_CONSTRAINTS,
+    IDENTIFY_SYSTEM_FUNCTIONS,
+    IDENTIFY_VULNERABILITY_VARIABLES,
+    DECOMPOSE_VARIABLES,
+    CHECK_VARIABLE_HIERARCHY,
 )

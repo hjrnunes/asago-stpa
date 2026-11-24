@@ -9,7 +9,8 @@ from collections.abc import Callable, Iterable
 
 from pydantic import BaseModel
 
-from asago_stpa.delta import NewRecord
+from asago_stpa.delta import Edit, NewRecord
+from asago_stpa.logic.judgements import canonical
 from asago_stpa.method.spec import Subject, sha256_json
 from asago_stpa.model.base import (
     EvidenceRef,
@@ -17,6 +18,7 @@ from asago_stpa.model.base import (
     QuestionDeps,
     Record,
 )
+from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import SourceDocument
 from asago_stpa.model.snapshot import Snapshot, find
 
@@ -90,6 +92,37 @@ def numbered[T](
 ) -> tuple[NewRecord, ...]:
     """The records `build` makes for `items`, under the handles `n1`, `n2`, ..."""
     return added(build(f"n{position}", item) for position, item in enumerate(items, 1))
+
+
+def next_handles(taken: Iterable[str], count: int) -> tuple[str, ...]:
+    """`count` handles numbered after the highest handle in `taken`."""
+    highest = max((int(handle[1:]) for handle in taken), default=0)
+    return tuple(f"n{highest + step}" for step in range(1, count + 1))
+
+
+def merged(*groups: Iterable[str]) -> tuple[str, ...]:
+    """The items of every group, each once, in the order first seen."""
+    return tuple(dict.fromkeys(item for group in groups for item in group))
+
+
+def revision_of(
+    record: Record, changes: Iterable[tuple[str, object]]
+) -> tuple[Edit, ...]:
+    """The one edit that sets each field `changes` alters on `record`, or no
+    edit when nothing changes."""
+    fields = tuple(
+        (name, canonical(value))
+        for name, value in changes
+        if getattr(record, name) != value
+    )
+    return (Edit(id=record.id, rev=record.rev, fields=fields),) if fields else ()
+
+
+def cited_by_run(findings: Iterable[Finding]) -> tuple[Finding, ...]:
+    """The findings, each citing the run that found it."""
+    return tuple(
+        finding.model_copy(update={"derived_from": (RUN_REF,)}) for finding in findings
+    )
 
 
 def template_path(name: str) -> str:
