@@ -9,9 +9,12 @@ from collections import Counter
 from collections.abc import Iterable
 from typing import NamedTuple
 
+from pydantic import TypeAdapter, ValidationError
+
 from asago_stpa.delta import CandidateDelta
 from asago_stpa.ids import next_ids, prefix_of
 from asago_stpa.method.registry import by_name
+from asago_stpa.method.replies import Handle
 from asago_stpa.method.spec import ActionSpec, Subject
 from asago_stpa.model.base import Record, deps_digest
 from asago_stpa.model.findings import Finding
@@ -53,14 +56,30 @@ def consequence_of(
     return spec.consequence(snap, chosen, spec.answer.validate(sample))
 
 
+_HANDLE = TypeAdapter(Handle)
+
+
+def _is_handle(item_id: str) -> bool:
+    try:
+        _HANDLE.validate_python(item_id)
+    except ValidationError:
+        return False
+    return True
+
+
 def _allocate(snap: Snapshot, records: tuple[Record, ...]) -> dict[str, str]:
-    """The canonical id of each record, by the handle it holds now."""
+    """The canonical id of each record that holds a handle, by that handle.
+
+    A record whose id is already canonical keeps it, and the new ids skip it.
+    """
     held = [record.id for record in all_records(snap)]
+    held.extend(r.id for r in records if not _is_handle(r.id))
     mapping: dict[str, str] = {}
     for record in records:
-        (new_id,) = next_ids(held, prefix_of(type(record).__name__), 1)
-        held.append(new_id)
-        mapping[record.id] = new_id
+        if _is_handle(record.id):
+            (new_id,) = next_ids(held, prefix_of(type(record).__name__), 1)
+            held.append(new_id)
+            mapping[record.id] = new_id
     return mapping
 
 
