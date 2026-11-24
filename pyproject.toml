@@ -23,6 +23,7 @@ dev = [
     "ruff>=0.6",
     "pytest-cov>=7.1",
     "crap4py==0.1.1",
+    "mutmut==3.8.1",
 ]
 
 # Hatch ships every file under the package directory, so the vocabulary YAML,
@@ -44,4 +45,35 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src", "tests"]
+pythonpath = ["src", "tests", "scripts"]
+
+# The mutation gate (scripts/mutation.sh) mutates only the critical modules.
+# An uncovered line must surface as "no tests", so mutate_only_covered_lines
+# stays false.
+[tool.mutmut]
+source_paths = ["src/asago_stpa"]
+only_mutate = [
+    "src/asago_stpa/logic/compatibility.py",
+    "src/asago_stpa/logic/graph.py",
+    "src/asago_stpa/logic/claim_state.py",
+    "src/asago_stpa/logic/availability.py",
+    "src/asago_stpa/logic/eligibility.py",
+    "src/asago_stpa/logic/ledger_state.py",
+    "src/asago_stpa/contract.py",
+    "src/asago_stpa/logic/cubes.py",
+    "src/asago_stpa/logic/context_table.py",
+    "src/asago_stpa/logic/judgements.py",
+    "src/asago_stpa/logic/seeds.py",
+    "src/asago_stpa/logic/freshness.py",
+    "src/asago_stpa/aliasing.py",
+    "src/asago_stpa/replies/compile.py",
+    "src/asago_stpa/core.py",
+    "src/asago_stpa/ledger/generate.py",
+    "src/asago_stpa/runner.py",
+    "src/asago_stpa/resolve.py",
+    "src/asago_stpa/acquire/approval.py",
+]
+also_copy = ["schema", "scripts", "mutation"]
+pytest_add_cli_args = ["-q", "-p", "no:cacheprovider"]
+pytest_add_cli_args_test_selection = ["tests"]
+mutate_only_covered_lines = false

@@ -1,0 +1,2 @@
+# Each entry records why no test can tell the mutant from the original code.
+# Add one [[mutant]] table per entry with name, diff_sha256 and reason.

@@ -3,6 +3,13 @@ name: ci
 on:
   push:
   pull_request:
+    paths:
+      - src/
+      - tests/
+      - mutation/
+      - pyproject.toml
+      - uv.lock
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,3 +24,15 @@ jobs:
           python-version: "3.12"
       - run: uv sync --frozen
       - run: scripts/quality.sh
+
+  mutation:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: scripts/mutation.sh
