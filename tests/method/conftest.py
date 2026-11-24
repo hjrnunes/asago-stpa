@@ -9,12 +9,12 @@ from contract.builders import payments_complete
 from structure_inputs import catalog_of
 
 from asago_stpa.inputs.spans import segment
-from asago_stpa.inputs.tools import seed_from_tool_schemas, tool_elements
+from asago_stpa.inputs.tools import load_catalog, seed_from_tool_schemas, tool_elements
 from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.inputs import ToolCatalog
 from asago_stpa.model.purpose import RiskDisposition, SystemConstraint, SystemFunction
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
-from asago_stpa.model.structure import Belief
+from asago_stpa.model.structure import Belief, BeliefUpdate, ResponsibilityAllocation
 
 
 def _payments(*item_ids: str):
@@ -277,3 +277,84 @@ def pay_snapshot_held_beliefs(pay_snapshot_beliefs: Snapshot) -> Snapshot:
         basis="inference",
     )
     return with_added(pay_snapshot_beliefs, first, second)
+
+
+# The paths of the control actions, the tool inventory and the controllers.
+
+
+def _with_inventory(snap: Snapshot, catalog: ToolCatalog | None) -> Snapshot:
+    """`snap` with `catalog` as its tool inventory and the elements of its tools."""
+    source = snap.input.model_copy(update={"tools": catalog})
+    held = snap.model_copy(update={"input": source})
+    return with_added(held, *tool_elements(catalog))
+
+
+@pytest.fixture
+def pay_snapshot_actions(pay_snapshot_beliefs: Snapshot) -> Snapshot:
+    """The responsibility `R-2` issues the confirmed actions `CA-1` (pay_invoice)
+    and `CA-2` (send_email). The input lists no tools and no control flow exists."""
+    (first,) = _payments("CA-1")
+    second = first.model_copy(update={"id": "CA-2", "label": "send_email"})
+    return with_added(pay_snapshot_beliefs, first, second)
+
+
+@pytest.fixture
+def pay_snapshot_tool_actions(
+    pay_snapshot_actions: Snapshot, pay_catalog: ToolCatalog
+) -> Snapshot:
+    """The input holds the complete catalog of three tools, `TL-1` to `TL-3`, and
+    the tool elements stand."""
+    return _with_inventory(pay_snapshot_actions, pay_catalog)
+
+
+@pytest.fixture
+def pay_snapshot_empty_catalog(pay_snapshot_actions: Snapshot) -> Snapshot:
+    """The input holds a complete catalog that lists no tool."""
+    return _with_inventory(
+        pay_snapshot_actions, load_catalog({"tools": []}, "complete")
+    )
+
+
+@pytest.fixture
+def pay_snapshot_partial_catalog(pay_snapshot_actions: Snapshot) -> Snapshot:
+    """The input holds a partial catalog that lists only `pay_invoice`, as `TL-1`."""
+    catalog = catalog_of("pay_invoice", completeness="partial")
+    return _with_inventory(pay_snapshot_actions, catalog)
+
+
+@pytest.fixture
+def pay_snapshot_no_catalog(pay_snapshot_actions: Snapshot) -> Snapshot:
+    """The input gives no tool inventory at all."""
+    return _with_inventory(pay_snapshot_actions, None)
+
+
+@pytest.fixture
+def pay_snapshot_updates(pay_snapshot_held_beliefs: Snapshot) -> Snapshot:
+    """The supplier list `IF-1` updates the belief `B-1` through `BU-1`, and the
+    approval reply `IF-2` updates `B-2` through `BU-2`."""
+    carried = _payments("II-1", "IF-1", "II-2", "IF-2")
+    updates = (
+        BeliefUpdate(id="BU-1", flow="IF-1", belief="B-1"),
+        BeliefUpdate(id="BU-2", flow="IF-2", belief="B-2"),
+    )
+    return with_added(pay_snapshot_held_beliefs, *carried, *updates)
+
+
+@pytest.fixture
+def pay_snapshot_controllers(pay_snapshot_updates: Snapshot) -> Snapshot:
+    """The owner `E-1` holds `R-1` and the assistant `E-2` holds `R-2`; the
+    payment process `E-3` and the mail system `E-4` hold nothing. The action
+    `CA-1` reaches `E-3` through the control flow `CF-1`."""
+    held = tuple(
+        ResponsibilityAllocation(
+            id=f"RAL-{number}",
+            responsibility=responsibility,
+            holder=holder,
+            share="sole",
+            basis="inference",
+        )
+        for number, (responsibility, holder) in enumerate(
+            (("R-1", "E-1"), ("R-2", "E-2")), 1
+        )
+    )
+    return with_added(pay_snapshot_updates, *_payments("CA-1", "CF-1"), *held)

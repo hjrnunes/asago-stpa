@@ -30,6 +30,7 @@ from asago_stpa.model.structure import (
     Belief,
     BeliefUpdate,
     ControlAction,
+    ControlFlow,
     Entity,
     InformationFlow,
     InformationItem,
@@ -267,6 +268,34 @@ def _belief_update(applied: Applied) -> bool:
         == {"implementation", "confidentiality"}
         and flow.item == item.id
         and (update.flow, update.belief) == (flow.id, applied.subject.key)
+    )
+
+
+def _control_path(applied: Applied) -> bool:
+    (flow,) = _records(applied, ControlFlow)
+    claims = {claim.attribute: claim for claim in _records(applied, Claim)}
+    return (
+        applied.created
+        == {"ControlFlow": 1, "InformationItem": 1, "InformationFlow": 1, "Claim": 3}
+        and flow.action == applied.subject.key
+        and claims["effect"].subject == flow.id
+        and claims["binding"].subject == applied.subject.key
+        and claims["confidentiality"].subject
+        == _records(applied, InformationItem)[0].id
+    )
+
+
+def _profiled(applied: Applied) -> bool:
+    # The first subject is the first row, which only links: nothing is created.
+    return applied.created == {} and applied.subject.scope == "row=1"
+
+
+def _assessed(applied: Applied) -> bool:
+    claims = _records(applied, Claim)
+    return (
+        applied.created == {"Claim": 2}
+        and {claim.attribute for claim in claims} == {"authority", "freshness"}
+        and {claim.subject for claim in claims} == {applied.subject.key}
     )
 
 
@@ -634,6 +663,77 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
             "spans": ["SP-4"],
         },
         snapshot_fixture="pay_snapshot_held_beliefs",
+    ),
+    ActionCase(
+        name="trace_control_paths",
+        answer_fields=(
+            "recipient",
+            "path",
+            "effects",
+            "dispatch_delay",
+            "delay",
+            "withdrawable",
+            "binding",
+            "carried",
+            "spans",
+        ),
+        consequence=_control_path,
+        sample={
+            "kind": "answer",
+            "recipient": "E-3",
+            "path": ["E-3"],
+            "effects": [{"variable": "X-4", "result": "the payment settles"}],
+            "dispatch_delay": None,
+            "delay": {"amount": 2, "unit": "minute"},
+            "withdrawable": False,
+            "binding": "TL-1",
+            "carried": [{"item": "payment instruction", "describes": ["X-4"]}],
+            "spans": ["SP-2"],
+        },
+        snapshot_fixture="pay_snapshot_tool_actions",
+    ),
+    ActionCase(
+        name="profile_controllers",
+        answer_fields=("refs", "none", "decision_rule"),
+        consequence=_profiled,
+        sample={
+            "kind": "answer",
+            "refs": ["E-1"],
+            "none": False,
+            "decision_rule": None,
+        },
+        snapshot_fixture="pay_snapshot_controllers",
+    ),
+    ActionCase(
+        name="assess_belief_updates",
+        answer_fields=("authority", "freshness_readings"),
+        consequence=_assessed,
+        sample={
+            "kind": "answer",
+            "authority": {
+                "facts": ["X-2"],
+                "level": "conditional",
+                "observation": "claims",
+                "conditions": [{"variable": "X-1", "values": ["delegated"]}],
+                "spans": ["SP-4"],
+            },
+            "freshness_readings": [
+                {
+                    "max_observation_age": {"amount": 1, "unit": "month"},
+                    "update_guarantee": "periodic_copy",
+                    "update_interval": {"amount": 1, "unit": "month"},
+                    "invalidating_events": [
+                        {"kind": "state_change", "ref": "X-2", "condition": []}
+                    ],
+                    "validity_point": "decision",
+                    "allowable_age": None,
+                    "event_window": "possible",
+                    "revalidation": "none",
+                    "spans": ["SP-4"],
+                }
+            ],
+        },
+        snapshot_fixture="pay_snapshot_updates",
     ),
 )
 

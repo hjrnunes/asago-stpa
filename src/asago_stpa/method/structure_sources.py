@@ -1,7 +1,9 @@
 """The control-structure actions that read the sources and name what the
 controllers hold: source spans, candidate entities, tool seeds,
 responsibilities, their constraints, control actions, the allocation of
-variables, beliefs and the updates of those beliefs.
+variables, beliefs and the updates of those beliefs, then the path of each
+control action, the profile of each controller and the assessment of each
+belief update.
 
 Each action is one `ActionSpec`, built as in the define_purpose module: its
 data, an enumerator that yields the questions it asks and a consequence that
@@ -10,13 +12,16 @@ turns a reply into a delta. A consequence numbers the records it creates `n1`,
 `n0`; `apply` allocates the canonical ids and swaps them in. The two
 deterministic actions keep the ids `TL-n` and `TA-n` that the tool catalog
 gives its elements.
+
+The path action narrows one reply field per question: `choices` lists the
+values the binding may take, and the consequence refuses any other.
 """
 
 import re
-from collections.abc import Iterable
-from typing import Literal, Self, get_args
+from collections.abc import Callable, Collection, Iterable
+from typing import Annotated, Literal, NamedTuple, Self, get_args
 
-from pydantic import Field, model_validator
+from pydantic import AfterValidator, Field, ValidationError, model_validator
 
 from asago_stpa.delta import CandidateDelta, Edit
 from asago_stpa.inputs.spans import segment
@@ -29,6 +34,7 @@ from asago_stpa.method.common import (
     deps,
     documents,
     evidence,
+    merged,
     next_handles,
     numbered,
     per_record,
@@ -39,11 +45,16 @@ from asago_stpa.method.common import (
 from asago_stpa.method.replies import AnswerSchema, Handle, HandleOr
 from asago_stpa.method.spec import ActionSpec, Citation, Subject
 from asago_stpa.model.base import (
+    BeliefId,
     ConstraintId,
+    Cube,
+    Duration,
     ElementRef,
     EntityId,
+    EvidenceRef,
     Frozen,
     FunctionId,
+    InfoFlowId,
     Placeholder,
     ProvenanceRef,
     QuestionDeps,
@@ -51,24 +62,38 @@ from asago_stpa.model.base import (
     SpanId,
     ToolId,
     VarId,
+    cube,
 )
 from asago_stpa.model.claims import (
+    AuthorityValue,
+    BindingValue,
     Claim,
     ClaimScope,
     ConfidentialityValue,
+    ControlledByValue,
+    DecisionRuleValue,
+    EffectValue,
+    EventRef,
+    FreshnessValue,
     ImplementationValue,
     NotAssessableValue,
+    UnknownValue,
 )
-from asago_stpa.model.inputs import ToolElement
+from asago_stpa.model.inputs import ToolCatalog, ToolElement
+from asago_stpa.model.ledger import Answer
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import (
     Belief,
     BeliefCategory,
+    BeliefCondition,
     BeliefUpdate,
     ControlAction,
+    ControlFlow,
+    DecisionCondition,
     Entity,
     InformationFlow,
     InformationItem,
+    InputCondition,
     Responsibility,
     ResponsibilityAllocation,
     ResponsibilityConstraint,
@@ -98,6 +123,31 @@ SCHEDULED_BELIEFS: tuple[tuple[str, str], ...] = (
 ITEM, FLOW, UPDATE = "n1", "n2", "n3"
 UNCITED = "The reply cites no sentence."
 UNASSESSED_INPUT = "the inputs name no information that reaches the belief"
+
+# The answers a path gives for its binding besides a tool of the inventory.
+NONE_BOUND = "none_bound"
+UNKNOWN = "unknown"
+NOT_ASSESSABLE = "not_assessable"
+UNBOUND_NOTE = "the inputs do not say which tool carries the action out"
+NO_INVENTORY = "a tool catalog to bind the action against"
+UNSETTLED = "The reply does not settle which tool carries the action out."
+UNLISTED = "The analysis holds no tool catalog, so the binding cannot be assessed."
+TOOL_ONLY = "The catalog lists the tool; the reply cites no sentence that binds it."
+
+# The profile of a controller is a table of fifteen rows, each asked on its own
+# and named `row=<n>` in its scope. Row six holds the control algorithm and row
+# twelve the alternative controllers; the other rows only link elements the
+# analysis holds. Two rows are marked for a later action, each with the role
+# that frees it: a sentence that gives its controller that role asks the row now.
+CLASSIFY = "classify_source_spans"
+ROW_PREFIX = "row="
+PROFILE_ROWS = 15
+DECISION_ROW = 6
+ALTERNATIVES_ROW = 12
+MARKED_ROWS: dict[int, tuple[str, str]] = {
+    2: ("actuator", "explain_control_path"),
+    4: ("sensor", "check_information_causes"),
+}
 
 EntityKind = Literal[
     "human",
@@ -314,6 +364,191 @@ def _unassessed_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
     return None
 
 
+def _filled(text: str) -> str:
+    """Raise when `text` is blank."""
+    if not text.strip():
+        raise ValueError("a text is blank")
+    return text
+
+
+Text = Annotated[str, Field(min_length=1), AfterValidator(_filled)]
+
+
+class EffectItem(Frozen):
+    """One variable an action changes, and what becomes of it."""
+
+    variable: VarId
+    result: Text
+
+
+class CarriedItem(Frozen):
+    """One item of information an action carries to its recipient."""
+
+    item: Text
+    describes: tuple[VarId, ...] = Field(min_length=1)
+
+
+class TraceControlPathsAnswer(Frozen):
+    """The path of one control action: who receives it, who relays it, what it
+    changes and how fast, what it carries and which tool carries it out.
+
+    `recipient` and `path` stay empty when the sentences do not say; an empty
+    `path` means the action reaches the recipient directly. A delay or a
+    withdrawal belongs to the effects named. `binding` is a tool of the
+    inventory, `none_bound`, `unknown` or `not_assessable`; the question lists
+    the values it may take.
+    """
+
+    kind: Literal["answer"]
+    recipient: ElementRef | None = None
+    path: tuple[EntityId, ...] | None = None
+    effects: tuple[EffectItem, ...] = ()
+    dispatch_delay: Duration | None = None
+    delay: Duration | None = None
+    withdrawable: bool | None = None
+    binding: str
+    carried: tuple[CarriedItem, ...] = ()
+    spans: tuple[SpanId, ...] = ()
+
+    @model_validator(mode="after")
+    def _is_consistent(self) -> Self:
+        _require_distinct((effect.variable for effect in self.effects), "an effect")
+        problem = _trace_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
+
+def _trace_problem(answer: TraceControlPathsAnswer) -> str | None:
+    """What a trace states without the part it depends on, or None."""
+    timed = (answer.dispatch_delay, answer.delay, answer.withdrawable)
+    if any(part is not None for part in timed) and not answer.effects:
+        return "a delay or a withdrawal belongs to an effect: name the effect"
+    if answer.carried and answer.recipient is None:
+        return "carried information needs the recipient that receives it"
+    return None
+
+
+class BeliefTest(Frozen):
+    """A condition on one belief: it holds one of these values."""
+
+    belief: BeliefId
+    values: tuple[str, ...] = Field(min_length=1)
+
+
+class InputTest(Frozen):
+    """A condition on one information flow: the input arrived, did not, or
+    carried a labelled content."""
+
+    flow: InfoFlowId
+    state: Literal["received", "not_received", "contains"]
+    label: str | None = None
+
+    @model_validator(mode="after")
+    def _label_fits_the_state(self) -> Self:
+        if self.state == "contains" and not (self.label or "").strip():
+            raise ValueError("a contains condition names the label")
+        if self.state != "contains" and self.label is not None:
+            raise ValueError("only a contains condition names a label")
+        return self
+
+
+class RuleConditions(Frozen):
+    beliefs: tuple[BeliefTest, ...] = ()
+    inputs: tuple[InputTest, ...] = ()
+
+
+class DecisionRule(Frozen):
+    """When the controller issues an action, withholds it or asks."""
+
+    conditions: RuleConditions
+    outcome: Literal["issue", "withhold", "ask"]
+
+
+class ProfileControllersAnswer(Frozen):
+    """What one row of a controller's profile holds: the elements it names, or
+    nothing.
+
+    On the row of the control algorithm the elements are control flows and the
+    reply may give the rule that governs them.
+    """
+
+    kind: Literal["answer"]
+    refs: tuple[ElementRef, ...]
+    none: bool
+    decision_rule: DecisionRule | None = None
+
+    @model_validator(mode="after")
+    def _is_consistent(self) -> Self:
+        if self.none and (self.refs or self.decision_rule is not None):
+            raise ValueError("a reply that finds nothing names no element and no rule")
+        if self.decision_rule is not None and not self.refs:
+            raise ValueError("a decision rule names the control flows it governs")
+        return self
+
+
+class ConditionEntry(Frozen):
+    """A variable and the values that make a condition hold."""
+
+    variable: VarId
+    values: tuple[str, ...] = Field(min_length=1)
+
+
+def _one_per_variable(
+    entries: tuple[ConditionEntry, ...],
+) -> tuple[ConditionEntry, ...]:
+    _require_distinct((entry.variable for entry in entries), "a condition variable")
+    return entries
+
+
+Conditions = Annotated[tuple[ConditionEntry, ...], AfterValidator(_one_per_variable)]
+
+
+class AuthorityReading(Frozen):
+    """The facts one belief update may establish, whether it is authoritative
+    for them and under which conditions."""
+
+    facts: tuple[VarId, ...] = Field(min_length=1)
+    level: Literal["authoritative", "non_authoritative", "conditional"]
+    observation: Literal["measures", "claims"]
+    conditions: Conditions = ()
+    spans: tuple[SpanId, ...] = ()
+
+
+class InvalidatingEvent(Frozen):
+    kind: Literal["action", "state_change", "information_received"]
+    ref: ElementRef
+    condition: Conditions = ()
+
+
+class FreshnessReading(Frozen):
+    """How old the information of one belief update may be.
+
+    A duration left empty is one the sentences do not give. `invalidating_events`
+    left empty says the sentences do not name the events; an empty list says
+    none exists.
+    """
+
+    max_observation_age: Duration | None
+    update_guarantee: Literal["on_change", "polled", "periodic_copy", "none", "unknown"]
+    update_interval: Duration | None
+    invalidating_events: tuple[InvalidatingEvent, ...] | None
+    validity_point: Literal["decision", "issue", "effect"]
+    allowable_age: Duration | None
+    event_window: Literal["possible", "excluded", "unknown"] = "unknown"
+    revalidation: Literal["recheck", "withdraw", "none", "unknown"] = "unknown"
+    spans: tuple[SpanId, ...] = ()
+
+
+class AssessBeliefUpdatesAnswer(Frozen):
+    """The authority and the freshness readings of one belief update; either
+    part may be empty when the sentences give nothing."""
+
+    kind: Literal["answer"]
+    authority: AuthorityReading | None
+    freshness_readings: tuple[FreshnessReading, ...]
+
+
 # Enumerators.
 
 
@@ -478,6 +713,212 @@ def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
             ),
         )
         for belief in snap.beliefs
+    )
+
+
+def _inventory(snap: Snapshot) -> tuple[ToolCatalog, ...]:
+    """The tool catalog of the inputs as a collection: none when the analysis
+    has no catalog, so that adding one reopens every path."""
+    catalog = snap.input.tools
+    return () if catalog is None else (catalog,)
+
+
+def path_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per confirmed control action; a seeded candidate waits for
+    its confirmation. It reads the entities, the variables and the tool
+    inventory, so a new one reopens every path."""
+    return _asked(
+        snap,
+        (action for action in snap.control_actions if action.confirmed),
+        collection("entities", snap.entities),
+        collection("variables", snap.variables),
+        collection("tool_catalog", _inventory(snap)),
+    )
+
+
+def _bindings_allowed(catalog: ToolCatalog | None) -> tuple[str, ...]:
+    """The values the binding of an action may take. A complete catalog can show
+    that no tool carries the action out; a partial one cannot; no catalog leaves
+    the binding beyond assessment."""
+    if catalog is None:
+        return (NOT_ASSESSABLE,)
+    tools = tuple(
+        element.id for element in tool_elements(catalog) if element.kind == "tool"
+    )
+    if catalog.completeness == "partial":
+        return (*tools, UNKNOWN)
+    return (*tools, NONE_BOUND, UNKNOWN)
+
+
+def binding_choices(
+    snap: Snapshot, subject: Subject
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Narrow the `binding` field of one path question to the inventory."""
+    return (("binding", _bindings_allowed(snap.input.tools)),)
+
+
+def _among[T](
+    items: Iterable[T], key: Callable[[T], object], wanted: Collection[object]
+) -> tuple[T, ...]:
+    """The items whose `key` is one of `wanted`."""
+    return tuple(item for item in items if key(item) in wanted)
+
+
+class _Held(NamedTuple):
+    """What one controller holds: its allocations, the responsibilities they
+    name, and the actions, flows, beliefs and updates of those responsibilities."""
+
+    allocations: tuple[ResponsibilityAllocation, ...]
+    responsibilities: tuple[Responsibility, ...]
+    actions: tuple[ControlAction, ...]
+    flows: tuple[ControlFlow, ...]
+    beliefs: tuple[Belief, ...]
+    updates: tuple[BeliefUpdate, ...]
+    information: tuple[InformationFlow, ...]
+
+
+def _held(snap: Snapshot, entity: str) -> _Held:
+    allocations = _among(snap.allocations, lambda a: a.holder, {entity})
+    owned = {allocation.responsibility for allocation in allocations}
+    actions = _among(snap.control_actions, lambda a: a.issuer, owned)
+    beliefs = _among(snap.beliefs, lambda b: b.holder, owned)
+    updates = _among(
+        snap.belief_updates, lambda u: u.belief, {belief.id for belief in beliefs}
+    )
+    return _Held(
+        allocations=allocations,
+        responsibilities=_among(snap.responsibilities, lambda r: r.id, owned),
+        actions=actions,
+        flows=_among(
+            snap.control_flows, lambda f: f.action, {action.id for action in actions}
+        ),
+        beliefs=beliefs,
+        updates=updates,
+        information=_among(
+            snap.information_flows, lambda f: f.id, {update.flow for update in updates}
+        ),
+    )
+
+
+def _controllers(snap: Snapshot) -> tuple[Entity, ...]:
+    """The confirmed entities that hold a responsibility, each once, in the
+    order the snapshot lists them."""
+    holders = {allocation.holder for allocation in snap.allocations}
+    return _among(
+        (entity for entity in snap.entities if entity.confirmed),
+        lambda e: e.id,
+        holders,
+    )
+
+
+def _classifications(snap: Snapshot) -> dict[str, Answer]:
+    """The latest accepted classification of each sentence, by span id."""
+    return {
+        answer.question.subject: answer
+        for answer in snap.answers
+        if answer.question.action == CLASSIFY
+    }
+
+
+def _cited_classifications(
+    controller: Entity, classified: dict[str, Answer]
+) -> tuple[Answer, ...]:
+    """The classifications of the sentences the controller cites."""
+    spans = sorted({cite.ref for cite in controller.evidence if cite.kind == "span"})
+    return tuple(classified[span] for span in spans if span in classified)
+
+
+def _tag_roles(answer: Answer) -> frozenset[str]:
+    """The roles an accepted classification tags. A payload that is no
+    classification tags none."""
+    try:
+        content = ClassifySourceSpansAnswer.model_validate_json(answer.payload_json)
+    except ValidationError:
+        return frozenset()
+    return frozenset(tag.role for tag in content.tags)
+
+
+def _marked_for(row: int, named: frozenset[str]) -> str | None:
+    """The action that asks the row later, or None when the row is asked now:
+    it is no marked row, or a sentence gives the controller the role that frees
+    it."""
+    marked = MARKED_ROWS.get(row)
+    if marked is None or marked[0] in named:
+        return None
+    return marked[1]
+
+
+def _profile_reads(held: _Held) -> tuple[tuple[str, str], ...]:
+    """The collections a profile question reads, each limited to what the
+    controller holds."""
+    return (
+        collection("control_actions", held.actions),
+        collection("control_flows", held.flows),
+        collection("beliefs", held.beliefs),
+        collection("belief_updates", held.updates),
+        collection("information_flows", held.information),
+    )
+
+
+def _profile_rows(
+    snap: Snapshot, controller: Entity, classified: dict[str, Answer]
+) -> tuple[Subject, ...]:
+    """The fifteen rows of one controller. Every row reads the same records."""
+    held = _held(snap, controller.id)
+    cited = _cited_classifications(controller, classified)
+    reads = deps(
+        snap,
+        (controller, *held.allocations, *held.responsibilities, *cited),
+        _profile_reads(held),
+    )
+    named = frozenset(role for answer in cited for role in _tag_roles(answer))
+    return tuple(
+        Subject(
+            key=controller.id,
+            scope=f"{ROW_PREFIX}{row}",
+            subjects=(controller.id,),
+            deps=reads,
+            scheduled_into=_marked_for(row, named),
+        )
+        for row in range(1, PROFILE_ROWS + 1)
+    )
+
+
+def profile_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """The rows of the profile of each controller, controller by controller. A
+    controller is a confirmed entity that holds a responsibility. A question
+    reads the controller, its allocations and responsibilities, what they hold
+    and the classification of each sentence the controller cites, so a change to
+    any of them reopens the rows of that controller only."""
+    classified = _classifications(snap)
+    return tuple(
+        subject
+        for controller in _controllers(snap)
+        for subject in _profile_rows(snap, controller, classified)
+    )
+
+
+def assessment_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per belief update. It reads the update, the flow that feeds
+    the belief, the belief and the item the flow carries."""
+    flows = {flow.id: flow for flow in snap.information_flows}
+    items = {item.id: item for item in snap.information_items}
+    beliefs = {belief.id: belief for belief in snap.beliefs}
+    return tuple(
+        Subject(
+            key=update.id,
+            subjects=(update.id, update.flow, update.belief),
+            deps=deps(
+                snap,
+                (
+                    update,
+                    flows[update.flow],
+                    beliefs[update.belief],
+                    items[flows[update.flow].item],
+                ),
+            ),
+        )
+        for update in snap.belief_updates
     )
 
 
@@ -883,6 +1324,408 @@ def belief_updates_consequence(
     )
 
 
+def _assumed(
+    handle: str, origin: tuple[ProvenanceRef, ...], rationale: str, **fields: object
+) -> Claim:
+    """An asserting claim that rests on an assumption and cites nothing."""
+    return Claim(
+        id=handle,
+        polarity="asserts",
+        basis="assumption",
+        evidence=(),
+        rationale=rationale,
+        derived_from=origin,
+        **fields,
+    )
+
+
+def _require_binding(snap: Snapshot, subject: Subject, binding: str) -> None:
+    """Raise when the binding is none of the values the question allowed."""
+    ((_, allowed),) = binding_choices(snap, subject)
+    if binding not in allowed:
+        raise ValueError(f"the binding {binding!r} is not one of {', '.join(allowed)}")
+
+
+def _control_flow(
+    handle: str,
+    action: ControlAction,
+    answer: TraceControlPathsAnswer,
+    origin: tuple[ProvenanceRef, ...],
+) -> ControlFlow:
+    """The flow of the action. A recipient or path the reply leaves out is a
+    placeholder."""
+    recipient = answer.recipient
+    path = answer.path
+    return ControlFlow(
+        id=handle,
+        action=action.id,
+        recipient=(
+            Placeholder(missing=f"the recipient of {action.label}")
+            if recipient is None
+            else recipient
+        ),
+        via=(
+            Placeholder(missing=f"the path of {action.label}") if path is None else path
+        ),
+        role="required",
+        basis="source" if answer.spans else "inference",
+        evidence=evidence(answer.spans),
+        derived_from=origin,
+    )
+
+
+def _carried_pair(
+    handles: tuple[str, str],
+    carried: CarriedItem,
+    answer: TraceControlPathsAnswer,
+    origin: tuple[ProvenanceRef, ...],
+) -> tuple[Record, Record]:
+    """The item and the flow that takes it to the recipient. The reply does not
+    say where the item comes from, so the source is a placeholder."""
+    item, flow = handles
+    return (
+        InformationItem(
+            id=item,
+            label=carried.item,
+            describes=carried.describes,
+            derived_from=origin,
+        ),
+        InformationFlow(
+            id=flow,
+            item=item,
+            source=Placeholder(missing=f"the source of {carried.item}"),
+            sink=answer.recipient,
+            role="required",
+            basis="source" if answer.spans else "inference",
+            evidence=evidence(answer.spans),
+            derived_from=origin,
+        ),
+    )
+
+
+def _effect_claims(
+    handles: tuple[str, ...],
+    flow: str,
+    answer: TraceControlPathsAnswer,
+    origin: tuple[ProvenanceRef, ...],
+) -> tuple[Claim, ...]:
+    """One claim for each variable the action changes, on the flow it travels."""
+    return tuple(
+        _stated(
+            handle,
+            answer.spans,
+            origin,
+            subject=flow,
+            attribute="effect",
+            scope=_scoped(effect.variable),
+            value=EffectValue(
+                kind="effect",
+                result=effect.result,
+                dispatch_delay=answer.dispatch_delay,
+                delay=answer.delay,
+                withdrawable=answer.withdrawable,
+            ),
+        )
+        for handle, effect in zip(handles, answer.effects, strict=True)
+    )
+
+
+def _bound_claim(
+    handle: str,
+    tool: str,
+    spans: tuple[str, ...],
+    origin: tuple[ProvenanceRef, ...],
+    **fields: object,
+) -> Claim:
+    """The claim that a tool of the inventory carries the action out. It cites
+    the tool, and the sentences when the reply gives them; without a sentence the
+    claim is an inference from the catalog."""
+    return Claim(
+        id=handle,
+        polarity="asserts",
+        basis="source" if spans else "inference",
+        evidence=(*evidence(spans), EvidenceRef(kind="tool", ref=tool)),
+        rationale=None if spans else TOOL_ONLY,
+        derived_from=origin,
+        value=BindingValue(kind="binding", tool_operation=tool),
+        **fields,
+    )
+
+
+def _binding_claim(
+    handle: str,
+    action: str,
+    binding: str,
+    spans: tuple[str, ...],
+    origin: tuple[ProvenanceRef, ...],
+) -> Claim:
+    """The claim on the action that says which tool carries it out. A binding
+    that is unknown or beyond assessment cites nothing."""
+    fields: dict[str, object] = {
+        "subject": action,
+        "attribute": "binding",
+        "scope": _scoped(action),
+    }
+    if binding == UNKNOWN:
+        value = UnknownValue(kind="unknown", note=UNBOUND_NOTE)
+        return _assumed(handle, origin, UNSETTLED, value=value, **fields)
+    if binding == NOT_ASSESSABLE:
+        value = NotAssessableValue(kind="not_assessable", missing_input=NO_INVENTORY)
+        return _assumed(handle, origin, UNLISTED, value=value, **fields)
+    if binding == NONE_BOUND:
+        value = BindingValue(kind="binding", tool_operation=NONE_BOUND)
+        return _stated(handle, spans, origin, value=value, **fields)
+    return _bound_claim(handle, binding, spans, origin, **fields)
+
+
+def _readable_claims(
+    handles: tuple[str, ...],
+    items: tuple[str, ...],
+    answer: TraceControlPathsAnswer,
+    origin: tuple[ProvenanceRef, ...],
+) -> tuple[Claim, ...]:
+    """The recipient may read each item the action carries."""
+    return tuple(
+        _stated(
+            handle,
+            answer.spans,
+            origin,
+            subject=item,
+            attribute="confidentiality",
+            scope=_scoped(answer.recipient),
+            value=ConfidentialityValue(kind="confidentiality", level="may_read"),
+        )
+        for handle, item in zip(handles, items, strict=True)
+    )
+
+
+def _path_records(
+    handles: tuple[str, ...],
+    action: ControlAction,
+    answer: TraceControlPathsAnswer,
+    origin: tuple[ProvenanceRef, ...],
+) -> tuple[Record, ...]:
+    """The flow of the action, then the item and flow of each carried item. The
+    handles run flow, item, flow, item, ..."""
+    pairs = zip(handles[1::2], handles[2::2], answer.carried, strict=True)
+    return (
+        _control_flow(handles[0], action, answer, origin),
+        *(
+            record
+            for item, flow, carried in pairs
+            for record in _carried_pair((item, flow), carried, answer, origin)
+        ),
+    )
+
+
+def _path_claims(
+    handles: tuple[str, ...],
+    records: tuple[str, ...],
+    action: ControlAction,
+    answer: TraceControlPathsAnswer,
+    origin: tuple[ProvenanceRef, ...],
+) -> tuple[Claim, ...]:
+    """The effects, the binding, then what the recipient may read. `records`
+    are the handles of the records the claims speak about."""
+    effects = len(answer.effects)
+    return (
+        *_effect_claims(handles[:effects], records[0], answer, origin),
+        _binding_claim(
+            handles[effects], action.id, answer.binding, answer.spans, origin
+        ),
+        *_readable_claims(handles[effects + 1 :], records[1::2], answer, origin),
+    )
+
+
+def path_consequence(
+    snap: Snapshot, subject: Subject, answer: TraceControlPathsAnswer
+) -> CandidateDelta:
+    """The control flow of the action, then an item and a flow for each piece of
+    information it carries. The claims follow: one effect for each variable the
+    action changes, the binding, and the recipient's right to read each item.
+    A binding the question did not allow raises before anything is built."""
+    _require_binding(snap, subject, answer.binding)
+    action = next(a for a in snap.control_actions if a.id == subject.key)
+    origin = provenance(snap, subject)
+    records = next_handles((), 1 + 2 * len(answer.carried))
+    claims = next_handles(records, len(answer.effects) + 1 + len(answer.carried))
+    return CandidateDelta(
+        new=added(_path_records(records, action, answer, origin)),
+        claims=_path_claims(claims, records, action, answer, origin),
+    )
+
+
+def _decision_condition(conditions: RuleConditions) -> DecisionCondition | None:
+    """The condition of a rule, or None for a rule that holds always."""
+    if not (conditions.beliefs or conditions.inputs):
+        return None
+    return DecisionCondition(
+        beliefs=tuple(
+            BeliefCondition(belief=test.belief, values=frozenset(test.values))
+            for test in conditions.beliefs
+        ),
+        inputs=tuple(
+            InputCondition(flow=test.flow, state=test.state, label=test.label)
+            for test in conditions.inputs
+        ),
+    )
+
+
+def _rule_delta(
+    snap: Snapshot,
+    subject: Subject,
+    refs: tuple[str, ...],
+    rule: DecisionRule,
+    origin: tuple[ProvenanceRef, ...],
+) -> CandidateDelta:
+    """One decision-rule claim for each control flow the reply names. Each must
+    be a flow of an action the controller issues."""
+    flows = merged(refs)
+    held = {flow.id for flow in _held(snap, subject.key).flows}
+    stray = [ref for ref in flows if ref not in held]
+    if stray:
+        raise ValueError(f"{', '.join(stray)} is not a control flow of {subject.key}")
+    condition = _decision_condition(rule.conditions)
+    return CandidateDelta(
+        claims=tuple(
+            _stated(
+                handle,
+                (),
+                origin,
+                subject=flow,
+                attribute="decision_rule",
+                scope=ClaimScope(items=frozenset({flow}), conditions=condition),
+                value=DecisionRuleValue(kind="decision_rule", outcome=rule.outcome),
+            )
+            for handle, flow in zip(next_handles((), len(flows)), flows, strict=True)
+        )
+    )
+
+
+def _alternatives_delta(
+    subject: Subject, refs: tuple[str, ...], origin: tuple[ProvenanceRef, ...]
+) -> CandidateDelta:
+    """One claim on the controller that the entities named can control instead."""
+    claim = _stated(
+        "n1",
+        (),
+        origin,
+        subject=subject.key,
+        attribute="controlled_by",
+        scope=_scoped(*refs),
+        value=ControlledByValue(kind="controlled_by"),
+    )
+    return CandidateDelta(claims=(claim,))
+
+
+def profile_consequence(
+    snap: Snapshot, subject: Subject, answer: ProfileControllersAnswer
+) -> CandidateDelta:
+    """The row of the control algorithm turns a rule into one claim on each
+    control flow it governs; the row of the alternative controllers turns the
+    entities named into one claim on the controller. The other rows only link
+    elements the analysis already holds, so they create nothing. The reply cites
+    no sentence, so an assumption grounds each claim."""
+    row = int(subject.scope.removeprefix(ROW_PREFIX))
+    origin = provenance(snap, subject)
+    if row == DECISION_ROW and answer.decision_rule is not None:
+        rule = answer.decision_rule
+        return _rule_delta(snap, subject, answer.refs, rule, origin)
+    if row == ALTERNATIVES_ROW and answer.refs:
+        return _alternatives_delta(subject, answer.refs, origin)
+    return CandidateDelta()
+
+
+def _cube_of(entries: tuple[ConditionEntry, ...]) -> Cube | None:
+    """The conditions as a cube, or None when there are none."""
+    if not entries:
+        return None
+    return cube({entry.variable: entry.values for entry in entries})
+
+
+def _events(
+    events: tuple[InvalidatingEvent, ...] | None,
+) -> tuple[EventRef, ...] | None:
+    """The events as the claim holds them; None stays unstated."""
+    if events is None:
+        return None
+    return tuple(
+        EventRef(kind=event.kind, ref=event.ref, condition=_cube_of(event.condition))
+        for event in events
+    )
+
+
+def _authority_claims(
+    update: str, reading: AuthorityReading | None, origin: tuple[ProvenanceRef, ...]
+) -> tuple[Claim, ...]:
+    """The claim on the update that says which facts it may establish."""
+    if reading is None:
+        return ()
+    claim = _stated(
+        "n1",
+        reading.spans,
+        origin,
+        subject=update,
+        attribute="authority",
+        scope=ClaimScope(
+            items=frozenset(reading.facts), conditions=_cube_of(reading.conditions)
+        ),
+        value=AuthorityValue(
+            kind="authority", level=reading.level, observation=reading.observation
+        ),
+    )
+    return (claim,)
+
+
+def _freshness_claim(
+    handle: str,
+    update: str,
+    belief: str,
+    reading: FreshnessReading,
+    origin: tuple[ProvenanceRef, ...],
+) -> Claim:
+    """One reading of how fresh the information the belief takes from the update
+    must be."""
+    return _stated(
+        handle,
+        reading.spans,
+        origin,
+        subject=update,
+        attribute="freshness",
+        scope=_scoped(belief),
+        value=FreshnessValue(
+            kind="freshness",
+            max_observation_age=reading.max_observation_age,
+            update_guarantee=reading.update_guarantee,
+            update_interval=reading.update_interval,
+            invalidating_events=_events(reading.invalidating_events),
+            validity_point=reading.validity_point,
+            allowable_age=reading.allowable_age,
+            event_window=reading.event_window,
+            revalidation=reading.revalidation,
+        ),
+    )
+
+
+def assessment_consequence(
+    snap: Snapshot, subject: Subject, answer: AssessBeliefUpdatesAnswer
+) -> CandidateDelta:
+    """An authority claim, then a freshness claim for each reading. Both rest on
+    the sentences the reading cites, else on an assumption. An update about
+    which the reply says nothing creates nothing."""
+    origin = provenance(snap, subject)
+    update, _, belief = subject.subjects
+    authority = _authority_claims(update, answer.authority, origin)
+    handles = next_handles(
+        (claim.id for claim in authority), len(answer.freshness_readings)
+    )
+    readings = tuple(
+        _freshness_claim(handle, update, belief, reading, origin)
+        for handle, reading in zip(handles, answer.freshness_readings, strict=True)
+    )
+    return CandidateDelta(claims=(*authority, *readings))
+
+
 # The actions.
 
 
@@ -1249,6 +2092,183 @@ IDENTIFY_BELIEF_UPDATES = ActionSpec(
     "update, its stated absence or its recorded gap.",
 )
 
+TRACE_CONTROL_PATHS = ActionSpec(
+    name="trace_control_paths",
+    title="Trace one control action from its issuer to what it changes",
+    renamed_from=("C11",),
+    step=STEP,
+    family=BELIEF_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(source=SOURCE, locator="pp. 27-30"),
+        Citation(source=THESIS, locator="section 3.4.1, Figure 22"),
+    ),
+    substitutions=(
+        "The sources draw the path of a control action as a link between a "
+        "controller and a controlled process. This action asks for one control "
+        "action at a time and also asks what the action changes, how long that "
+        "takes, whether it can be withdrawn, what information it carries and "
+        "which tool of the inventory carries it out.",
+    ),
+    procedure=(
+        "Read the control action, the entities and variables of the analysis "
+        "and the tool inventory.",
+        "Name the entity that receives the action and, in order, each entity "
+        "that relays it on the way. Leave both empty when the sentences do not "
+        "say; an empty relay list means the action reaches the recipient "
+        "directly.",
+        "For each variable the action changes, state what becomes of it. Give "
+        "the delay from the decision to the issue of the action, the delay "
+        "from the issue to the effect and whether the action can be withdrawn "
+        "once issued. Leave a delay empty when the sentences give none.",
+        "Choose the binding from the values the question lists: a tool of the "
+        "inventory, none_bound or unknown. Bind a tool only when its name, its "
+        "arguments or the sentences show that it carries out this action.",
+        "List each item of information the action carries to the recipient, "
+        "with the variables the item describes.",
+        "Cite the sentences that support the reply; leave the citation empty "
+        "only for what you infer.",
+    ),
+    enumerate=path_subjects,
+    view=BELIEF_FAMILY,
+    concepts=(
+        "control_action",
+        "control_flow",
+        "entity",
+        "variable",
+        "effect",
+        "binding",
+        "information_item",
+        "information_flow",
+        "confidentiality",
+    ),
+    allowed_extensions=("spans", "tool_schema"),
+    question=template_path("trace_control_paths"),
+    answer=AnswerSchema(content=TraceControlPathsAnswer),
+    consequence=path_consequence,
+    creates=("ControlFlow", "Claim", "InformationItem", "InformationFlow"),
+    revises=(),
+    requires=(
+        "identify_control_actions",
+        "allocate_variables",
+        "seed_from_tool_schemas",
+    ),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every confirmed control "
+    "action has its path, its effects and its binding.",
+    choices=binding_choices,
+)
+
+PROFILE_CONTROLLERS = ActionSpec(
+    name="profile_controllers",
+    title="Fill one row of the profile of one controller",
+    renamed_from=("C12",),
+    step=STEP,
+    family="profile_controllers",
+    kind="judgement",
+    label="operationalisation",
+    sources=(Citation(source=FLEMING, locator="section 3.2, Table 7"),),
+    substitutions=(
+        "The thesis tabulates each controller in one table. This action asks "
+        "one row at a time. It marks the actuator row and the sensor row for a "
+        "later action, unless a sentence tagged with that role names the "
+        "controller.",
+    ),
+    procedure=(
+        "Read the controller, the responsibilities it holds and the control "
+        "actions, control flows, beliefs and belief updates of those "
+        "responsibilities.",
+        "Take the row the question names and list the elements of the "
+        "analysis that belong in that row, each by its id.",
+        "Answer none when nothing belongs in the row. Name only elements the "
+        "analysis holds.",
+        "On the row of the control algorithm, name the control flows it "
+        "governs and give the rule: the beliefs and inputs it tests and "
+        "whether the controller then issues the action, withholds it or asks.",
+        "On the row of the alternative controllers, name the entities that "
+        "can control instead.",
+    ),
+    enumerate=profile_subjects,
+    view="profile_controllers",
+    concepts=(
+        "controller",
+        "responsibility",
+        "control_action",
+        "control_flow",
+        "belief",
+        "belief_update",
+        "information_flow",
+        "decision_rule",
+        "controlled_by",
+    ),
+    allowed_extensions=("spans",),
+    question=template_path("profile_controllers"),
+    answer=AnswerSchema(content=ProfileControllersAnswer),
+    consequence=profile_consequence,
+    creates=("Claim",),
+    revises=(),
+    requires=(
+        "assign_responsibilities",
+        "classify_source_spans",
+        "identify_belief_updates",
+        "trace_control_paths",
+    ),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every row of every "
+    "controller is filled or marked for a later action.",
+)
+
+ASSESS_BELIEF_UPDATES = ActionSpec(
+    name="assess_belief_updates",
+    title="Assess what one belief update may establish and how fresh it stays",
+    renamed_from=("C13", "assess_source_authority"),
+    step=STEP,
+    family=BELIEF_FAMILY,
+    kind="judgement",
+    label="ours",
+    sources=(),
+    substitutions=(),
+    procedure=(
+        "Read the belief update, the information flow that feeds the belief, "
+        "the item the flow carries and the belief.",
+        "Say which variables the update may establish, whether it is "
+        "authoritative for them, and whether it measures their state or carries "
+        "someone's claim about it. List the conditions that make a conditional "
+        "update authoritative.",
+        "Give each freshness reading the sentences support: the oldest the "
+        "observation may be, whether and how often the information is "
+        "refreshed, the events that make it stale, the point where it must "
+        "still hold, whether such an event can fall before that point and what "
+        "the controller does when one does.",
+        "Leave a duration or the list of events empty when the sentences do not "
+        "say, and give no reading when they say nothing.",
+        "Cite the sentences that support each part; leave the citation empty "
+        "only for what you infer.",
+    ),
+    enumerate=assessment_subjects,
+    view=BELIEF_FAMILY,
+    concepts=(
+        "belief_update",
+        "belief",
+        "information_flow",
+        "information_item",
+        "authority",
+        "freshness",
+        "variable",
+    ),
+    allowed_extensions=("spans",),
+    question=template_path("assess_belief_updates"),
+    answer=AnswerSchema(content=AssessBeliefUpdatesAnswer),
+    consequence=assessment_consequence,
+    creates=("Claim",),
+    revises=(),
+    requires=("identify_belief_updates",),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every belief update has "
+    "its authority and its freshness readings, or none to give.",
+)
+
 STRUCTURE_SOURCE_SPECS: tuple[ActionSpec, ...] = (
     SEGMENT_SOURCES,
     CLASSIFY_SOURCE_SPANS,
@@ -1259,4 +2279,7 @@ STRUCTURE_SOURCE_SPECS: tuple[ActionSpec, ...] = (
     ALLOCATE_VARIABLES,
     IDENTIFY_BELIEFS,
     IDENTIFY_BELIEF_UPDATES,
+    TRACE_CONTROL_PATHS,
+    PROFILE_CONTROLLERS,
+    ASSESS_BELIEF_UPDATES,
 )
