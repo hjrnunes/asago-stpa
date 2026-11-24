@@ -1,6 +1,7 @@
 """Tests for the method test helpers: settling a delta keeps canonical ids and
 rewrites every handle, however deep it sits."""
 
+import json
 import re
 from collections.abc import Iterable, Iterator
 from types import SimpleNamespace
@@ -9,14 +10,15 @@ import method_helpers
 import pytest
 from manifest import ACTION_MANIFEST
 from method_helpers import (
+    apply_edits,
     apply_one,
     consequence_of,
     settle,
     settle_deterministic_for_tests,
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from asago_stpa.delta import CandidateDelta, NewRecord
+from asago_stpa.delta import CandidateDelta, Edit, NewRecord
 from asago_stpa.ids import constraint_id
 from asago_stpa.method.common import ANSWER_REF
 from asago_stpa.method.registry import by_name
@@ -38,6 +40,7 @@ from asago_stpa.model.claims import (
 )
 from asago_stpa.model.ledger import DeterministicRun
 from asago_stpa.model.purpose import Loss, Vulnerability
+from asago_stpa.model.snapshot import get
 from asago_stpa.model.structure import (
     BeliefCondition,
     DecisionCondition,
@@ -368,3 +371,85 @@ def test_settling_builds_a_no_output_run_for_an_empty_delta(pay_snapshot_control
         (),
         (),
     )
+
+
+def edit_of(item_id: str, rev: int, **fields: object) -> Edit:
+    """The edit that sets each named field of the record at `rev`."""
+    return Edit(
+        id=item_id,
+        rev=rev,
+        fields=tuple((name, json.dumps(value)) for name, value in fields.items()),
+    )
+
+
+def test_apply_edits_sets_the_fields_and_the_next_revision(pay_snapshot_vulns):
+    edit = edit_of("V-1", 0, condition="A changed condition.", about=["X-1", "X-2"])
+    after = apply_edits(pay_snapshot_vulns, [edit])
+    revised = get(after, "V-1")
+    assert (revised.rev, revised.condition) == (1, "A changed condition.")
+    assert revised.about == ("X-1", "X-2") and type(revised.about) is tuple
+    before = get(pay_snapshot_vulns, "V-1")
+    assert revised.model_copy(update={"rev": 0}) != before
+    assert revised.system == before.system and revised.losses == before.losses
+    assert get(after, "V-5") == get(pay_snapshot_vulns, "V-5")
+
+
+def test_apply_edits_changes_each_record_it_names(pay_snapshot_vulns):
+    edits = [edit_of("V-1", 0, system="One."), edit_of("V-5", 0, system="Five.")]
+    after = apply_edits(pay_snapshot_vulns, edits)
+    assert [(v.id, v.rev, v.system) for v in after.vulnerabilities] == [
+        ("V-1", 1, "One."),
+        ("V-5", 1, "Five."),
+    ]
+
+
+def test_apply_edits_with_no_edit_returns_the_snapshot(pay_snapshot_vulns):
+    assert apply_edits(pay_snapshot_vulns, []) == pay_snapshot_vulns
+
+
+def test_apply_edits_refuses_an_edit_of_another_revision(pay_snapshot_vulns):
+    with pytest.raises(ValueError, match="V-1 is at revision 0, not 3"):
+        apply_edits(pay_snapshot_vulns, [edit_of("V-1", 3, system="Late.")])
+
+
+def test_apply_edits_refuses_a_record_the_snapshot_lacks(pay_snapshot_vulns):
+    with pytest.raises(KeyError):
+        apply_edits(pay_snapshot_vulns, [edit_of("V-9", 0, system="None.")])
+
+
+def test_apply_edits_refuses_a_field_the_record_lacks(pay_snapshot_vulns):
+    with pytest.raises(ValidationError):
+        apply_edits(pay_snapshot_vulns, [edit_of("V-1", 0, colour="red")])
+
+
+def test_apply_edits_refuses_a_value_the_field_cannot_hold(pay_snapshot_vulns):
+    with pytest.raises(ValidationError):
+        apply_edits(pay_snapshot_vulns, [edit_of("V-1", 0, about=[1])])
+
+
+def stand_in_edits(*edits: Edit) -> SimpleNamespace:
+    """A spec that enumerates one subject and returns `edits` from its consequence."""
+    subject = Subject(key="stand_in", subjects=(), deps=QuestionDeps())
+    return SimpleNamespace(
+        name="stand_in",
+        enumerate=lambda snap: (subject,),
+        consequence=lambda snap, item: CandidateDelta(edits=edits),
+    )
+
+
+def test_settling_applies_the_edits_a_consequence_returns(
+    monkeypatch, pay_snapshot_vulns
+):
+    spec = stand_in_edits(edit_of("V-1", 0, system="Revised."))
+    monkeypatch.setattr(method_helpers, "by_name", lambda name: spec)
+    after = settle_deterministic_for_tests(pay_snapshot_vulns, ["stand_in"])
+    assert (get(after, "V-1").rev, get(after, "V-1").system) == (1, "Revised.")
+    (recorded,) = after.deterministic_runs
+    assert (recorded.id, recorded.subject) == ("DR-1", "stand_in")
+
+
+def test_settling_a_stale_edit_fails(monkeypatch, pay_snapshot_vulns):
+    spec = stand_in_edits(edit_of("V-1", 4, system="Stale."))
+    monkeypatch.setattr(method_helpers, "by_name", lambda name: spec)
+    with pytest.raises(ValueError, match="not 4"):
+        settle_deterministic_for_tests(pay_snapshot_vulns, ["stand_in"])

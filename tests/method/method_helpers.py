@@ -5,13 +5,14 @@ gives new records canonical ids, so a test can add a delta to a snapshot and rea
 the result.
 """
 
+import json
 from collections import Counter
 from collections.abc import Iterable
 from typing import NamedTuple
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from asago_stpa.delta import CandidateDelta
+from asago_stpa.delta import CandidateDelta, Edit
 from asago_stpa.ids import next_ids, prefix_of
 from asago_stpa.method.registry import by_name
 from asago_stpa.method.replies import Handle
@@ -19,7 +20,13 @@ from asago_stpa.method.spec import ActionSpec, Subject
 from asago_stpa.model.base import Record, deps_digest
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.ledger import DeterministicRun
-from asago_stpa.model.snapshot import Snapshot, all_records, with_added
+from asago_stpa.model.snapshot import (
+    Snapshot,
+    all_records,
+    get,
+    with_added,
+    with_replaced,
+)
 
 
 class Applied(NamedTuple):
@@ -112,6 +119,22 @@ def settle(
     return with_added(snap, *records), records
 
 
+def apply_edits(snap: Snapshot, edits: Iterable[Edit]) -> Snapshot:
+    """`snap` with each edit applied: the record takes the new field values and the
+    next revision. An edit that names another revision than the record holds
+    raises `ValueError`; an id the snapshot lacks raises `KeyError`."""
+    revised = []
+    for edit in edits:
+        record = get(snap, edit.id)
+        if record.rev != edit.rev:
+            raise ValueError(f"{edit.id} is at revision {record.rev}, not {edit.rev}")
+        data = record.model_dump(mode="json")
+        data.update({name: json.loads(value) for name, value in edit.fields})
+        data["rev"] = record.rev + 1
+        revised.append(type(record).model_validate(data))
+    return with_replaced(snap, *revised)
+
+
 def apply_one(spec: ActionSpec, snap: Snapshot, case) -> Applied:
     """Enumerate, take the first subject, run the sample answer or the check
     through `consequence`, then add the result to the snapshot."""
@@ -143,11 +166,12 @@ def _run_record(
 
 
 def _settle_subject(snap: Snapshot, spec: ActionSpec, subject: Subject) -> Snapshot:
-    """`snap` after `spec` ran on `subject`. The runs the consequence returns
-    are recorded under canonical ids; a consequence that returns none gets the
-    run built from what it created."""
+    """`snap` after `spec` ran on `subject`, edits included. The runs the
+    consequence returns are recorded under canonical ids; a consequence that
+    returns none gets the run built from what it created."""
     delta = spec.consequence(snap, subject)
     snap, records = settle(snap, delta)
+    snap = apply_edits(snap, delta.edits)
     if delta.runs:
         return snap
     return with_added(snap, _run_record(snap, spec, subject, records))

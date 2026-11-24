@@ -70,6 +70,10 @@ NOT_PROVIDING = "judge_not_providing"
 TIMING = "judge_timing"
 DURATION = "judge_duration"
 FUNCTION_NEED = "judge_function_need"
+# The checks of the cells that read what the judgements record.
+CONTRADICTORY = "check_contradictory_judgements"
+CONFLICTS = "check_control_conflicts"
+UNASSESSED = "check_unassessed_cells"
 
 NAMES = (
     PROPOSE,
@@ -99,11 +103,11 @@ CONTEXT_CITATION = (THESIS, "sections 3.1 and 3.2, context variables")
 # The family, the extensions and the gates of each judgement action.
 SHAPE = {
     SELECT: (FAMILY, EXTENSIONS, (BUILD,)),
-    PROVIDING: (FAMILY, EXTENSIONS, ()),
-    NOT_PROVIDING: (FAMILY, EXTENSIONS, ()),
-    TIMING: (FAMILY, EXTENSIONS, ()),
-    DURATION: (FAMILY, EXTENSIONS, ()),
-    FUNCTION_NEED: (FAMILY, EXTENSIONS, ()),
+    PROVIDING: (FAMILY, EXTENSIONS, (CONTRADICTORY, CONFLICTS, UNASSESSED)),
+    NOT_PROVIDING: (FAMILY, EXTENSIONS, (CONTRADICTORY, CONFLICTS, UNASSESSED)),
+    TIMING: (FAMILY, EXTENSIONS, (CONTRADICTORY, UNASSESSED)),
+    DURATION: (FAMILY, EXTENSIONS, (CONTRADICTORY, UNASSESSED)),
+    FUNCTION_NEED: (FAMILY, EXTENSIONS, (CONFLICTS,)),
 }
 CITED = {
     PROPOSE: [CONTEXT_CITATION, (HANDBOOK, "p. 46, belief categories")],

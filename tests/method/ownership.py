@@ -53,6 +53,15 @@ OWNERSHIP_CREATES: dict[str, frozenset[str]] = {
     "judge_timing": frozenset({"RegionJudgement"}),
     "judge_duration": frozenset({"RegionJudgement"}),
     "judge_function_need": frozenset({"FunctionJudgement"}),
+    "expand_judgements_to_cells": frozenset({"CellAssessment"}),
+    "check_contradictory_judgements": frozenset({"Finding"}),
+    "check_control_conflicts": frozenset({"ControlConflict", "Finding"}),
+    "check_unassessed_cells": frozenset({"Finding"}),
+    "derive_ucas": frozenset({"UCA"}),
+    "render_ucas_and_constraints": frozenset({"ControllerConstraint"}),
+    "check_context_knowledge": frozenset({"Finding"}),
+    "assess_context_knowledge": frozenset({"ContextKnowledgeAssessment"}),
+    "explain_uncited_vulnerabilities": frozenset({"Finding"}),
 }
 
 OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
@@ -105,4 +114,13 @@ OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
     "judge_timing": frozenset(),
     "judge_duration": frozenset(),
     "judge_function_need": frozenset(),
+    "expand_judgements_to_cells": frozenset(),
+    "check_contradictory_judgements": frozenset(),
+    "check_control_conflicts": frozenset(),
+    "check_unassessed_cells": frozenset(),
+    "derive_ucas": frozenset(),
+    "render_ucas_and_constraints": frozenset({"UCA"}),
+    "check_context_knowledge": frozenset(),
+    "assess_context_knowledge": frozenset(),
+    "explain_uncited_vulnerabilities": frozenset(),
 }

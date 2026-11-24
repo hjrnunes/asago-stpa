@@ -13,7 +13,7 @@ from structure_inputs import catalog_of
 
 from asago_stpa.inputs.spans import segment
 from asago_stpa.inputs.tools import load_catalog, seed_from_tool_schemas, tool_elements
-from asago_stpa.model.base import QuestionDeps
+from asago_stpa.model.base import QuestionDeps, cube
 from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.inputs import ToolCatalog
 from asago_stpa.model.ledger import Answer, QuestionKey
@@ -25,6 +25,7 @@ from asago_stpa.model.structure import (
     ContextSelection,
     ResponsibilityAllocation,
 )
+from asago_stpa.model.ucas import FunctionJudgement, RegionJudgement
 
 
 def _payments(*item_ids: str):
@@ -531,3 +532,111 @@ def pay_snapshot_continuous(pay_snapshot_tabled: Snapshot) -> Snapshot:
     action = get(pay_snapshot_tabled, "CA-1")
     held = action.model_copy(update={"rev": 1, "temporality": "continuous"})
     return with_replaced(pay_snapshot_tabled, held)
+
+
+# The judgements of one action, the cells they expand into and the unsafe control
+# actions they give.
+
+
+def _region(
+    judgement_id: str,
+    type_: str,
+    verdict: str,
+    context: dict[str, list[str]],
+    vulnerabilities: tuple[str, ...],
+) -> RegionJudgement:
+    """A judgement of `CA-1` over the table `CT-1`: `context` fixes the region."""
+    return RegionJudgement(
+        id=judgement_id,
+        action="CA-1",
+        table="CT-1",
+        type=type_,
+        cube=cube(context),
+        parameter=None,
+        timing=None,
+        duration=None,
+        verdict=verdict,
+        vulnerabilities=vulnerabilities,
+        scope_assumptions=(),
+        rationale="Judged for the test.",
+    )
+
+
+@pytest.fixture
+def pay_snapshot_provided(pay_snapshot_tabled: Snapshot) -> Snapshot:
+    """`RJ-1` judges providing `CA-1` hazardous for `V-1` where `X-1` is revoked:
+    four of the twelve rows of `CT-1`. Nothing else is judged."""
+    hazard = _region("RJ-1", "provided", "hazardous", {"X-1": ["revoked"]}, ("V-1",))
+    return with_added(pay_snapshot_tabled, hazard)
+
+
+@pytest.fixture
+def pay_snapshot_judged(pay_snapshot_provided: Snapshot) -> Snapshot:
+    """`RJ-2` judges not providing hazardous for `V-5` where `X-1` is revoked and
+    `X-2` is listed, so two rows are hazardous both ways. `FJ-1` says `F-1` needs
+    the action where `X-1` is revoked, `X-2` is listed and `X-4` is settled, a row
+    that `RJ-1` makes hazardous to provide."""
+    omitted = _region(
+        "RJ-2",
+        "not_provided",
+        "hazardous",
+        {"X-1": ["revoked"], "X-2": ["listed"]},
+        ("V-5",),
+    )
+    needed = FunctionJudgement(
+        id="FJ-1",
+        action="CA-1",
+        table="CT-1",
+        cube=cube({"X-1": ["revoked"], "X-2": ["listed"], "X-4": ["settled"]}),
+        functions=("F-1",),
+        verdict="needed",
+        rationale="Judged for the test.",
+    )
+    return with_added(pay_snapshot_provided, omitted, needed)
+
+
+@pytest.fixture
+def pay_snapshot_contradictory(pay_snapshot_provided: Snapshot) -> Snapshot:
+    """`RJ-2` excludes providing for `V-1` where `X-1` is revoked and `X-2` is
+    listed, inside the region `RJ-1` makes hazardous: two cells are judged both
+    ways."""
+    clash = _region(
+        "RJ-2",
+        "provided",
+        "excluded",
+        {"X-1": ["revoked"], "X-2": ["listed"]},
+        ("V-1",),
+    )
+    return with_added(pay_snapshot_provided, clash)
+
+
+@pytest.fixture
+def pay_snapshot_judged_partial(pay_snapshot_unknown_domain: Snapshot) -> Snapshot:
+    """The table `CT-1` leaves `X-4` out, and `RJ-1` judges providing `CA-1`
+    hazardous for `V-1` where `X-1` is revoked."""
+    snap = settle_deterministic_for_tests(
+        pay_snapshot_unknown_domain, ["build_context_table"]
+    )
+    hazard = _region("RJ-1", "provided", "hazardous", {"X-1": ["revoked"]}, ("V-1",))
+    return with_added(snap, hazard)
+
+
+@pytest.fixture
+def pay_snapshot_ucas(pay_snapshot_judged: Snapshot) -> Snapshot:
+    """The unsafe control action `UCA-1` is derived: `CA-1` provided where `X-1` is
+    revoked, for `V-1`. Its statement is still empty."""
+    return settle_deterministic_for_tests(pay_snapshot_judged, ["derive_ucas"])
+
+
+@pytest.fixture
+def pay_snapshot_uncited(pay_snapshot_provided: Snapshot) -> Snapshot:
+    """`UCA-1` cites `V-1` alone, so no unsafe control action cites `V-5`."""
+    return settle_deterministic_for_tests(pay_snapshot_provided, ["derive_ucas"])
+
+
+@pytest.fixture
+def pay_snapshot_rendered(pay_snapshot_ucas: Snapshot) -> Snapshot:
+    """`UCA-1` carries its statement and `CC-1` is its controller constraint."""
+    return settle_deterministic_for_tests(
+        pay_snapshot_ucas, ["render_ucas_and_constraints"]
+    )

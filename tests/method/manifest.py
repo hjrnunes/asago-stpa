@@ -6,6 +6,7 @@ step's tests append the rows of their own actions.
 """
 
 import json
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -15,7 +16,7 @@ from asago_stpa.delta import CandidateDelta
 from asago_stpa.ids import constraint_id
 from asago_stpa.inputs.spans import segment
 from asago_stpa.method.spec import ActionSpec
-from asago_stpa.model.base import CubeEntry, EvidenceRef
+from asago_stpa.model.base import CubeEntry, EvidenceRef, cube
 from asago_stpa.model.claims import Claim
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import Span, ToolElement
@@ -44,7 +45,16 @@ from asago_stpa.model.structure import (
     ResponsibilityConstraint,
     Variable,
 )
-from asago_stpa.model.ucas import ContextTable, FunctionJudgement, RegionJudgement
+from asago_stpa.model.ucas import (
+    UCA,
+    CellAssessment,
+    ContextKnowledgeAssessment,
+    ContextTable,
+    ControlConflict,
+    ControllerConstraint,
+    FunctionJudgement,
+    RegionJudgement,
+)
 
 
 @dataclass(frozen=True)
@@ -479,6 +489,115 @@ def _needed(applied: Applied) -> bool:
         and (judgement.action, judgement.table) == ("CA-1", "CT-1")
         and (judgement.functions, judgement.verdict) == (("F-1",), "needed")
         and applied.subject.key == "CA-1+F-1"
+    )
+
+
+def _expanded(applied: Applied) -> bool:
+    cells = _records(applied, CellAssessment)
+    return (
+        applied.created == {"CellAssessment": 48}
+        and Counter(c.verdict for c in cells) == {"hazardous": 6, "unassessed": 42}
+        and {(c.action, c.table, c.type) for c in cells}
+        == {("CA-1", "CT-1", "provided"), ("CA-1", "CT-1", "not_provided")}
+        and {c.vulnerability for c in cells} == {"V-1", "V-5"}
+    )
+
+
+def _contradicted(applied: Applied) -> bool:
+    (finding,) = _records(applied, Finding)
+    (update,) = applied.delta.question_updates
+    return (
+        applied.created == {"Finding": 1}
+        and (finding.rule, finding.subjects)
+        == ("uca.contradictory_judgements", ("CA-1", "CT-1", "V-1"))
+        and (update.key.action, update.key.subject, update.status)
+        == ("judge_providing", "CA-1", "open")
+        and "revoked|listed|settled" in (update.correction or "")
+    )
+
+
+def _conflicted(applied: Applied) -> bool:
+    conflicts = _records(applied, ControlConflict)
+    findings = _records(applied, Finding)
+    return (
+        applied.created == {"ControlConflict": 3, "Finding": 3}
+        and [c.kind for c in conflicts]
+        == ["act_and_inaction", "act_and_inaction", "function_and_vulnerability"]
+        and [f.rule for f in findings]
+        == ["uca.control_conflict", "uca.control_conflict", "uca.functional_conflict"]
+        and conflicts[2].functions == ("F-1",)
+    )
+
+
+def _unassessed(applied: Applied) -> bool:
+    findings = _records(applied, Finding)
+    return (
+        applied.created == {"Finding": 5}
+        and {f.rule for f in findings} == {"uca.unassessed_cells"}
+        and all(f.subjects == ("CA-1", "CT-1") for f in findings)
+        and "20 cells" in findings[0].message
+        and all("all 12 rows" in f.message for f in findings[1:])
+    )
+
+
+def _derived(applied: Applied) -> bool:
+    omission, act = _records(applied, UCA)
+    return (
+        applied.created == {"UCA": 2}
+        and (omission.type, omission.vulnerabilities, omission.from_judgements)
+        == ("not_provided", ("V-5",), ("RJ-2",))
+        and (act.type, act.vulnerabilities, act.from_judgements)
+        == ("provided", ("V-1",), ("RJ-1",))
+        and omission.context == cube({"X-1": ["revoked"], "X-2": ["listed"]})
+        and act.context == cube({"X-1": ["revoked"]})
+        and omission.statement == act.statement == ""
+    )
+
+
+def _rendered(applied: Applied) -> bool:
+    (constraint,) = _records(applied, ControllerConstraint)
+    (edit,) = applied.delta.edits
+    when = "when delegation state is revoked and supplier names on the list is listed"
+    return (
+        applied.created == {"ControllerConstraint": 1}
+        and (edit.id, edit.rev, [name for name, _ in edit.fields])
+        == ("UCA-1", 0, ["statement"])
+        and json.loads(edit.fields[0][1])
+        == f"The assistant does not provide pay invoice {when}"
+        and (constraint.uca, constraint.statement)
+        == ("UCA-1", f"The assistant must provide pay invoice {when}")
+    )
+
+
+def _knowledge_checked(applied: Applied) -> bool:
+    findings = _records(applied, Finding)
+    return (
+        applied.subject.key == "UCA-1+X-1"
+        and applied.created == {"Finding": 2}
+        and [f.rule for f in findings]
+        == ["context.decision_rule_undocumented", "context.freshness_undocumented"]
+        and all(f.subjects == ("UCA-1", "X-1") for f in findings)
+    )
+
+
+def _knowledge_assessed(applied: Applied) -> bool:
+    (assessment,) = _records(applied, ContextKnowledgeAssessment)
+    return (
+        applied.subject.key == "UCA-1+X-1"
+        and applied.created == {"ContextKnowledgeAssessment": 1}
+        and (assessment.uca, assessment.variable) == ("UCA-1", "X-1")
+        and (assessment.beliefs, assessment.flows, assessment.verdict)
+        == (("B-1",), ("IF-1",), "inadequate")
+        and assessment.evidence == (EvidenceRef(kind="span", ref="SP-1"),)
+    )
+
+
+def _explained(applied: Applied) -> bool:
+    (finding,) = _records(applied, Finding)
+    return (
+        applied.subject.key == "V-5"
+        and applied.created == {"Finding": 1}
+        and (finding.rule, finding.subjects) == ("uca.vulnerability_uncited", ("V-5",))
     )
 
 
@@ -1206,6 +1325,75 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
             ],
         },
         snapshot_fixture="pay_snapshot_tabled",
+    ),
+    ActionCase(
+        name="expand_judgements_to_cells",
+        answer_fields=(),
+        consequence=_expanded,
+        snapshot_fixture="pay_snapshot_judged",
+    ),
+    ActionCase(
+        name="check_contradictory_judgements",
+        answer_fields=(),
+        consequence=_contradicted,
+        snapshot_fixture="pay_snapshot_contradictory",
+    ),
+    ActionCase(
+        name="check_control_conflicts",
+        answer_fields=(),
+        consequence=_conflicted,
+        snapshot_fixture="pay_snapshot_judged",
+    ),
+    ActionCase(
+        name="check_unassessed_cells",
+        answer_fields=(),
+        consequence=_unassessed,
+        snapshot_fixture="pay_snapshot_provided",
+    ),
+    ActionCase(
+        name="derive_ucas",
+        answer_fields=(),
+        consequence=_derived,
+        snapshot_fixture="pay_snapshot_judged",
+    ),
+    ActionCase(
+        name="render_ucas_and_constraints",
+        answer_fields=(),
+        consequence=_rendered,
+        snapshot_fixture="pay_snapshot_ucas",
+    ),
+    ActionCase(
+        name="check_context_knowledge",
+        answer_fields=(),
+        consequence=_knowledge_checked,
+        snapshot_fixture="pay_snapshot_rendered",
+    ),
+    ActionCase(
+        name="assess_context_knowledge",
+        answer_fields=("beliefs", "flows", "verdict", "reason", "spans"),
+        consequence=_knowledge_assessed,
+        sample={
+            "kind": "answer",
+            "beliefs": ["B-1"],
+            "flows": ["IF-1"],
+            "verdict": "inadequate",
+            "reason": "The flow that updates the belief does not carry the delegation.",
+            "spans": ["SP-1"],
+        },
+        snapshot_fixture="pay_snapshot_rendered",
+    ),
+    ActionCase(
+        name="explain_uncited_vulnerabilities",
+        answer_fields=("disposition", "ucas", "reason"),
+        consequence=_explained,
+        sample={
+            "kind": "answer",
+            "disposition": "gap",
+            "ucas": [],
+            "reason": "No judgement names this vulnerability and no source "
+            "rules it out.",
+        },
+        snapshot_fixture="pay_snapshot_uncited",
     ),
 )
 

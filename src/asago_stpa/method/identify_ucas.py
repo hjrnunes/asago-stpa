@@ -1,7 +1,11 @@
 """The actions that choose the context variables of a control action, build its
-context table and judge each region of the table: the variables proposed as
-context, the selection among them, the table, the judgements of providing, not
-providing, timing and duration, and the need of a system function.
+context table, judge each region of the table and turn the judgements into
+unsafe control actions: the variables proposed as context, the selection among
+them, the table, the judgements of providing, not providing, timing and
+duration, and the need of a system function; then the cells the judgements
+expand into, the checks on them, the unsafe control actions with their
+statements and controller constraints, and the questions about what the
+controller knows and about the vulnerabilities no unsafe control action cites.
 
 Each action is one `ActionSpec`, built as in the structure_sources module. A
 consequence numbers the records it creates `n1`, `n2`, ... and cites the answer
@@ -17,6 +21,15 @@ about several elements joins their ids with `+`, which no id holds.
 A region is a cube over the columns of the table. The consequence of a
 judgement refuses a region that names a variable the table lacks or a value the
 column does not hold, so every judgement it records lies inside its table.
+
+The cells are a function of the judgements of the latest table and of the
+vulnerabilities of the analysis, so each check and the derivation expand them
+again instead of reading the records an earlier run made. A cell exists only for
+a type some judgement names, so the check of unassessed cells reports a type no
+judgement covers as a finding of its own, besides the cells no region decides.
+Each judgement action is gated by the checks that read its judgements: a
+revised answer reopens them, and the contradiction check reopens the judging
+action it blames.
 """
 
 import re
@@ -25,15 +38,29 @@ from typing import Annotated, Literal, NamedTuple, Self
 
 from pydantic import AfterValidator, Field, model_validator
 
-from asago_stpa.delta import CandidateDelta
+from asago_stpa.delta import CandidateDelta, NewRecord, QuestionUpdate
 from asago_stpa.logic.candidates import context_variable_candidates
 from asago_stpa.logic.checks import SEVERITIES
 from asago_stpa.logic.claim_state import active_claims
+from asago_stpa.logic.context_knowledge import chain_facts, chain_findings
 from asago_stpa.logic.context_table import (
     ROW_BUDGET,
     ROW_SEPARATOR,
     TableBuild,
     build_table,
+)
+from asago_stpa.logic.judgements import (
+    contradictions,
+    control_conflicts,
+    derive_uca_drafts,
+    expand_cells,
+    unassessed,
+)
+from asago_stpa.logic.render import (
+    Names,
+    render_constraint,
+    render_context,
+    render_uca,
 )
 from asago_stpa.method.common import (
     RUN_REF,
@@ -45,28 +72,47 @@ from asago_stpa.method.common import (
     next_handles,
     numbered,
     provenance,
+    revision_of,
     template_path,
 )
 from asago_stpa.method.define_purpose import SOURCE, THESIS
 from asago_stpa.method.replies import AnswerSchema, Handle, HandleOr
 from asago_stpa.method.spec import ActionSpec, Citation, Subject
+from asago_stpa.method.structure_review import SILAWI
 from asago_stpa.method.structure_sources import Text
 from asago_stpa.model.base import (
+    BeliefId,
     Cube,
     Frozen,
     FunctionId,
+    InfoFlowId,
     ProvenanceRef,
+    QuestionDeps,
+    Record,
     SpanId,
+    UcaId,
     VarId,
     VulnId,
     deps_digest,
 )
+from asago_stpa.model.claims import EventRef
 from asago_stpa.model.findings import RULES, Finding
-from asago_stpa.model.ledger import DeterministicRun
-from asago_stpa.model.snapshot import Snapshot, get
-from asago_stpa.model.structure import ContextSelection, ControlAction, Variable
+from asago_stpa.model.ledger import DeterministicRun, QuestionKey
+from asago_stpa.model.snapshot import Snapshot, find, get
+from asago_stpa.model.structure import (
+    ContextSelection,
+    ControlAction,
+    Entity,
+    ResponsibilityAllocation,
+    Variable,
+)
 from asago_stpa.model.ucas import (
+    UCA,
+    CellAssessment,
+    ContextKnowledgeAssessment,
     ContextTable,
+    ControlConflict,
+    ControllerConstraint,
     DurationSpec,
     FunctionJudgement,
     RegionJudgement,
@@ -78,6 +124,31 @@ FAMILY = "judge_control_actions"
 EXTENSIONS = ("loss_statements", "tool_schema")
 PROPOSAL_ACTION = "propose_context_variables"
 TABLE_ACTION = "build_context_table"
+EXPAND_ACTION = "expand_judgements_to_cells"
+CONTRADICTORY_ACTION = "check_contradictory_judgements"
+CONFLICTS_ACTION = "check_control_conflicts"
+UNASSESSED_ACTION = "check_unassessed_cells"
+DERIVE_ACTION = "derive_ucas"
+RENDER_ACTION = "render_ucas_and_constraints"
+KNOWLEDGE_CHECK_ACTION = "check_context_knowledge"
+KNOWLEDGE_ACTION = "assess_context_knowledge"
+EXPLAIN_ACTION = "explain_uncited_vulnerabilities"
+# The types of unsafe control action every action can have, then the two that
+# only a continuous action can have.
+DISCRETE_TYPES = ("provided", "not_provided", "too_early", "too_late", "out_of_order")
+DURATION_TYPES = ("stopped_too_soon", "applied_too_long")
+# The action that judges each type.
+JUDGE_OF = {
+    "provided": "judge_providing",
+    "not_provided": "judge_not_providing",
+    "too_early": "judge_timing",
+    "too_late": "judge_timing",
+    "out_of_order": "judge_timing",
+    "stopped_too_soon": "judge_duration",
+    "applied_too_long": "judge_duration",
+}
+# A correction names this many rows of a contradiction and counts the rest.
+ROWS_SHOWN = 5
 # Joins the ids of one question; no id holds it.
 KEY_JOINER = "+"
 
@@ -275,6 +346,56 @@ class NeedRegion(Frozen):
 class JudgeFunctionNeedAnswer(Frozen):
     kind: Literal["answer"]
     regions: tuple[NeedRegion, ...] = Field(min_length=1)
+
+
+class AssessContextKnowledgeAnswer(Frozen):
+    """Whether the controller can know one context variable of one unsafe control
+    action.
+
+    `beliefs` and `flows` name what the verdict rests on, and `spans` the
+    sentences of the sources that support it. An empty list names nothing.
+    """
+
+    kind: Literal["answer"]
+    beliefs: tuple[BeliefId, ...]
+    flows: tuple[InfoFlowId, ...]
+    verdict: Literal["adequate", "inadequate", "not_assessable"]
+    reason: Text
+    spans: tuple[SpanId, ...]
+
+    @model_validator(mode="after")
+    def _names_each_once(self) -> Self:
+        _once(self.beliefs, "the answer names a belief")
+        _once(self.flows, "the answer names a flow")
+        _once(self.spans, "the answer cites a span")
+        return self
+
+
+class ExplainUncitedVulnerabilityAnswer(Frozen):
+    """Why no unsafe control action cites one vulnerability.
+
+    A vulnerability another unsafe control action reaches names at least one.
+    A vulnerability that needs none names none, and a gap names none either.
+    """
+
+    kind: Literal["answer"]
+    disposition: Literal["reached_elsewhere", "not_applicable", "gap"]
+    ucas: tuple[UcaId, ...]
+    reason: Text
+
+    @model_validator(mode="after")
+    def _names_unsafe_control_actions_only_when_reached(self) -> Self:
+        _once(self.ucas, "the answer names an unsafe control action")
+        reached = self.disposition == "reached_elsewhere"
+        if reached and not self.ucas:
+            raise ValueError(
+                "a reached_elsewhere answer names at least one unsafe control action"
+            )
+        if self.ucas and not reached:
+            raise ValueError(
+                f"a {self.disposition} answer names no unsafe control action"
+            )
+        return self
 
 
 # Subjects.
@@ -728,6 +849,515 @@ def need_consequence(
     return CandidateDelta(new=numbered(answer.regions, build))
 
 
+# The cells, the unsafe control actions and what the controller knows.
+
+
+def _judgements_on(snap: Snapshot, table: ContextTable) -> tuple[RegionJudgement, ...]:
+    """The region judgements of the table."""
+    return tuple(j for j in snap.region_judgements if j.table == table.id)
+
+
+def _needs_on(
+    snap: Snapshot, table: ContextTable, wanted: bool
+) -> tuple[FunctionJudgement, ...]:
+    """The function judgements of the table, when `wanted`."""
+    if not wanted:
+        return ()
+    return tuple(f for f in snap.function_judgements if f.table == table.id)
+
+
+def _over_judgements(
+    snap: Snapshot,
+    *,
+    vulnerabilities: bool,
+    functions: bool = False,
+    unjudged: bool = False,
+) -> tuple[Subject, ...]:
+    """One subject per confirmed action and its latest table, in snapshot order.
+    It reads the action, the table and the region judgements of the table, and
+    optionally the vulnerabilities a cell may name and the function judgements.
+    A table no region judges is left out unless `unjudged`."""
+    reads = (collection("vulnerabilities", snap.vulnerabilities),)
+    subjects = []
+    for action, table in _tabled(snap):
+        held = _judgements_on(snap, table)
+        if not held and not unjudged:
+            continue
+        subjects.append(
+            Subject(
+                key=action.id,
+                subjects=(action.id, table.id),
+                deps=deps(
+                    snap,
+                    (action, table, *held, *_needs_on(snap, table, functions)),
+                    reads if vulnerabilities else (),
+                ),
+            )
+        )
+    return tuple(subjects)
+
+
+def cell_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per confirmed action whose latest table has region judgements.
+    It reads the vulnerabilities, because a cell is made for each of them."""
+    return _over_judgements(snap, vulnerabilities=True)
+
+
+def contradiction_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """As the cells, without the vulnerabilities: a contradiction lies between
+    judgements that name them already."""
+    return _over_judgements(snap, vulnerabilities=False)
+
+
+def conflict_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """As the cells, and the function judgements of the table."""
+    return _over_judgements(snap, vulnerabilities=True, functions=True)
+
+
+def unassessed_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per confirmed action that has a table, judged or not."""
+    return _over_judgements(snap, vulnerabilities=True, unjudged=True)
+
+
+def _controller(
+    snap: Snapshot, action: ControlAction
+) -> tuple[ResponsibilityAllocation, Entity] | None:
+    """The first allocation of the responsibility that issues the action, and the
+    entity that holds it; None when the action has no issuer or nobody holds it."""
+    held = (a for a in snap.allocations if a.responsibility == action.issuer)
+    allocation = next(held, None)
+    return None if allocation is None else (allocation, get(snap, allocation.holder))
+
+
+def _event(uca: UCA) -> EventRef | None:
+    """The event the timing or the duration of the unsafe control action refers to."""
+    spec = uca.timing if uca.timing is not None else uca.duration
+    return None if spec is None else spec.reference
+
+
+def _words_read(snap: Snapshot, uca: UCA) -> tuple[Record, ...]:
+    """The records the words of the unsafe control action come from: the action,
+    its controller, the variables of the context and the variables and the event
+    that the sentences name."""
+    action = get(snap, uca.action)
+    event = _event(uca)
+    named = (
+        *(entry.var for entry in uca.context),
+        *uca.qualified_by,
+        *(() if event is None else (event.ref,)),
+    )
+    found = (find(snap, item) for item in dict.fromkeys(named))
+    controller = _controller(snap, action) or ()
+    return (uca, action, *controller, *(r for r in found if r is not None))
+
+
+def render_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per unsafe control action. It reads the records that give the
+    sentences their words."""
+    return tuple(
+        Subject(
+            key=uca.id,
+            subjects=(uca.id, uca.action),
+            deps=deps(snap, _words_read(snap, uca)),
+        )
+        for uca in snap.ucas
+    )
+
+
+def _chain_deps(
+    snap: Snapshot, uca_id: str, variable: str, reads_assessments: bool
+) -> QuestionDeps:
+    """What the chain from the unsafe control action to the claims about the
+    variable reads, and the variable. The assessments of the pair are part of the
+    chain; only the check reads them."""
+    read = chain_facts(snap, uca_id, variable).dependencies
+    skipped = set() if reads_assessments else {a.id for a in snap.context_knowledge}
+    records = {(item, rev) for item, rev in read.records if item not in skipped}
+    records.add((variable, get(snap, variable).rev))
+    return deps(snap, ()).model_copy(
+        update={"claims": read.claims, "records": tuple(sorted(records))}
+    )
+
+
+def _chain_subjects(snap: Snapshot, reads_assessments: bool) -> tuple[Subject, ...]:
+    """One subject per unsafe control action and variable of its context. A
+    variable the table left out is no part of the context, so it is not asked."""
+    return tuple(
+        Subject(
+            key=KEY_JOINER.join((uca.id, entry.var)),
+            subjects=(uca.id, entry.var),
+            deps=_chain_deps(snap, uca.id, entry.var, reads_assessments),
+        )
+        for uca in snap.ucas
+        for entry in uca.context
+    )
+
+
+def knowledge_check_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """The pairs of an unsafe control action and a context variable, with the
+    chain and the assessments they read."""
+    return _chain_subjects(snap, True)
+
+
+def knowledge_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """The same pairs, reading the chain but no assessment, so an answer does not
+    reopen its own question."""
+    return _chain_subjects(snap, False)
+
+
+def explanation_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per vulnerability that no unsafe control action cites. It reads
+    the vulnerability and the unsafe control actions."""
+    cited = {v for uca in snap.ucas for v in uca.vulnerabilities}
+    reads = (collection("ucas", snap.ucas),)
+    return tuple(
+        Subject(key=v.id, subjects=(v.id,), deps=deps(snap, (v,), reads))
+        for v in snap.vulnerabilities
+        if v.id not in cited
+    )
+
+
+def _count(number: int, noun: str) -> str:
+    """The number with its noun in the right form: `1 row`, `2 rows`."""
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
+
+
+def _by_the_run(records: Iterable[Record]) -> tuple[NewRecord, ...]:
+    """Each record under its handle, citing the run."""
+    return added(r.model_copy(update={"derived_from": (RUN_REF,)}) for r in records)
+
+
+class _Expanded(NamedTuple):
+    table: ContextTable
+    judgements: tuple[RegionJudgement, ...]
+    cells: tuple[CellAssessment, ...]
+
+
+def _expanded(snap: Snapshot, subject: Subject) -> _Expanded:
+    """The table the subject names, its region judgements and the cells they
+    expand into, with a cell for each vulnerability of the analysis."""
+    table = _table_of(snap, subject)
+    held = _judgements_on(snap, table)
+    vulnerabilities = tuple(v.id for v in snap.vulnerabilities)
+    return _Expanded(table, held, expand_cells(table, held, vulnerabilities))
+
+
+def expand_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """The cells of the table as records under `n1`, `n2`, ..."""
+    return CandidateDelta(new=_by_the_run(_expanded(snap, subject).cells))
+
+
+class _Contradiction(NamedTuple):
+    type: str
+    vulnerability: str
+    rows: tuple[str, ...]
+
+
+def _contradicted(
+    found: Iterable[tuple[str, str, str, str]],
+) -> tuple[_Contradiction, ...]:
+    """The rows of each type and vulnerability that judgements dispute, ordered by
+    type and vulnerability."""
+    rows: dict[tuple[str, str], set[str]] = {}
+    for row, type_, vulnerability, _ in found:
+        rows.setdefault((type_, vulnerability), set()).add(row)
+    return tuple(
+        _Contradiction(type_, vulnerability, tuple(sorted(held)))
+        for (type_, vulnerability), held in sorted(rows.items())
+    )
+
+
+def _rows_text(rows: tuple[str, ...]) -> str:
+    """The first rows, and how many more there are."""
+    shown = ", ".join(rows[:ROWS_SHOWN])
+    if len(rows) <= ROWS_SHOWN:
+        return shown
+    return f"{shown}, and {len(rows) - ROWS_SHOWN} more"
+
+
+def _correction(table_id: str, disputes: Iterable[_Contradiction]) -> str:
+    """What a judging action is told when its regions disagree."""
+    clauses = "; ".join(
+        f"{d.type} for {d.vulnerability} in {_rows_text(d.rows)}" for d in disputes
+    )
+    return (
+        f"In {table_id}, regions of your earlier answers judge the same rows both "
+        f"hazardous and excluded: {clauses}. Judge these rows again so that no row "
+        "is both hazardous and excluded for one vulnerability."
+    )
+
+
+def _reopened(
+    action_id: str, table_id: str, disputes: Iterable[_Contradiction]
+) -> tuple[QuestionUpdate, ...]:
+    """One update for each judging action that gave a disputed type, reopening
+    its question for the action."""
+    by_judge: dict[str, list[_Contradiction]] = {}
+    for dispute in disputes:
+        by_judge.setdefault(JUDGE_OF[dispute.type], []).append(dispute)
+    return tuple(
+        QuestionUpdate(
+            key=QuestionKey(action=judge, subject=action_id),
+            status="open",
+            correction=_correction(table_id, group),
+        )
+        for judge, group in by_judge.items()
+    )
+
+
+def contradiction_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """One finding for each type and vulnerability that regions judge both
+    hazardous and excluded, and the reopened questions of the judging actions."""
+    table = _table_of(snap, subject)
+    disputes = _contradicted(contradictions(table, _judgements_on(snap, table)))
+    findings = tuple(
+        _finding(
+            f"n{n}",
+            "uca.contradictory_judgements",
+            (table.action, table.id, d.vulnerability),
+            f"the {d.type} judgements of {table.id} disagree on {d.vulnerability}: "
+            f"a region judges it hazardous and another excludes it, in "
+            f"{_count(len(d.rows), 'row')}",
+        )
+        for n, d in enumerate(disputes, 1)
+    )
+    return CandidateDelta(
+        findings=findings, question_updates=_reopened(table.action, table.id, disputes)
+    )
+
+
+def _labels(snap: Snapshot) -> tuple[tuple[str, str], ...]:
+    """The name of each variable, to put the context in words."""
+    return tuple((v.id, v.name) for v in snap.variables)
+
+
+def _conflict_finding(
+    handle: str, conflict: ControlConflict, labels: tuple[tuple[str, str], ...]
+) -> Finding:
+    """The finding of one conflict, naming its context and what conflicts."""
+    where = render_context(conflict.context, labels) or "every row"
+    vulnerabilities = ", ".join(conflict.vulnerabilities)
+    if conflict.kind == "act_and_inaction":
+        rule = "uca.control_conflict"
+        subjects = (conflict.action, *conflict.vulnerabilities)
+        what = f"providing the action and leaving it out both lead to {vulnerabilities}"
+    else:
+        rule = "uca.functional_conflict"
+        subjects = (conflict.action, *conflict.functions, *conflict.vulnerabilities)
+        what = (
+            f"providing the action leads to {vulnerabilities}, and the action is "
+            f"needed for {', '.join(conflict.functions)}"
+        )
+    message = f"{conflict.action} meets conflicting requirements where {where}: {what}"
+    return _finding(handle, rule, subjects, message)
+
+
+def conflict_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """The conflicts of the cells as records, then one finding for each under the
+    handles after them."""
+    table, _, cells = _expanded(snap, subject)
+    needs = tuple(f for f in snap.function_judgements if f.table == table.id)
+    conflicts = control_conflicts(table, cells, needs)
+    labels = _labels(snap)
+    findings = tuple(
+        _conflict_finding(f"n{n}", conflict, labels)
+        for n, conflict in enumerate(conflicts, len(conflicts) + 1)
+    )
+    return CandidateDelta(new=_by_the_run(conflicts), findings=findings)
+
+
+def _types_of(action: ControlAction) -> tuple[str, ...]:
+    """The types of unsafe control action the action can have."""
+    if action.temporality == "continuous":
+        return (*DISCRETE_TYPES, *DURATION_TYPES)
+    return DISCRETE_TYPES
+
+
+def _unassessed_note(
+    table: ContextTable, type_: str, cells: tuple[CellAssessment, ...]
+) -> str | None:
+    """What is unassessed of one type, or None when every cell of it is decided."""
+    of_type = tuple(c for c in cells if c.type == type_)
+    gaps = unassessed(of_type)
+    if gaps:
+        names = ", ".join(sorted({c.vulnerability for c in gaps}))
+        return (
+            f"{_count(len(gaps), 'cell')} of {type_} in {table.id} are unassessed: "
+            f"no region decides them for {names}"
+        )
+    if not of_type:
+        return (
+            f"no judgement of {type_} covers {table.id}: all "
+            f"{_count(len(table.rows), 'row')} are unassessed"
+        )
+    return None
+
+
+def unassessed_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """One finding for each type with cells no region decides, and one for each
+    type no judgement covers."""
+    action = get(snap, subject.subjects[0])
+    table, _, cells = _expanded(snap, subject)
+    notes = (_unassessed_note(table, t, cells) for t in _types_of(action))
+    findings = tuple(
+        _finding(f"n{n}", "uca.unassessed_cells", (action.id, table.id), note)
+        for n, note in enumerate(filter(None, notes), 1)
+    )
+    return CandidateDelta(findings=findings)
+
+
+def derive_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """The unsafe control actions the hazardous cells minimise to, with no
+    statement yet."""
+    table, judgements, cells = _expanded(snap, subject)
+    return CandidateDelta(new=_by_the_run(derive_uca_drafts(table, cells, judgements)))
+
+
+def _words(label: str) -> str:
+    """A label read as words."""
+    return label.replace("_", " ")
+
+
+def _event_name(snap: Snapshot, event: EventRef | None) -> str | None:
+    """What a sentence calls the event: the name of a variable or the label of an
+    action. Any other event stays with its id."""
+    record = None if event is None else find(snap, event.ref)
+    if isinstance(record, Variable):
+        return record.name
+    if isinstance(record, ControlAction):
+        return _words(record.label)
+    return None
+
+
+def _names(snap: Snapshot, uca: UCA, action: ControlAction) -> Names:
+    """The words the unsafe control action is rendered with. The controller is the
+    entity that holds the issuing responsibility, else the controller unnamed."""
+    controller = _controller(snap, action)
+    params = action.params
+    return Names(
+        controller=f"The {'controller' if controller is None else controller[1].name}",
+        action=_words(action.label),
+        context=render_context(uca.context, _labels(snap)),
+        other_action=_event_name(snap, _event(uca)),
+        param=_words(params[0].name) if len(params) == 1 else None,
+    )
+
+
+def _qualification(snap: Snapshot, uca: UCA) -> str:
+    """The clause for each variable the table left out, so the sentence holds
+    whatever its values are."""
+    return "".join(
+        f", whatever {get(snap, var).name} is (its values are unknown)"
+        for var in uca.qualified_by
+    )
+
+
+def _constraint_of(snap: Snapshot, uca: UCA, statement: str) -> tuple[NewRecord, ...]:
+    """The controller constraint of the unsafe control action, unless it has one."""
+    if any(c.uca == uca.id for c in snap.controller_constraints):
+        return ()
+    return _by_the_run(
+        (ControllerConstraint(id="n1", uca=uca.id, statement=statement),)
+    )
+
+
+def render_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """The statement of the unsafe control action as an edit of the revision read,
+    and a controller constraint under `n1` when it has none."""
+    uca = get(snap, subject.subjects[0])
+    names = _names(snap, uca, get(snap, uca.action))
+    tail = _qualification(snap, uca)
+    return CandidateDelta(
+        edits=revision_of(uca, (("statement", render_uca(uca, names) + tail),)),
+        new=_constraint_of(snap, uca, render_constraint(uca, names) + tail),
+    )
+
+
+def knowledge_check_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """The findings of the chain of the unsafe control action and the variable,
+    under the handles `n1`, `n2`, ..."""
+    uca_id, variable = subject.subjects
+    found = chain_findings(snap, uca_id, variable, next_id=1)
+    return CandidateDelta(
+        findings=tuple(
+            f.model_copy(update={"id": f"n{n}", "derived_from": (RUN_REF,)})
+            for n, f in enumerate(found, 1)
+        )
+    )
+
+
+def _beliefs_about(snap: Snapshot, issuer: str | None, variable: str) -> set[str]:
+    """The beliefs of the issuer that represent the variable."""
+    return {
+        b.id for b in snap.beliefs if b.holder == issuer and variable in b.represents
+    }
+
+
+def _first_outside(items: Iterable[str], allowed: set[str]) -> str | None:
+    """The first of the items that `allowed` lacks, or None."""
+    return next((item for item in items if item not in allowed), None)
+
+
+def _check_knowledge(
+    snap: Snapshot, uca: UCA, variable: str, answer: AssessContextKnowledgeAnswer
+) -> None:
+    """Raise when the answer names a belief the issuer does not hold about the
+    variable, or a flow that feeds none of them."""
+    action = get(snap, uca.action)
+    held = _beliefs_about(snap, action.issuer, variable)
+    stray = _first_outside(answer.beliefs, held)
+    if stray is not None:
+        raise ValueError(
+            f"{stray} is not a belief of the issuer of {action.id} about {variable}"
+        )
+    fed = {u.flow for u in snap.belief_updates if u.belief in held}
+    stray = _first_outside(answer.flows, fed)
+    if stray is not None:
+        raise ValueError(
+            f"{stray} does not feed a belief of the issuer about {variable}"
+        )
+
+
+def knowledge_consequence(
+    snap: Snapshot, subject: Subject, answer: AssessContextKnowledgeAnswer
+) -> CandidateDelta:
+    """The assessment of the pair, citing the answer, the unsafe control action
+    and the variable."""
+    uca_id, variable = subject.subjects
+    _check_knowledge(snap, get(snap, uca_id), variable, answer)
+    record = ContextKnowledgeAssessment(
+        id="n1",
+        uca=uca_id,
+        variable=variable,
+        beliefs=answer.beliefs,
+        flows=answer.flows,
+        verdict=answer.verdict,
+        reason=answer.reason,
+        evidence=evidence(answer.spans),
+        derived_from=provenance(snap, subject),
+    )
+    return CandidateDelta(new=added((record,)))
+
+
+def explanation_consequence(
+    snap: Snapshot, subject: Subject, answer: ExplainUncitedVulnerabilityAnswer
+) -> CandidateDelta:
+    """A finding for a gap, and nothing for a vulnerability that is explained."""
+    held = {uca.id for uca in snap.ucas}
+    for uca in answer.ucas:
+        if uca not in held:
+            raise ValueError(f"{uca} is not an unsafe control action")
+    if answer.disposition != "gap":
+        return CandidateDelta()
+    message = f"no unsafe control action cites {subject.key}: {answer.reason}"
+    finding = _finding("n1", "uca.vulnerability_uncited", (subject.key,), message)
+    return CandidateDelta(
+        findings=(
+            finding.model_copy(update={"derived_from": provenance(snap, subject)}),
+        )
+    )
+
+
 # The actions.
 
 
@@ -932,7 +1562,7 @@ JUDGE_PROVIDING = ActionSpec(
     creates=("RegionJudgement",),
     revises=(),
     requires=(TABLE_ACTION,),
-    gates=(),
+    gates=(CONTRADICTORY_ACTION, CONFLICTS_ACTION, UNASSESSED_ACTION),
     stop_when="The enumerator yields no new subject: every action with a table "
     "has its regions judged for providing.",
 )
@@ -977,7 +1607,7 @@ JUDGE_NOT_PROVIDING = ActionSpec(
     creates=("RegionJudgement",),
     revises=(),
     requires=(TABLE_ACTION,),
-    gates=(),
+    gates=(CONTRADICTORY_ACTION, CONFLICTS_ACTION, UNASSESSED_ACTION),
     stop_when="The enumerator yields no new subject: every action with a table "
     "has its regions judged for not providing.",
 )
@@ -1035,7 +1665,7 @@ JUDGE_TIMING = ActionSpec(
     creates=("RegionJudgement",),
     revises=(),
     requires=(TABLE_ACTION,),
-    gates=(),
+    gates=(CONTRADICTORY_ACTION, UNASSESSED_ACTION),
     stop_when="The enumerator yields no new subject: every action with a table "
     "has its regions judged for timing and order.",
 )
@@ -1095,7 +1725,7 @@ JUDGE_DURATION = ActionSpec(
     creates=("RegionJudgement",),
     revises=(),
     requires=(TABLE_ACTION,),
-    gates=(),
+    gates=(CONTRADICTORY_ACTION, UNASSESSED_ACTION),
     stop_when="The enumerator yields no new subject: every continuous action "
     "with a table has its regions judged for duration.",
 )
@@ -1138,9 +1768,427 @@ JUDGE_FUNCTION_NEED = ActionSpec(
     creates=("FunctionJudgement",),
     revises=(),
     requires=(TABLE_ACTION, "identify_system_functions"),
-    gates=(),
+    gates=(CONFLICTS_ACTION,),
     stop_when="The enumerator yields no new subject: every action with a table "
     "has its need of each system function judged.",
+)
+
+EXPAND_JUDGEMENTS_TO_CELLS = ActionSpec(
+    name=EXPAND_ACTION,
+    title="Expand the judged regions of one control action into cells",
+    renamed_from=("U9",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="transcription",
+    sources=(
+        Citation(
+            source=THESIS, locator="section 5.4, expanding judged regions into cells"
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Read the latest context table of the action, the region judgements of "
+        "that table and the vulnerabilities of the analysis.",
+        "Take each type of unsafe control action that some judgement names, and "
+        "each row of the table in table order.",
+        "Group the judgements of one type by their parameter, timing, duration "
+        "and scope assumptions. A cell belongs to one group, one row and one "
+        "vulnerability.",
+        "Give a cell the verdict that the regions of its group covering the row "
+        "say about its vulnerability: hazardous or excluded when they agree, "
+        "unresolved when a region is unresolved or the regions disagree, and "
+        "unassessed when no region names the vulnerability.",
+        "Treat an excluded region as unresolved when the table leaves a variable "
+        "out, because the variable could change the verdict.",
+        "Give a row that no judgement of the type covers an unassessed cell for "
+        "each vulnerability, and name the judgements each cell rests on.",
+    ),
+    enumerate=cell_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=expand_consequence,
+    creates=("CellAssessment",),
+    revises=(),
+    requires=(
+        "judge_providing",
+        "judge_not_providing",
+        "judge_timing",
+        "judge_duration",
+    ),
+    gates=(),
+    stop_when="The enumerator yields no new subject: the last run saw the "
+    "current table, its judgements and the vulnerabilities.",
+)
+
+CHECK_CONTRADICTORY_JUDGEMENTS = ActionSpec(
+    name=CONTRADICTORY_ACTION,
+    title="Find the cells that the judgements of one control action decide both ways",
+    renamed_from=("U10",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="operationalisation",
+    sources=(
+        Citation(
+            source=THESIS, locator="section 5.4, conflicting judgements of one cell"
+        ),
+    ),
+    substitutions=(
+        "The thesis leaves a cell that two judgements decide in opposite ways to "
+        "the analyst. This action reports each such type and vulnerability as a "
+        "finding to review and sends the judging action that gave the type back "
+        "with the rows named. It changes no cell and no judgement.",
+    ),
+    procedure=(
+        "Read the latest table of the action and its region judgements.",
+        "For each type, vulnerability and group of judgements, find the rows "
+        "that one region judges hazardous and another region of the group "
+        "excludes.",
+        "Report each type and vulnerability with such rows as one finding that "
+        "counts the rows.",
+        "Reopen the judging action of the type with the type, the vulnerability "
+        "and the rows named, and cut a long list of rows after the first five.",
+        "Record nothing else: the cells stay as the expansion made them.",
+    ),
+    enumerate=contradiction_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=contradiction_consequence,
+    creates=("Finding",),
+    revises=(),
+    requires=(EXPAND_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: the last run saw the "
+    "current table and its judgements.",
+)
+
+CHECK_CONTROL_CONFLICTS = ActionSpec(
+    name=CONFLICTS_ACTION,
+    title="Find the contexts where the judgements of one control action conflict",
+    renamed_from=("U11",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="transcription",
+    sources=(Citation(source=THESIS, locator="equations 3 and 5, control conflicts"),),
+    substitutions=(),
+    procedure=(
+        "Read the cells of the latest table of the action and the function "
+        "judgements of that table.",
+        "Find each row that is hazardous when the action is provided and "
+        "hazardous when it is not provided. Record it as a conflict between "
+        "acting and not acting, with the vulnerabilities of both.",
+        "Find each row that is hazardous when the action is provided and that a "
+        "function judgement marks as needed. Record it as a conflict between the "
+        "function and the vulnerabilities, with the functions.",
+        "Report each conflict as a finding that names its context.",
+        "Keep both sides of a conflict as unsafe control actions: the conflict "
+        "asks the analysts for a decision and removes none.",
+    ),
+    enumerate=conflict_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=conflict_consequence,
+    creates=("ControlConflict", "Finding"),
+    revises=(),
+    requires=(EXPAND_ACTION, "judge_function_need"),
+    gates=(),
+    stop_when="The enumerator yields no new subject: the last run saw the "
+    "current table, its judgements and the vulnerabilities.",
+)
+
+CHECK_UNASSESSED_CELLS = ActionSpec(
+    name=UNASSESSED_ACTION,
+    title="Find the cells that no judgement of one control action decides",
+    renamed_from=("U12",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="transcription",
+    sources=(Citation(source=THESIS, locator="section 5.4, cells no region decides"),),
+    substitutions=(),
+    procedure=(
+        "Read the cells of the latest table of the action, and the types of "
+        "unsafe control action the action can have: five, and two more for a "
+        "continuous action.",
+        "For each type, count the cells that no region decides and name the "
+        "vulnerabilities they belong to.",
+        "Report a type with such cells as one finding that gives the number of "
+        "cells and the vulnerabilities.",
+        "When no judgement of a type covers the table, the type has no cell. "
+        "Report it as one finding that says every row is unassessed for the type.",
+        "Raise no finding for a type whose every cell a region decides, and "
+        "never treat an unassessed cell as safe.",
+    ),
+    enumerate=unassessed_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=unassessed_consequence,
+    creates=("Finding",),
+    revises=(),
+    requires=(EXPAND_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: the last run saw the "
+    "current table, its judgements and the vulnerabilities.",
+)
+
+DERIVE_UCAS = ActionSpec(
+    name=DERIVE_ACTION,
+    title="Derive the unsafe control actions of one control action from its "
+    "hazardous cells",
+    renamed_from=("U13",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="transcription",
+    sources=(
+        Citation(source=THESIS, locator="section 5.2, minimising the hazardous cells"),
+    ),
+    substitutions=(),
+    procedure=(
+        "Read the cells, the table and the region judgements of the action.",
+        "For each type, vulnerability and group of judgements, collect the rows "
+        "whose cell is hazardous.",
+        "Merge those rows into the widest contexts that stay inside the "
+        "hazardous rows: a context fixes the variables that matter and leaves "
+        "the others free. Never leave a variable free for a cell no region "
+        "decided.",
+        "Make one unsafe control action of each context, and join the drafts "
+        "that differ only in their vulnerabilities and source judgements.",
+        "Name the type, parameter, timing, duration, vulnerabilities and source "
+        "judgements of each draft, and name the variables the table left out as "
+        "its qualifying variables.",
+        "Leave the statement empty for the rendering action, and order the "
+        "drafts by type and context.",
+    ),
+    enumerate=cell_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=derive_consequence,
+    creates=("UCA",),
+    revises=(),
+    requires=(EXPAND_ACTION, CONTRADICTORY_ACTION),
+    gates=(),
+    stop_when="The enumerator yields no new subject: the last run saw the "
+    "current table, its judgements and the vulnerabilities.",
+)
+
+RENDER_UCAS_AND_CONSTRAINTS = ActionSpec(
+    name=RENDER_ACTION,
+    title="Write the statement and the controller constraint of one unsafe "
+    "control action",
+    renamed_from=("U14",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="operationalisation",
+    sources=(
+        Citation(
+            source=SOURCE,
+            locator="Tables 2.3 and 2.5, syntax of unsafe control actions and "
+            "controller constraints",
+        ),
+    ),
+    substitutions=(
+        "The Handbook gives a sentence form for each type of unsafe control "
+        "action and for its constraint. This action fills the form with the "
+        "names the analysis holds: the entity that holds the issuing "
+        "responsibility, the label of the action, the names of the context "
+        "variables and of the event a timing or duration refers to. It appends "
+        "a clause for each variable the table left out, and it adds the "
+        "constraint only when the unsafe control action has none.",
+    ),
+    procedure=(
+        "Read the unsafe control action, its control action and the entity that "
+        "holds the responsibility that issues the action.",
+        "Name the controller as that entity, or as the controller when the "
+        "action has no issuer.",
+        "Name the action by its label, each context variable by its name, the "
+        "parameter by its name when the action has exactly one, and the event of "
+        "a timing or duration by the name of the variable or the label of the "
+        "action it refers to.",
+        "Fill the sentence form of the type, once for the statement and once for "
+        "the controller constraint.",
+        "Append to both a clause for each variable the table left out: whatever "
+        "the variable is, its values are unknown.",
+        "Set the statement of the unsafe control action, add the constraint "
+        "unless the unsafe control action has one, and change nothing when both "
+        "stand.",
+    ),
+    enumerate=render_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=render_consequence,
+    creates=("ControllerConstraint",),
+    revises=("UCA",),
+    requires=(DERIVE_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: the last run saw the "
+    "current unsafe control action and the records its words come from.",
+)
+
+CHECK_CONTEXT_KNOWLEDGE = ActionSpec(
+    name=KNOWLEDGE_CHECK_ACTION,
+    title="Check what the controller knows of one context variable of an unsafe "
+    "control action",
+    renamed_from=("U15",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="operationalisation",
+    sources=(
+        Citation(source=THESIS, locator="section 3.1, what a controller must know"),
+    ),
+    substitutions=(
+        "The thesis asks whether the controller knows each variable of an unsafe "
+        "context. This action reads the answer off the control structure: it "
+        "follows the chain from the action to the claims about each link, "
+        "reports each link the sources leave open or state absent, and stops "
+        "without findings while a claim on the chain conflicts.",
+    ),
+    procedure=(
+        "Read the unsafe control action, its control action and one variable of "
+        "its context.",
+        "Follow the chain: the issuer of the action, the beliefs the issuer holds "
+        "about the variable, the updates and information flows that feed them "
+        "and the claims about each link.",
+        "Stop without findings when a claim on the chain conflicts, until a "
+        "person resolves it.",
+        "Report each link the sources leave undocumented or state absent, each "
+        "update that is not authoritative, an undocumented decision rule and "
+        "each freshness result, in the order of the rules.",
+        "Add a finding when a recorded assessment judges the knowledge inadequate.",
+    ),
+    enumerate=knowledge_check_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=knowledge_check_consequence,
+    creates=("Finding",),
+    revises=(),
+    requires=(RENDER_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: the last run saw the "
+    "current chain, its claims and the assessments of the pair.",
+)
+
+ASSESS_CONTEXT_KNOWLEDGE = ActionSpec(
+    name=KNOWLEDGE_ACTION,
+    title="Judge whether the controller knows one context variable of an unsafe "
+    "control action",
+    renamed_from=("U16",),
+    step=STEP,
+    family=KNOWLEDGE_ACTION,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(source=THESIS, locator="section 3.1, what a controller must know"),
+    ),
+    substitutions=(
+        "The thesis leaves the judgement of what a controller knows to the "
+        "analyst. This action asks for it as one verdict on one variable of one "
+        "unsafe control action, with the beliefs and information flows it rests "
+        "on and the sentences that support it. An inadequate verdict raises a "
+        "finding in the check.",
+    ),
+    procedure=(
+        "Read the unsafe control action, its context, one variable of the "
+        "context, the beliefs the issuer of the action holds about it and the "
+        "information flows that feed them.",
+        "Judge the knowledge: adequate when the controller can know the value of "
+        "the variable when it decides, inadequate when it cannot, not_assessable "
+        "when the sources do not settle it.",
+        "Name the beliefs and the flows the verdict rests on, each once. Name "
+        "only beliefs of the issuer about the variable and flows that feed them, "
+        "and name none when the chain holds none.",
+        "Give the reason in one sentence and cite the sentences of the sources "
+        "that support it.",
+    ),
+    enumerate=knowledge_subjects,
+    view=KNOWLEDGE_ACTION,
+    concepts=(
+        "unsafe_control_action",
+        "context_variable",
+        "belief",
+        "information_flow",
+        "verdict",
+    ),
+    allowed_extensions=("spans",),
+    question=template_path(KNOWLEDGE_ACTION),
+    answer=AnswerSchema(content=AssessContextKnowledgeAnswer),
+    consequence=knowledge_consequence,
+    creates=("ContextKnowledgeAssessment",),
+    revises=(),
+    requires=(KNOWLEDGE_CHECK_ACTION,),
+    gates=(KNOWLEDGE_CHECK_ACTION,),
+    stop_when="The enumerator yields no new subject: every variable of every "
+    "unsafe context has its knowledge judged against the current chain.",
+)
+
+EXPLAIN_UNCITED_VULNERABILITIES = ActionSpec(
+    name=EXPLAIN_ACTION,
+    title="Explain why no unsafe control action cites one vulnerability",
+    renamed_from=("U17",),
+    step=STEP,
+    family=EXPLAIN_ACTION,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(
+            source=SILAWI,
+            locator="STPA-Sec metamodel, Figure 2 (relations and cardinalities)",
+        ),
+    ),
+    substitutions=(
+        "The metamodel relates each vulnerability to unsafe control actions. "
+        "This action asks about a vulnerability that no unsafe control action "
+        "cites, and takes one of three answers: another unsafe control action "
+        "reaches it, no control action can lead to it, or nothing explains it. "
+        "Only the last records a finding.",
+    ),
+    procedure=(
+        "Read the vulnerability and the unsafe control actions of the analysis.",
+        "Answer reached_elsewhere and name the unsafe control actions when an "
+        "unsafe control action covers the vulnerability without citing it.",
+        "Answer not_applicable when no control action of the analysis can lead "
+        "to the vulnerability.",
+        "Answer gap when neither holds: the vulnerability stays a finding.",
+        "Give the reason in one sentence.",
+    ),
+    enumerate=explanation_subjects,
+    view=EXPLAIN_ACTION,
+    concepts=("vulnerability", "unsafe_control_action", "disposition"),
+    allowed_extensions=(),
+    question=template_path(EXPLAIN_ACTION),
+    answer=AnswerSchema(content=ExplainUncitedVulnerabilityAnswer),
+    consequence=explanation_consequence,
+    creates=("Finding",),
+    revises=(),
+    requires=(DERIVE_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every vulnerability that no "
+    "unsafe control action cites has its disposition recorded.",
 )
 
 IDENTIFY_UCAS_SPECS: tuple[ActionSpec, ...] = (
@@ -1152,4 +2200,13 @@ IDENTIFY_UCAS_SPECS: tuple[ActionSpec, ...] = (
     JUDGE_TIMING,
     JUDGE_DURATION,
     JUDGE_FUNCTION_NEED,
+    EXPAND_JUDGEMENTS_TO_CELLS,
+    CHECK_CONTRADICTORY_JUDGEMENTS,
+    CHECK_CONTROL_CONFLICTS,
+    CHECK_UNASSESSED_CELLS,
+    DERIVE_UCAS,
+    RENDER_UCAS_AND_CONSTRAINTS,
+    CHECK_CONTEXT_KNOWLEDGE,
+    ASSESS_CONTEXT_KNOWLEDGE,
+    EXPLAIN_UNCITED_VULNERABILITIES,
 )
