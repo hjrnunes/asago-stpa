@@ -226,6 +226,28 @@ def test_cube_collapses_duplicates_and_accepts_any_iterable():
     assert cube({}) == ()
 
 
+def test_cube_entries_order_by_variable_then_values():
+    no = CubeEntry(var="X-1", values=frozenset({"no"}))
+    both = CubeEntry(var="X-1", values=frozenset({"no", "yes"}))
+    yes = CubeEntry(var="X-1", values=frozenset({"yes"}))
+    other = CubeEntry(var="X-2", values=frozenset({"a"}))
+    assert sorted([other, yes, both, no]) == [no, both, yes, other]
+    assert not no < no
+    assert not other < no
+
+
+def test_an_entry_does_not_order_against_other_types():
+    entry = CubeEntry(var="X-1", values=frozenset({"no"}))
+    with pytest.raises(TypeError):
+        sorted(["X-1", entry])
+
+
+def test_cubes_sort_by_their_entries():
+    yes_first = cube({"X-1": ["no"], "X-2": ["yes"]})
+    no_first = cube({"X-1": ["no"], "X-2": ["no"]})
+    assert sorted([yes_first, no_first, cube({})]) == [cube({}), no_first, yes_first]
+
+
 def test_cube_dumps_the_same_bytes_whatever_the_insertion_order():
     one = cube({"X-2": ["no", "yes"], "X-1": ["b", "a"]})
     two = cube({"X-1": ["a", "b"], "X-2": ["yes", "no"]})

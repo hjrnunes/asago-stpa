@@ -239,6 +239,12 @@ class CubeEntry(Frozen):
     var: VarId
     values: SortedSet
 
+    def __lt__(self, other: object) -> bool:
+        """Order by variable, then by sorted values, so cubes sort."""
+        if not isinstance(other, CubeEntry):
+            return NotImplemented
+        return (self.var, sorted(self.values)) < (other.var, sorted(other.values))
+
 
 Cube = tuple[CubeEntry, ...]
 
