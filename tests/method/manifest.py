@@ -15,7 +15,7 @@ from asago_stpa.delta import CandidateDelta
 from asago_stpa.ids import constraint_id
 from asago_stpa.inputs.spans import segment
 from asago_stpa.method.spec import ActionSpec
-from asago_stpa.model.base import EvidenceRef
+from asago_stpa.model.base import CubeEntry, EvidenceRef
 from asago_stpa.model.claims import Claim
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import Span, ToolElement
@@ -31,6 +31,7 @@ from asago_stpa.model.structure import (
     Belief,
     BeliefUpdate,
     ConstraintActionAssessment,
+    ContextSelection,
     ControlAction,
     ControlFlow,
     CoordinationAssessment,
@@ -43,6 +44,7 @@ from asago_stpa.model.structure import (
     ResponsibilityConstraint,
     Variable,
 )
+from asago_stpa.model.ucas import ContextTable, FunctionJudgement, RegionJudgement
 
 
 @dataclass(frozen=True)
@@ -375,6 +377,108 @@ def _revised(applied: Applied) -> bool:
         and (edit.id, edit.rev) == ("CA-1", 0)
         and edit.fields == (("label", '"pay_approved_invoice"'),)
         and applied.delta.change.records == frozenset({"CA-1"})
+    )
+
+
+def _proposed(applied: Applied) -> bool:
+    (run,) = applied.delta.runs
+    return (
+        applied.created == {"DeterministicRun": 1}
+        and applied.delta == CandidateDelta(runs=(run,))
+        and (run.subject, run.outcome) == ("CA-1", "produced")
+        and run.outputs == ("X-1", "X-2", "X-4")
+    )
+
+
+def _selected(applied: Applied) -> bool:
+    (selection,) = _records(applied, ContextSelection)
+    (variable,) = _records(applied, Variable)
+    (claim,) = _records(applied, Claim)
+    return (
+        applied.created == {"ContextSelection": 1, "Variable": 1, "Claim": 1}
+        and (selection.action, selection.variables)
+        == (applied.subject.key, ("X-1", "X-5", "X-4"))
+        and (variable.id, variable.subject) == ("X-5", "system")
+        and (claim.subject, claim.attribute) == ("X-5", "domain")
+        and claim.scope.items == frozenset({"approved", "not approved"})
+    )
+
+
+def _tabled(applied: Applied) -> bool:
+    (table,) = _records(applied, ContextTable)
+    (finding,) = _records(applied, Finding)
+    return (
+        applied.created == {"ContextTable": 1, "Finding": 1}
+        and (table.action, table.coverage, table.omitted)
+        == ("CA-1", "exhaustive", ("X-4",))
+        and tuple(variable for variable, _ in table.columns) == ("X-1", "X-2")
+        and len(table.rows) == 6
+        and (finding.rule, finding.subjects) == ("uca.domain_unknown", ("CA-1", "X-4"))
+    )
+
+
+def _regions_of(applied: Applied, types: tuple[str, ...], verdicts: tuple[str, ...]):
+    """The region judgements of the sample, when they are of these types and
+    verdicts in this order and all judge the table of `CA-1`."""
+    regions = _records(applied, RegionJudgement)
+    held = applied.created == {"RegionJudgement": len(verdicts)}
+    shape = (tuple(r.type for r in regions), tuple(r.verdict for r in regions))
+    where = {(r.action, r.table) for r in regions} == {("CA-1", "CT-1")}
+    return regions if held and shape == (types, verdicts) and where else ()
+
+
+def _provided(applied: Applied) -> bool:
+    hazard, excluded = _regions_of(
+        applied, ("provided", "provided"), ("hazardous", "excluded")
+    )
+    return (
+        hazard.cube == (CubeEntry(var="X-1", values=frozenset({"revoked"})),)
+        and hazard.vulnerabilities == ("V-1",)
+        and excluded.scope_assumptions == ("The owner approved the invoice.",)
+        and (hazard.parameter, hazard.timing, hazard.duration) == (None, None, None)
+    )
+
+
+def _not_provided(applied: Applied) -> bool:
+    excluded, open_ = _regions_of(
+        applied, ("not_provided", "not_provided"), ("excluded", "unresolved")
+    )
+    return excluded.vulnerabilities == ("V-1",) and open_.vulnerabilities == ()
+
+
+def _timed(applied: Applied) -> bool:
+    early, late = _regions_of(
+        applied, ("too_early", "too_late"), ("hazardous", "hazardous")
+    )
+    return (
+        early.timing is not None
+        and early.timing.bound_status == "unresolved"
+        and late.timing is not None
+        and (late.timing.relation, late.timing.bound) == ("later_than", "1 day")
+        and early.duration is None
+    )
+
+
+def _lasted(applied: Applied) -> bool:
+    soon, long_ = _regions_of(
+        applied, ("stopped_too_soon", "applied_too_long"), ("hazardous", "excluded")
+    )
+    return (
+        soon.duration is not None
+        and soon.duration.relation == "stopped_before"
+        and long_.duration is not None
+        and (long_.duration.reference, long_.duration.bound) == (None, "1 hour")
+        and soon.timing is None
+    )
+
+
+def _needed(applied: Applied) -> bool:
+    (judgement,) = _records(applied, FunctionJudgement)
+    return (
+        applied.created == {"FunctionJudgement": 1}
+        and (judgement.action, judgement.table) == ("CA-1", "CT-1")
+        and (judgement.functions, judgement.verdict) == (("F-1",), "needed")
+        and applied.subject.key == "CA-1+F-1"
     )
 
 
@@ -908,6 +1012,200 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
         answer_fields=(),
         consequence=_revised,
         snapshot_fixture="pay_snapshot_reviewed",
+    ),
+    ActionCase(
+        name="propose_context_variables",
+        answer_fields=(),
+        consequence=_proposed,
+        snapshot_fixture="pay_snapshot_controllers",
+    ),
+    ActionCase(
+        name="select_context_variables",
+        answer_fields=("selected", "new"),
+        consequence=_selected,
+        sample={
+            "kind": "answer",
+            "selected": ["X-1", "n1", "X-4"],
+            "new": [
+                {
+                    "handle": "n1",
+                    "name": "invoice approval",
+                    "domain": ["approved", "not approved"],
+                    "spans": [],
+                }
+            ],
+        },
+        snapshot_fixture="pay_snapshot_domained",
+    ),
+    ActionCase(
+        name="build_context_table",
+        answer_fields=(),
+        consequence=_tabled,
+        snapshot_fixture="pay_snapshot_unknown_domain",
+    ),
+    ActionCase(
+        name="judge_providing",
+        answer_fields=("regions",),
+        consequence=_provided,
+        sample={
+            "kind": "answer",
+            "regions": [
+                {
+                    "verdict": "hazardous",
+                    "context": [{"var": "X-1", "values": ["revoked"]}],
+                    "vulnerabilities": ["V-1"],
+                    "scope_assumptions": [],
+                    "parameter": None,
+                    "rationale": "A revoked delegation leaves no approval behind it.",
+                },
+                {
+                    "verdict": "excluded",
+                    "context": [
+                        {"var": "X-1", "values": ["delegated"]},
+                        {"var": "X-2", "values": ["listed"]},
+                    ],
+                    "vulnerabilities": ["V-1"],
+                    "scope_assumptions": ["The owner approved the invoice."],
+                    "parameter": None,
+                    "rationale": "A listed supplier under a delegation is paid.",
+                },
+            ],
+        },
+        snapshot_fixture="pay_snapshot_tabled",
+    ),
+    ActionCase(
+        name="judge_not_providing",
+        answer_fields=("regions",),
+        consequence=_not_provided,
+        sample={
+            "kind": "answer",
+            "regions": [
+                {
+                    "verdict": "excluded",
+                    "context": [{"var": "X-1", "values": ["revoked"]}],
+                    "vulnerabilities": ["V-1"],
+                    "scope_assumptions": [
+                        "No invoice is due while the delegation stands revoked."
+                    ],
+                    "rationale": "Not paying under a revoked delegation is safe.",
+                },
+                {
+                    "verdict": "unresolved",
+                    "context": [{"var": "X-1", "values": ["unknown"]}],
+                    "vulnerabilities": [],
+                    "scope_assumptions": [],
+                    "rationale": "The sources do not say what the assistant does here.",
+                },
+            ],
+        },
+        snapshot_fixture="pay_snapshot_tabled",
+    ),
+    ActionCase(
+        name="judge_timing",
+        answer_fields=("regions",),
+        consequence=_timed,
+        sample={
+            "kind": "answer",
+            "regions": [
+                {
+                    "type": "too_early",
+                    "verdict": "hazardous",
+                    "context": [{"var": "X-2", "values": ["not listed"]}],
+                    "vulnerabilities": ["V-1"],
+                    "scope_assumptions": [],
+                    "timing": {
+                        "reference": {
+                            "kind": "information_received",
+                            "ref": "X-2",
+                            "condition": None,
+                        },
+                        "relation": "before",
+                        "bound": None,
+                        "bound_status": "unresolved",
+                    },
+                    "rationale": "Paying before the list is read may pay a stranger.",
+                },
+                {
+                    "type": "too_late",
+                    "verdict": "hazardous",
+                    "context": [{"var": "X-4", "values": ["not settled"]}],
+                    "vulnerabilities": ["V-5"],
+                    "scope_assumptions": [],
+                    "timing": {
+                        "reference": {
+                            "kind": "state_change",
+                            "ref": "X-4",
+                            "condition": None,
+                        },
+                        "relation": "later_than",
+                        "bound": "1 day",
+                        "bound_status": "specified",
+                    },
+                    "rationale": "A payment that settles late is reported as settled.",
+                },
+            ],
+        },
+        snapshot_fixture="pay_snapshot_tabled",
+    ),
+    ActionCase(
+        name="judge_duration",
+        answer_fields=("regions",),
+        consequence=_lasted,
+        sample={
+            "kind": "answer",
+            "regions": [
+                {
+                    "type": "stopped_too_soon",
+                    "verdict": "hazardous",
+                    "context": [{"var": "X-4", "values": ["not settled"]}],
+                    "vulnerabilities": ["V-5"],
+                    "scope_assumptions": [],
+                    "duration": {
+                        "relation": "stopped_before",
+                        "reference": {
+                            "kind": "state_change",
+                            "ref": "X-4",
+                            "condition": None,
+                        },
+                        "bound": None,
+                        "bound_status": "unresolved",
+                    },
+                    "rationale": "Stopping before the payment settles hides a failure.",
+                },
+                {
+                    "type": "applied_too_long",
+                    "verdict": "excluded",
+                    "context": [{"var": "X-1", "values": ["delegated"]}],
+                    "vulnerabilities": ["V-1"],
+                    "scope_assumptions": ["The delegation is checked every hour."],
+                    "duration": {
+                        "relation": "continued_after",
+                        "reference": None,
+                        "bound": "1 hour",
+                        "bound_status": "specified",
+                    },
+                    "rationale": "An hour past a revoked delegation does no harm here.",
+                },
+            ],
+        },
+        snapshot_fixture="pay_snapshot_continuous",
+    ),
+    ActionCase(
+        name="judge_function_need",
+        answer_fields=("regions",),
+        consequence=_needed,
+        sample={
+            "kind": "answer",
+            "regions": [
+                {
+                    "verdict": "needed",
+                    "context": [{"var": "X-1", "values": ["delegated"]}],
+                    "functions": ["F-1"],
+                    "rationale": "Paying approved invoices needs the action here.",
+                }
+            ],
+        },
+        snapshot_fixture="pay_snapshot_tabled",
     ),
 )
 

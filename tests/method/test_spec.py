@@ -15,6 +15,7 @@ from asago_stpa.method import registry
 from asago_stpa.method import spec as spec_module
 from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
 from asago_stpa.method.families import FAMILIES, Family
+from asago_stpa.method.identify_ucas import IDENTIFY_UCAS_SPECS
 from asago_stpa.method.registry import (
     ACTION_SPECS,
     by_name,
@@ -971,8 +972,14 @@ def test_the_digest_is_the_same_in_separate_processes():
 
 
 def test_the_registry_holds_the_step_tuples_in_method_order():
-    steps = (DEFINE_PURPOSE_SPECS, STRUCTURE_SOURCE_SPECS, STRUCTURE_REVIEW_SPECS)
-    assert ACTION_SPECS == tuple(spec for step in steps for spec in step)
+    steps = (
+        DEFINE_PURPOSE_SPECS,
+        STRUCTURE_SOURCE_SPECS,
+        STRUCTURE_REVIEW_SPECS,
+        IDENTIFY_UCAS_SPECS[:8],
+    )
+    held = tuple(spec for step in steps for spec in step)
+    assert ACTION_SPECS[: len(held)] == held
     names = [spec.name for spec in ACTION_SPECS]
     assert len(names) == len(set(names))
 

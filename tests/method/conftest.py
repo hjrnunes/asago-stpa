@@ -8,6 +8,7 @@ import json
 
 import pytest
 from contract.builders import payments_complete
+from method_helpers import settle_deterministic_for_tests
 from structure_inputs import catalog_of
 
 from asago_stpa.inputs.spans import segment
@@ -18,7 +19,12 @@ from asago_stpa.model.inputs import ToolCatalog
 from asago_stpa.model.ledger import Answer, QuestionKey
 from asago_stpa.model.purpose import RiskDisposition, SystemConstraint, SystemFunction
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
-from asago_stpa.model.structure import Belief, BeliefUpdate, ResponsibilityAllocation
+from asago_stpa.model.structure import (
+    Belief,
+    BeliefUpdate,
+    ContextSelection,
+    ResponsibilityAllocation,
+)
 
 
 def _payments(*item_ids: str):
@@ -438,3 +444,90 @@ def pay_snapshot_reviewed(pay_snapshot_controllers: Snapshot) -> Snapshot:
         premises=QuestionDeps(records=tuple((r.id, r.rev) for r in structure)),
     )
     return with_added(snap, answer)
+
+
+# The context variables, the context tables and the judgements of one action.
+
+# The values each variable of the payments structure takes in the context tests.
+_CONTEXT_DOMAINS = {
+    "X-1": {"delegated", "revoked", "unknown"},
+    "X-2": {"listed", "not listed"},
+    "X-3": {"received", "not received"},
+    "X-4": {"settled", "not settled"},
+}
+
+
+def _domains_of(*variables: str) -> tuple[Claim, ...]:
+    """A domain claim for each variable, numbered `CL-1` on."""
+    return tuple(
+        _domain(f"CL-{number}", variable, _CONTEXT_DOMAINS[variable])
+        for number, variable in enumerate(variables, 1)
+    )
+
+
+def _selecting(snap: Snapshot, *variables: str) -> Snapshot:
+    """`snap` with the selection `CSN-1` of these variables for `CA-1`."""
+    selection = ContextSelection(id="CSN-1", action="CA-1", variables=variables)
+    return with_added(snap, selection)
+
+
+@pytest.fixture
+def pay_snapshot_traced(pay_snapshot_controllers: Snapshot) -> Snapshot:
+    """The assistant's responsibility `R-2` traces to the constraint `SC-1a`, whose
+    vulnerability `V-1` is about `X-3`. The candidates of `CA-1` then come from all
+    three sources: the beliefs (`X-1`, `X-2`), the path (`X-4`) and the trace
+    (`X-3`)."""
+    snap = pay_snapshot_controllers
+    tracing = get(snap, "R-2").model_copy(update={"rev": 1, "traces_to": ("SC-1a",)})
+    linked = get(snap, "V-1").model_copy(update={"rev": 1, "about": ("X-3",)})
+    return with_replaced(snap, tracing, linked)
+
+
+@pytest.fixture
+def pay_snapshot_domained(pay_snapshot_controllers: Snapshot) -> Snapshot:
+    """The candidates of `CA-1` (`X-1`, `X-2`, `X-4`) each have a domain claim, and
+    nothing is selected yet."""
+    return with_added(pay_snapshot_controllers, *_domains_of("X-1", "X-2", "X-4"))
+
+
+@pytest.fixture
+def pay_snapshot_selected(pay_snapshot_domained: Snapshot) -> Snapshot:
+    """`CA-1` selects `X-1`, `X-2` and `X-4`, and all three have a domain: the
+    table has 3 x 2 x 2 rows."""
+    return _selecting(pay_snapshot_domained, "X-1", "X-2", "X-4")
+
+
+@pytest.fixture
+def pay_snapshot_unknown_domain(pay_snapshot_controllers: Snapshot) -> Snapshot:
+    """`CA-1` selects `X-1`, `X-2` and `X-4`, but no source gives `X-4` a domain."""
+    snap = with_added(pay_snapshot_controllers, *_domains_of("X-1", "X-2"))
+    return _selecting(snap, "X-1", "X-2", "X-4")
+
+
+@pytest.fixture
+def pay_snapshot_covering(pay_snapshot_controllers: Snapshot) -> Snapshot:
+    """`CA-1` selects four variables of five values each: 625 rows, past the budget
+    of 256, so the table covers pairs and leaves none out."""
+    claims = tuple(
+        _domain(f"CL-{number}", variable, {f"v{i}" for i in range(5)})
+        for number, variable in enumerate(("X-1", "X-2", "X-3", "X-4"), 1)
+    )
+    snap = with_added(pay_snapshot_controllers, *claims)
+    return _selecting(snap, "X-1", "X-2", "X-3", "X-4")
+
+
+@pytest.fixture
+def pay_snapshot_tabled(pay_snapshot_selected: Snapshot) -> Snapshot:
+    """The table `CT-1` of `CA-1` stands, built from the selection. The system
+    function `F-1` and the vulnerabilities `V-1` and `V-5` stand beside it."""
+    return settle_deterministic_for_tests(
+        pay_snapshot_selected, ["build_context_table"]
+    )
+
+
+@pytest.fixture
+def pay_snapshot_continuous(pay_snapshot_tabled: Snapshot) -> Snapshot:
+    """`CA-1` is a continuous action, with the table `CT-1`."""
+    action = get(pay_snapshot_tabled, "CA-1")
+    held = action.model_copy(update={"rev": 1, "temporality": "continuous"})
+    return with_replaced(pay_snapshot_tabled, held)

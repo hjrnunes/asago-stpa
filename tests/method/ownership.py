@@ -45,6 +45,14 @@ OWNERSHIP_CREATES: dict[str, frozenset[str]] = {
     "check_structure": frozenset({"Finding"}),
     "review_control_structure": frozenset({"Finding"}),
     "apply_structure_revisions": frozenset({"Finding"}),
+    "propose_context_variables": frozenset(),
+    "select_context_variables": frozenset({"ContextSelection", "Variable", "Claim"}),
+    "build_context_table": frozenset({"ContextTable", "Finding"}),
+    "judge_providing": frozenset({"RegionJudgement"}),
+    "judge_not_providing": frozenset({"RegionJudgement"}),
+    "judge_timing": frozenset({"RegionJudgement"}),
+    "judge_duration": frozenset({"RegionJudgement"}),
+    "judge_function_need": frozenset({"FunctionJudgement"}),
 }
 
 OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
@@ -89,4 +97,12 @@ OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
             "ControlFlow",
         }
     ),
+    "propose_context_variables": frozenset(),
+    "select_context_variables": frozenset(),
+    "build_context_table": frozenset(),
+    "judge_providing": frozenset(),
+    "judge_not_providing": frozenset(),
+    "judge_timing": frozenset(),
+    "judge_duration": frozenset(),
+    "judge_function_need": frozenset(),
 }
