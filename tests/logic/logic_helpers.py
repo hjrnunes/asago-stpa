@@ -24,6 +24,7 @@ from asago_stpa.model.claims import (
     FreshnessValue,
     ImplementationValue,
 )
+from asago_stpa.model.findings import RULES, Finding
 from asago_stpa.model.inputs import AnalysisInput
 from asago_stpa.model.ledger import Answer, DeterministicRun, Question, QuestionKey
 from asago_stpa.model.snapshot import (
@@ -287,6 +288,45 @@ def question_changed(
             for row in snap.questions
         ),
     )
+
+
+def row_of(snap: Snapshot, action: str, subject: str) -> Question:
+    """The one ledger entry for `action` on `subject`, whatever its scope."""
+    (row,) = (
+        q for q in snap.questions if q.key.action == action and q.key.subject == subject
+    )
+    return row
+
+
+def status_of(snap: Snapshot, action: str, subject: str) -> str:
+    """The status of the one ledger entry for `action` on `subject`."""
+    return row_of(snap, action, subject).status
+
+
+def finding_record(
+    finding_id: str,
+    status: str = "open",
+    deps: QuestionDeps | None = None,
+    rule: str = "uca.functional_conflict",
+) -> Finding:
+    """A finding of `rule` that read `deps`; its kind is the rule's own."""
+    kind = next(item.kind for item in RULES if item.name == rule)
+    return Finding(
+        id=finding_id,
+        rule=rule,
+        kind=kind,
+        severity="warning",
+        subjects=("UCA-1",),
+        dependencies=QuestionDeps() if deps is None else deps,
+        status=status,
+        message="Two actions can fight over one process.",
+    )
+
+
+def finding_status(snap: Snapshot, rule: str) -> str:
+    """The status of the one finding of `rule`."""
+    (row,) = (f for f in snap.findings if f.rule == rule)
+    return row.status
 
 
 def run_record(

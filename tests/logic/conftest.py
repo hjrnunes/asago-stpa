@@ -1,5 +1,7 @@
 """Fixtures shared by the logic tests."""
 
+from collections.abc import Callable, Sequence
+
 import pytest
 from contract.builders import payments_complete
 from logic_helpers import (
@@ -10,17 +12,20 @@ from logic_helpers import (
     derive,
     derived_from_answer,
     effect_claim,
+    finding_record,
     freshness_claim,
     freshness_conflict,
     key,
     question_changed,
     question_row,
     ref,
+    resolution,
     revised,
     snap_with,
     with_questions,
 )
 
+from asago_stpa.model.base import QuestionDeps
 from asago_stpa.model.claims import Claim, ClaimConflict, ClaimScope, DomainValue
 from asago_stpa.model.inputs import AnalysisInput
 from asago_stpa.model.ledger import QuestionKey
@@ -208,3 +213,106 @@ def snap_obs_from_stale_answer(complete_snapshot: Snapshot) -> Snapshot:
     snap = with_added(complete_snapshot, answer_record("ANS-1", asked, held.deps))
     snap = derive(snap, "OBS-1", ref("answer", "ANS-1"))
     return question_changed(snap, asked, status="stale", answer="ANS-1")
+
+
+# Snapshots for the ledger state.
+
+VULNERABILITIES_OF_R1 = "vulnerabilities_of:R-1"
+
+
+@pytest.fixture
+def ledger_snap(payments_input: AnalysisInput) -> Callable[[Sequence[str]], Snapshot]:
+    """A factory: a snapshot with one question per status given, in order.
+
+    Every question reads nothing and names its own element. The snapshot also
+    holds the clashing freshness claims `CL-1` and `CL-2`, so adding
+    `open_conflict` records a conflict that is open.
+    """
+
+    def build(statuses: Sequence[str]) -> Snapshot:
+        base = snap_with(
+            payments_input,
+            freshness_claim("CL-1", 1, "month"),
+            freshness_claim("CL-2", 1, "day"),
+        )
+        return with_questions(
+            base,
+            *(
+                question_row(
+                    key(f"act_{n}", f"S-{n}"),
+                    QuestionDeps(),
+                    status=status,
+                    subjects=(f"S-{n}",),
+                )
+                for n, status in enumerate(statuses, 1)
+            ),
+        )
+
+    return build
+
+
+@pytest.fixture
+def open_conflict() -> ClaimConflict:
+    """`CCF-1` over the clashing claims of `ledger_snap`."""
+    return freshness_conflict("CCF-1", "CL-1", "CL-2")
+
+
+@pytest.fixture
+def sched_snap(ledger_snap: Callable[[Sequence[str]], Snapshot]) -> Snapshot:
+    """An answered question and one scheduled into `explain_control_path`.
+
+    The scheduled question names `R-2`, has no `discharged_by` and has no
+    destination question yet.
+    """
+    scheduled = question_row(
+        key("identify_beliefs", "R-2", "actuators"),
+        QuestionDeps(),
+        status="scheduled",
+        subjects=("R-2",),
+    ).model_copy(update={"scheduled_into": "explain_control_path"})
+    answered = ledger_snap(["answered"]).questions
+    return with_questions(ledger_snap([]), *answered, scheduled)
+
+
+@pytest.fixture
+def answered_snap(ledger_snap: Callable[[Sequence[str]], Snapshot]) -> Snapshot:
+    """Two answered questions and one open finding.
+
+    `judge_providing` on `CA-1` and the finding read the vulnerabilities of
+    `R-1`; `identify_stakeholders` reads only the use case.
+    """
+    reads_vulnerabilities = QuestionDeps(
+        collections=((VULNERABILITIES_OF_R1, "digest-1"),)
+    )
+    reads_use_case = QuestionDeps(sources=(("doc-use-case", "digest-1"),))
+    snap = with_questions(
+        ledger_snap([]),
+        question_row(
+            key("judge_providing", "CA-1", "ucas"),
+            reads_vulnerabilities,
+            subjects=("CA-1",),
+        ),
+        question_row(
+            key("identify_stakeholders", "", "purpose"),
+            reads_use_case,
+            subjects=(),
+        ),
+    )
+    return with_added(snap, finding_record("FND-1", "open", reads_vulnerabilities))
+
+
+@pytest.fixture
+def blocked_then_resolved(conflicted: Snapshot) -> Snapshot:
+    """A blocked question whose conflict a person has since resolved.
+
+    `assess_context_knowledge` on `UCA-1|X-1` still says `blocked_conflict`
+    and `CCF-1`, but `CL-1` was kept and `CL-2` superseded.
+    """
+    blocked = question_row(
+        key("assess_context_knowledge", "UCA-1|X-1", "context"),
+        QuestionDeps(claims=frozenset({"BU-1|freshness"})),
+        status="blocked_conflict",
+        subjects=("UCA-1",),
+    ).model_copy(update={"blocked_by": ("CCF-1",)})
+    snap = with_questions(conflicted, blocked)
+    return with_added(snap, resolution(snap, "keep", keep=["CL-1"]))

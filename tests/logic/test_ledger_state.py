@@ -1,0 +1,773 @@
+"""Tests for staleness, blocking, scheduled discharge and the run status."""
+
+from typing import get_args
+
+import pytest
+from contract.builders import (
+    empty_complete,
+    payments_blocked,
+    payments_complete,
+    payments_partial,
+)
+from logic_helpers import (
+    finding_record,
+    finding_status,
+    key,
+    question_changed,
+    question_row,
+    resolution,
+    row_of,
+    status_of,
+    with_questions,
+)
+
+from asago_stpa.logic.availability import blocking_conflicts
+from asago_stpa.logic.claim_state import apply_resolution, open_conflicts
+from asago_stpa.logic.ledger_state import (
+    INCOMPLETE_STATUSES,
+    Change,
+    discharge_scheduled,
+    discharger,
+    finding_touched,
+    has_incomplete_work,
+    has_unknowns,
+    mark_stale,
+    question_touched,
+    refresh_blocks,
+    run_status,
+)
+from asago_stpa.model.base import QuestionDeps
+from asago_stpa.model.ledger import TERMINAL, QuestionKey, QuestionStatus
+from asago_stpa.model.snapshot import get, with_added
+
+ALL_STATUSES = get_args(QuestionStatus)
+BUILDERS = (payments_complete, payments_partial, payments_blocked, empty_complete)
+NO_QUESTION = "no question generated for this element"
+
+# Run status.
+
+STATUS_TO_RUN = {
+    "answered": "closed",
+    "not_applicable": "closed",
+    "unknown": "closed_with_unknowns",
+    "not_assessable": "closed_with_unknowns",
+    "open": "incomplete",
+    "stale": "incomplete",
+    "blocked_conflict": "incomplete",
+    "deferred": "incomplete",
+    "scheduled": "incomplete",
+}
+
+
+def discharged(snap):
+    """`snap` with every scheduled question discharged."""
+    return with_questions(
+        snap,
+        *(
+            q.model_copy(update={"discharged_by": "act|S-1|x"})
+            if q.status == "scheduled"
+            else q
+            for q in snap.questions
+        ),
+    )
+
+
+def test_statuses_are_mutually_exclusive(ledger_snap):
+    assert run_status(ledger_snap(["answered", "not_applicable"])) == "closed"
+    assert run_status(ledger_snap(["answered", "unknown"])) == "closed_with_unknowns"
+    assert run_status(ledger_snap(["answered", "deferred"])) == "incomplete"
+
+
+def test_the_status_table_names_every_question_status():
+    assert set(STATUS_TO_RUN) == set(ALL_STATUSES)
+
+
+@pytest.mark.parametrize("status", ALL_STATUSES)
+def test_each_question_status_gives_one_run_status(ledger_snap, status):
+    assert run_status(ledger_snap([status])) == STATUS_TO_RUN[status]
+
+
+@pytest.mark.parametrize(
+    "statuses,expected",
+    [
+        ([], "closed"),
+        (["answered", "not_applicable", "answered"], "closed"),
+        (["unknown", "answered", "not_assessable"], "closed_with_unknowns"),
+        (["unknown", "open"], "incomplete"),
+        (["not_assessable", "stale"], "incomplete"),
+        (["unknown", "blocked_conflict"], "incomplete"),
+        (["unknown", "deferred"], "incomplete"),
+        (["unknown", "scheduled"], "incomplete"),
+        (["answered", "answered", "scheduled"], "incomplete"),
+    ],
+)
+def test_incomplete_work_beats_unknowns_and_unknowns_beat_closed(
+    ledger_snap, statuses, expected
+):
+    assert run_status(ledger_snap(statuses)) == expected
+
+
+def test_incomplete_statuses_are_the_four_that_need_work():
+    assert INCOMPLETE_STATUSES == {"open", "stale", "blocked_conflict", "deferred"}
+
+
+def test_discharged_scheduled_question_counts_as_done(ledger_snap):
+    assert run_status(discharged(ledger_snap(["answered", "scheduled"]))) == "closed"
+    assert (
+        run_status(discharged(ledger_snap(["unknown", "scheduled"])))
+        == "closed_with_unknowns"
+    )
+
+
+def test_one_undischarged_scheduled_question_keeps_the_run_incomplete(ledger_snap):
+    snap = ledger_snap(["scheduled", "scheduled"])
+    one = question_changed(snap, key("act_1", "S-1"), discharged_by="act|S-1|x")
+    assert run_status(one) == "incomplete"
+    both = question_changed(one, key("act_2", "S-2"), discharged_by="act|S-2|x")
+    assert run_status(both) == "closed"
+
+
+@pytest.mark.parametrize("statuses", [[], ["answered"], ["unknown"]])
+def test_budget_exhaustion_makes_the_run_incomplete(ledger_snap, statuses):
+    snap = ledger_snap(statuses)
+    assert run_status(snap) != "incomplete"
+    assert run_status(snap.model_copy(update={"budget_exhausted": True})) == (
+        "incomplete"
+    )
+
+
+def test_open_conflict_alone_makes_run_incomplete(ledger_snap, open_conflict):
+    assert (
+        run_status(with_added(ledger_snap(["answered"]), open_conflict)) == "incomplete"
+    )
+
+
+def test_open_conflict_beats_unknowns(ledger_snap, open_conflict):
+    snap = with_added(ledger_snap(["unknown"]), open_conflict)
+    assert run_status(snap) == "incomplete"
+
+
+def test_a_conflict_that_is_not_open_leaves_the_run_closed(ledger_snap, open_conflict):
+    recorded = with_added(ledger_snap(["answered"]), open_conflict)
+    assert run_status(recorded) == "incomplete"
+    resolved = with_added(recorded, resolution(recorded, "keep", keep=["CL-1"]))
+    assert not open_conflicts(resolved)
+    assert run_status(resolved) == "closed"
+    moved = open_conflict.model_copy(update={"claims": (("CL-1", 1), ("CL-2", 1))})
+    historical = with_added(ledger_snap(["answered"]), moved)
+    assert not open_conflicts(historical)
+    assert run_status(historical) == "closed"
+
+
+def test_undischarged_scheduled_is_incomplete_then_discharged(sched_snap):
+    assert run_status(sched_snap) == "incomplete"
+    done = discharge_scheduled(sched_snap, frozenset({"explain_control_path"}))
+    assert run_status(done) == "closed"
+
+
+def test_has_incomplete_work_and_has_unknowns_read_the_ledger(ledger_snap):
+    assert has_incomplete_work(ledger_snap(["open"]))
+    assert not has_incomplete_work(ledger_snap(["unknown", "answered"]))
+    assert has_unknowns(ledger_snap(["answered", "not_assessable"]))
+    assert not has_unknowns(ledger_snap(["answered", "deferred"]))
+
+
+@pytest.mark.parametrize("build", BUILDERS)
+def test_run_status_matches_the_published_bundles(build):
+    bundle = build()
+    assert run_status(bundle.snapshot) == bundle.run.status
+
+
+@pytest.mark.parametrize(
+    "status,expected",
+    [
+        ("deferred", "incomplete"),
+        ("unknown", "closed_with_unknowns"),
+        ("not_assessable", "closed_with_unknowns"),
+        ("scheduled", "incomplete"),
+        ("answered", "closed"),
+    ],
+)
+def test_one_edited_question_moves_a_closed_run(status, expected):
+    snap = empty_complete().snapshot
+    assert run_status(snap) == "closed"
+    first = snap.questions[0].model_copy(update={"status": status})
+    edited = with_questions(snap, first, *snap.questions[1:])
+    assert run_status(edited) == expected
+
+
+def test_scheduled_with_no_destination_question_closes_when_its_step_is_done():
+    snap = empty_complete().snapshot
+    first = snap.questions[0].model_copy(
+        update={"status": "scheduled", "scheduled_into": "explain_control_path"}
+    )
+    edited = with_questions(snap, first, *snap.questions[1:])
+    assert run_status(edited) == "incomplete"
+    done = discharge_scheduled(edited, frozenset({"explain_control_path"}))
+    assert done.questions[0].discharged_by == NO_QUESTION
+    assert run_status(done) == "closed"
+
+
+# Staleness.
+
+NAME = "X"
+READS = {
+    "records": QuestionDeps(records=((NAME, 3),)),
+    "claim_pairs": QuestionDeps(claims=frozenset({NAME})),
+    "collections": QuestionDeps(collections=((NAME, "digest"),)),
+    "sources": QuestionDeps(sources=((NAME, "digest"),)),
+    "spec_digests": QuestionDeps(spec_digest=NAME),
+}
+
+
+def reading_each(ledger_snap):
+    """A snapshot with one answered question per kind of dependency in READS.
+
+    Every dependency holds the same name, so a change that names it touches the
+    one question that reads that kind and no other.
+    """
+    return with_questions(
+        ledger_snap([]),
+        *(
+            question_row(key(f"reads_{field}", "S-1"), deps, subjects=("S-1",))
+            for field, deps in READS.items()
+        ),
+    )
+
+
+def statuses_by_action(snap):
+    return {q.key.action: q.status for q in snap.questions}
+
+
+def test_new_vulnerability_reopens_collection_dependents(answered_snap):
+    snap = mark_stale(
+        answered_snap, Change(collections=frozenset({"vulnerabilities_of:R-1"}))
+    )
+    assert status_of(snap, "judge_providing", "CA-1") == "stale"
+    assert status_of(snap, "identify_stakeholders", "") == "answered"
+    assert finding_status(snap, "uca.functional_conflict") == "stale"
+
+
+@pytest.mark.parametrize("field", tuple(READS))
+def test_each_change_field_touches_only_the_dependency_it_names(ledger_snap, field):
+    snap = reading_each(ledger_snap)
+    stale = mark_stale(snap, Change(**{field: frozenset({NAME})}))
+    assert statuses_by_action(stale) == {
+        f"reads_{other}": "stale" if other == field else "answered" for other in READS
+    }
+
+
+@pytest.mark.parametrize("field", tuple(READS))
+def test_the_touched_helpers_read_each_change_field(field):
+    change = Change(**{field: frozenset({NAME})})
+    other = Change(**{field: frozenset({"Y"})})
+    reading = question_row(key("ask", "S-1"), READS[field], subjects=())
+    assert question_touched(reading, change)
+    assert not question_touched(reading, other)
+    assert not question_touched(reading, Change())
+    found = finding_record("FND-1", "open", READS[field])
+    assert finding_touched(found, change)
+    assert not finding_touched(found, other)
+    assert not finding_touched(found, Change())
+
+
+def test_an_empty_change_touches_nothing(ledger_snap):
+    snap = reading_each(ledger_snap)
+    assert mark_stale(snap, Change()) == snap
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        Change(records=frozenset({"3"})),
+        Change(collections=frozenset({"digest"})),
+        Change(sources=frozenset({"digest"})),
+    ],
+)
+def test_a_change_never_matches_the_revision_or_digest_of_a_dependency(
+    ledger_snap, change
+):
+    snap = reading_each(ledger_snap)
+    assert mark_stale(snap, change) == snap
+
+
+def test_a_dependency_is_touched_by_any_of_its_entries(ledger_snap):
+    reads = QuestionDeps(
+        records=(("A", 0), ("B", 1)),
+        collections=(("c1", "d1"), ("c2", "d2")),
+        sources=(("s1", "d1"), ("s2", "d2")),
+        claims=frozenset({"A|x", "B|y"}),
+    )
+    snap = with_questions(ledger_snap([]), question_row(key("ask", "S-1"), reads))
+    for change in (
+        Change(records=frozenset({"B"})),
+        Change(collections=frozenset({"c2"})),
+        Change(sources=frozenset({"s2"})),
+        Change(claim_pairs=frozenset({"B|y"})),
+        Change(records=frozenset({"B", "Z"})),
+    ):
+        assert status_of(mark_stale(snap, change), "ask", "S-1") == "stale"
+
+
+@pytest.mark.parametrize("status", ALL_STATUSES)
+def test_only_terminal_questions_become_stale(ledger_snap, status):
+    reads = READS["records"]
+    snap = with_questions(
+        ledger_snap([]), question_row(key("ask", "S-1"), reads, status=status)
+    )
+    changed = mark_stale(snap, Change(records=frozenset({NAME})))
+    assert status_of(changed, "ask", "S-1") == (
+        "stale" if status in TERMINAL else status
+    )
+
+
+def test_blocked_questions_stay_blocked_and_keep_their_conflicts(ledger_snap):
+    blocked = question_row(
+        key("ask", "S-1"), READS["records"], status="blocked_conflict"
+    ).model_copy(update={"blocked_by": ("CCF-1",)})
+    snap = with_questions(ledger_snap([]), blocked)
+    changed = mark_stale(snap, Change(records=frozenset({NAME})))
+    assert row_of(changed, "ask", "S-1") == blocked
+
+
+def test_marking_stale_keeps_the_rest_of_the_question(ledger_snap):
+    answered = question_row(
+        key("ask", "S-1"), READS["records"], answer="ANS-1"
+    ).model_copy(update={"attempts": 2, "reason": "because"})
+    snap = with_questions(ledger_snap([]), answered)
+    changed = row_of(mark_stale(snap, Change(records=frozenset({NAME}))), "ask", "S-1")
+    assert changed == answered.model_copy(update={"status": "stale"})
+
+
+def test_excluded_keys_stay_as_they_are(ledger_snap):
+    snap = with_questions(
+        ledger_snap([]),
+        question_row(key("ask", "S-1", "x"), READS["records"]),
+        question_row(key("ask", "S-2", "x"), READS["records"]),
+    )
+    changed = mark_stale(
+        snap,
+        Change(records=frozenset({NAME})),
+        exclude=frozenset({key("ask", "S-1", "x")}),
+    )
+    assert status_of(changed, "ask", "S-1") == "answered"
+    assert status_of(changed, "ask", "S-2") == "stale"
+
+
+def test_a_key_is_excluded_only_when_every_part_of_it_matches(ledger_snap):
+    keys = {
+        "same": key("ask", "S-1", "x"),
+        "action": key("other", "S-1", "x"),
+        "subject": key("ask", "S-2", "x"),
+        "scope": key("ask", "S-1", "y"),
+    }
+    snap = with_questions(
+        ledger_snap([]),
+        *(question_row(k, READS["records"]) for k in keys.values()),
+    )
+    changed = mark_stale(
+        snap, Change(records=frozenset({NAME})), exclude=frozenset({keys["same"]})
+    )
+    by_key = {q.key: q.status for q in changed.questions}
+    assert by_key == {
+        keys["same"]: "answered",
+        keys["action"]: "stale",
+        keys["subject"]: "stale",
+        keys["scope"]: "stale",
+    }
+
+
+@pytest.mark.parametrize(
+    "status,expected",
+    [
+        ("open", "stale"),
+        ("stale", "stale"),
+        ("resolved", "resolved"),
+        ("accepted", "accepted"),
+    ],
+)
+def test_only_open_findings_become_stale(ledger_snap, status, expected):
+    snap = with_added(
+        ledger_snap([]), finding_record("FND-1", status, READS["records"])
+    )
+    changed = mark_stale(snap, Change(records=frozenset({NAME})))
+    assert finding_status(changed, "uca.functional_conflict") == expected
+
+
+def test_a_finding_that_reads_nothing_changed_stays_open(ledger_snap):
+    snap = with_added(
+        ledger_snap([]),
+        finding_record("FND-1", "open", READS["records"]),
+        finding_record("FND-2", "open", READS["sources"], "uca.control_conflict"),
+    )
+    changed = mark_stale(snap, Change(records=frozenset({NAME})))
+    assert finding_status(changed, "uca.functional_conflict") == "stale"
+    assert finding_status(changed, "uca.control_conflict") == "open"
+
+
+def test_a_stale_finding_keeps_its_revision_and_text(ledger_snap):
+    found = finding_record("FND-1", "open", READS["records"])
+    snap = with_added(ledger_snap([]), found)
+    changed = get(mark_stale(snap, Change(records=frozenset({NAME}))), "FND-1")
+    assert changed == found.model_copy(update={"status": "stale"})
+
+
+def test_mark_stale_is_selective_and_idempotent_on_a_published_snapshot():
+    snap = payments_complete().snapshot
+    reads = QuestionDeps(records=(("L-1", 0),))
+    elsewhere = QuestionDeps(records=(("V-1", 0),))
+    rows = (
+        question_row(key("qa", "S-1"), reads),
+        question_row(key("qb", "S-2"), reads, status="blocked_conflict"),
+        question_row(key("qc", "S-3"), reads, status="unknown"),
+        question_row(key("qd", "S-4"), elsewhere),
+    )
+    start = with_added(
+        with_questions(snap, *rows), finding_record("FND-90", "open", reads)
+    )
+    change = Change(records=frozenset({"L-1"}))
+    once = mark_stale(start, change)
+    assert statuses_by_action(once) == {
+        "qa": "stale",
+        "qb": "blocked_conflict",
+        "qc": "stale",
+        "qd": "answered",
+    }
+    assert finding_status(once, "uca.functional_conflict") == "stale"
+    assert len(once.questions) == len(start.questions)
+    assert mark_stale(once, change).model_dump_json() == once.model_dump_json()
+    kept = mark_stale(start, change, exclude=frozenset({rows[0].key}))
+    assert statuses_by_action(kept)["qa"] == "answered"
+
+
+def test_mark_stale_leaves_its_input_and_the_revision_alone(ledger_snap):
+    snap = reading_each(ledger_snap)
+    before = snap.model_dump_json()
+    changed = mark_stale(snap, Change(records=frozenset({NAME})))
+    assert snap.model_dump_json() == before
+    assert changed.rev == snap.rev
+
+
+# Blocking.
+
+READS_FRESHNESS = QuestionDeps(claims=frozenset({"BU-1|freshness"}))
+READS_NOTHING_CONFLICTED = QuestionDeps(claims=frozenset({"IF-1|freshness"}))
+
+
+def asked(action, subject, status="answered", deps=READS_FRESHNESS):
+    return question_row(
+        key(action, subject, "context"), deps, status=status, subjects=(subject,)
+    )
+
+
+def test_resolved_block_becomes_stale(blocked_then_resolved):
+    assert not open_conflicts(blocked_then_resolved)
+    assert (
+        status_of(
+            refresh_blocks(blocked_then_resolved),
+            "assess_context_knowledge",
+            "UCA-1|X-1",
+        )
+        == "stale"
+    )
+
+
+def test_an_unblocked_question_loses_its_blocked_by_and_keeps_the_rest(
+    blocked_then_resolved,
+):
+    before = row_of(blocked_then_resolved, "assess_context_knowledge", "UCA-1|X-1")
+    after = row_of(
+        refresh_blocks(blocked_then_resolved), "assess_context_knowledge", "UCA-1|X-1"
+    )
+    assert before.blocked_by == ("CCF-1",)
+    assert after == before.model_copy(update={"status": "stale", "blocked_by": ()})
+
+
+@pytest.mark.parametrize(
+    "status", [s for s in ALL_STATUSES if s not in ("scheduled", "deferred")]
+)
+def test_an_open_conflict_blocks_every_question_that_reads_it(conflicted, status):
+    reading = asked("ask", "S-1", status).model_copy(
+        update={"answer": "ANS-1", "attempts": 2}
+    )
+    snap = with_questions(conflicted, reading)
+    refreshed = row_of(refresh_blocks(snap), "ask", "S-1")
+    assert refreshed == reading.model_copy(
+        update={"status": "blocked_conflict", "blocked_by": ("CCF-1",)}
+    )
+    assert "CCF-1" in blocking_conflicts(snap, refreshed.key)
+
+
+@pytest.mark.parametrize("status", ["scheduled", "deferred"])
+def test_a_scheduled_or_deferred_question_is_never_blocked(conflicted, status):
+    reading = asked("ask", "S-1", status)
+    snap = with_questions(conflicted, reading)
+    assert row_of(refresh_blocks(snap), "ask", "S-1") == reading
+
+
+@pytest.mark.parametrize("status", ["answered", "open", "stale", "unknown"])
+@pytest.mark.parametrize("deps", [QuestionDeps(), READS_NOTHING_CONFLICTED])
+def test_a_question_that_reads_no_open_conflict_is_left_alone(conflicted, status, deps):
+    reading = asked("ask", "S-1", status, deps)
+    snap = with_questions(conflicted, reading)
+    assert row_of(refresh_blocks(snap), "ask", "S-1") == reading
+
+
+def test_blocked_by_lists_every_conflict_the_question_reaches(
+    snap_two_attributes_conflicted,
+):
+    both = QuestionDeps(claims=frozenset({"BU-1|freshness", "CF-1|effect"}))
+    only_effect = QuestionDeps(claims=frozenset({"CF-1|effect"}))
+    snap = with_questions(
+        snap_two_attributes_conflicted,
+        asked("both", "S-1", deps=both),
+        asked("effect", "S-2", deps=only_effect),
+    )
+    refreshed = refresh_blocks(snap)
+    assert row_of(refreshed, "both", "S-1").blocked_by == ("CCF-1", "CCF-2")
+    assert row_of(refreshed, "effect", "S-2").blocked_by == ("CCF-2",)
+
+
+def test_a_partly_resolved_block_stays_blocked_by_the_rest(
+    snap_two_attributes_conflicted,
+):
+    both = QuestionDeps(claims=frozenset({"BU-1|freshness", "CF-1|effect"}))
+    blocked = asked("both", "S-1", "blocked_conflict", both).model_copy(
+        update={"blocked_by": ("CCF-1", "CCF-2")}
+    )
+    snap = with_questions(snap_two_attributes_conflicted, blocked)
+    snap = with_added(snap, resolution(snap, "keep", keep=["CL-3"], conflict="CCF-2"))
+    refreshed = row_of(refresh_blocks(snap), "both", "S-1")
+    assert (refreshed.status, refreshed.blocked_by) == ("blocked_conflict", ("CCF-1",))
+
+
+def test_refresh_blocks_keeps_every_question(conflicted):
+    rows = tuple(asked(f"ask_{s}", "S-1", s) for s in ALL_STATUSES)
+    snap = with_questions(conflicted, *rows)
+    refreshed = refresh_blocks(snap)
+    assert [q.key for q in refreshed.questions] == [q.key for q in snap.questions]
+
+
+def test_refresh_blocks_is_idempotent(conflicted, blocked_then_resolved):
+    snap = with_questions(conflicted, asked("ask", "S-1"), asked("hold", "S-2"))
+    for start in (snap, blocked_then_resolved):
+        once = refresh_blocks(start)
+        assert refresh_blocks(once).model_dump_json() == once.model_dump_json()
+
+
+def test_refresh_blocks_leaves_its_input_alone(conflicted):
+    snap = with_questions(conflicted, asked("ask", "S-1"))
+    before = snap.model_dump_json()
+    refresh_blocks(snap)
+    assert snap.model_dump_json() == before
+
+
+def test_conflict_blocks_and_resolution_unblocks_on_the_partial_run():
+    partial = payments_partial().snapshot
+    added = question_row(
+        QuestionKey(action="assess_context_knowledge", subject="UCA-1|X-1"),
+        QuestionDeps(claims=frozenset({"IF-1|freshness"})),
+        subjects=("UCA-1",),
+    )
+    start = with_questions(partial, *partial.questions, added)
+    blocked = refresh_blocks(start)
+    assert row_of(blocked, "assess_context_knowledge", "UCA-1|X-1").blocked_by == (
+        "CCF-1",
+    )
+    stuck = [q for q in blocked.questions if q.status == "blocked_conflict"]
+    assert [q.key for q in stuck] == [added.key]
+    assert all("CCF-1" in blocking_conflicts(start, q.key) for q in stuck)
+    assert run_status(blocked) == "incomplete"
+
+    resolved = apply_resolution(blocked, resolution(blocked, "keep", keep=["CL-1"]))
+    after = refresh_blocks(resolved)
+    assert not open_conflicts(after)
+    freed = row_of(after, "assess_context_knowledge", "UCA-1|X-1")
+    assert (freed.status, freed.blocked_by) == ("stale", ())
+    assert [q.key for q in after.questions] == [q.key for q in start.questions]
+    others = [q for q in after.questions if q.key != added.key]
+    assert others == [q for q in start.questions if q.key != added.key]
+    assert refresh_blocks(after).model_dump_json() == after.model_dump_json()
+
+
+# Scheduled discharge.
+
+INTO = "explain_control_path"
+
+
+def scheduled_row(subject="EL-1", subjects=("EL-1",), into=INTO):
+    return question_row(
+        key("identify_beliefs", subject, "actuators"),
+        QuestionDeps(),
+        status="scheduled",
+        subjects=subjects,
+    ).model_copy(update={"scheduled_into": into})
+
+
+def destination_row(status, subject="EL-1", action=INTO, scope="path", subjects=None):
+    return question_row(
+        key(action, subject, scope),
+        QuestionDeps(),
+        status=status,
+        subjects=(subject,) if subjects is None else subjects,
+    )
+
+
+def discharge_of(snap, steps=frozenset(), subject="EL-1"):
+    return row_of(
+        discharge_scheduled(snap, steps), "identify_beliefs", subject
+    ).discharged_by
+
+
+def holding(ledger_snap, *rows):
+    return with_questions(ledger_snap([]), *rows)
+
+
+def test_an_answered_destination_question_discharges_the_scheduled_one(ledger_snap):
+    snap = holding(ledger_snap, scheduled_row(), destination_row("answered"))
+    out = discharge_scheduled(snap, frozenset())
+    assert row_of(out, "identify_beliefs", "EL-1").discharged_by == (
+        "explain_control_path|EL-1|path"
+    )
+    assert row_of(out, INTO, "EL-1") == destination_row("answered")
+    assert run_status(out) == "closed"
+
+
+@pytest.mark.parametrize("status", TERMINAL)
+def test_a_destination_that_has_an_answer_of_any_terminal_kind_discharges(
+    ledger_snap, status
+):
+    snap = holding(ledger_snap, scheduled_row(), destination_row(status))
+    assert discharge_of(snap) == "explain_control_path|EL-1|path"
+
+
+@pytest.mark.parametrize("status", [s for s in ALL_STATUSES if s not in TERMINAL])
+def test_a_destination_still_at_work_does_not_discharge(ledger_snap, status):
+    snap = holding(ledger_snap, scheduled_row(), destination_row(status))
+    assert discharge_of(snap) is None
+    assert discharge_of(snap, frozenset({INTO})) is None
+
+
+def test_the_destination_must_be_the_scheduled_into_action(ledger_snap):
+    snap = holding(
+        ledger_snap, scheduled_row(), destination_row("answered", action="other")
+    )
+    assert discharge_of(snap) is None
+
+
+def test_the_destination_must_share_an_element_with_the_scheduled_question(
+    ledger_snap,
+):
+    snap = holding(
+        ledger_snap,
+        scheduled_row(),
+        destination_row("answered", subject="EL-2"),
+    )
+    assert discharge_of(snap) is None
+
+
+def test_one_shared_element_among_several_is_enough(ledger_snap):
+    snap = holding(
+        ledger_snap,
+        scheduled_row(subjects=("EL-1", "EL-3")),
+        destination_row("answered", subject="EL-9", subjects=("EL-2", "EL-3")),
+    )
+    assert discharge_of(snap) == "explain_control_path|EL-9|path"
+
+
+def test_a_completed_step_discharges_when_the_destination_made_no_question(
+    sched_snap,
+):
+    assert discharge_of(sched_snap, frozenset({INTO}), "R-2") == NO_QUESTION
+    assert discharge_of(sched_snap, frozenset({"other"}), "R-2") is None
+    assert discharge_of(sched_snap, frozenset(), "R-2") is None
+
+
+def test_a_question_for_another_element_is_not_a_question_for_this_one(ledger_snap):
+    snap = holding(
+        ledger_snap,
+        scheduled_row(),
+        destination_row("answered", subject="EL-2"),
+    )
+    assert discharge_of(snap, frozenset({INTO})) == NO_QUESTION
+
+
+def test_an_answered_destination_wins_over_a_completed_step(ledger_snap):
+    snap = holding(ledger_snap, scheduled_row(), destination_row("answered"))
+    assert discharge_of(snap, frozenset({INTO})) == "explain_control_path|EL-1|path"
+
+
+def test_the_first_answered_destination_in_ledger_order_discharges(ledger_snap):
+    first = destination_row("open", scope="a")
+    second = destination_row("answered", scope="b")
+    third = destination_row("answered", scope="c")
+    snap = holding(ledger_snap, scheduled_row(), first, second, third)
+    assert discharge_of(snap) == "explain_control_path|EL-1|b"
+
+
+def test_each_scheduled_question_is_discharged_on_its_own(ledger_snap):
+    snap = holding(
+        ledger_snap,
+        scheduled_row("EL-1", ("EL-1",)),
+        scheduled_row("EL-2", ("EL-2",)),
+        scheduled_row("EL-3", ("EL-3",)),
+        destination_row("answered", subject="EL-2"),
+    )
+    steps = frozenset({INTO})
+    assert discharge_of(snap, subject="EL-1") is None
+    assert discharge_of(snap, subject="EL-2") == "explain_control_path|EL-2|path"
+    assert discharge_of(snap, subject="EL-3") is None
+    assert discharge_of(snap, steps, "EL-1") == NO_QUESTION
+    assert discharge_of(snap, steps, "EL-2") == "explain_control_path|EL-2|path"
+    assert discharge_of(snap, steps, "EL-3") == NO_QUESTION
+
+
+def test_a_discharge_once_made_is_kept(ledger_snap):
+    earlier = scheduled_row().model_copy(update={"discharged_by": "earlier"})
+    snap = holding(ledger_snap, earlier, destination_row("answered"))
+    assert discharge_of(snap, frozenset({INTO})) == "earlier"
+
+
+@pytest.mark.parametrize("status", [s for s in ALL_STATUSES if s != "scheduled"])
+def test_only_scheduled_questions_are_discharged(ledger_snap, status):
+    other = scheduled_row().model_copy(update={"status": status})
+    snap = holding(ledger_snap, other, destination_row("answered"))
+    assert discharge_of(snap, frozenset({INTO})) is None
+
+
+def test_a_scheduled_question_with_no_destination_is_never_discharged(ledger_snap):
+    snap = holding(ledger_snap, scheduled_row(into=None), destination_row("answered"))
+    assert discharge_of(snap, frozenset({INTO, "x"})) is None
+
+
+def test_discharge_scheduled_is_idempotent_and_leaves_its_input_alone(ledger_snap):
+    snap = holding(ledger_snap, scheduled_row(), destination_row("answered"))
+    before = snap.model_dump_json()
+    once = discharge_scheduled(snap, frozenset({INTO}))
+    assert snap.model_dump_json() == before
+    assert discharge_scheduled(once, frozenset({INTO})) == once
+
+
+def test_discharge_scheduled_changes_only_discharged_by(ledger_snap):
+    rows = (
+        scheduled_row(),
+        destination_row("answered"),
+        destination_row("open", "EL-4"),
+    )
+    snap = holding(ledger_snap, *rows)
+    out = discharge_scheduled(snap, frozenset())
+    assert out.questions[1:] == rows[1:]
+    assert out.questions[0] == rows[0].model_copy(
+        update={"discharged_by": "explain_control_path|EL-1|path"}
+    )
+    assert out.model_copy(update={"questions": snap.questions}) == snap
+
+
+def test_discharger_names_the_answer_or_the_reason_or_nothing(ledger_snap):
+    snap = holding(ledger_snap, scheduled_row(), destination_row("answered"))
+    assert discharger(snap, scheduled_row(), frozenset()) == (
+        "explain_control_path|EL-1|path"
+    )
+    bare = holding(ledger_snap, scheduled_row())
+    assert discharger(bare, scheduled_row(), frozenset({INTO})) == NO_QUESTION
+    assert discharger(bare, scheduled_row(), frozenset()) is None
