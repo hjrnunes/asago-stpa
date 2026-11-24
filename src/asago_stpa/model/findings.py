@@ -75,7 +75,7 @@ class Finding(Record):
     severity: Literal["error", "warning", "info"]
     subjects: tuple[ElementRef, ...]
     dependencies: QuestionDeps = QuestionDeps()
-    status: Literal["open", "stale", "resolved", "accepted"] = "open"
+    status: Literal["open", "stale", "resolved", "accepted"]
     message: str
 
     @model_validator(mode="after")

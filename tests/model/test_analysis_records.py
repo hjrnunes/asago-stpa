@@ -193,6 +193,7 @@ def make_finding(**changes):
         "kind": "coverage_gap",
         "severity": "warning",
         "subjects": ("CT-1",),
+        "status": "open",
         "message": "the table covers pairs only",
     }
     return Finding(**(fields | changes))
@@ -203,6 +204,18 @@ def test_a_finding_with_a_registered_rule_validates():
     assert finding.rule == "uca.table_covering"
     assert finding.status == "open"
     assert finding.dependencies == QuestionDeps()
+
+
+def test_a_finding_without_a_status_is_rejected():
+    with pytest.raises(ValidationError, match="status"):
+        Finding(
+            id="FND-1",
+            rule="uca.table_covering",
+            kind="coverage_gap",
+            severity="warning",
+            subjects=("CT-1",),
+            message="the table covers pairs only",
+        )
 
 
 def test_a_finding_with_an_unknown_rule_is_rejected():
@@ -217,7 +230,15 @@ def test_a_finding_whose_kind_differs_from_its_rule_is_rejected():
 
 def test_a_finding_needs_every_field_but_the_record_defaults():
     required = {name for name, f in Finding.model_fields.items() if f.is_required()}
-    assert required == {"id", "rule", "kind", "severity", "subjects", "message"}
+    assert required == {
+        "id",
+        "rule",
+        "kind",
+        "severity",
+        "subjects",
+        "status",
+        "message",
+    }
 
 
 # UCAs.
