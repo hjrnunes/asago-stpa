@@ -40,6 +40,7 @@ from asago_stpa.method.spec import (
     Subject,
     spec_digest,
 )
+from asago_stpa.method.structure_review import STRUCTURE_REVIEW_SPECS
 from asago_stpa.method.structure_sources import STRUCTURE_SOURCE_SPECS
 from asago_stpa.model.base import (
     Frozen,
@@ -970,7 +971,7 @@ def test_the_digest_is_the_same_in_separate_processes():
 
 
 def test_the_registry_holds_the_step_tuples_in_method_order():
-    steps = (DEFINE_PURPOSE_SPECS, STRUCTURE_SOURCE_SPECS)
+    steps = (DEFINE_PURPOSE_SPECS, STRUCTURE_SOURCE_SPECS, STRUCTURE_REVIEW_SPECS)
     assert ACTION_SPECS == tuple(spec for step in steps for spec in step)
     names = [spec.name for spec in ACTION_SPECS]
     assert len(names) == len(set(names))

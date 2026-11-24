@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from method_helpers import Applied
 
+from asago_stpa.delta import CandidateDelta
 from asago_stpa.ids import constraint_id
 from asago_stpa.inputs.spans import segment
 from asago_stpa.method.spec import ActionSpec
@@ -29,11 +30,14 @@ from asago_stpa.model.purpose import (
 from asago_stpa.model.structure import (
     Belief,
     BeliefUpdate,
+    ConstraintActionAssessment,
     ControlAction,
     ControlFlow,
+    CoordinationAssessment,
     Entity,
     InformationFlow,
     InformationItem,
+    LoopConditionAssessment,
     Responsibility,
     ResponsibilityAllocation,
     ResponsibilityConstraint,
@@ -296,6 +300,76 @@ def _assessed(applied: Applied) -> bool:
         applied.created == {"Claim": 2}
         and {claim.attribute for claim in claims} == {"authority", "freshness"}
         and {claim.subject for claim in claims} == {applied.subject.key}
+    )
+
+
+def _loop_conditions(applied: Applied) -> bool:
+    found = _records(applied, LoopConditionAssessment)
+    return (
+        applied.created == {"LoopConditionAssessment": 2}
+        and {a.variable for a in found} == {applied.subject.key}
+        and [(a.condition, a.status) for a in found]
+        == [("goal", "satisfied"), ("model", "not_satisfied")]
+        and found[0].satisfied_by == ("R-2",)
+        and found[0].evidence == (EvidenceRef(kind="span", ref="SP-1"),)
+    )
+
+
+def _enforced(applied: Applied) -> bool:
+    (assessment,) = _records(applied, ConstraintActionAssessment)
+    return (
+        applied.created == {"ConstraintActionAssessment": 1}
+        and assessment.constraint == applied.subject.key
+        and (assessment.status, assessment.actions) == ("enforced", ("CA-1",))
+        and applied.delta.findings == ()
+    )
+
+
+def _enumerated(applied: Applied) -> bool:
+    return applied.created == {} and applied.delta == CandidateDelta()
+
+
+def _coordinated(applied: Applied) -> bool:
+    (assessment,) = _records(applied, CoordinationAssessment)
+    (finding,) = _records(applied, Finding)
+    subject = applied.subject
+    return (
+        applied.created == {"CoordinationAssessment": 1, "Finding": 1}
+        and assessment.subject_kind == subject.scope
+        and assessment.subjects == subject.subjects
+        and assessment.answer == "inconsistent"
+        and finding.rule == "coordination.models_inconsistent"
+        and finding.subjects == subject.subjects
+    )
+
+
+def _structure_checked(applied: Applied) -> bool:
+    findings = _records(applied, Finding)
+    return applied.created == {"Finding": 2} and {
+        (f.rule, f.subjects) for f in findings
+    } == {
+        ("structure.responsibility_unallocated", ("R-1",)),
+        ("structure.responsibility_unallocated", ("R-2",)),
+    }
+
+
+def _reviewed(applied: Applied) -> bool:
+    (finding,) = _records(applied, Finding)
+    return (
+        applied.created == {"Finding": 1}
+        and finding.rule == "structure.review_note"
+        and finding.message.startswith("every_process_controlled")
+        and applied.delta.edits == ()
+    )
+
+
+def _revised(applied: Applied) -> bool:
+    (edit,) = applied.delta.edits
+    return (
+        applied.created == {}
+        and (edit.id, edit.rev) == ("CA-1", 0)
+        and edit.fields == (("label", '"pay_approved_invoice"'),)
+        and applied.delta.change.records == frozenset({"CA-1"})
     )
 
 
@@ -734,6 +808,101 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
             ],
         },
         snapshot_fixture="pay_snapshot_updates",
+    ),
+    ActionCase(
+        name="assess_loop_conditions",
+        answer_fields=("conditions",),
+        consequence=_loop_conditions,
+        sample={
+            "kind": "answer",
+            "conditions": [
+                {
+                    "condition": "goal",
+                    "status": "satisfied",
+                    "satisfied_by": ["R-2"],
+                    "spans": ["SP-1"],
+                },
+                {
+                    "condition": "model",
+                    "status": "not_satisfied",
+                    "satisfied_by": [],
+                    "spans": [],
+                },
+            ],
+        },
+        snapshot_fixture="pay_snapshot_loops",
+    ),
+    ActionCase(
+        name="assess_constraint_enforcement",
+        answer_fields=("status", "actions", "reason", "spans"),
+        consequence=_enforced,
+        sample={
+            "kind": "answer",
+            "status": "enforced",
+            "actions": ["CA-1"],
+            "reason": "The action pays only after the owner approves.",
+            "spans": ["SP-2"],
+        },
+        snapshot_fixture="pay_snapshot_controllers",
+    ),
+    ActionCase(
+        name="enumerate_coordination_subjects",
+        answer_fields=(),
+        consequence=_enumerated,
+        snapshot_fixture="pay_snapshot_two_holders",
+    ),
+    ActionCase(
+        name="assess_coordination",
+        answer_fields=("answer", "reason", "spans"),
+        consequence=_coordinated,
+        sample={
+            "kind": "answer",
+            "answer": "inconsistent",
+            "reason": "Two holders can each approve and neither knows.",
+            "spans": ["SP-2"],
+        },
+        snapshot_fixture="pay_snapshot_two_holders",
+    ),
+    ActionCase(
+        name="check_structure",
+        answer_fields=(),
+        consequence=_structure_checked,
+        snapshot_fixture="pay_snapshot_responsibilities",
+    ),
+    ActionCase(
+        name="review_control_structure",
+        answer_fields=("tips",),
+        consequence=_reviewed,
+        sample={
+            "kind": "answer",
+            "tips": [
+                {
+                    "tip": "no_vague_labels",
+                    "ok": False,
+                    "edits": [
+                        {
+                            "element": "CA-1",
+                            "field": "label",
+                            "value": "pay_approved_invoice",
+                        }
+                    ],
+                    "note": "The label does not say what the action pays.",
+                },
+                {
+                    "tip": "every_process_controlled",
+                    "ok": False,
+                    "edits": [],
+                    "note": "The mail system has no controller.",
+                },
+            ],
+        },
+        snapshot_fixture="pay_snapshot_controllers",
+    ),
+    ActionCase(
+        name="apply_structure_revisions",
+        answer_fields=(),
+        consequence=_revised,
+        snapshot_fixture="pay_snapshot_reviewed",
     ),
 )
 

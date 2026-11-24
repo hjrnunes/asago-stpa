@@ -5,12 +5,14 @@ from collections.abc import Sequence
 from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
 from asago_stpa.method.families import FAMILIES, Family
 from asago_stpa.method.spec import ActionSpec, sha256_json, spec_digest
+from asago_stpa.method.structure_review import STRUCTURE_REVIEW_SPECS
 from asago_stpa.method.structure_sources import STRUCTURE_SOURCE_SPECS
 
 # The step modules append their specs here, in method order.
 ACTION_SPECS: tuple[ActionSpec, ...] = (
     *DEFINE_PURPOSE_SPECS,
     *STRUCTURE_SOURCE_SPECS,
+    *STRUCTURE_REVIEW_SPECS,
 )
 
 

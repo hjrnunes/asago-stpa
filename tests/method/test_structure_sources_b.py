@@ -23,6 +23,7 @@ from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.registry import ACTION_SPECS, by_name, spec_digest
 from asago_stpa.method.spec import ActionSpec, Subject
+from asago_stpa.method.structure_review import STRUCTURE_REVIEW_SPECS
 from asago_stpa.method.structure_sources import STRUCTURE_SOURCE_SPECS
 from asago_stpa.model.base import (
     Duration,
@@ -397,7 +398,11 @@ def test_requires_name_earlier_actions_in_method_order():
 
 
 def test_the_specs_follow_the_first_seven_in_the_registry():
-    assert tuple(ACTION_SPECS) == (*DEFINE_PURPOSE_SPECS, *STRUCTURE_SOURCE_SPECS)
+    assert tuple(ACTION_SPECS) == (
+        *DEFINE_PURPOSE_SPECS,
+        *STRUCTURE_SOURCE_SPECS,
+        *STRUCTURE_REVIEW_SPECS,
+    )
     first = len(DEFINE_PURPOSE_SPECS) + len(A_NAMES)
     assert tuple(ACTION_SPECS[first : first + len(SPECS)]) == SPECS
     assert len({s.name for s in ACTION_SPECS}) == len(ACTION_SPECS)
@@ -1001,7 +1006,11 @@ def test_path_specs_require_earlier_actions_in_method_order():
 
 
 def test_the_path_specs_close_the_structure_sources_in_the_registry():
-    assert tuple(ACTION_SPECS) == (*DEFINE_PURPOSE_SPECS, *STRUCTURE_SOURCE_SPECS)
+    assert tuple(ACTION_SPECS) == (
+        *DEFINE_PURPOSE_SPECS,
+        *STRUCTURE_SOURCE_SPECS,
+        *STRUCTURE_REVIEW_SPECS,
+    )
     assert STRUCTURE_SOURCE_SPECS[-3:] == tuple(named(n) for n in PATH_NAMES)
     assert len({s.name for s in ACTION_SPECS}) == len(ACTION_SPECS)
 

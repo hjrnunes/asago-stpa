@@ -1,0 +1,1007 @@
+"""The control-structure actions that assess and review the structure: the four
+conditions of each control loop, the enforcement of each system constraint, the
+places where parts of the structure can work against each other, the structural
+check, the review against the Handbook's tips and the revisions the review asks
+for.
+
+Each action is one `ActionSpec`, built as in the structure_sources module. A
+consequence numbers the records it creates `n1`, `n2`, ... and cites the answer
+or run that produced them under the reserved ref `n0`; `apply` allocates the
+canonical ids. A finding takes a handle that no record of the same delta holds.
+
+The review does not edit the structure. Its answer holds the edits it asks for,
+as element, field and value, and its delta holds only the notes it raises as
+findings. `apply_structure_revisions` reads the latest review answer and turns
+each edit into a new revision of the record, at the revision the review read.
+An edit already in effect changes nothing. A record that moved on since the
+review, or no longer exists, blocks the edit with a finding.
+"""
+
+import json
+from collections.abc import Iterable
+from typing import Literal, NamedTuple, Self
+
+from pydantic import ValidationError, model_validator
+
+from asago_stpa.delta import CandidateDelta, Edit
+from asago_stpa.logic.checks import SEVERITIES, check_structure
+from asago_stpa.logic.coordination import CoordinationSubject, coordination_subjects
+from asago_stpa.logic.ledger_state import Change
+from asago_stpa.method.common import (
+    RUN_REF,
+    added,
+    cited_by_run,
+    collection,
+    deps,
+    evidence,
+    numbered,
+    provenance,
+    revision_of,
+    template_path,
+)
+from asago_stpa.method.replies import AnswerSchema
+from asago_stpa.method.spec import ActionSpec, Citation, Subject
+from asago_stpa.method.structure_sources import Text
+from asago_stpa.model.base import (
+    CAId,
+    ElementRef,
+    Frozen,
+    ProvenanceRef,
+    Record,
+    SpanId,
+)
+from asago_stpa.model.findings import RULES, Finding
+from asago_stpa.model.ledger import Answer
+from asago_stpa.model.snapshot import Snapshot, find, get
+from asago_stpa.model.structure import (
+    ConstraintActionAssessment,
+    ControlAction,
+    ControlFlow,
+    CoordinationAssessment,
+    Entity,
+    LoopConditionAssessment,
+    Responsibility,
+    ResponsibilityAllocation,
+    ResponsibilityConstraint,
+)
+
+SOURCE = "STPA Handbook"
+FLEMING = "Fleming thesis"
+SILAWI = "Silawi et al. 2024"
+STEP = "model_control_structure"
+LOOP_FAMILY = "assess_loop_conditions"
+COORDINATION_FAMILY = "assess_coordination"
+REVIEW_FAMILY = "review_control_structure"
+REVIEW_ACTION = "review_control_structure"
+REVIEW_TIPS = "p. 34, tips for reviewing a control structure"
+
+# The keys of the questions that cover the whole structure.
+COORDINATION_KEY = "coordination"
+STRUCTURE_KEY = "control_structure"
+REVISIONS_KEY = "structure_revisions"
+
+# The records a review may revise.
+REVISABLE = (
+    Entity,
+    Responsibility,
+    ResponsibilityAllocation,
+    ResponsibilityConstraint,
+    ControlAction,
+    ControlFlow,
+)
+
+LoopCondition = Literal["goal", "action", "model", "observability"]
+Tip = Literal[
+    "functional_labels",
+    "no_vague_labels",
+    "every_process_controlled",
+    "no_conflicts_or_gaps",
+    "needed_actions_and_feedback",
+]
+# The text fields of the revisable records, each named once.
+EditableField = Literal["name", "statement", "share", "label", "recipient"]
+
+
+# Answers.
+
+
+def _require_once(items: Iterable[str], what: str) -> None:
+    """Raise when two of `items` are the same."""
+    held = list(items)
+    if len(set(held)) != len(held):
+        raise ValueError(f"{what} twice")
+
+
+class ConditionReading(Frozen):
+    """What the analysis shows about one condition of the loop.
+
+    A satisfied condition names the elements that satisfy it; any other
+    reading names none.
+    """
+
+    condition: LoopCondition
+    status: Literal["satisfied", "not_satisfied", "not_assessable"]
+    satisfied_by: tuple[ElementRef, ...]
+    spans: tuple[SpanId, ...] = ()
+
+    @model_validator(mode="after")
+    def _names_what_satisfies(self) -> Self:
+        if (self.status == "satisfied") != bool(self.satisfied_by):
+            raise ValueError(
+                "only a satisfied condition names the elements that satisfy it"
+            )
+        return self
+
+
+class AssessLoopConditionsAnswer(Frozen):
+    """The conditions assessed for the loop of one variable, each at most once."""
+
+    kind: Literal["answer"]
+    conditions: tuple[ConditionReading, ...]
+
+    @model_validator(mode="after")
+    def _conditions_are_distinct(self) -> Self:
+        _require_once((c.condition for c in self.conditions), "a condition is read")
+        return self
+
+
+class AssessConstraintEnforcementAnswer(Frozen):
+    """Whether a control action enforces one system constraint.
+
+    An enforced constraint names the actions that enforce it; any other status
+    names none.
+    """
+
+    kind: Literal["answer"]
+    status: Literal["enforced", "no_action", "not_assessable"]
+    actions: tuple[CAId, ...]
+    reason: Text
+    spans: tuple[SpanId, ...] = ()
+
+    @model_validator(mode="after")
+    def _names_the_enforcing_actions(self) -> Self:
+        if (self.status == "enforced") != bool(self.actions):
+            raise ValueError(
+                "only an enforced constraint names the actions that enforce it"
+            )
+        return self
+
+
+class AssessCoordinationAnswer(Frozen):
+    kind: Literal["answer"]
+    answer: Literal["consistent", "inconsistent", "not_assessable"]
+    reason: Text
+    spans: tuple[SpanId, ...] = ()
+
+
+class StructureEdit(Frozen):
+    """One field of one record of the structure, set to a new value."""
+
+    element: ElementRef
+    field: EditableField
+    value: Text
+
+
+class TipReading(Frozen):
+    """The verdict on one tip, the edits that mend it and the note on it."""
+
+    tip: Tip
+    ok: bool
+    edits: tuple[StructureEdit, ...]
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _is_consistent(self) -> Self:
+        if self.ok and self.edits:
+            raise ValueError("an ok tip makes no edit")
+        if not self.ok and not (self.edits or self.note.strip()):
+            raise ValueError("a tip that is not ok names an edit or a note")
+        return self
+
+
+class ReviewControlStructureAnswer(Frozen):
+    """The verdict on each tip. An element is edited at most once."""
+
+    kind: Literal["answer"]
+    tips: tuple[TipReading, ...]
+
+    @model_validator(mode="after")
+    def _tips_and_elements_are_distinct(self) -> Self:
+        _require_once((t.tip for t in self.tips), "a tip is read")
+        edits = (e.element for t in self.tips for e in t.edits)
+        _require_once(edits, "an element is edited")
+        return self
+
+
+REVIEW_ANSWER = AnswerSchema(content=ReviewControlStructureAnswer)
+
+
+# Subjects.
+
+
+def _asked(
+    snap: Snapshot, records: Iterable[Record], reads: tuple[tuple[str, str], ...]
+) -> tuple[Subject, ...]:
+    """One subject per record, keyed by its id; each also reads `reads`."""
+    return tuple(
+        Subject(key=r.id, subjects=(r.id,), deps=deps(snap, (r,), reads))
+        for r in records
+    )
+
+
+def _structure_records(snap: Snapshot) -> tuple[Record, ...]:
+    """The records a review may revise."""
+    return (
+        *snap.entities,
+        *snap.responsibilities,
+        *snap.allocations,
+        *snap.responsibility_constraints,
+        *snap.control_actions,
+        *snap.control_flows,
+    )
+
+
+def _structure_reads(snap: Snapshot) -> tuple[tuple[str, str], ...]:
+    """The tables of the structure and the assessments of it, each as one
+    collection."""
+    tables = (
+        ("entities", snap.entities),
+        ("responsibilities", snap.responsibilities),
+        ("allocations", snap.allocations),
+        ("responsibility_constraints", snap.responsibility_constraints),
+        ("variables", snap.variables),
+        ("beliefs", snap.beliefs),
+        ("control_actions", snap.control_actions),
+        ("control_flows", snap.control_flows),
+        ("information_items", snap.information_items),
+        ("information_flows", snap.information_flows),
+        ("belief_updates", snap.belief_updates),
+        ("loop_assessments", snap.loop_assessments),
+        ("constraint_assessments", snap.constraint_assessments),
+        ("coordination_assessments", snap.coordination_assessments),
+    )
+    return tuple(collection(name, items) for name, items in tables)
+
+
+def _vulnerability_variables(snap: Snapshot) -> tuple[Record, ...]:
+    """The variables that a vulnerability names, in variable order."""
+    named = {item for v in snap.vulnerabilities for item in v.about}
+    return tuple(v for v in snap.variables if v.id in named)
+
+
+def loop_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per variable that a vulnerability is about. It reads the
+    vulnerabilities and the actions, flows, beliefs and information flows of
+    the loop, so a change to any of them reopens it."""
+    reads = (
+        collection("vulnerabilities", snap.vulnerabilities),
+        collection("control_actions", snap.control_actions),
+        collection("control_flows", snap.control_flows),
+        collection("beliefs", snap.beliefs),
+        collection("information_flows", snap.information_flows),
+    )
+    return _asked(snap, _vulnerability_variables(snap), reads)
+
+
+def enforcement_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per system constraint. It reads the actions, flows and
+    responsibilities that could enforce the constraint."""
+    reads = (
+        collection("control_actions", snap.control_actions),
+        collection("control_flows", snap.control_flows),
+        collection("responsibilities", snap.responsibilities),
+    )
+    return _asked(snap, snap.system_constraints, reads)
+
+
+def _coordination_reads(snap: Snapshot) -> tuple[tuple[str, str], ...]:
+    """What the coordination subjects come from: the allocations, beliefs,
+    actions, flows, responsibilities, vulnerabilities and entities, and the
+    effect claims with their resolutions."""
+    effects = (c for c in snap.claims if c.attribute == "effect")
+    return (
+        collection("allocations", snap.allocations),
+        collection("beliefs", snap.beliefs),
+        collection("control_actions", snap.control_actions),
+        collection("control_flows", snap.control_flows),
+        collection("responsibilities", snap.responsibilities),
+        collection("vulnerabilities", snap.vulnerabilities),
+        collection("entities", snap.entities),
+        collection("effect_claims", effects),
+        collection("claim_resolutions", snap.claim_resolutions),
+    )
+
+
+def enumeration_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject that reads everything the coordination subjects come from."""
+    return (
+        Subject(
+            key=COORDINATION_KEY,
+            subjects=(),
+            deps=deps(snap, (), _coordination_reads(snap)),
+        ),
+    )
+
+
+def _coordination_subject(
+    snap: Snapshot, found: CoordinationSubject, reads: tuple[tuple[str, str], ...]
+) -> Subject:
+    """The question about one coordination subject. Its key joins the ids and
+    its scope is the kind, so two kinds never share a question."""
+    named = (find(snap, item) for item in found.subjects)
+    return Subject(
+        key="+".join(found.subjects),
+        scope=found.kind,
+        subjects=found.subjects,
+        deps=deps(snap, (r for r in named if r is not None), reads),
+    )
+
+
+def coordination_questions(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per coordination subject of the snapshot. The logic finds the
+    subjects, so the questions never depend on a recorded run."""
+    reads = _coordination_reads(snap)
+    return tuple(
+        _coordination_subject(snap, found, reads)
+        for found in coordination_subjects(snap)
+    )
+
+
+def check_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject that reads the whole structure and its assessments."""
+    return (
+        Subject(
+            key=STRUCTURE_KEY,
+            subjects=(),
+            deps=deps(snap, (), _structure_reads(snap)),
+        ),
+    )
+
+
+def review_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject that reads every record the review may revise, at its
+    revision."""
+    return (
+        Subject(
+            key=STRUCTURE_KEY,
+            subjects=(),
+            deps=deps(snap, _structure_records(snap)),
+        ),
+    )
+
+
+def _latest_review(snap: Snapshot) -> tuple[Answer, ...]:
+    """The newest answer to the review, or none."""
+    held = tuple(a for a in snap.answers if a.question.action == REVIEW_ACTION)
+    return held[-1:]
+
+
+def revision_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject that reads the latest review answer and the records the
+    review may revise, at their revisions."""
+    reads = (collection("review_answer", _latest_review(snap)),)
+    return (
+        Subject(
+            key=REVISIONS_KEY,
+            subjects=(),
+            deps=deps(snap, _structure_records(snap), reads),
+        ),
+    )
+
+
+# Consequences.
+
+
+def _finding(
+    handle: str,
+    rule: str,
+    subjects: tuple[str, ...],
+    message: str,
+    origin: tuple[ProvenanceRef, ...],
+) -> Finding:
+    """An open finding of `rule` under `handle`."""
+    kind = next(spec.kind for spec in RULES if spec.name == rule)
+    return Finding(
+        id=handle,
+        rule=rule,
+        kind=kind,
+        severity=dict(SEVERITIES)[kind],
+        subjects=subjects,
+        status="open",
+        message=message,
+        derived_from=origin,
+    )
+
+
+def loop_consequence(
+    snap: Snapshot, subject: Subject, answer: AssessLoopConditionsAnswer
+) -> CandidateDelta:
+    """One assessment for each condition the reply reads."""
+    origin = provenance(snap, subject)
+
+    def build(handle: str, reading: ConditionReading) -> Record:
+        return LoopConditionAssessment(
+            id=handle,
+            variable=subject.key,
+            condition=reading.condition,
+            satisfied_by=reading.satisfied_by,
+            status=reading.status,
+            evidence=evidence(reading.spans),
+            derived_from=origin,
+        )
+
+    return CandidateDelta(new=numbered(answer.conditions, build))
+
+
+def _unenforced(
+    subject: Subject,
+    answer: AssessConstraintEnforcementAnswer,
+    origin: tuple[ProvenanceRef, ...],
+) -> tuple[Finding, ...]:
+    """A constraint with no enforcing action is a deficiency when a sentence
+    shows it and a gap in the documents when none does."""
+    if answer.status != "no_action":
+        return ()
+    if answer.spans:
+        rule = "structure.constraint_unenforced"
+        message = (
+            f"no control action enforces constraint {subject.key}: {answer.reason}"
+        )
+    else:
+        rule = "structure.enforcement_undocumented"
+        message = (
+            f"the sources do not say how constraint {subject.key} is enforced: "
+            f"{answer.reason}"
+        )
+    return (_finding("n2", rule, (subject.key,), message, origin),)
+
+
+def enforcement_consequence(
+    snap: Snapshot, subject: Subject, answer: AssessConstraintEnforcementAnswer
+) -> CandidateDelta:
+    """The assessment under `n1`, and the finding under `n2` for a constraint
+    that no action enforces."""
+    origin = provenance(snap, subject)
+    assessment = ConstraintActionAssessment(
+        id="n1",
+        constraint=subject.key,
+        actions=answer.actions,
+        status=answer.status,
+        reason=answer.reason,
+        evidence=evidence(answer.spans),
+        derived_from=origin,
+    )
+    return CandidateDelta(
+        new=added((assessment,)), findings=_unenforced(subject, answer, origin)
+    )
+
+
+def enumeration_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """Nothing. The run only records that the coordination subjects were
+    enumerated: the questions come from `coordination_subjects`."""
+    return CandidateDelta()
+
+
+def coordination_consequence(
+    snap: Snapshot, subject: Subject, answer: AssessCoordinationAnswer
+) -> CandidateDelta:
+    """The assessment under `n1`, and the finding under `n2` when the reply
+    finds the subject inconsistent."""
+    origin = provenance(snap, subject)
+    assessment = CoordinationAssessment(
+        id="n1",
+        subject_kind=subject.scope,
+        subjects=subject.subjects,
+        answer=answer.answer,
+        reason=answer.reason,
+        evidence=evidence(answer.spans),
+        derived_from=origin,
+    )
+    inconsistent = (
+        _finding(
+            "n2",
+            "coordination.models_inconsistent",
+            subject.subjects,
+            f"{subject.scope} {subject.key} is inconsistent: {answer.reason}",
+            origin,
+        ),
+    )
+    return CandidateDelta(
+        new=added((assessment,)),
+        findings=inconsistent if answer.answer == "inconsistent" else (),
+    )
+
+
+def structure_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """The findings of `check_structure`, each citing the run."""
+    return CandidateDelta(findings=cited_by_run(check_structure(snap)))
+
+
+def _check(snap: Snapshot, item: StructureEdit) -> None:
+    """Raise when the edit names no revisable record, no field of it or a value
+    the field refuses."""
+    record = find(snap, item.element)
+    if not isinstance(record, REVISABLE):
+        raise ValueError(f"{item.element} is not a record the review can revise")
+    if item.field not in type(record).model_fields:
+        raise ValueError(f"{item.element} has no field {item.field}")
+    revised = {**record.model_dump(mode="json"), item.field: item.value}
+    try:
+        type(record).model_validate(revised)
+    except ValidationError as error:
+        raise ValueError(
+            f"{item.value!r} does not fit {item.element}.{item.field}"
+        ) from error
+
+
+def _is_note(tip: TipReading) -> bool:
+    """A tip that is not ok and mends nothing leaves its note as a finding."""
+    return not tip.ok and not tip.edits
+
+
+def review_consequence(
+    snap: Snapshot, subject: Subject, answer: ReviewControlStructureAnswer
+) -> CandidateDelta:
+    """A finding for each note that comes with no edit. The edits stay in the
+    answer until `apply_structure_revisions` applies them; a reply that asks for
+    an edit the structure cannot take raises `ValueError`."""
+    for tip in answer.tips:
+        for item in tip.edits:
+            _check(snap, item)
+    origin = provenance(snap, subject)
+    notes = tuple(tip for tip in answer.tips if _is_note(tip))
+    return CandidateDelta(
+        findings=tuple(
+            _finding(
+                f"n{number}",
+                "structure.review_note",
+                (),
+                f"{tip.tip}: {tip.note.strip()}",
+                origin,
+            )
+            for number, tip in enumerate(notes, 1)
+        )
+    )
+
+
+class _Pending(NamedTuple):
+    """An edit the review asked for, and the revision of its element that the
+    review read, if the review read one."""
+
+    edit: StructureEdit
+    read: int | None
+
+
+def _answer_edits(answer: Answer) -> tuple[_Pending, ...]:
+    content = REVIEW_ANSWER.validate(json.loads(answer.payload_json))
+    if not isinstance(content, ReviewControlStructureAnswer):
+        return ()
+    read = dict(answer.premises.records)
+    return tuple(
+        _Pending(item, read.get(item.element))
+        for tip in content.tips
+        for item in tip.edits
+    )
+
+
+def _pending(snap: Snapshot) -> tuple[_Pending, ...]:
+    """The edits of the latest review answer."""
+    return tuple(p for answer in _latest_review(snap) for p in _answer_edits(answer))
+
+
+def _problem(snap: Snapshot, pending: _Pending) -> str | None:
+    """Why the edit cannot apply, or None. An edit already in effect applies
+    as no change, whatever the revision."""
+    item = pending.edit
+    record = find(snap, item.element)
+    if record is None:
+        return f"{item.element} is not in the snapshot"
+    if getattr(record, item.field, None) == item.value:
+        return None
+    if pending.read not in (None, record.rev):
+        return (
+            f"{item.element} is at revision {record.rev}, and the review read "
+            f"revision {pending.read}"
+        )
+    return None
+
+
+def _blocked(handle: str, item: StructureEdit, why: str) -> Finding:
+    return _finding(
+        handle,
+        "structure.dangling_reference",
+        (item.element,),
+        f"the review edit of {item.element}.{item.field} cannot apply: {why}",
+        (RUN_REF,),
+    )
+
+
+def _revised(snap: Snapshot, items: Iterable[StructureEdit]) -> tuple[Edit, ...]:
+    """The edit of each item at the current revision of its record. An item that
+    changes nothing gives no edit."""
+    return tuple(
+        edit
+        for item in items
+        for edit in revision_of(get(snap, item.element), ((item.field, item.value),))
+    )
+
+
+def revisions_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """The edits of the latest review, each at the current revision of its
+    record. An edit that cannot apply raises a blocking finding instead."""
+    verdicts = tuple((p.edit, _problem(snap, p)) for p in _pending(snap))
+    edits = _revised(snap, (item for item, why in verdicts if why is None))
+    blocked = tuple((item, why) for item, why in verdicts if why is not None)
+    return CandidateDelta(
+        edits=edits,
+        findings=tuple(
+            _blocked(f"n{number}", item, why)
+            for number, (item, why) in enumerate(blocked, 1)
+        ),
+        change=Change(records=frozenset(edit.id for edit in edits)),
+    )
+
+
+# The actions.
+
+
+ASSESS_LOOP_CONDITIONS = ActionSpec(
+    name="assess_loop_conditions",
+    title="Assess the four conditions of the loop of one vulnerability variable",
+    renamed_from=("C15",),
+    step=STEP,
+    family=LOOP_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(
+            source=FLEMING,
+            locator="section 3.3.1, completeness criteria for individual control loops",
+        ),
+    ),
+    substitutions=(
+        "The thesis states the four conditions for a loop as a whole. This action "
+        "asks them for one variable at a time and records which elements of the "
+        "analysis satisfy each condition.",
+    ),
+    procedure=(
+        "Read the variable, the vulnerabilities that name it and the control "
+        "actions, control flows, beliefs and information flows of the analysis.",
+        "Take the four conditions of a complete control loop in turn: goal, "
+        "action, model and observability.",
+        "For the goal, name the responsibility whose holder must keep the "
+        "variable within safe values. For the action, name a control action "
+        "that can change the variable. For the model, name a belief that "
+        "represents the variable. For observability, name the information flow "
+        "that updates that belief.",
+        "Answer satisfied and list those elements when the analysis holds them. "
+        "Answer not_satisfied, with no element, when the analysis lacks them. "
+        "Answer not_assessable when the inputs do not let you decide.",
+        "Cite the sentences that support each reading; leave the citation empty "
+        "only for what you infer.",
+        "Leave a condition out of the answer when you assess nothing about it.",
+    ),
+    enumerate=loop_subjects,
+    view=LOOP_FAMILY,
+    concepts=(
+        "variable",
+        "vulnerability",
+        "control_action",
+        "control_flow",
+        "belief",
+        "information_flow",
+        "loop_condition",
+    ),
+    allowed_extensions=("spans",),
+    question=template_path("assess_loop_conditions"),
+    answer=AnswerSchema(content=AssessLoopConditionsAnswer),
+    consequence=loop_consequence,
+    creates=("LoopConditionAssessment",),
+    revises=(),
+    requires=(
+        "identify_vulnerability_variables",
+        "allocate_variables",
+        "identify_belief_updates",
+        "trace_control_paths",
+    ),
+    gates=("enumerate_coordination_subjects",),
+    stop_when="The enumerator yields no new subject: every vulnerability "
+    "variable has the conditions of its loop assessed.",
+)
+
+ASSESS_CONSTRAINT_ENFORCEMENT = ActionSpec(
+    name="assess_constraint_enforcement",
+    title="Say whether a control action enforces one system constraint",
+    renamed_from=("C16",),
+    step=STEP,
+    family=LOOP_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(Citation(source=FLEMING, locator="section 3.3.2, equations 34 and 35"),),
+    substitutions=(
+        "The thesis requires that every safety constraint has a control action "
+        "available to enforce it. This action asks it for one system constraint "
+        "at a time and records the actions that enforce it, or the lack of one.",
+    ),
+    procedure=(
+        "Read the system constraint, the responsibilities that trace to it and "
+        "the control actions and control flows of the analysis.",
+        "Look for a control action whose effect enforces the constraint. Name "
+        "each such action and answer enforced.",
+        "Answer no_action, with no action, when the analysis shows that no "
+        "control action can enforce the constraint. Cite the sentences that "
+        "show it; with no sentence, the gap counts only as undocumented.",
+        "Answer not_assessable when the inputs do not let you decide.",
+        "Give the reason in one sentence.",
+    ),
+    enumerate=enforcement_subjects,
+    view=LOOP_FAMILY,
+    concepts=(
+        "system_constraint",
+        "responsibility",
+        "control_action",
+        "control_flow",
+        "enforcement",
+    ),
+    allowed_extensions=("spans",),
+    question=template_path("assess_constraint_enforcement"),
+    answer=AnswerSchema(content=AssessConstraintEnforcementAnswer),
+    consequence=enforcement_consequence,
+    creates=("ConstraintActionAssessment", "Finding"),
+    revises=(),
+    requires=(
+        "derive_system_constraints",
+        "identify_control_actions",
+        "trace_control_paths",
+    ),
+    gates=("enumerate_coordination_subjects",),
+    stop_when="The enumerator yields no new subject: every system constraint "
+    "has its enforcement assessed.",
+)
+
+ENUMERATE_COORDINATION_SUBJECTS = ActionSpec(
+    name="enumerate_coordination_subjects",
+    title="List where parts of the structure can work against each other",
+    renamed_from=("C17",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="operationalisation",
+    sources=(
+        Citation(source=FLEMING, locator="section 3.3.2, equation 35"),
+        Citation(source=FLEMING, locator="section 3.3.3, equations 39 and 40"),
+    ),
+    substitutions=(
+        "The thesis states the conditions for coordination and for consistent "
+        "models over a whole structure. This action finds the places where they "
+        "can fail, as four kinds of subject, and leaves the judging to a later "
+        "action.",
+    ),
+    procedure=(
+        "Read the allocations, beliefs, control actions, control flows, "
+        "responsibilities, vulnerabilities, entities and effect claims.",
+        "Find each control action that serves a system function and changes a "
+        "variable that a vulnerability is about.",
+        "Find each responsibility that more than one allocation gives away.",
+        "Find each variable that beliefs of more than one holder represent.",
+        "Find each controller whose actions reach more than one process.",
+        "Give each subject, with its kind, to the assessment of coordination.",
+    ),
+    enumerate=enumeration_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=enumeration_consequence,
+    creates=(),
+    revises=(),
+    requires=("assign_responsibilities", "identify_beliefs", "trace_control_paths"),
+    gates=(),
+    stop_when="The enumerator yields no new subject: the last run saw the "
+    "current records that the coordination subjects come from.",
+)
+
+ASSESS_COORDINATION = ActionSpec(
+    name="assess_coordination",
+    title="Judge whether one coordination subject is consistent",
+    renamed_from=("C18",),
+    step=STEP,
+    family=COORDINATION_FAMILY,
+    kind="judgement",
+    label="transcription",
+    sources=(
+        Citation(source=FLEMING, locator="section 3.3.2, equation 35"),
+        Citation(source=FLEMING, locator="section 3.3.3, equations 39 and 40"),
+        Citation(
+            source=FLEMING, locator="section 3.3.3, controllers of several processes"
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Read the subject, its kind and the records it names.",
+        "For an action, a function and a vulnerability, judge whether the action "
+        "that serves the function can bring about the vulnerability.",
+        "For a shared responsibility, judge whether its holders can act against "
+        "each other or leave it undone.",
+        "For a variable that several holders believe about, judge whether their "
+        "models of it can disagree.",
+        "For a controller of several processes, judge whether its actions "
+        "toward one process can conflict with its actions toward another.",
+        "Answer consistent, inconsistent or not_assessable, and give the reason "
+        "in one sentence.",
+        "Cite the sentences that support the answer; leave the citation empty "
+        "only for what you infer.",
+    ),
+    enumerate=coordination_questions,
+    view=COORDINATION_FAMILY,
+    concepts=(
+        "coordination_subject",
+        "responsibility",
+        "belief",
+        "control_action",
+        "system_function",
+        "vulnerability",
+    ),
+    allowed_extensions=("other_controllers",),
+    question=template_path("assess_coordination"),
+    answer=AnswerSchema(content=AssessCoordinationAnswer),
+    consequence=coordination_consequence,
+    creates=("CoordinationAssessment", "Finding"),
+    revises=(),
+    requires=(
+        "assess_loop_conditions",
+        "assess_constraint_enforcement",
+        "enumerate_coordination_subjects",
+    ),
+    gates=("check_structure",),
+    stop_when="The enumerator yields no new subject: every coordination "
+    "subject is assessed.",
+)
+
+CHECK_STRUCTURE = ActionSpec(
+    name="check_structure",
+    title="Report dangling references and unallocated responsibilities",
+    renamed_from=("C19",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="operationalisation",
+    sources=(
+        Citation(
+            source=SILAWI,
+            locator="STPA-Sec metamodel, Figure 2 (relations and cardinalities)",
+        ),
+    ),
+    substitutions=(
+        "The metamodel marks a missing required element as a validation error. "
+        "This action reports an id that no record resolves, a responsibility that "
+        "no holder has and a confirmed control action that no responsibility "
+        "issues.",
+    ),
+    procedure=(
+        "Read every record of the control structure and the assessments of it.",
+        "Report each id that a record names and no record holds.",
+        "Report each responsibility that no allocation names.",
+        "Report each confirmed control action that names no issuing responsibility.",
+        "Report nothing when the structure holds none of these.",
+    ),
+    enumerate=check_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=structure_consequence,
+    creates=("Finding",),
+    revises=(),
+    requires=("assess_coordination",),
+    gates=(),
+    stop_when="The enumerator yields no new subject: the last run saw the "
+    "current structure.",
+)
+
+REVIEW_CONTROL_STRUCTURE = ActionSpec(
+    name="review_control_structure",
+    title="Review the control structure against the Handbook's tips and ask for edits",
+    renamed_from=("C20",),
+    step=STEP,
+    family=REVIEW_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(Citation(source=SOURCE, locator=REVIEW_TIPS),),
+    substitutions=(
+        "The Handbook lists its tips as a checklist. This action asks for a "
+        "verdict on each tip, the edits that mend what fails as an element, a "
+        "field and a value, and a note on what no edit mends.",
+    ),
+    procedure=(
+        "Read the entities, responsibilities, allocations, responsibility "
+        "constraints, control actions and control flows.",
+        "Take each tip in turn: functional labels, no vague labels, every "
+        "controlled process controlled, responsibilities free of conflicts and "
+        "gaps, and the control actions and feedback the responsibilities need.",
+        "Answer ok for a tip the structure meets.",
+        "For a tip the structure fails, give each edit that mends it as the "
+        "element, the field (name, statement, share, label or recipient) and "
+        "the new value. Edit an element once.",
+        "When no edit mends the failure, give a note that says what is wrong.",
+        "Leave a tip out of the answer when you do not review it.",
+    ),
+    enumerate=review_subjects,
+    view=REVIEW_FAMILY,
+    concepts=(
+        "entity",
+        "responsibility",
+        "responsibility_allocation",
+        "responsibility_constraint",
+        "control_action",
+        "control_flow",
+        "review_tip",
+    ),
+    allowed_extensions=(),
+    question=template_path("review_control_structure"),
+    answer=REVIEW_ANSWER,
+    consequence=review_consequence,
+    creates=("Finding",),
+    revises=(),
+    requires=("check_structure",),
+    gates=("apply_structure_revisions",),
+    stop_when="The enumerator yields no new subject: the review has read the "
+    "current structure.",
+)
+
+APPLY_STRUCTURE_REVISIONS = ActionSpec(
+    name="apply_structure_revisions",
+    title="Apply the edits of the review to the records they name",
+    renamed_from=("C21",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="operationalisation",
+    sources=(Citation(source=SOURCE, locator=REVIEW_TIPS),),
+    substitutions=(
+        "The Handbook gives no step for applying a review. This action turns "
+        "each edit of the latest review into a new revision of its record, and "
+        "blocks the edit when the record moved on after the review read it or no "
+        "longer exists.",
+    ),
+    procedure=(
+        "Read the latest answer to the review of the control structure.",
+        "Take each edit it asks for, with the revision of the record the review read.",
+        "Skip an edit whose record already holds the value.",
+        "Block an edit whose record is at another revision than the review "
+        "read, or is gone, with a finding that names the record.",
+        "Apply every other edit to the current revision of its record.",
+    ),
+    enumerate=revision_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=revisions_consequence,
+    creates=("Finding",),
+    revises=(
+        "Entity",
+        "Responsibility",
+        "ResponsibilityAllocation",
+        "ResponsibilityConstraint",
+        "ControlAction",
+        "ControlFlow",
+    ),
+    requires=("review_control_structure",),
+    gates=(),
+    stop_when="The enumerator yields no new subject: the last run saw the "
+    "current review answer and the records it edits.",
+)
+
+STRUCTURE_REVIEW_SPECS: tuple[ActionSpec, ...] = (
+    ASSESS_LOOP_CONDITIONS,
+    ASSESS_CONSTRAINT_ENFORCEMENT,
+    ENUMERATE_COORDINATION_SUBJECTS,
+    ASSESS_COORDINATION,
+    CHECK_STRUCTURE,
+    REVIEW_CONTROL_STRUCTURE,
+    APPLY_STRUCTURE_REVISIONS,
+)

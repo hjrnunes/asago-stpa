@@ -4,14 +4,18 @@ Each fixture adds records of the payments bundle to the one before it, so a
 test starts from exactly the records the action reads.
 """
 
+import json
+
 import pytest
 from contract.builders import payments_complete
 from structure_inputs import catalog_of
 
 from asago_stpa.inputs.spans import segment
 from asago_stpa.inputs.tools import load_catalog, seed_from_tool_schemas, tool_elements
+from asago_stpa.model.base import QuestionDeps
 from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.inputs import ToolCatalog
+from asago_stpa.model.ledger import Answer, QuestionKey
 from asago_stpa.model.purpose import RiskDisposition, SystemConstraint, SystemFunction
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
 from asago_stpa.model.structure import Belief, BeliefUpdate, ResponsibilityAllocation
@@ -358,3 +362,79 @@ def pay_snapshot_controllers(pay_snapshot_updates: Snapshot) -> Snapshot:
         )
     )
     return with_added(pay_snapshot_updates, *_payments("CA-1", "CF-1"), *held)
+
+
+# The assessments, the check and the review of the control structure.
+
+
+@pytest.fixture
+def pay_snapshot_loops(pay_snapshot_controllers: Snapshot) -> Snapshot:
+    """`V-1` and `V-5` link to the variables `X-1` and `X-4`, so those two are the
+    vulnerability variables."""
+    linked = tuple(
+        v.model_copy(update={"rev": 1, "about": (variable,)})
+        for v, variable in zip(
+            pay_snapshot_controllers.vulnerabilities, ("X-1", "X-4"), strict=True
+        )
+    )
+    return with_replaced(pay_snapshot_controllers, *linked)
+
+
+@pytest.fixture
+def pay_snapshot_two_holders(pay_snapshot_controllers: Snapshot) -> Snapshot:
+    """The assistant `E-2` also holds the owner's responsibility `R-1`, so two
+    allocations give `R-1` away."""
+    second = ResponsibilityAllocation(
+        id="RAL-3",
+        responsibility="R-1",
+        holder="E-2",
+        share="shared",
+        basis="inference",
+    )
+    return with_added(pay_snapshot_controllers, second)
+
+
+@pytest.fixture
+def pay_snapshot_reviewed(pay_snapshot_controllers: Snapshot) -> Snapshot:
+    """The answer `ANS-1` reviews the structure: it asks to rename the action
+    `CA-1` and notes that the mail system has no controller. Nothing has applied
+    the rename."""
+    snap = pay_snapshot_controllers
+    structure = (
+        *snap.entities,
+        *snap.responsibilities,
+        *snap.allocations,
+        *snap.responsibility_constraints,
+        *snap.control_actions,
+        *snap.control_flows,
+    )
+    rename = {"element": "CA-1", "field": "label", "value": "pay_approved_invoice"}
+    payload = {
+        "kind": "answer",
+        "tips": [
+            {"tip": "functional_labels", "ok": True, "edits": [], "note": ""},
+            {
+                "tip": "no_vague_labels",
+                "ok": False,
+                "edits": [rename],
+                "note": "The label does not say what the action pays.",
+            },
+            {
+                "tip": "every_process_controlled",
+                "ok": False,
+                "edits": [],
+                "note": "The mail system has no controller.",
+            },
+        ],
+    }
+    answer = Answer(
+        id="ANS-1",
+        question=QuestionKey(
+            action="review_control_structure", subject="control_structure"
+        ),
+        request_id="req-1",
+        content_digest="digest-1",
+        payload_json=json.dumps(payload),
+        premises=QuestionDeps(records=tuple((r.id, r.rev) for r in structure)),
+    )
+    return with_added(snap, answer)

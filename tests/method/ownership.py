@@ -36,6 +36,15 @@ OWNERSHIP_CREATES: dict[str, frozenset[str]] = {
     ),
     "profile_controllers": frozenset({"Claim"}),
     "assess_belief_updates": frozenset({"Claim"}),
+    "assess_loop_conditions": frozenset({"LoopConditionAssessment"}),
+    "assess_constraint_enforcement": frozenset(
+        {"ConstraintActionAssessment", "Finding"}
+    ),
+    "enumerate_coordination_subjects": frozenset(),
+    "assess_coordination": frozenset({"CoordinationAssessment", "Finding"}),
+    "check_structure": frozenset({"Finding"}),
+    "review_control_structure": frozenset({"Finding"}),
+    "apply_structure_revisions": frozenset({"Finding"}),
 }
 
 OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
@@ -64,4 +73,20 @@ OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
     "trace_control_paths": frozenset(),
     "profile_controllers": frozenset(),
     "assess_belief_updates": frozenset(),
+    "assess_loop_conditions": frozenset(),
+    "assess_constraint_enforcement": frozenset(),
+    "enumerate_coordination_subjects": frozenset(),
+    "assess_coordination": frozenset(),
+    "check_structure": frozenset(),
+    "review_control_structure": frozenset(),
+    "apply_structure_revisions": frozenset(
+        {
+            "Entity",
+            "Responsibility",
+            "ResponsibilityAllocation",
+            "ResponsibilityConstraint",
+            "ControlAction",
+            "ControlFlow",
+        }
+    ),
 }
