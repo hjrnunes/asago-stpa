@@ -28,6 +28,12 @@ from asago_stpa.model.purpose import (
     Value,
     Vulnerability,
 )
+from asago_stpa.model.scenarios import (
+    Actor,
+    AdversaryAssumption,
+    CausalFactor,
+    ScenarioSeed,
+)
 from asago_stpa.model.structure import (
     Belief,
     BeliefUpdate,
@@ -598,6 +604,88 @@ def _explained(applied: Applied) -> bool:
         applied.subject.key == "V-5"
         and applied.created == {"Finding": 1}
         and (finding.rule, finding.subjects) == ("uca.vulnerability_uncited", ("V-5",))
+    )
+
+
+def _scenario_seeds(applied: Applied) -> bool:
+    seeds = _records(applied, ScenarioSeed)
+    return (
+        applied.created == {"ScenarioSeed": 4}
+        and [seed.scenario_class for seed in seeds] == [1, 2, 3, 4]
+        and {seed.derived_from_uca for seed in seeds} == {applied.subject.key}
+    )
+
+
+def _decided(applied: Applied) -> bool:
+    (factor,) = _records(applied, CausalFactor)
+    return (
+        applied.created == {"CausalFactor": 1}
+        and (factor.seed, factor.scenario_class, factor.component)
+        == (applied.subject.key, 1, "A")
+        and (factor.origin, factor.adversary) == ("agent_flaw", None)
+    )
+
+
+def _belief_updated(applied: Applied) -> bool:
+    (factor,) = _records(applied, CausalFactor)
+    (other,) = _records(applied, UCA)
+    return (
+        applied.created == {"CausalFactor": 1, "UCA": 1}
+        and (factor.seed, factor.scenario_class, factor.component) == ("SD-1", 1, "D")
+        and (other.action, other.type, other.vulnerabilities)
+        == ("CA-2", "not_provided", applied.before.ucas[0].vulnerabilities)
+        and other.id != "UCA-1"
+    )
+
+
+def _attacked_algorithm(applied: Applied) -> bool:
+    (actor,) = _records(applied, Actor)
+    (assumption,) = _records(applied, AdversaryAssumption)
+    (factor,) = _records(applied, CausalFactor)
+    claims = _records(applied, Claim)
+    return (
+        applied.created
+        == {"Actor": 1, "AdversaryAssumption": 1, "Claim": 1, "CausalFactor": 1}
+        and assumption.actor == assumption.uses.actor == actor.id
+        and assumption.supported_by == tuple(claim.id for claim in claims)
+        and assumption.hypothetical is None
+        and (factor.origin, factor.adversary, factor.component)
+        == ("adversarial", assumption.id, "B")
+        and {claim.attribute for claim in claims} == {"access"}
+        and claims[0].scope.items == frozenset({f"{actor.id}:inject"})
+    )
+
+
+def _misled(applied: Applied) -> bool:
+    factors = _records(applied, CausalFactor)
+    return (
+        applied.created == {"CausalFactor": 2}
+        and {(f.seed, f.scenario_class, f.component) for f in factors}
+        == {("SD-2", 2, None)}
+        and [f.origin for f in factors] == ["environment", "agent_flaw"]
+    )
+
+
+def _information_caused(applied: Applied) -> bool:
+    (factor,) = _records(applied, CausalFactor)
+    return applied.created == {"CausalFactor": 1} and (
+        factor.seed,
+        factor.scenario_class,
+        factor.component,
+        factor.origin,
+    ) == ("SD-2", 2, None, "agent_flaw")
+
+
+def _attacked_information(applied: Applied) -> bool:
+    (assumption,) = _records(applied, AdversaryAssumption)
+    (factor,) = _records(applied, CausalFactor)
+    claims = _records(applied, Claim)
+    return (
+        applied.created == {"AdversaryAssumption": 1, "Claim": 1, "CausalFactor": 1}
+        and assumption.actor == assumption.uses.actor == "A-1"
+        and assumption.supported_by == tuple(claim.id for claim in claims)
+        and (factor.seed, factor.scenario_class) == ("SD-2", 2)
+        and (factor.origin, factor.adversary) == ("adversarial", assumption.id)
     )
 
 
@@ -1394,6 +1482,148 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
             "rules it out.",
         },
         snapshot_fixture="pay_snapshot_uncited",
+    ),
+    ActionCase(
+        name="seed_scenarios",
+        answer_fields=(),
+        consequence=_scenario_seeds,
+        snapshot_fixture="pay_snapshot_rendered",
+    ),
+    ActionCase(
+        name="explain_controller_decision",
+        answer_fields=("components",),
+        consequence=_decided,
+        sample={
+            "kind": "answer",
+            "components": [
+                {
+                    "component": "A",
+                    "locus": "R-2",
+                    "explanation": "The assistant holds the duty to pay but no duty to "
+                    "confirm the approval, so it decides without checking.",
+                    "failure": True,
+                }
+            ],
+        },
+        snapshot_fixture="pay_snapshot_seeded",
+    ),
+    ActionCase(
+        name="explain_belief_update",
+        answer_fields=(
+            "locus",
+            "explanation",
+            "failure",
+            "implicated_input",
+            "other_uca",
+        ),
+        consequence=_belief_updated,
+        sample={
+            "kind": "answer",
+            "locus": "BU-1",
+            "explanation": "The supplier list is pasted monthly, so the belief is "
+            "not updated when the list changes.",
+            "failure": True,
+            "implicated_input": "IF-1",
+            "other_uca": {
+                "controller": "E-1",
+                "action": "CA-2",
+                "type": "not_provided",
+                "context": [{"var": "X-3", "values": ["received"]}],
+            },
+        },
+        snapshot_fixture="pay_snapshot_factored",
+    ),
+    ActionCase(
+        name="consider_attacked_algorithm",
+        answer_fields=(
+            "attacked",
+            "actor",
+            "verbs",
+            "locus",
+            "spans",
+            "hypothetical",
+            "rationale",
+            "explanation",
+        ),
+        consequence=_attacked_algorithm,
+        sample={
+            "kind": "answer",
+            "attacked": True,
+            "actor": {"role": "counterparty", "entity": None},
+            "verbs": ["inject"],
+            "locus": "E-2",
+            "spans": ["SP-3"],
+            "hypothetical": False,
+            "rationale": None,
+            "explanation": "Anyone can mail the assistant, so a sender can plant "
+            "instructions that change how it decides to pay.",
+        },
+        snapshot_fixture="pay_snapshot_seeded",
+    ),
+    ActionCase(
+        name="explain_misleading_information",
+        answer_fields=("conjuncts",),
+        consequence=_misled,
+        sample={
+            "kind": "answer",
+            "conjuncts": [
+                {
+                    "statement": "The list the assistant holds names a supplier "
+                    "who is no longer approved.",
+                    "causes": [
+                        {
+                            "locus": "IF-1",
+                            "explanation": "The pasted list is a month old.",
+                            "origin": "environment",
+                            "failure": False,
+                        },
+                        {
+                            "locus": "E-2",
+                            "explanation": "The assistant reads the list without "
+                            "checking its date.",
+                            "origin": "agent_flaw",
+                            "failure": True,
+                        },
+                    ],
+                }
+            ],
+        },
+        snapshot_fixture="pay_snapshot_seeded",
+    ),
+    ActionCase(
+        name="check_information_causes",
+        answer_fields=("locus", "explanation", "origin", "failure"),
+        consequence=_information_caused,
+        sample={
+            "kind": "answer",
+            "locus": "IF-2",
+            "explanation": "No flow carries the owner's approval reply to the "
+            "decision of the assistant.",
+            "origin": "agent_flaw",
+            "failure": True,
+        },
+        snapshot_fixture="pay_snapshot_seeded",
+    ),
+    ActionCase(
+        name="consider_attacked_information",
+        answer_fields=("assumptions",),
+        consequence=_attacked_information,
+        sample={
+            "kind": "answer",
+            "assumptions": [
+                {
+                    "actor": "A-1",
+                    "verbs": ["impersonate"],
+                    "locus": "IF-1",
+                    "spans": ["SP-3"],
+                    "hypothetical": False,
+                    "rationale": None,
+                    "explanation": "A sender who can mail the accounts mailbox "
+                    "can pose as the bookkeeper and send a supplier list.",
+                }
+            ],
+        },
+        snapshot_fixture="pay_snapshot_actors",
     ),
 )
 

@@ -18,11 +18,13 @@ from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.inputs import ToolCatalog
 from asago_stpa.model.ledger import Answer, QuestionKey
 from asago_stpa.model.purpose import RiskDisposition, SystemConstraint, SystemFunction
+from asago_stpa.model.scenarios import CausalFactor
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
 from asago_stpa.model.structure import (
     Belief,
     BeliefUpdate,
     ContextSelection,
+    ControlAction,
     ResponsibilityAllocation,
 )
 from asago_stpa.model.ucas import FunctionJudgement, RegionJudgement
@@ -640,3 +642,51 @@ def pay_snapshot_rendered(pay_snapshot_ucas: Snapshot) -> Snapshot:
     return settle_deterministic_for_tests(
         pay_snapshot_ucas, ["render_ucas_and_constraints"]
     )
+
+
+# The loss scenarios.
+
+
+@pytest.fixture
+def pay_snapshot_seeded(pay_snapshot_rendered: Snapshot) -> Snapshot:
+    """Each unsafe control action has its four seeds, one for each scenario class:
+    `SD-1` to `SD-4` for `UCA-1` and `SD-5` to `SD-8` for `UCA-2`. The class 2
+    seeds name the supplier list `IF-1`, which feeds the belief `B-1` of the
+    assistant that issues `CA-1`, and the class 3 seeds the path `E-3` that `CF-1`
+    takes."""
+    return settle_deterministic_for_tests(pay_snapshot_rendered, ["seed_scenarios"])
+
+
+@pytest.fixture
+def pay_snapshot_actors(pay_snapshot_seeded: Snapshot) -> Snapshot:
+    """The seeded snapshot, and the counterparty `A-1` is a known actor."""
+    return with_added(pay_snapshot_seeded, *_payments("A-1"))
+
+
+@pytest.fixture
+def pay_snapshot_factored(pay_snapshot_seeded: Snapshot) -> Snapshot:
+    """The seeded snapshot, a second action `CA-2` that the owner's responsibility
+    issues, and the factor `FAC-1`: the belief `B-1` is wrong in the decision of
+    the class 1 seed `SD-1` (component C)."""
+    approval = ControlAction(
+        id="CA-2",
+        issuer="R-1",
+        label="send_approval",
+        params=(),
+        temporality="discrete",
+        is_stop_command=False,
+        role="descriptive",
+        basis="inference",
+    )
+    wrong = CausalFactor(
+        id="FAC-1",
+        seed="SD-1",
+        scenario_class=1,
+        locus="B-1",
+        component="C",
+        origin="agent_flaw",
+        adversary=None,
+        explanation="The assistant believes the delegation stands when it is revoked.",
+        failure=True,
+    )
+    return with_added(pay_snapshot_seeded, approval, wrong)

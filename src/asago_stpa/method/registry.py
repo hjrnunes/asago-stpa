@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
 from asago_stpa.method.families import FAMILIES, Family
+from asago_stpa.method.identify_loss_scenarios import LOSS_SCENARIO_SPECS
 from asago_stpa.method.identify_ucas import IDENTIFY_UCAS_SPECS
 from asago_stpa.method.spec import ActionSpec, sha256_json, spec_digest
 from asago_stpa.method.structure_review import STRUCTURE_REVIEW_SPECS
@@ -15,6 +16,7 @@ ACTION_SPECS: tuple[ActionSpec, ...] = (
     *STRUCTURE_SOURCE_SPECS,
     *STRUCTURE_REVIEW_SPECS,
     *IDENTIFY_UCAS_SPECS,
+    *LOSS_SCENARIO_SPECS,
 )
 
 

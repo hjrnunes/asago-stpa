@@ -1,0 +1,1306 @@
+"""The first seven actions of the loss-scenario step: the four seeds of each
+unsafe control action, the causes of the controller's decision (its components,
+the update of a belief, an attacked algorithm) and the causes of the information
+it holds (information that misleads, the faults of information, attacked
+information).
+
+Each action is one `ActionSpec`, built as in the identify_ucas module. A
+consequence numbers the records it creates `n1`, `n2`, ... and cites the answer
+or run that produced them under the reserved ref `n0`; `apply` allocates the
+canonical ids. Two kinds of record keep their canonical id, because a claim names
+it inside a scope item that `apply` does not rewrite: a seed (numbered after the
+seeds the snapshot holds) and a new actor (numbered after the actors it holds).
+
+A question about the decision of the controller is asked for each class 1 seed
+and a question about its information for each class 2 seed. Every such question
+names its seed first among its subjects, so the runner can group the questions
+by seed.
+"""
+
+from collections.abc import Iterable
+from typing import Annotated, Literal, NamedTuple, Self
+
+from pydantic import AfterValidator, Field, model_validator
+
+from asago_stpa.delta import CandidateDelta, NewRecord
+from asago_stpa.ids import next_ids, prefix_of
+from asago_stpa.logic.render import Names, render_context
+from asago_stpa.logic.seeds import seed_scenarios
+from asago_stpa.method.common import (
+    RUN_REF,
+    added,
+    collection,
+    deps,
+    evidence,
+    merged,
+    provenance,
+    read_ref,
+    template_path,
+)
+from asago_stpa.method.define_purpose import SOURCE, THESIS
+from asago_stpa.method.identify_ucas import render_subjects
+from asago_stpa.method.replies import AnswerSchema
+from asago_stpa.method.spec import ActionSpec, Citation, Subject
+from asago_stpa.method.structure_sources import (
+    Text,
+    belief_subjects,
+    profile_subjects,
+)
+from asago_stpa.model.base import (
+    ActorId,
+    CAId,
+    Cube,
+    ElementRef,
+    EntityId,
+    Frozen,
+    InfoFlowId,
+    Placeholder,
+    ProvenanceRef,
+    QuestionDeps,
+    Record,
+    SpanId,
+)
+from asago_stpa.model.claims import AccessValue, Claim, ClaimScope
+from asago_stpa.model.scenarios import (
+    AccessGrant,
+    Actor,
+    AdversaryAssumption,
+    CausalFactor,
+    ScenarioSeed,
+    Verb,
+)
+from asago_stpa.model.snapshot import Snapshot, find, get
+from asago_stpa.model.structure import (
+    Belief,
+    BeliefUpdate,
+    ControlAction,
+    Entity,
+    Responsibility,
+    Variable,
+)
+from asago_stpa.model.ucas import UCA, UcaType
+
+STEP = "identify_loss_scenarios"
+SLIDES = "Thomas scenario slides"
+CONTROLLER_FAMILY = "explain_controller_causes"
+INFORMATION_FAMILY = "explain_information_causes"
+SEED_ACTION = "seed_scenarios"
+DECISION_ACTION = "explain_controller_decision"
+BELIEF_UPDATE_ACTION = "explain_belief_update"
+ALGORITHM_ACTION = "consider_attacked_algorithm"
+MISLEADING_ACTION = "explain_misleading_information"
+INFORMATION_ACTION = "check_information_causes"
+ATTACKED_INFORMATION_ACTION = "consider_attacked_information"
+RENDER_ACTION = "render_ucas_and_constraints"
+
+# Joins the ids of one question; no id holds it.
+KEY_JOINER = "+"
+# The components of the controller's decision: the responsibility, the control
+# algorithm, the process model, the update of a belief, the mode or state, and
+# the other inputs.
+COMPONENTS = ("A", "B", "C", "D", "E", "F")
+# The components that put a belief of the process model in question.
+BELIEF_COMPONENTS = ("C", "D")
+# The ways the update of a belief goes wrong.
+UPDATE_FAULTS = (
+    "not_updated",
+    "updated_incorrectly",
+    "too_early_or_late",
+    "stops_too_soon_or_continues_too_long",
+)
+# The causes of information that fails the controller.
+INFORMATION_FAULTS = (
+    "missing_from_the_design",
+    "not_provided",
+    "conflicting",
+    "incorrect",
+    "too_early_or_too_late",
+    "unusable_form",
+    "overloaded",
+)
+FLOW_NONE = "none"
+SCHEDULED = "scheduled="
+# The longest chain from a locus to the entity it belongs to: a belief update,
+# its belief, the responsibility that holds it, the entity that holds that.
+CHAIN = 4
+
+Origin = Literal["agent_flaw", "human_flaw", "environment"]
+Component = Literal["A", "B", "C", "D", "E", "F"]
+ActorRole = Literal[
+    "user",
+    "counterparty",
+    "operator",
+    "tool_publisher",
+    "peer_agent",
+    "content_author",
+    "other",
+]
+
+
+# Answers.
+
+
+def _distinct(items: Iterable[str], what: str) -> None:
+    """Raise when two of `items` are the same."""
+    held = list(items)
+    if len(set(held)) != len(held):
+        raise ValueError(f"{what} twice")
+
+
+def _grounded(spans: tuple[str, ...], hypothetical: bool, rationale: str | None):
+    """Raise unless the capability rests on sentences of the sources, or is marked
+    hypothetical with a rationale and cites no sentence."""
+    if hypothetical and spans:
+        raise ValueError("a hypothetical capability cites no sentence")
+    if not hypothetical and not spans:
+        raise ValueError("a capability with no sentence is marked hypothetical")
+    if hypothetical and not (rationale or "").strip():
+        raise ValueError("a hypothetical capability needs a rationale")
+
+
+def _capability(
+    verbs: tuple[str, ...],
+    spans: tuple[str, ...],
+    hypothetical: bool,
+    rationale: str | None,
+) -> None:
+    _distinct(verbs, "the answer names a verb")
+    _distinct(spans, "the answer cites a sentence")
+    _grounded(spans, hypothetical, rationale)
+
+
+def _context_is_usable(context: Cube) -> Cube:
+    """Raise when the context names a variable twice or a variable with no value.
+    An empty context stands for every context."""
+    _distinct((entry.var for entry in context), "the context names a variable")
+    for entry in context:
+        if not entry.values:
+            raise ValueError(f"the context names no value of {entry.var}")
+    return context
+
+
+class ComponentCause(Frozen):
+    """One cause in one component of the decision, at one locus."""
+
+    component: Component
+    locus: ElementRef
+    explanation: Text
+    failure: bool
+
+
+class ExplainControllerDecisionAnswer(Frozen):
+    """The causes of one component of the decision, or none."""
+
+    kind: Literal["answer"]
+    components: tuple[ComponentCause, ...]
+
+
+class OtherUca(Frozen):
+    """An unsafe control action of another controller that a belief update
+    implicates: the controller, its action and the context."""
+
+    controller: EntityId
+    action: CAId
+    type: UcaType
+    context: Annotated[Cube, AfterValidator(_context_is_usable)]
+
+
+class ExplainBeliefUpdateAnswer(Frozen):
+    """How one belief is updated wrongly in the way asked.
+
+    `locus` is the belief or one of its updates. `implicated_input` names the
+    flow that feeds the belief and carries the fault, if one does.
+    """
+
+    kind: Literal["answer"]
+    locus: ElementRef
+    explanation: Text
+    failure: bool
+    implicated_input: InfoFlowId | None
+    other_uca: OtherUca | None
+
+
+class AttackerKind(Frozen):
+    """Who attacks: a role, and the entity behind it when the sources name one."""
+
+    role: ActorRole
+    entity: EntityId | None
+
+
+class ConsiderAttackedAlgorithmAnswer(Frozen):
+    """Whether an adversary can introduce the flaw in the control algorithm.
+
+    A finding of no attack names nothing else. An attack names the actor, the
+    verbs, the locus and the explanation, and grounds the capability in
+    sentences of the sources or marks it hypothetical with a rationale.
+    """
+
+    kind: Literal["answer"]
+    attacked: bool
+    actor: AttackerKind | None
+    verbs: tuple[Verb, ...]
+    locus: ElementRef | None
+    spans: tuple[SpanId, ...]
+    hypothetical: bool
+    rationale: str | None
+    explanation: Text | None
+
+    @model_validator(mode="after")
+    def _is_coherent(self) -> Self:
+        if not self.attacked:
+            held = ("actor", "verbs", "locus", "spans", "hypothetical", "rationale")
+            if any(getattr(self, f) for f in (*held, "explanation")):
+                raise ValueError("an answer that finds no attack names nothing else")
+            return self
+        needs = (
+            ("actor", "an actor"),
+            ("locus", "a locus"),
+            ("explanation", "an explanation"),
+            ("verbs", "a verb"),
+        )
+        missing = next((what for f, what in needs if not getattr(self, f)), None)
+        if missing is not None:
+            raise ValueError(f"an answer that finds an attack needs {missing}")
+        _capability(self.verbs, self.spans, self.hypothetical, self.rationale)
+        return self
+
+
+class InformationCause(Frozen):
+    """One cause that makes information fail the controller. An adversary is the
+    business of the attack questions, so the origin names none."""
+
+    locus: ElementRef
+    explanation: Text
+    origin: Origin
+    failure: bool
+
+
+class Conjunct(Frozen):
+    """One condition of the information failing, and the causes behind it."""
+
+    statement: Text
+    causes: tuple[InformationCause, ...] = Field(min_length=1)
+
+
+class ExplainMisleadingInformationAnswer(Frozen):
+    kind: Literal["answer"]
+    conjuncts: tuple[Conjunct, ...] = Field(min_length=1)
+
+
+class CheckInformationCausesAnswer(Frozen):
+    kind: Literal["answer"]
+    locus: ElementRef
+    explanation: Text
+    origin: Origin
+    failure: bool
+
+
+class AttackAssumption(Frozen):
+    """One thing an adversary does to the information: the actor, the verbs, the
+    locus, and the sentences that ground the capability or its hypothesis."""
+
+    actor: ActorId
+    verbs: tuple[Verb, ...] = Field(min_length=1)
+    locus: ElementRef
+    spans: tuple[SpanId, ...]
+    hypothetical: bool
+    rationale: str | None
+    explanation: Text
+
+    @model_validator(mode="after")
+    def _capability_is_grounded(self) -> Self:
+        _capability(self.verbs, self.spans, self.hypothetical, self.rationale)
+        return self
+
+
+class ConsiderAttackedInformationAnswer(Frozen):
+    kind: Literal["answer"]
+    assumptions: tuple[AttackAssumption, ...]
+
+
+# What the snapshot says of a locus.
+
+
+def _known(snap: Snapshot, item_id: str) -> str:
+    """The id, or an error when the analysis holds no such element."""
+    if find(snap, item_id) is None:
+        raise ValueError(f"{item_id} is not an element of the analysis")
+    return item_id
+
+
+def _holder(snap: Snapshot, responsibility: str | None) -> Entity | None:
+    """The entity that holds the responsibility: the first allocation's holder."""
+    held = (a for a in snap.allocations if a.responsibility == responsibility)
+    allocation = next(held, None)
+    holder = None if allocation is None else find(snap, allocation.holder)
+    return holder if isinstance(holder, Entity) else None
+
+
+def _step(snap: Snapshot, record: Record) -> Record | None:
+    """The record that holds `record`: a belief update belongs to its belief, a
+    belief to its responsibility, a responsibility to an entity and a variable
+    to its subject."""
+    if isinstance(record, BeliefUpdate):
+        return find(snap, record.belief)
+    if isinstance(record, Belief):
+        return find(snap, record.holder)
+    if isinstance(record, Responsibility):
+        return _holder(snap, record.id)
+    if isinstance(record, Variable):
+        return find(snap, record.subject)
+    return None
+
+
+def _entity_of(snap: Snapshot, locus: str) -> Entity | None:
+    """The entity the locus is, or belongs to; None when it belongs to none."""
+    record = find(snap, locus)
+    for _ in range(CHAIN):
+        if record is None or isinstance(record, Entity):
+            break
+        record = _step(snap, record)
+    return record if isinstance(record, Entity) else None
+
+
+def _origin_of(snap: Snapshot, locus: str) -> Literal["agent_flaw", "human_flaw"]:
+    """A flaw of a human entity is a human flaw, any other a flaw of the agent."""
+    entity = _entity_of(snap, locus)
+    return (
+        "human_flaw" if entity is not None and entity.kind == "human" else "agent_flaw"
+    )
+
+
+def _controller_of(snap: Snapshot, action: ControlAction) -> Entity | None:
+    """The entity that holds the responsibility issuing the action."""
+    return _holder(snap, action.issuer)
+
+
+def _uca_of(snap: Snapshot, seed: ScenarioSeed) -> UCA:
+    return get(snap, seed.derived_from_uca)
+
+
+# The words and reads of a seed.
+
+
+def _labels(snap: Snapshot) -> tuple[tuple[str, str], ...]:
+    return tuple((v.id, v.name) for v in snap.variables)
+
+
+def _words(label: str) -> str:
+    return label.replace("_", " ")
+
+
+def _event_name(snap: Snapshot, uca: UCA) -> str | None:
+    """What a sentence calls the event the timing or duration refers to."""
+    spec = uca.timing if uca.timing is not None else uca.duration
+    record = (
+        None
+        if spec is None or spec.reference is None
+        else find(snap, spec.reference.ref)
+    )
+    if isinstance(record, Variable):
+        return record.name
+    if isinstance(record, ControlAction):
+        return _words(record.label)
+    return None
+
+
+def _names(snap: Snapshot, uca: UCA, action: ControlAction) -> Names:
+    """The words the seeds are rendered with, as the unsafe control action is."""
+    controller = _controller_of(snap, action)
+    params = action.params
+    return Names(
+        controller=f"The {'controller' if controller is None else controller.name}",
+        action=_words(action.label),
+        context=render_context(uca.context, _labels(snap)),
+        other_action=_event_name(snap, uca),
+        param=_words(params[0].name) if len(params) == 1 else None,
+    )
+
+
+def _flows_of(snap: Snapshot, action: ControlAction) -> tuple[str, ...]:
+    """The information flows that update a belief of the issuer, in the order of
+    the updates and each once."""
+    held = {b.id for b in snap.beliefs if b.holder == action.issuer}
+    return merged(u.flow for u in snap.belief_updates if u.belief in held)
+
+
+def _hops(snap: Snapshot, via: Iterable[str], recipient: str) -> tuple[str, ...]:
+    """The entities on the way: the hops, then the recipient when it is one."""
+    end = find(snap, recipient)
+    return (*via, *((end.id,) if isinstance(end, Entity) else ()))
+
+
+def _path_of(snap: Snapshot, action: ControlAction) -> tuple[str, ...] | None:
+    """The entities the action passes, flow by flow; None when no flow carries
+    it or a flow leaves its hops or its recipient open."""
+    flows = [f for f in snap.control_flows if f.action == action.id]
+    if not flows or any(
+        isinstance(f.via, Placeholder) or isinstance(f.recipient, Placeholder)
+        for f in flows
+    ):
+        return None
+    return merged(*(_hops(snap, f.via, f.recipient) for f in flows))
+
+
+def _seeds_of(snap: Snapshot, uca_id: str) -> tuple[ScenarioSeed, ...]:
+    return tuple(s for s in snap.seeds if s.derived_from_uca == uca_id)
+
+
+def _widened(
+    base: QuestionDeps,
+    records: Iterable[Record] = (),
+    collections: tuple[tuple[str, str], ...] = (),
+) -> QuestionDeps:
+    """`base` with more records and collections read."""
+    return base.model_copy(
+        update={
+            "records": (*base.records, *((r.id, r.rev) for r in records)),
+            "collections": (*base.collections, *collections),
+        }
+    )
+
+
+def seed_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per unsafe control action. It reads what gives the sentences
+    their words, the flows and updates that carry the information, the control
+    flows that carry the action, and the seeds the action already has."""
+    reads = (
+        collection("control_flows", snap.control_flows),
+        collection("belief_updates", snap.belief_updates),
+        collection("beliefs", snap.beliefs),
+    )
+    return tuple(
+        s.model_copy(update={"deps": _widened(s.deps, _seeds_of(snap, s.key), reads)})
+        for s in render_subjects(snap)
+    )
+
+
+def _by_the_run(records: Iterable[Record]) -> tuple[NewRecord, ...]:
+    """Each record under the id it holds, citing the run."""
+    return added(r.model_copy(update={"derived_from": (RUN_REF,)}) for r in records)
+
+
+def seed_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """The four seeds of the unsafe control action, numbered after the seeds the
+    snapshot holds. An action that has seeds gets no more."""
+    uca = get(snap, subject.key)
+    if _seeds_of(snap, uca.id):
+        return CandidateDelta()
+    action = get(snap, uca.action)
+    (first,) = next_ids((s.id for s in snap.seeds), prefix_of("ScenarioSeed"), 1)
+    seeds = seed_scenarios(
+        uca,
+        _names(snap, uca, action),
+        _flows_of(snap, action),
+        _path_of(snap, action),
+        int(first.rsplit("-", 1)[1]),
+    )
+    return CandidateDelta(new=_by_the_run(seeds))
+
+
+# Subjects of the questions about the decision and the information.
+
+
+def _class_of(snap: Snapshot, number: int) -> tuple[ScenarioSeed, ...]:
+    return tuple(s for s in snap.seeds if s.scenario_class == number)
+
+
+def decision_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per class 1 seed and component of the decision. It reads the
+    seed and its unsafe control action."""
+    subjects = []
+    for seed in _class_of(snap, 1):
+        uca = _uca_of(snap, seed)
+        reads = deps(snap, (seed, uca))
+        subjects.extend(
+            Subject(
+                key=seed.id,
+                scope=f"component={letter}",
+                subjects=(seed.id, uca.id),
+                deps=reads,
+            )
+            for letter in COMPONENTS
+        )
+    return tuple(subjects)
+
+
+def _belief_of(snap: Snapshot, locus: str) -> Belief | None:
+    """The belief the locus is, or the belief a belief update at the locus feeds."""
+    record = find(snap, locus)
+    if isinstance(record, BeliefUpdate):
+        record = find(snap, record.belief)
+    return record if isinstance(record, Belief) else None
+
+
+def _implicated(
+    snap: Snapshot, seed: ScenarioSeed
+) -> tuple[tuple[Belief, tuple[CausalFactor, ...]], ...]:
+    """The beliefs a factor of the seed puts in question, each with those
+    factors, in the order of the factors. A factor puts a belief in question when
+    its component is C or D and its locus is the belief or one of its updates. A
+    factor that already read the belief is the answer to such a question, so it
+    puts nothing in question again."""
+    held: dict[str, tuple[Belief, list[CausalFactor]]] = {}
+    for factor in snap.causal_factors:
+        belief = _belief_of(snap, factor.locus)
+        if factor.seed != seed.id or factor.component not in BELIEF_COMPONENTS:
+            continue
+        if belief is None or any(p.ref == belief.id for p in factor.derived_from):
+            continue
+        held.setdefault(belief.id, (belief, []))[1].append(factor)
+    return tuple((belief, tuple(factors)) for belief, factors in held.values())
+
+
+def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per class 1 seed, belief that a factor of it puts in question
+    and fault of the update. It reads the seed, the belief and those factors."""
+    subjects = []
+    for seed in _class_of(snap, 1):
+        for belief, factors in _implicated(snap, seed):
+            reads = deps(snap, (seed, belief, *factors))
+            subjects.extend(
+                Subject(
+                    key=f"{seed.id}{KEY_JOINER}{belief.id}",
+                    scope=f"update={fault}",
+                    subjects=(seed.id, belief.id),
+                    deps=reads,
+                )
+                for fault in UPDATE_FAULTS
+            )
+    return tuple(subjects)
+
+
+def algorithm_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per class 1 seed. It reads the seed and its unsafe control
+    action."""
+    return tuple(
+        Subject(
+            key=seed.id,
+            subjects=(seed.id, seed.derived_from_uca),
+            deps=deps(snap, (seed, _uca_of(snap, seed))),
+        )
+        for seed in _class_of(snap, 1)
+    )
+
+
+def _flow_ids(seed: ScenarioSeed) -> tuple[str, ...]:
+    """The flows a class 2 seed names; none when it holds a placeholder."""
+    return () if isinstance(seed.flows, Placeholder) else seed.flows
+
+
+def _flow_questions(snap: Snapshot, seed: ScenarioSeed) -> tuple[Subject, ...]:
+    """One subject per flow of the seed, or one for the open placeholder."""
+    flows = _flow_ids(seed)
+    if not flows:
+        return (
+            Subject(
+                key=seed.id,
+                scope=f"flow={FLOW_NONE}",
+                subjects=(seed.id,),
+                deps=deps(snap, (seed,)),
+            ),
+        )
+    return tuple(
+        Subject(
+            key=seed.id,
+            scope=f"flow={flow}",
+            subjects=(seed.id, flow),
+            deps=deps(snap, (seed, get(snap, flow))),
+        )
+        for flow in flows
+    )
+
+
+def flow_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """The questions about each flow of each class 2 seed."""
+    return tuple(
+        question
+        for seed in _class_of(snap, 2)
+        for question in _flow_questions(snap, seed)
+    )
+
+
+def _scheduled(snap: Snapshot) -> tuple[Subject, ...]:
+    """The questions of the structure steps that mark an element for this action:
+    the sensors of a responsibility and the sensor row of a controller."""
+    marked = (*belief_subjects(snap), *profile_subjects(snap))
+    return tuple(s for s in marked if s.scheduled_into == INFORMATION_ACTION)
+
+
+def _sensor_questions(
+    snap: Snapshot, seed: ScenarioSeed, scheduled: tuple[Subject, ...]
+) -> tuple[Subject, ...]:
+    """The marked questions about the controller of the seed, asked for the seed.
+    Each names the elements of the marked question after the seed, so the ledger
+    ties it to the question it discharges."""
+    action = get(snap, _uca_of(snap, seed).action)
+    controller = _controller_of(snap, action)
+    related = {action.issuer, None if controller is None else controller.id}
+    return tuple(
+        Subject(
+            key=seed.id,
+            scope=f"{SCHEDULED}{s.key}:{s.scope}",
+            subjects=(seed.id, *s.subjects),
+            deps=_widened(s.deps, (seed,)),
+        )
+        for s in scheduled
+        if related & set(s.subjects)
+    )
+
+
+def information_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """For each class 2 seed one subject per cause of faulty information, then
+    the marked sensor questions of its controller."""
+    scheduled = _scheduled(snap)
+    subjects = []
+    for seed in _class_of(snap, 2):
+        reads = deps(snap, (seed,))
+        subjects.extend(
+            Subject(
+                key=seed.id,
+                scope=f"cause={fault}",
+                subjects=(seed.id,),
+                deps=reads,
+            )
+            for fault in INFORMATION_FAULTS
+        )
+        subjects.extend(_sensor_questions(snap, seed, scheduled))
+    return tuple(subjects)
+
+
+# Consequences.
+
+
+def _cause(
+    seed: ScenarioSeed,
+    handle: str,
+    cited: tuple[ProvenanceRef, ...],
+    **fields,
+) -> CausalFactor:
+    """A factor of the seed, citing what the answer read. `fields` hold the locus,
+    the component, the origin, the adversary, the explanation and the failure."""
+    return CausalFactor(
+        id=handle,
+        seed=seed.id,
+        scenario_class=seed.scenario_class,
+        derived_from=cited,
+        **fields,
+    )
+
+
+def _decided(
+    snap: Snapshot,
+    seed: ScenarioSeed,
+    handle: str,
+    item: ComponentCause,
+    asked: str,
+    cited: tuple[ProvenanceRef, ...],
+) -> CausalFactor:
+    if item.component != asked:
+        raise ValueError(f"{item.component} is not the component asked ({asked})")
+    return _cause(
+        seed,
+        handle,
+        cited,
+        locus=_known(snap, item.locus),
+        component=item.component,
+        origin=_origin_of(snap, item.locus),
+        adversary=None,
+        explanation=item.explanation,
+        failure=item.failure,
+    )
+
+
+def decision_consequence(
+    snap: Snapshot, subject: Subject, answer: ExplainControllerDecisionAnswer
+) -> CandidateDelta:
+    """One factor of the seed for each cause the answer names, in the component
+    asked."""
+    seed = get(snap, subject.key)
+    asked = subject.scope.removeprefix("component=")
+    cited = provenance(snap, subject)
+    causes = tuple(
+        _decided(snap, seed, f"n{number}", item, asked, cited)
+        for number, item in enumerate(answer.components, 1)
+    )
+    return CandidateDelta(new=added(causes))
+
+
+def _check_update_locus(snap: Snapshot, belief: Belief, locus: str) -> None:
+    """Raise unless the locus is the belief or one of its updates."""
+    _known(snap, locus)
+    record = find(snap, locus)
+    is_update = isinstance(record, BeliefUpdate) and record.belief == belief.id
+    if locus != belief.id and not is_update:
+        raise ValueError(f"{locus} is neither {belief.id} nor one of its updates")
+
+
+def _check_input(snap: Snapshot, belief: Belief, flow: str | None) -> None:
+    """Raise when the flow named as the input of the fault does not feed the belief."""
+    fed = {u.flow for u in snap.belief_updates if u.belief == belief.id}
+    if flow is not None and flow not in fed:
+        raise ValueError(f"{flow} does not feed {belief.id}")
+
+
+def _other_uca(
+    snap: Snapshot,
+    seed: ScenarioSeed,
+    other: OtherUca,
+    handle: str,
+    cited: tuple[ProvenanceRef, ...],
+) -> UCA:
+    """The unsafe control action of another controller. Its vulnerabilities are
+    those of the seed's, and its statement waits for the rendering."""
+    action = find(snap, other.action)
+    if not isinstance(action, ControlAction):
+        raise ValueError(f"{other.action} is not a control action")
+    holder = _controller_of(snap, action)
+    if holder is None or holder.id != other.controller:
+        raise ValueError(
+            f"{other.controller} does not hold the responsibility that issues "
+            f"{other.action}"
+        )
+    seeded = _controller_of(snap, get(snap, _uca_of(snap, seed).action))
+    if seeded is not None and seeded.id == other.controller:
+        raise ValueError(
+            f"{other.controller} is the controller of {seed.id}; name another"
+        )
+    for entry in other.context:
+        if not isinstance(find(snap, entry.var), Variable):
+            raise ValueError(f"{entry.var} is not a variable of the analysis")
+    return UCA(
+        id=handle,
+        action=other.action,
+        type=other.type,
+        context=other.context,
+        parameter=None,
+        timing=None,
+        duration=None,
+        vulnerabilities=_uca_of(snap, seed).vulnerabilities,
+        from_judgements=(),
+        derived_from=cited,
+    )
+
+
+def belief_update_consequence(
+    snap: Snapshot, subject: Subject, answer: ExplainBeliefUpdateAnswer
+) -> CandidateDelta:
+    """A component D factor of the seed, and the unsafe control action of another
+    controller when the answer names one. Both cite the answer, the seed, the
+    belief and the flow named as the input."""
+    seed, belief = (get(snap, item) for item in subject.subjects)
+    _check_update_locus(snap, belief, answer.locus)
+    _check_input(snap, belief, answer.implicated_input)
+    named = () if answer.implicated_input is None else (answer.implicated_input,)
+    cited = (*provenance(snap, subject), *(read_ref(snap, i) for i in named))
+    cause = _cause(
+        seed,
+        "n1",
+        cited,
+        locus=answer.locus,
+        component="D",
+        origin=_origin_of(snap, answer.locus),
+        adversary=None,
+        explanation=answer.explanation,
+        failure=answer.failure,
+    )
+    other = (
+        ()
+        if answer.other_uca is None
+        else (_other_uca(snap, seed, answer.other_uca, "n2", cited),)
+    )
+    return CandidateDelta(new=added((cause, *other)))
+
+
+def _attacker(
+    snap: Snapshot, kind: AttackerKind, cited: tuple[ProvenanceRef, ...]
+) -> tuple[str, tuple[NewRecord, ...]]:
+    """The id of the actor of this role and entity, with a new actor record when
+    the analysis holds none. A new actor takes its canonical id at once, because
+    the claims name it."""
+    if kind.entity is not None and not isinstance(find(snap, kind.entity), Entity):
+        raise ValueError(f"{kind.entity} is not an entity of the analysis")
+    held = next(
+        (a for a in snap.actors if (a.role, a.entity) == (kind.role, kind.entity)), None
+    )
+    if held is not None:
+        return held.id, ()
+    (new_id,) = next_ids((a.id for a in snap.actors), prefix_of("Actor"), 1)
+    actor = Actor(id=new_id, role=kind.role, entity=kind.entity, derived_from=cited)
+    return new_id, added((actor,))
+
+
+def _access_claim(
+    handle: str, attack: AttackAssumption, cited: tuple[ProvenanceRef, ...]
+) -> Claim:
+    """The claim that the sentences give the actor each verb at the locus."""
+    return Claim(
+        id=handle,
+        subject=attack.locus,
+        attribute="access",
+        scope=ClaimScope(items=frozenset(f"{attack.actor}:{v}" for v in attack.verbs)),
+        polarity="asserts",
+        value=AccessValue(kind="access", actor=attack.actor),
+        basis="source",
+        evidence=evidence(attack.spans),
+        rationale=None,
+        derived_from=cited,
+    )
+
+
+class _Attack(NamedTuple):
+    new: tuple[NewRecord, ...]
+    claims: tuple[Claim, ...]
+
+
+def _attack_records(
+    snap: Snapshot,
+    subject: Subject,
+    attack: AttackAssumption,
+    component: Component | None,
+    first: int,
+) -> _Attack:
+    """The assumption, the adversarial factor and, when sentences ground the
+    capability, the access claim, under the handles from `first`. A capability
+    with no sentence becomes the hypothetical grant of the assumption."""
+    _known(snap, attack.locus)
+    cited = provenance(snap, subject)
+    assumption_id, cause_id, claim_id = (f"n{first + k}" for k in range(3))
+    grant = AccessGrant(
+        actor=attack.actor, locus=attack.locus, verbs=frozenset(attack.verbs)
+    )
+    grounded = bool(attack.spans)
+    assumption = AdversaryAssumption(
+        id=assumption_id,
+        actor=attack.actor,
+        uses=grant,
+        supported_by=(claim_id,) if grounded else (),
+        hypothetical=None if grounded else grant,
+        prerequisites=(),
+        rationale=None if grounded else attack.rationale,
+        derived_from=cited,
+    )
+    cause = _cause(
+        get(snap, subject.key),
+        cause_id,
+        cited,
+        locus=attack.locus,
+        component=component,
+        origin="adversarial",
+        adversary=assumption_id,
+        explanation=attack.explanation,
+        failure=True,
+    )
+    claims = (_access_claim(claim_id, attack, cited),) if grounded else ()
+    return _Attack(added((assumption, cause)), claims)
+
+
+def algorithm_consequence(
+    snap: Snapshot, subject: Subject, answer: ConsiderAttackedAlgorithmAnswer
+) -> CandidateDelta:
+    """The actor, the assumption, the access claim and the component B factor of
+    the attack, or nothing when the answer finds none."""
+    if not answer.attacked:
+        return CandidateDelta()
+    actor_id, actor = _attacker(snap, answer.actor, provenance(snap, subject))
+    attack = AttackAssumption(
+        actor=actor_id,
+        verbs=answer.verbs,
+        locus=answer.locus,
+        spans=answer.spans,
+        hypothetical=answer.hypothetical,
+        rationale=answer.rationale,
+        explanation=answer.explanation,
+    )
+    made = _attack_records(snap, subject, attack, "B", 1)
+    return CandidateDelta(new=(*actor, *made.new), claims=made.claims)
+
+
+def _flaw(
+    snap: Snapshot,
+    subject: Subject,
+    handle: str,
+    cause: InformationCause,
+    explanation: str,
+) -> CausalFactor:
+    """A factor of the class 2 seed with an origin that is no adversary."""
+    return _cause(
+        get(snap, subject.key),
+        handle,
+        provenance(snap, subject),
+        locus=_known(snap, cause.locus),
+        component=None,
+        origin=cause.origin,
+        adversary=None,
+        explanation=explanation,
+        failure=cause.failure,
+    )
+
+
+def misleading_consequence(
+    snap: Snapshot, subject: Subject, answer: ExplainMisleadingInformationAnswer
+) -> CandidateDelta:
+    """One factor for each cause of each conjunct, its explanation led by the
+    statement of the conjunct."""
+    causes = tuple(
+        (conjunct.statement, cause)
+        for conjunct in answer.conjuncts
+        for cause in conjunct.causes
+    )
+    factors = tuple(
+        _flaw(snap, subject, f"n{number}", cause, f"{statement}: {cause.explanation}")
+        for number, (statement, cause) in enumerate(causes, 1)
+    )
+    return CandidateDelta(new=added(factors))
+
+
+def information_consequence(
+    snap: Snapshot, subject: Subject, answer: CheckInformationCausesAnswer
+) -> CandidateDelta:
+    """The one factor of the cause, for the seed."""
+    cause = InformationCause(
+        locus=answer.locus,
+        explanation=answer.explanation,
+        origin=answer.origin,
+        failure=answer.failure,
+    )
+    return CandidateDelta(
+        new=added((_flaw(snap, subject, "n1", cause, answer.explanation),))
+    )
+
+
+def _check_actor(snap: Snapshot, actor: str) -> None:
+    if not isinstance(find(snap, actor), Actor):
+        raise ValueError(f"{actor} is not an actor of the analysis")
+
+
+def attacked_information_consequence(
+    snap: Snapshot, subject: Subject, answer: ConsiderAttackedInformationAnswer
+) -> CandidateDelta:
+    """The assumption, the access claim and the adversarial factor of each attack
+    the answer names. Each names an actor the analysis holds."""
+    for attack in answer.assumptions:
+        _check_actor(snap, attack.actor)
+    made = tuple(
+        _attack_records(snap, subject, attack, None, 3 * k + 1)
+        for k, attack in enumerate(answer.assumptions)
+    )
+    return CandidateDelta(
+        new=tuple(n for m in made for n in m.new),
+        claims=tuple(c for m in made for c in m.claims),
+    )
+
+
+# The specs.
+
+SEED_SCENARIOS = ActionSpec(
+    name=SEED_ACTION,
+    title="Seed the four loss scenarios of each unsafe control action",
+    renamed_from=("S1",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="transcription",
+    sources=(
+        Citation(source=SLIDES, locator="slide 123, the four classes of loss scenario"),
+        Citation(
+            source=THESIS,
+            locator="section 3.4.1 and Table 13, basic scenarios for safe actions "
+            "not followed",
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Take each unsafe control action that has no seeds.",
+        "Write four skeletons from it, one for each class: the controller decides "
+        "on a wrong process model, the controller decides on misleading "
+        "information, the control path makes it as if the action happened, and "
+        "the controlled process acts as if it had.",
+        "Name in class 2 the information flows that feed the beliefs of the "
+        "controller, and in class 3 the entities the action passes. Leave a "
+        "placeholder where the structure does not say.",
+    ),
+    enumerate=seed_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=seed_consequence,
+    creates=("ScenarioSeed",),
+    revises=(),
+    requires=(RENDER_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every unsafe control action "
+    "has its four seeds.",
+)
+
+EXPLAIN_CONTROLLER_DECISION = ActionSpec(
+    name=DECISION_ACTION,
+    title="Explain the components of the controller's decision",
+    renamed_from=("S2",),
+    step=STEP,
+    family=CONTROLLER_FAMILY,
+    kind="judgement",
+    label="transcription",
+    sources=(
+        Citation(
+            source=SLIDES,
+            locator="slides 47, 39 and 122, the components of the controller's "
+            "decision and the failure and non-failure causes",
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Read the class 1 seed, its unsafe control action and the component asked: "
+        "A the responsibility, B the control algorithm and its rationale, C the "
+        "beliefs of the process model, D the update or interpretation of a belief, "
+        "E the mode or state, F the other inputs.",
+        "Name each cause in that component that makes the controller decide as the "
+        "unsafe control action says, and the place in the structure where it sits.",
+        "Mark a cause as a failure when the element fails to do what it should, "
+        "and as no failure when it does what it was designed to and still leads to "
+        "the unsafe control action.",
+        "Name no cause when the component holds none.",
+    ),
+    enumerate=decision_subjects,
+    view=CONTROLLER_FAMILY,
+    concepts=("loss_scenario", "unsafe_control_action", "component", "locus"),
+    allowed_extensions=("spans",),
+    question=template_path(DECISION_ACTION),
+    answer=AnswerSchema(content=ExplainControllerDecisionAnswer),
+    consequence=decision_consequence,
+    creates=("CausalFactor",),
+    revises=(),
+    requires=(SEED_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every component of every "
+    "class 1 seed has its causes recorded or none named.",
+)
+
+EXPLAIN_BELIEF_UPDATE = ActionSpec(
+    name=BELIEF_UPDATE_ACTION,
+    title="Explain how a belief of the controller is updated wrongly",
+    renamed_from=("S3",),
+    step=STEP,
+    family=CONTROLLER_FAMILY,
+    kind="judgement",
+    label="transcription",
+    sources=(
+        Citation(
+            source=SLIDES, locator="slide 52, the ways a belief update goes wrong"
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Read the class 1 seed, the belief a cause in component C or D puts in "
+        "question, and the way the update goes wrong that is asked: the belief is "
+        "not updated, it is updated incorrectly, it is updated too early or too "
+        "late, or the update stops too soon or continues too long.",
+        "Name the belief or the update of it where the fault sits, explain it in "
+        "one sentence and mark whether it is a failure.",
+        "Name the information flow that carries the fault, when one does.",
+        "Name an unsafe control action of another controller, with its action, "
+        "type and context, when the fault is that this controller acted wrongly "
+        "on the belief.",
+    ),
+    enumerate=belief_update_subjects,
+    view=CONTROLLER_FAMILY,
+    concepts=("belief", "belief_update", "information_flow", "unsafe_control_action"),
+    allowed_extensions=("spans",),
+    question=template_path(BELIEF_UPDATE_ACTION),
+    answer=AnswerSchema(content=ExplainBeliefUpdateAnswer),
+    consequence=belief_update_consequence,
+    creates=("CausalFactor", "UCA"),
+    revises=(),
+    requires=(DECISION_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every belief that a cause "
+    "puts in question has each way of going wrong judged.",
+)
+
+CONSIDER_ATTACKED_ALGORITHM = ActionSpec(
+    name=ALGORITHM_ACTION,
+    title="Ask whether an adversary can attack the control algorithm",
+    renamed_from=("S4",),
+    step=STEP,
+    family=CONTROLLER_FAMILY,
+    kind="judgement",
+    label="transcription",
+    sources=(
+        Citation(
+            source=SOURCE,
+            locator="ch. 2, identifying loss scenarios, p. 46, the security "
+            "question on the control algorithm",
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Read the class 1 seed and its unsafe control action, and ask whether an "
+        "adversary could introduce the flaw in the control algorithm that makes "
+        "the controller decide so.",
+        "Answer no attack when none could, and name nothing else.",
+        "Otherwise name the actor by role and, when the sources name one, the "
+        "entity behind it, the verbs the actor needs, the element they apply to "
+        "and one sentence that explains the attack.",
+        "Cite the sentences of the sources that give the actor that access. When "
+        "no sentence does, mark the capability hypothetical, cite no sentence and "
+        "give the rationale for assuming it.",
+    ),
+    enumerate=algorithm_subjects,
+    view=CONTROLLER_FAMILY,
+    concepts=("actor", "access", "adversary_assumption", "control_algorithm"),
+    allowed_extensions=("spans",),
+    question=template_path(ALGORITHM_ACTION),
+    answer=AnswerSchema(content=ConsiderAttackedAlgorithmAnswer),
+    consequence=algorithm_consequence,
+    creates=("Actor", "AdversaryAssumption", "Claim", "CausalFactor"),
+    revises=(),
+    requires=(SEED_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every class 1 seed has been "
+    "asked whether its algorithm can be attacked.",
+)
+
+EXPLAIN_MISLEADING_INFORMATION = ActionSpec(
+    name=MISLEADING_ACTION,
+    title="Explain how the information misleads the controller",
+    renamed_from=("S5",),
+    step=STEP,
+    family=INFORMATION_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(
+            source=SLIDES,
+            locator="slides 85 to 89 and 68, information that misleads the controller",
+        ),
+    ),
+    substitutions=(
+        "The slides show the technique on a binary output that the information "
+        "inverts. This action asks for the general form: for each flow that feeds "
+        "the controller, the conditions under which the information fails to show "
+        "the context, and the causes of each.",
+    ),
+    procedure=(
+        "Read the class 2 seed and one information flow that feeds the controller, "
+        "or the open place where the flow is missing.",
+        "State each condition under which the information from that flow fails to "
+        "show the context that makes the action unsafe.",
+        "Name the causes of each condition, each at a place in the structure, with "
+        "an origin that is no adversary, one sentence of explanation, and whether "
+        "it is a failure.",
+        "Answer not applicable when the flow cannot mislead the controller.",
+    ),
+    enumerate=flow_subjects,
+    view=INFORMATION_FAMILY,
+    concepts=("loss_scenario", "information_flow", "context", "locus"),
+    allowed_extensions=("spans", "access_evidence"),
+    question=template_path(MISLEADING_ACTION),
+    answer=AnswerSchema(content=ExplainMisleadingInformationAnswer),
+    consequence=misleading_consequence,
+    creates=("CausalFactor",),
+    revises=(),
+    requires=(SEED_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every flow of every class 2 "
+    "seed has its misleading conditions and their causes recorded.",
+)
+
+CHECK_INFORMATION_CAUSES = ActionSpec(
+    name=INFORMATION_ACTION,
+    title="Check the causes of faulty information",
+    renamed_from=("S6",),
+    step=STEP,
+    family=INFORMATION_FAMILY,
+    kind="judgement",
+    label="transcription",
+    sources=(
+        Citation(source=SLIDES, locator="slide 91, the causes of faulty information"),
+        Citation(
+            source=SOURCE,
+            locator="ch. 2, identifying loss scenarios, pp. 47 to 48, the causes "
+            "of inadequate information",
+        ),
+        Citation(
+            source=SOURCE, locator="ch. 2, p. 31, the sensor and actuator questions"
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Read the class 2 seed and the cause asked: the information is missing "
+        "from the control structure, is not provided, conflicts, is incorrect, "
+        "comes too early or too late, is in a form the controller cannot use, or "
+        "overloads it. A sensor question that the structure steps marked for this "
+        "action asks the same of the sensors of the controller.",
+        "Name the place in the structure where the cause sits, explain it in one "
+        "sentence, give its origin, and mark whether it is a failure.",
+        "Answer not applicable when the cause does not apply to this seed.",
+    ),
+    enumerate=information_subjects,
+    view=INFORMATION_FAMILY,
+    concepts=("loss_scenario", "information_flow", "sensor", "locus"),
+    allowed_extensions=("spans", "access_evidence"),
+    question=template_path(INFORMATION_ACTION),
+    answer=AnswerSchema(content=CheckInformationCausesAnswer),
+    consequence=information_consequence,
+    creates=("CausalFactor",),
+    revises=(),
+    requires=(SEED_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every class 2 seed has each "
+    "cause of faulty information, and each marked sensor question, judged.",
+)
+
+CONSIDER_ATTACKED_INFORMATION = ActionSpec(
+    name=ATTACKED_INFORMATION_ACTION,
+    title="Ask whether an adversary can attack the information",
+    renamed_from=("S7",),
+    step=STEP,
+    family=INFORMATION_FAMILY,
+    kind="judgement",
+    label="transcription",
+    sources=(
+        Citation(
+            source=SOURCE,
+            locator="ch. 2, identifying loss scenarios, p. 48, the security "
+            "question on information",
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Read the class 2 seed and one information flow that feeds the controller, "
+        "or the open place where the flow is missing, and ask whether an "
+        "adversary could alter, block or expose the information.",
+        "Name no assumption when none could.",
+        "Otherwise name, for each attack, an actor the analysis holds, the verbs "
+        "the actor needs, the element they apply to and one sentence that explains "
+        "the attack.",
+        "Cite the sentences of the sources that give the actor that access. When "
+        "no sentence does, mark the capability hypothetical, cite no sentence and "
+        "give the rationale for assuming it.",
+    ),
+    enumerate=flow_subjects,
+    view=INFORMATION_FAMILY,
+    concepts=("actor", "access", "adversary_assumption", "information_flow"),
+    allowed_extensions=("spans", "access_evidence"),
+    question=template_path(ATTACKED_INFORMATION_ACTION),
+    answer=AnswerSchema(content=ConsiderAttackedInformationAnswer),
+    consequence=attacked_information_consequence,
+    creates=("AdversaryAssumption", "Claim", "CausalFactor"),
+    revises=(),
+    requires=(SEED_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every flow of every class 2 "
+    "seed has been asked whether an adversary can attack it.",
+)
+
+LOSS_SCENARIO_SPECS: tuple[ActionSpec, ...] = (
+    SEED_SCENARIOS,
+    EXPLAIN_CONTROLLER_DECISION,
+    EXPLAIN_BELIEF_UPDATE,
+    CONSIDER_ATTACKED_ALGORITHM,
+    EXPLAIN_MISLEADING_INFORMATION,
+    CHECK_INFORMATION_CAUSES,
+    CONSIDER_ATTACKED_INFORMATION,
+)

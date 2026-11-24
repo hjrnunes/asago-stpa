@@ -62,6 +62,17 @@ OWNERSHIP_CREATES: dict[str, frozenset[str]] = {
     "check_context_knowledge": frozenset({"Finding"}),
     "assess_context_knowledge": frozenset({"ContextKnowledgeAssessment"}),
     "explain_uncited_vulnerabilities": frozenset({"Finding"}),
+    "seed_scenarios": frozenset({"ScenarioSeed"}),
+    "explain_controller_decision": frozenset({"CausalFactor"}),
+    "explain_belief_update": frozenset({"CausalFactor", "UCA"}),
+    "consider_attacked_algorithm": frozenset(
+        {"Actor", "AdversaryAssumption", "Claim", "CausalFactor"}
+    ),
+    "explain_misleading_information": frozenset({"CausalFactor"}),
+    "check_information_causes": frozenset({"CausalFactor"}),
+    "consider_attacked_information": frozenset(
+        {"AdversaryAssumption", "Claim", "CausalFactor"}
+    ),
 }
 
 OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
@@ -123,4 +134,11 @@ OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
     "check_context_knowledge": frozenset(),
     "assess_context_knowledge": frozenset(),
     "explain_uncited_vulnerabilities": frozenset(),
+    "seed_scenarios": frozenset(),
+    "explain_controller_decision": frozenset(),
+    "explain_belief_update": frozenset(),
+    "consider_attacked_algorithm": frozenset(),
+    "explain_misleading_information": frozenset(),
+    "check_information_causes": frozenset(),
+    "consider_attacked_information": frozenset(),
 }
