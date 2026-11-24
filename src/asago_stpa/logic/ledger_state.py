@@ -156,6 +156,24 @@ def destination_questions(snap: Snapshot, q: Question) -> tuple[Question, ...]:
     )
 
 
+# The method step each scheduling destination is an action of.
+DESTINATION_STEPS: tuple[tuple[str, str], ...] = (
+    ("check_information_causes", "identify_loss_scenarios"),
+    ("explain_control_path", "identify_loss_scenarios"),
+)
+
+
+def destination_done(q: Question, completed_steps: frozenset[str]) -> bool:
+    """Whether the destination the scheduled question `q` waits on is done.
+
+    A destination counts once its own action name or its method step is
+    among the completed steps. An action the table does not name counts
+    only by its own name.
+    """
+    step = dict(DESTINATION_STEPS).get(q.scheduled_into)
+    return q.scheduled_into in completed_steps or step in completed_steps
+
+
 def discharger(
     snap: Snapshot, q: Question, completed_steps: frozenset[str]
 ) -> str | None:
@@ -163,14 +181,14 @@ def discharger(
 
     The first destination question that holds an answer discharges it, and the
     answer's own status then carries the outcome into the run status. With no
-    destination question at all, the destination being done discharges it with
-    a stated reason.
+    destination question at all, the destination's step being complete
+    discharges it with a stated reason.
     """
     destinations = destination_questions(snap, q)
     answered = next((d for d in destinations if d.status in TERMINAL), None)
     if answered is not None:
         return answered.key.text()
-    if not destinations and q.scheduled_into in completed_steps:
+    if not destinations and destination_done(q, completed_steps):
         return NO_QUESTION_REASON
     return None
 
@@ -190,8 +208,8 @@ def discharged(
 def discharge_scheduled(snap: Snapshot, completed_steps: frozenset[str]) -> Snapshot:
     """The snapshot with each dischargeable scheduled question discharged.
 
-    `completed_steps` holds the names the scheduled questions' destinations
-    are known by, once their work is done.
+    `completed_steps` holds step names, and a destination action also counts
+    by its own name once its work is done.
     """
     return snap.model_copy(
         update={

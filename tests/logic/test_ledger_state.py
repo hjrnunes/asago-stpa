@@ -24,8 +24,10 @@ from logic_helpers import (
 from asago_stpa.logic.availability import blocking_conflicts
 from asago_stpa.logic.claim_state import apply_resolution, open_conflicts
 from asago_stpa.logic.ledger_state import (
+    DESTINATION_STEPS,
     INCOMPLETE_STATUSES,
     Change,
+    destination_done,
     discharge_scheduled,
     discharger,
     finding_touched,
@@ -161,7 +163,7 @@ def test_a_conflict_that_is_not_open_leaves_the_run_closed(ledger_snap, open_con
 
 def test_undischarged_scheduled_is_incomplete_then_discharged(sched_snap):
     assert run_status(sched_snap) == "incomplete"
-    done = discharge_scheduled(sched_snap, frozenset({"explain_control_path"}))
+    done = discharge_scheduled(sched_snap, frozenset({"identify_loss_scenarios"}))
     assert run_status(done) == "closed"
 
 
@@ -681,6 +683,53 @@ def test_a_completed_step_discharges_when_the_destination_made_no_question(
     assert discharge_of(sched_snap, frozenset({INTO}), "R-2") == NO_QUESTION
     assert discharge_of(sched_snap, frozenset({"other"}), "R-2") is None
     assert discharge_of(sched_snap, frozenset(), "R-2") is None
+
+
+@pytest.mark.parametrize("destination", ("check_information_causes", INTO))
+def test_the_step_of_each_destination_discharges_it(ledger_snap, destination):
+    snap = holding(ledger_snap, scheduled_row(into=destination))
+    assert discharge_of(snap, frozenset({"identify_loss_scenarios"})) == NO_QUESTION
+
+
+def test_destination_steps_names_each_destination_and_its_step():
+    assert DESTINATION_STEPS == (
+        ("check_information_causes", "identify_loss_scenarios"),
+        ("explain_control_path", "identify_loss_scenarios"),
+    )
+
+
+@pytest.mark.parametrize(
+    "into,steps,expected",
+    [
+        ("explain_control_path", frozenset({"identify_loss_scenarios"}), True),
+        ("check_information_causes", frozenset({"identify_loss_scenarios"}), True),
+        ("explain_control_path", frozenset({"explain_control_path"}), True),
+        ("check_information_causes", frozenset({"check_information_causes"}), True),
+        ("explain_control_path", frozenset({"identify_ucas"}), False),
+        ("explain_control_path", frozenset(), False),
+        ("other_action", frozenset({"identify_loss_scenarios"}), False),
+        ("other_action", frozenset({"other_action"}), True),
+    ],
+)
+def test_destination_done_matches_the_step_or_the_action(into, steps, expected):
+    assert destination_done(scheduled_row(into=into), steps) is expected
+
+
+@pytest.mark.parametrize("destination", ("check_information_causes", INTO))
+def test_each_destination_discharges_by_its_own_action_name(ledger_snap, destination):
+    snap = holding(ledger_snap, scheduled_row(into=destination))
+    assert discharge_of(snap, frozenset({destination})) == NO_QUESTION
+
+
+def test_a_completed_step_no_destination_belongs_to_does_not_discharge(ledger_snap):
+    snap = holding(ledger_snap, scheduled_row())
+    assert discharge_of(snap, frozenset({"identify_ucas"})) is None
+
+
+def test_an_action_the_table_does_not_name_matches_only_by_its_own_name(ledger_snap):
+    snap = holding(ledger_snap, scheduled_row(into="other_action"))
+    assert discharge_of(snap, frozenset({"identify_loss_scenarios"})) is None
+    assert discharge_of(snap, frozenset({"other_action"})) == NO_QUESTION
 
 
 def test_a_question_for_another_element_is_not_a_question_for_this_one(ledger_snap):
