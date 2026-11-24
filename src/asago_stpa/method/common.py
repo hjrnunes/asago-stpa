@@ -1,0 +1,97 @@
+"""Helpers the step modules share: subjects, dependencies and provenance.
+
+A consequence gives each record it creates a handle: `n1`, `n2`, ... It cites
+the answer or run that produced the records as `n0`. `apply` allocates the
+canonical ids and replaces both.
+"""
+
+from collections.abc import Callable, Iterable
+
+from pydantic import BaseModel
+
+from asago_stpa.delta import NewRecord
+from asago_stpa.method.spec import Subject, sha256_json
+from asago_stpa.model.base import (
+    EvidenceRef,
+    ProvenanceRef,
+    QuestionDeps,
+    Record,
+)
+from asago_stpa.model.inputs import SourceDocument
+from asago_stpa.model.snapshot import Snapshot, find
+
+# A consequence cannot know the id `apply` gives the answer or the run, so it
+# cites either under `n0`. That is no handle (`n1`, `n2`, ...), so it never
+# clashes with the handle of a new record.
+PENDING = "n0"
+ANSWER_REF = ProvenanceRef(kind="answer", ref=PENDING, rev=0)
+RUN_REF = ProvenanceRef(kind="deterministic", ref=PENDING, rev=0)
+
+
+def documents(snap: Snapshot) -> tuple[SourceDocument, ...]:
+    """The use case, then the supporting sources."""
+    return (snap.input.use_case, *snap.input.supporting_sources)
+
+
+def collection(name: str, items: Iterable[BaseModel]) -> tuple[str, str]:
+    """A named collection and the digest of its items, so a change reopens
+    every question that read it."""
+    return (name, sha256_json([item.model_dump(mode="json") for item in items]))
+
+
+def deps(
+    snap: Snapshot,
+    records: Iterable[Record],
+    collections: tuple[tuple[str, str], ...] = (),
+) -> QuestionDeps:
+    """What a question reads: `records` at their revisions, the collections
+    and every source document by digest."""
+    return QuestionDeps(
+        records=tuple((record.id, record.rev) for record in records),
+        collections=collections,
+        sources=tuple((document.id, document.digest) for document in documents(snap)),
+    )
+
+
+def per_record(snap: Snapshot, records: Iterable[Record]) -> tuple[Subject, ...]:
+    """One subject for each record, keyed by its id."""
+    return tuple(
+        Subject(key=record.id, subjects=(record.id,), deps=deps(snap, (record,)))
+        for record in records
+    )
+
+
+def read_ref(snap: Snapshot, item_id: str) -> ProvenanceRef:
+    """The provenance of reading one element: a record at its revision, else
+    an input document or risk."""
+    record = find(snap, item_id)
+    if record is None:
+        return ProvenanceRef(kind="input", ref=item_id, rev=0)
+    return ProvenanceRef(kind="record", ref=item_id, rev=record.rev)
+
+
+def provenance(snap: Snapshot, subject: Subject) -> tuple[ProvenanceRef, ...]:
+    """The answer, then everything the subject concerns."""
+    return (ANSWER_REF, *(read_ref(snap, item) for item in subject.subjects))
+
+
+def evidence(spans: Iterable[str]) -> tuple[EvidenceRef, ...]:
+    """One span reference for each span id."""
+    return tuple(EvidenceRef(kind="span", ref=span) for span in spans)
+
+
+def added(records: Iterable[Record]) -> tuple[NewRecord, ...]:
+    """Each record under the handle it holds as its id."""
+    return tuple(NewRecord(handle=record.id, record=record) for record in records)
+
+
+def numbered[T](
+    items: Iterable[T], build: Callable[[str, T], Record]
+) -> tuple[NewRecord, ...]:
+    """The records `build` makes for `items`, under the handles `n1`, `n2`, ..."""
+    return added(build(f"n{position}", item) for position, item in enumerate(items, 1))
+
+
+def template_path(name: str) -> str:
+    """The question template of the action `name`, relative to the package."""
+    return f"prompts/templates/questions/{name}.j2"

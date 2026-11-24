@@ -8,41 +8,37 @@ canonical ids and swaps them in.
 """
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from typing import Literal, Self
 
-from pydantic import BaseModel, model_validator
+from pydantic import model_validator
 
-from asago_stpa.delta import CandidateDelta, Edit, NewRecord
+from asago_stpa.delta import CandidateDelta, Edit
 from asago_stpa.logic.checks import check_risk_loss_tracing
 from asago_stpa.logic.judgements import canonical
-from asago_stpa.method.replies import AnswerSchema, Handle, HandleOr
-from asago_stpa.method.spec import ActionSpec, Citation, Subject, sha256_json
-from asago_stpa.model.base import (
-    EvidenceRef,
-    Frozen,
-    LossId,
-    ProvenanceRef,
-    QuestionDeps,
-    Record,
-    SpanId,
+from asago_stpa.method.common import (
+    RUN_REF,
+    added,
+    collection,
+    deps,
+    documents,
+    evidence,
+    numbered,
+    per_record,
+    provenance,
+    template_path,
 )
-from asago_stpa.model.inputs import SourceDocument
+from asago_stpa.method.replies import AnswerSchema, Handle, HandleOr
+from asago_stpa.method.spec import ActionSpec, Citation, Subject
+from asago_stpa.model.base import Frozen, LossId, QuestionDeps, Record, SpanId
 from asago_stpa.model.purpose import Loss, RiskDisposition, Scope, Stakeholder, Value
-from asago_stpa.model.snapshot import Snapshot, find
+from asago_stpa.model.snapshot import Snapshot
 
 SOURCE = "STPA Handbook"
 FAMILY = "define_purpose"
 # The scope tag of the question about one risk card.
 RISK_SCOPE = "risks"
 TRACING_KEY = "risks_and_losses"
-
-# A consequence cannot know the id `apply` gives the answer or the run, so it
-# cites either under `n0`. That is no handle (`n1`, `n2`, ...), so it never
-# clashes with the handle of a new record.
-PENDING = "n0"
-ANSWER_REF = ProvenanceRef(kind="answer", ref=PENDING, rev=0)
-RUN_REF = ProvenanceRef(kind="deterministic", ref=PENDING, rev=0)
 
 _HANDLE = re.compile(r"n[1-9][0-9]*")
 
@@ -139,60 +135,30 @@ def _status_problem(answer: RelateRisksToLossesAnswer) -> str | None:
 # Enumerators.
 
 
-def _documents(snap: Snapshot) -> tuple[SourceDocument, ...]:
-    return (snap.input.use_case, *snap.input.supporting_sources)
-
-
-def _collection(name: str, items: Iterable[BaseModel]) -> tuple[str, str]:
-    """A named collection and the digest of its items, so a change reopens
-    every question that read it."""
-    return (name, sha256_json([item.model_dump(mode="json") for item in items]))
-
-
-def _deps(
-    snap: Snapshot,
-    records: Iterable[Record],
-    collections: tuple[tuple[str, str], ...] = (),
-) -> QuestionDeps:
-    return QuestionDeps(
-        records=tuple((record.id, record.rev) for record in records),
-        collections=collections,
-        sources=tuple((document.id, document.digest) for document in _documents(snap)),
-    )
-
-
-def _per_record(snap: Snapshot, records: Iterable[Record]) -> tuple[Subject, ...]:
-    return tuple(
-        Subject(key=record.id, subjects=(record.id,), deps=_deps(snap, (record,)))
-        for record in records
-    )
-
-
 def scope_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject: the source documents, keyed by the use case."""
-    deps = _deps(snap, (), (_collection("spans", snap.spans),))
     return (
         Subject(
             key=snap.input.use_case.id,
-            subjects=tuple(document.id for document in _documents(snap)),
-            deps=deps,
+            subjects=tuple(document.id for document in documents(snap)),
+            deps=deps(snap, (), (collection("spans", snap.spans),)),
         ),
     )
 
 
 def stakeholder_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject: the latest scope, once there is one."""
-    return _per_record(snap, snap.scopes[-1:])
+    return per_record(snap, snap.scopes[-1:])
 
 
 def value_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per stakeholder."""
-    return _per_record(snap, snap.stakeholders)
+    return per_record(snap, snap.stakeholders)
 
 
 def loss_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per value."""
-    return _per_record(snap, snap.values)
+    return per_record(snap, snap.values)
 
 
 def risk_subjects(snap: Snapshot) -> tuple[Subject, ...]:
@@ -200,14 +166,14 @@ def risk_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
     The question reads the latest scope, the losses held and the card itself.
     """
-    losses = _collection("losses", snap.losses)
+    losses = collection("losses", snap.losses)
     return tuple(
         Subject(
             key=risk.risk_id,
             scope=RISK_SCOPE,
             subjects=(risk.risk_id,),
-            deps=_deps(
-                snap, snap.scopes[-1:], (losses, _collection("risk_card", (risk,)))
+            deps=deps(
+                snap, snap.scopes[-1:], (losses, collection("risk_card", (risk,)))
             ),
         )
         for risk in snap.input.risks
@@ -219,11 +185,11 @@ def tracing_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     or a disposition changes."""
     held = (*snap.losses, *snap.risk_dispositions)
     collections = (
-        _collection("risks", snap.input.risks),
-        _collection("losses", snap.losses),
-        _collection("risk_dispositions", snap.risk_dispositions),
+        collection("risks", snap.input.risks),
+        collection("losses", snap.losses),
+        collection("risk_dispositions", snap.risk_dispositions),
     )
-    deps = QuestionDeps(
+    reads = QuestionDeps(
         records=tuple((record.id, record.rev) for record in held),
         collections=collections,
     )
@@ -231,39 +197,10 @@ def tracing_subjects(snap: Snapshot) -> tuple[Subject, ...]:
         *(risk.risk_id for risk in snap.input.risks),
         *(loss.id for loss in snap.losses),
     )
-    return (Subject(key=TRACING_KEY, subjects=subjects, deps=deps),)
+    return (Subject(key=TRACING_KEY, subjects=subjects, deps=reads),)
 
 
 # Consequences.
-
-
-def _read(snap: Snapshot, item_id: str) -> ProvenanceRef:
-    """The provenance of reading one element: a record at its revision, else
-    an input document or risk."""
-    record = find(snap, item_id)
-    if record is None:
-        return ProvenanceRef(kind="input", ref=item_id, rev=0)
-    return ProvenanceRef(kind="record", ref=item_id, rev=record.rev)
-
-
-def _provenance(snap: Snapshot, subject: Subject) -> tuple[ProvenanceRef, ...]:
-    """The answer, then everything the subject concerns."""
-    return (ANSWER_REF, *(_read(snap, item) for item in subject.subjects))
-
-
-def _evidence(spans: Iterable[str]) -> tuple[EvidenceRef, ...]:
-    return tuple(EvidenceRef(kind="span", ref=span) for span in spans)
-
-
-def _added(records: Iterable[Record]) -> tuple[NewRecord, ...]:
-    return tuple(NewRecord(handle=record.id, record=record) for record in records)
-
-
-def _numbered[T](
-    items: Iterable[T], build: Callable[[str, T], Record]
-) -> tuple[NewRecord, ...]:
-    """The records `build` makes for `items`, under the handles `n1`, `n2`, ..."""
-    return _added(build(f"n{position}", item) for position, item in enumerate(items, 1))
 
 
 def scope_consequence(
@@ -277,10 +214,10 @@ def scope_consequence(
         inside=answer.inside,
         environment=answer.environment,
         exclusions=answer.exclusions,
-        evidence=_evidence(answer.spans),
-        derived_from=_provenance(snap, subject),
+        evidence=evidence(answer.spans),
+        derived_from=provenance(snap, subject),
     )
-    return CandidateDelta(new=_added((scope,)))
+    return CandidateDelta(new=added((scope,)))
 
 
 def stakeholders_consequence(
@@ -288,7 +225,7 @@ def stakeholders_consequence(
 ) -> CandidateDelta:
     """A stakeholder that cites spans rests on the sources; one that cites none
     is the model's inference."""
-    origin = _provenance(snap, subject)
+    origin = provenance(snap, subject)
 
     def build(handle: str, item: StakeholderItem) -> Record:
         return Stakeholder(
@@ -296,11 +233,11 @@ def stakeholders_consequence(
             name=item.name,
             values=(),
             basis="source" if item.spans else "inference",
-            evidence=_evidence(item.spans),
+            evidence=evidence(item.spans),
             derived_from=origin,
         )
 
-    return CandidateDelta(new=_numbered(answer.stakeholders, build))
+    return CandidateDelta(new=numbered(answer.stakeholders, build))
 
 
 def values_consequence(
@@ -308,7 +245,7 @@ def values_consequence(
 ) -> CandidateDelta:
     """The values belong to the stakeholder the question was about. A value
     holds no evidence, so its spans stay in the answer."""
-    origin = _provenance(snap, subject)
+    origin = provenance(snap, subject)
 
     def build(handle: str, item: ValueItem) -> Record:
         return Value(
@@ -319,13 +256,13 @@ def values_consequence(
             derived_from=origin,
         )
 
-    return CandidateDelta(new=_numbered(answer.values, build))
+    return CandidateDelta(new=numbered(answer.values, build))
 
 
 def losses_consequence(
     snap: Snapshot, subject: Subject, answer: DeriveLossesFromValuesAnswer
 ) -> CandidateDelta:
-    origin = _provenance(snap, subject)
+    origin = provenance(snap, subject)
 
     def build(handle: str, item: LossItem) -> Record:
         return Loss(
@@ -336,7 +273,7 @@ def losses_consequence(
             derived_from=origin,
         )
 
-    return CandidateDelta(new=_numbered(answer.losses, build))
+    return CandidateDelta(new=numbered(answer.losses, build))
 
 
 def _disposition_handle(new_losses: Iterable[NewLoss]) -> str:
@@ -364,7 +301,7 @@ def risks_consequence(
     snap: Snapshot, subject: Subject, answer: RelateRisksToLossesAnswer
 ) -> CandidateDelta:
     risk = subject.key
-    origin = _provenance(snap, subject)
+    origin = provenance(snap, subject)
     losses = tuple(
         Loss(
             id=new.handle,
@@ -381,11 +318,11 @@ def risks_consequence(
         status=answer.status,
         losses=answer.losses,
         reason=answer.reason,
-        evidence=_evidence(answer.spans),
+        evidence=evidence(answer.spans),
         derived_from=origin,
     )
     return CandidateDelta(
-        new=_added((*losses, disposition)), edits=_link_edits(snap, answer, risk)
+        new=added((*losses, disposition)), edits=_link_edits(snap, answer, risk)
     )
 
 
@@ -400,10 +337,6 @@ def tracing_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
 
 
 # The actions.
-
-
-def _template(name: str) -> str:
-    return f"prompts/templates/questions/{name}.j2"
 
 
 DEFINE_SCOPE = ActionSpec(
@@ -440,7 +373,7 @@ DEFINE_SCOPE = ActionSpec(
     view=FAMILY,
     concepts=("scope", "purpose", "system_boundary", "environment"),
     allowed_extensions=("supporting_sources",),
-    question=_template("define_scope"),
+    question=template_path("define_scope"),
     answer=AnswerSchema(content=DefineScopeAnswer),
     consequence=scope_consequence,
     creates=("Scope",),
@@ -472,7 +405,7 @@ IDENTIFY_STAKEHOLDERS = ActionSpec(
     view=FAMILY,
     concepts=("stakeholder", "scope"),
     allowed_extensions=("supporting_sources",),
-    question=_template("identify_stakeholders"),
+    question=template_path("identify_stakeholders"),
     answer=AnswerSchema(content=IdentifyStakeholdersAnswer),
     consequence=stakeholders_consequence,
     creates=("Stakeholder",),
@@ -504,7 +437,7 @@ IDENTIFY_STAKEHOLDER_VALUES = ActionSpec(
     view=FAMILY,
     concepts=("stakeholder", "value", "goal"),
     allowed_extensions=("supporting_sources",),
-    question=_template("identify_stakeholder_values"),
+    question=template_path("identify_stakeholder_values"),
     answer=AnswerSchema(content=IdentifyStakeholderValuesAnswer),
     consequence=values_consequence,
     creates=("Value",),
@@ -536,7 +469,7 @@ DERIVE_LOSSES_FROM_VALUES = ActionSpec(
     view=FAMILY,
     concepts=("value", "loss"),
     allowed_extensions=("supporting_sources",),
-    question=_template("derive_losses_from_values"),
+    question=template_path("derive_losses_from_values"),
     answer=AnswerSchema(content=DeriveLossesFromValuesAnswer),
     consequence=losses_consequence,
     creates=("Loss",),
@@ -569,7 +502,7 @@ RELATE_RISKS_TO_LOSSES = ActionSpec(
     view=FAMILY,
     concepts=("risk_card", "loss", "scope", "risk_disposition"),
     allowed_extensions=("supporting_sources",),
-    question=_template("relate_risks_to_losses"),
+    question=template_path("relate_risks_to_losses"),
     answer=AnswerSchema(content=RelateRisksToLossesAnswer),
     consequence=risks_consequence,
     creates=("Loss", "RiskDisposition"),

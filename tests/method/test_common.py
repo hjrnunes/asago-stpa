@@ -1,0 +1,248 @@
+"""Tests for the helpers every step module shares."""
+
+import hashlib
+
+import pytest
+from pydantic import TypeAdapter, ValidationError
+
+from asago_stpa.delta import NewRecord
+from asago_stpa.method.common import (
+    ANSWER_REF,
+    PENDING,
+    RUN_REF,
+    added,
+    collection,
+    deps,
+    documents,
+    evidence,
+    numbered,
+    per_record,
+    provenance,
+    read_ref,
+    template_path,
+)
+from asago_stpa.method.replies import Handle
+from asago_stpa.method.spec import Subject
+from asago_stpa.model.base import EvidenceRef, ProvenanceRef, QuestionDeps
+from asago_stpa.model.purpose import Loss
+from asago_stpa.model.snapshot import Snapshot, with_added
+
+HANDLE = TypeAdapter(Handle)
+
+
+def source_pairs(snap: Snapshot):
+    return tuple((d.id, d.digest) for d in (documents(snap)))
+
+
+def loss(handle: str, statement: str = "s") -> Loss:
+    return Loss(id=handle, statement=statement, from_values=(), from_risks=())
+
+
+# The reserved refs.
+
+
+def test_pending_is_not_a_handle():
+    assert PENDING == "n0"
+    with pytest.raises(ValidationError):
+        HANDLE.validate_python(PENDING)
+    assert HANDLE.validate_python("n1") == "n1"
+
+
+def test_the_answer_and_run_are_cited_under_the_pending_ref():
+    assert ANSWER_REF == ProvenanceRef(kind="answer", ref="n0", rev=0)
+    assert RUN_REF == ProvenanceRef(kind="deterministic", ref="n0", rev=0)
+    assert (ANSWER_REF.kind, ANSWER_REF.ref, ANSWER_REF.rev) == ("answer", PENDING, 0)
+    assert (RUN_REF.kind, RUN_REF.ref, RUN_REF.rev) == ("deterministic", PENDING, 0)
+
+
+# Subjects and dependencies.
+
+
+def test_documents_list_the_use_case_then_the_supporting_sources(pay_snapshot_start):
+    source = pay_snapshot_start.input
+    assert documents(pay_snapshot_start) == (
+        source.use_case,
+        *source.supporting_sources,
+    )
+    assert [d.id for d in documents(pay_snapshot_start)] == [
+        "doc-use-case",
+        "doc-procedures",
+    ]
+
+
+def test_a_collection_is_named_and_digested(pay_snapshot_values):
+    name, digest = collection("values", pay_snapshot_values.values)
+    assert name == "values"
+    assert len(digest) == 64 and int(digest, 16) >= 0
+
+
+def test_an_empty_collection_digests_the_empty_list():
+    assert collection("none", ()) == ("none", hashlib.sha256(b"[]").hexdigest())
+
+
+def test_a_collection_digest_is_stable_for_equal_items(pay_snapshot_values):
+    first = collection("values", pay_snapshot_values.values)
+    copies = tuple(v.model_copy() for v in pay_snapshot_values.values)
+    assert collection("values", copies) == first
+    assert collection("values", iter(pay_snapshot_values.values)) == first
+
+
+def test_a_collection_digest_changes_when_an_item_changes(pay_snapshot_values):
+    (value,) = pay_snapshot_values.values
+    before = collection("values", (value,))
+    edited = value.model_copy(update={"statement": "A different statement."})
+    assert collection("values", (edited,))[1] != before[1]
+    other = value.model_copy(update={"id": "VAL-2"})
+    assert collection("values", (value, other))[1] != before[1]
+    assert (
+        collection("values", (other, value))[1]
+        != collection("values", (value, other))[1]
+    )
+
+
+def test_a_collection_name_does_not_change_the_digest(pay_snapshot_values):
+    first = collection("values", pay_snapshot_values.values)
+    second = collection("goals", pay_snapshot_values.values)
+    assert (first[0], second[0]) == ("values", "goals")
+    assert first[1] == second[1]
+
+
+def test_deps_list_the_records_the_collections_and_every_source(pay_snapshot_values):
+    snap = pay_snapshot_values
+    revised = snap.stakeholders[0].model_copy(update={"rev": 3})
+    gathered = (collection("losses", snap.losses), collection("values", snap.values))
+    result = deps(snap, (revised, snap.values[0]), gathered)
+    assert isinstance(result, QuestionDeps)
+    assert result.records == (("ST-1", 3), ("VAL-1", 0))
+    assert result.collections == gathered
+    assert result.sources == source_pairs(snap)
+    assert len(result.sources) == 2
+    assert (result.claims, result.spec_digest) == (frozenset(), "")
+
+
+def test_deps_without_records_or_collections_still_list_the_sources(
+    pay_snapshot_start,
+):
+    result = deps(pay_snapshot_start, ())
+    assert result.records == () and result.collections == ()
+    assert result.sources == source_pairs(pay_snapshot_start)
+
+
+def test_deps_follow_the_text_of_a_source(pay_snapshot_start):
+    base = deps(pay_snapshot_start, ())
+    edited_use_case = pay_snapshot_start.input.use_case.model_copy(
+        update={"text": "A different use case."}
+    )
+    edited = pay_snapshot_start.model_copy(
+        update={
+            "input": pay_snapshot_start.input.model_copy(
+                update={"use_case": edited_use_case}
+            )
+        }
+    )
+    assert deps(edited, ()).sources != base.sources
+
+
+def test_per_record_yields_one_subject_for_each_record(pay_snapshot_stakeholders):
+    snap = pay_snapshot_stakeholders
+    second = snap.stakeholders[0].model_copy(update={"id": "ST-2", "rev": 4})
+    snap = with_added(snap, second)
+    subjects = per_record(snap, snap.stakeholders)
+    assert [s.key for s in subjects] == ["ST-1", "ST-2"]
+    assert [s.subjects for s in subjects] == [("ST-1",), ("ST-2",)]
+    assert [s.deps.records for s in subjects] == [(("ST-1", 0),), (("ST-2", 4),)]
+    assert all(isinstance(s, Subject) and s.scope == "" for s in subjects)
+    assert all(s.deps.sources == source_pairs(snap) for s in subjects)
+    assert subjects[0].deps == deps(snap, snap.stakeholders[:1])
+
+
+def test_per_record_with_no_record_yields_no_subject(pay_snapshot_start):
+    assert per_record(pay_snapshot_start, ()) == ()
+
+
+# Provenance and evidence.
+
+
+def test_read_ref_cites_a_held_record_at_its_revision(pay_snapshot_scope):
+    later = pay_snapshot_scope.scopes[0].model_copy(update={"id": "SCO-2", "rev": 3})
+    snap = with_added(pay_snapshot_scope, later)
+    assert read_ref(snap, "SCO-1") == ProvenanceRef(kind="record", ref="SCO-1", rev=0)
+    assert read_ref(snap, "SCO-2") == ProvenanceRef(kind="record", ref="SCO-2", rev=3)
+
+
+@pytest.mark.parametrize("item", ["doc-use-case", "R1", "ST-9"])
+def test_read_ref_cites_anything_else_as_an_input_at_revision_zero(
+    item, pay_snapshot_scope
+):
+    assert read_ref(pay_snapshot_scope, item) == ProvenanceRef(
+        kind="input", ref=item, rev=0
+    )
+
+
+def test_provenance_starts_with_the_answer_and_follows_the_subject(
+    pay_snapshot_scope,
+):
+    subject = Subject(
+        key="k",
+        subjects=("doc-use-case", "SCO-1", "R2"),
+        deps=QuestionDeps(),
+    )
+    assert provenance(pay_snapshot_scope, subject) == (
+        ANSWER_REF,
+        ProvenanceRef(kind="input", ref="doc-use-case", rev=0),
+        ProvenanceRef(kind="record", ref="SCO-1", rev=0),
+        ProvenanceRef(kind="input", ref="R2", rev=0),
+    )
+
+
+def test_provenance_of_a_subject_that_concerns_nothing_is_the_answer(
+    pay_snapshot_scope,
+):
+    subject = Subject(key="k", subjects=(), deps=QuestionDeps())
+    assert provenance(pay_snapshot_scope, subject) == (ANSWER_REF,)
+
+
+def test_evidence_gives_one_span_ref_for_each_span():
+    assert evidence(["SP-2", "SP-1"]) == (
+        EvidenceRef(kind="span", ref="SP-2"),
+        EvidenceRef(kind="span", ref="SP-1"),
+    )
+    assert evidence(()) == ()
+
+
+# New records.
+
+
+def test_added_files_each_record_under_its_own_id(pay_snapshot_values):
+    first = pay_snapshot_values.values[0].model_copy(update={"id": "n1"})
+    second = loss("n7")
+    assert added((first, second)) == (
+        NewRecord(handle="n1", record=first),
+        NewRecord(handle="n7", record=second),
+    )
+    assert added(()) == ()
+
+
+def test_numbered_hands_out_n1_n2_and_so_on():
+    seen: list[tuple[str, str]] = []
+
+    def build(handle: str, item: str) -> Loss:
+        seen.append((handle, item))
+        return loss(handle, item)
+
+    new = numbered(["a", "b", "c"], build)
+    assert seen == [("n1", "a"), ("n2", "b"), ("n3", "c")]
+    assert [n.handle for n in new] == ["n1", "n2", "n3"]
+    assert [n.record.id for n in new] == ["n1", "n2", "n3"]
+    assert [n.record.statement for n in new] == ["a", "b", "c"]
+
+
+def test_numbered_with_no_item_adds_nothing():
+    assert numbered((), lambda handle, item: loss(handle)) == ()
+
+
+# Templates.
+
+
+def test_template_path_names_the_question_template():
+    assert template_path("x") == "prompts/templates/questions/x.j2"

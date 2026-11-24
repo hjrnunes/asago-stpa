@@ -19,11 +19,8 @@ from pydantic import ValidationError
 from asago_stpa.delta import Edit
 from asago_stpa.inputs.risks import load_risks
 from asago_stpa.logic.judgements import canonical
-from asago_stpa.method.define_purpose import (
-    ANSWER_REF,
-    DEFINE_PURPOSE_SPECS,
-    RUN_REF,
-)
+from asago_stpa.method.common import ANSWER_REF, RUN_REF
+from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.registry import ACTION_SPECS, by_name, spec_digest
 from asago_stpa.method.spec import ActionSpec
