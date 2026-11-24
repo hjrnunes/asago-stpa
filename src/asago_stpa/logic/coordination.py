@@ -1,0 +1,135 @@
+"""Coordination subjects: the places where two parts of the control structure
+can work against each other.
+
+A subject names what a reviewer must judge, and the kind says how to read it:
+
+- `action_function_vulnerability`: an action that serves a system function can
+  also bring about a vulnerability. The subject is (action, function,
+  vulnerability).
+- `shared_responsibility`: more than one allocation gives one responsibility to
+  a holder. The subject is the responsibility.
+- `shared_process_model`: beliefs of more than one holder represent one
+  variable, so the holders' models can disagree. The subject is the variable.
+- `multi_process`: one controller's actions reach more than one process that
+  holds no responsibility of its own. The subject is the controller entity.
+"""
+
+from collections import Counter
+from collections.abc import Iterable
+from typing import Literal, get_args
+
+from asago_stpa.logic.claim_state import active_claims
+from asago_stpa.model.base import Frozen
+from asago_stpa.model.snapshot import Snapshot
+
+Kind = Literal[
+    "action_function_vulnerability",
+    "shared_responsibility",
+    "shared_process_model",
+    "multi_process",
+]
+KINDS: tuple[str, ...] = get_args(Kind)
+
+
+class CoordinationSubject(Frozen):
+    """One thing to judge: its kind and the ids that name it."""
+
+    kind: Kind
+    subjects: tuple[str, ...]
+
+
+def _subjects(
+    kind: Kind, found: Iterable[tuple[str, ...]]
+) -> tuple[CoordinationSubject, ...]:
+    return tuple(CoordinationSubject(kind=kind, subjects=ids) for ids in found)
+
+
+def _effect_variables(snap: Snapshot, action_id: str) -> frozenset[str]:
+    """The variables that known, asserted effect claims on the action's flows
+    say the action changes."""
+    flows = (f.id for f in snap.control_flows if f.action == action_id)
+    return frozenset(
+        item
+        for flow in flows
+        for c in active_claims(snap, flow, "effect")
+        if c.polarity == "asserts" and c.status == "known"
+        for item in c.scope.items
+    )
+
+
+def _action_subjects(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
+    """Each (action, function, vulnerability) where the action's responsibility
+    serves the function and the vulnerability is about a variable the action
+    changes."""
+    serves = {r.id: r.serves for r in snap.responsibilities}
+    found = []
+    for action in snap.control_actions:
+        changed = _effect_variables(snap, action.id)
+        found.extend(
+            (action.id, function, v.id)
+            for function in serves.get(action.issuer, ())
+            for v in snap.vulnerabilities
+            if changed.intersection(v.about)
+        )
+    return _subjects("action_function_vulnerability", found)
+
+
+def _shared_allocations(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
+    held = Counter(a.responsibility for a in snap.allocations)
+    return _subjects("shared_responsibility", ((r,) for r in held if held[r] > 1))
+
+
+def _shared_models(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
+    """Variables that beliefs of more than one holder represent. The holder of a
+    belief is a responsibility."""
+    pairs = {(var, b.holder) for b in snap.beliefs for var in b.represents}
+    holders = Counter(var for var, _ in pairs)
+    return _subjects("shared_process_model", ((v,) for v in holders if holders[v] > 1))
+
+
+def _holders_of(snap: Snapshot) -> dict[str, set[str]]:
+    holders: dict[str, set[str]] = {}
+    for a in snap.allocations:
+        holders.setdefault(a.responsibility, set()).add(a.holder)
+    return holders
+
+
+def _processes_reached(snap: Snapshot, action_id: str, processes: set[str]) -> set[str]:
+    """The processes that receive a control flow of the action. A placeholder or
+    a recipient that is no process counts for nothing."""
+    return {
+        f.recipient
+        for f in snap.control_flows
+        if f.action == action_id
+        and isinstance(f.recipient, str)
+        and f.recipient in processes
+    }
+
+
+def _multi_process(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
+    """Controllers whose actions reach more than one process. A process is an
+    entity that holds no allocation."""
+    holders_of = _holders_of(snap)
+    processes = {e.id for e in snap.entities} - {a.holder for a in snap.allocations}
+    reached: dict[str, set[str]] = {}
+    for action in snap.control_actions:
+        for holder in holders_of.get(action.issuer, ()):
+            reached.setdefault(holder, set()).update(
+                _processes_reached(snap, action.id, processes)
+            )
+    return _subjects("multi_process", ((e,) for e in reached if len(reached[e]) > 1))
+
+
+def coordination_subjects(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
+    """Every coordination subject of the snapshot.
+
+    The subjects come in the order of the kinds above, and the ones of a kind
+    by their ids.
+    """
+    found = (
+        *_action_subjects(snap),
+        *_shared_allocations(snap),
+        *_shared_models(snap),
+        *_multi_process(snap),
+    )
+    return tuple(sorted(found, key=lambda s: (KINDS.index(s.kind), s.subjects)))

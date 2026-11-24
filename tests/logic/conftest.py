@@ -6,8 +6,10 @@ import pytest
 from contract.builders import payments_complete
 from logic_helpers import (
     PAY_COLUMNS,
+    allocation,
     answer_record,
     auth,
+    belief,
     claim,
     deps_v,
     derive,
@@ -26,6 +28,7 @@ from logic_helpers import (
     revised,
     snap_with,
     uca,
+    variable,
     with_questions,
 )
 
@@ -35,6 +38,7 @@ from asago_stpa.model.claims import Claim, ClaimConflict, ClaimScope, DomainValu
 from asago_stpa.model.inputs import AnalysisInput
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.purpose import SystemConstraint
+from asago_stpa.model.scenarios import AccessGrant
 from asago_stpa.model.snapshot import Snapshot, with_added
 from asago_stpa.model.structure import BeliefUpdate
 from asago_stpa.model.ucas import ContextTable, FunctionJudgement, RegionJudgement
@@ -395,4 +399,56 @@ def snap_conflicted_freshness(complete_snapshot: Snapshot) -> Snapshot:
         freshness_claim("CL-1", 1, "month"),
         freshness_claim("CL-2", 1, "day"),
         freshness_conflict("CCF-1", "CL-1", "CL-2"),
+    )
+
+
+# Control-structure and scenario snapshots.
+
+
+@pytest.fixture
+def snap_two_holders(complete_snapshot: Snapshot) -> Snapshot:
+    """The assistant and the owner both hold `R-2`: it has two allocations."""
+    return with_added(
+        complete_snapshot,
+        allocation("RAL-1", "R-2", "E-2"),
+        allocation("RAL-2", "R-2", "E-1"),
+    )
+
+
+@pytest.fixture
+def pay_snap_without_history_belief(complete_snapshot: Snapshot) -> Snapshot:
+    """`X-7` is a variable of the assistant that no belief represents."""
+    return with_added(complete_snapshot, variable("X-7", "E-2"))
+
+
+@pytest.fixture
+def pay_snap(pay_snap_without_history_belief: Snapshot) -> Snapshot:
+    """`B-2`, a `previous_actions` belief of `R-2`, represents `X-7`."""
+    return with_added(
+        pay_snap_without_history_belief,
+        belief("B-2", "R-2", ["X-7"], "previous_actions"),
+    )
+
+
+@pytest.fixture
+def snap_unallocated(complete_snapshot: Snapshot) -> Snapshot:
+    """The owner holds `R-1`; no allocation names `R-2`."""
+    return with_added(complete_snapshot, allocation("RAL-1", "R-1", "E-1", "sole"))
+
+
+@pytest.fixture
+def snap_dangling_flow(complete_snapshot: Snapshot) -> Snapshot:
+    """`IF-1` flows into `E-99`, an element the snapshot does not hold."""
+    return revised(complete_snapshot, "IF-1", sink="E-99")
+
+
+@pytest.fixture
+def snap_adversary(complete_snapshot: Snapshot) -> Snapshot:
+    """`ADV-1` rests on a hypothetical grant that covers what it uses."""
+    grant = AccessGrant(actor="A-1", locus="IF-2", verbs=frozenset({"inject"}))
+    return revised(
+        complete_snapshot,
+        "ADV-1",
+        hypothetical=grant,
+        rationale="No source says who can write to the owner's reply channel.",
     )

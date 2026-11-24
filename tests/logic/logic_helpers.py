@@ -39,9 +39,14 @@ from asago_stpa.model.snapshot import (
     with_replaced,
 )
 from asago_stpa.model.structure import (
+    Belief,
     BeliefCondition,
+    ControlAction,
+    ControlFlow,
     DecisionCondition,
     InputCondition,
+    ResponsibilityAllocation,
+    Variable,
 )
 from asago_stpa.model.ucas import (
     UCA,
@@ -388,6 +393,104 @@ def one_reference_per_type(snap: Snapshot) -> tuple[tuple[Record, str], ...]:
     for record, _, target in reference_pairs(snap):
         first.setdefault(type(record), (record, target))
     return tuple(first.values())
+
+
+# Structure records and edits.
+
+EVIDENCE = (EvidenceRef(kind="span", ref="SP-1"),)
+
+
+def allocation(
+    allocation_id: str, responsibility: str, holder: str, share: str = "shared"
+) -> ResponsibilityAllocation:
+    """An allocation of `responsibility` to the entity `holder`."""
+    return ResponsibilityAllocation(
+        id=allocation_id,
+        responsibility=responsibility,
+        holder=holder,
+        share=share,
+        basis="source",
+        evidence=EVIDENCE,
+    )
+
+
+def variable(
+    variable_id: str, subject: str, computed_from: Iterable[str] = ()
+) -> Variable:
+    """A variable of the entity `subject`, computed from `computed_from`."""
+    return Variable(
+        id=variable_id,
+        subject=subject,
+        name=f"state {variable_id}",
+        computed_from_variables=tuple(computed_from),
+        temporal_scope=None,
+        basis="source",
+        evidence=EVIDENCE,
+    )
+
+
+def belief(
+    belief_id: str,
+    holder: str,
+    represents: Iterable[str],
+    category: str = "current_states_and_modes",
+) -> Belief:
+    """A belief of the responsibility `holder` that represents variables."""
+    return Belief(
+        id=belief_id,
+        holder=holder,
+        represents=tuple(represents),
+        category=category,
+        basis="source",
+        evidence=EVIDENCE,
+    )
+
+
+def control_action(
+    action_id: str, issuer: str | None, *, confirmed: bool = True
+) -> ControlAction:
+    """A discrete control action issued by the responsibility `issuer`."""
+    return ControlAction(
+        id=action_id,
+        issuer=issuer,
+        label=f"act {action_id}",
+        params=(),
+        temporality="discrete",
+        is_stop_command=False,
+        role="required",
+        basis="source",
+        evidence=EVIDENCE,
+        confirmed=confirmed,
+    )
+
+
+def control_flow(
+    flow_id: str, action_id: str, recipient: object, via: object = ()
+) -> ControlFlow:
+    """A control flow that carries `action_id` to `recipient` through `via`."""
+    return ControlFlow(
+        id=flow_id,
+        action=action_id,
+        recipient=recipient,
+        via=via,
+        role="required",
+        basis="source",
+        evidence=EVIDENCE,
+    )
+
+
+def drop_hypothetical(snap: Snapshot) -> Snapshot:
+    """`snap` with the hypothetical grant and its rationale cut from every
+    adversary assumption, so only the cited access claims remain."""
+    return with_replaced(
+        snap,
+        *(
+            item.model_copy(
+                update={"rev": item.rev + 1, "hypothetical": None, "rationale": None}
+            )
+            for item in snap.adversary_assumptions
+        ),
+    )
 
 
 # Context tables, judgements and cells.
