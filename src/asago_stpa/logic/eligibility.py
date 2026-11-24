@@ -1,0 +1,240 @@
+"""Producer eligibility: which loss scenarios and requirements the handoff
+offers, and what blocks the rest.
+
+A loss scenario or requirement is eligible when nothing it depends on is
+unavailable. The closure of an item is everything it reaches through the
+dependency edges, so an open conflict that sits anywhere behind a scenario
+withholds it, with or without recorded provenance.
+"""
+
+from collections.abc import Iterable
+from itertools import chain
+from operator import attrgetter
+from typing import Literal
+
+from asago_stpa.logic.availability import (
+    Edges,
+    dependency_edges,
+    reached_conflicts,
+    unavailable_ids,
+)
+from asago_stpa.logic.graph import adjacency, node_count, reach
+from asago_stpa.model.base import Frozen, Placeholder, Record
+from asago_stpa.model.bundle import (
+    Handoff,
+    HandoffStatus,
+    Ineligible,
+    ScenarioFacts,
+    SeedFact,
+)
+from asago_stpa.model.ledger import TERMINAL, Question, RunStatus
+from asago_stpa.model.requirements import Requirement
+from asago_stpa.model.scenarios import CausalFactor, LossScenario, ScenarioSeed
+from asago_stpa.model.snapshot import Snapshot, find, get
+
+Kind = Literal["loss_scenario", "requirement"]
+
+
+class ScenarioSplit(Frozen):
+    """The loss scenarios of a snapshot, sorted into the handoff's groups."""
+
+    loss_scenarios: tuple[str, ...]
+    open: tuple[str, ...]
+    not_applicable: tuple[str, ...]
+    ineligible: tuple[Ineligible, ...]
+
+
+def reachable(edges: Edges, item_id: str) -> frozenset[str]:
+    """`item_id` and everything it reaches along `edges`."""
+    return reach({item_id}, adjacency(edges), node_count(edges, (item_id,)))
+
+
+def closure(snap: Snapshot, item_id: str) -> frozenset[str]:
+    """`item_id` and every id it depends on, through references, claims,
+    conflicts and provenance."""
+    return reachable(dependency_edges(snap), item_id)
+
+
+def handoff_status(run: RunStatus, offered: int) -> HandoffStatus:
+    """A closed run hands off completely; an incomplete one hands off what it can."""
+    if run != "incomplete":
+        return "complete"
+    return "partial" if offered > 0 else "blocked"
+
+
+# Why an item is withheld.
+
+
+def questions_in(snap: Snapshot, reached: frozenset[str]) -> tuple[Question, ...]:
+    """The questions whose answer or subjects lie among `reached`."""
+    return tuple(
+        row
+        for row in snap.questions
+        if row.answer in reached or not reached.isdisjoint(row.subjects)
+    )
+
+
+def stale_texts(questions: Iterable[Question]) -> tuple[str, ...]:
+    """The sorted keys of the stale questions."""
+    return tuple(sorted(row.key.text() for row in questions if row.status == "stale"))
+
+
+def open_texts(questions: Iterable[Question]) -> tuple[str, ...]:
+    """The sorted keys of the questions that still need work and are not stale."""
+    return tuple(
+        sorted(
+            row.key.text()
+            for row in questions
+            if row.status != "stale" and row.status not in TERMINAL
+        )
+    )
+
+
+def withheld(
+    snap: Snapshot,
+    item_id: str,
+    kind: Kind,
+    unavailable: frozenset[str],
+    missing: frozenset[str],
+) -> Ineligible | None:
+    """Why `item_id` is withheld, or None when nothing blocks it.
+
+    The item is withheld when it or anything in its closure is unavailable, or
+    when it names a `missing` record. The dependencies listed are the
+    unavailable records it names directly, plus the missing ones.
+    """
+    edges = dependency_edges(snap)
+    reached = reachable(edges, item_id)
+    if reached.isdisjoint(unavailable) and not missing:
+        return None
+    asked = questions_in(snap, reached)
+    named = frozenset(target for source, target in edges if source == item_id)
+    return Ineligible(
+        id=item_id,
+        kind=kind,
+        conflicts=reached_conflicts(snap, reached),
+        stale_questions=stale_texts(asked),
+        open_questions=open_texts(asked),
+        ineligible_dependencies=tuple(sorted((named & unavailable) | missing)),
+    )
+
+
+def scenario_ineligibility(
+    snap: Snapshot, ls_id: str, unavailable: frozenset[str]
+) -> Ineligible | None:
+    """Why the loss scenario is withheld, or None when it is free."""
+    return withheld(snap, ls_id, "loss_scenario", unavailable, frozenset())
+
+
+def requirement_ineligibility(
+    snap: Snapshot, req_id: str, offered: frozenset[str], unavailable: frozenset[str]
+) -> Ineligible | None:
+    """Why the requirement is withheld, or None when it is free.
+
+    A requirement is free when nothing in its closure is unavailable, which
+    covers its own observability assessments, and every loss scenario it
+    covers is in `offered`.
+    """
+    covered: Requirement = get(snap, req_id)
+    missing = frozenset(covered.loss_scenarios) - offered
+    return withheld(snap, req_id, "requirement", unavailable, missing)
+
+
+# Splitting and facts.
+
+
+def ids_with_status(scenarios: Iterable[LossScenario], status: str) -> tuple[str, ...]:
+    """The sorted ids of the scenarios with `status`."""
+    return tuple(sorted(item.id for item in scenarios if item.status == status))
+
+
+def split_scenarios(snap: Snapshot, unavailable: frozenset[str]) -> ScenarioSplit:
+    """Route each loss scenario to `loss_scenarios`, `open`, `not_applicable`
+    or `ineligible`; an unavailable scenario is withheld whatever its status."""
+    checked = tuple(
+        (item, scenario_ineligibility(snap, item.id, unavailable))
+        for item in snap.loss_scenarios
+    )
+    free = tuple(item for item, reason in checked if reason is None)
+    blocked = (reason for _, reason in checked if reason is not None)
+    return ScenarioSplit(
+        loss_scenarios=ids_with_status(free, "refined"),
+        open=ids_with_status(free, "open"),
+        not_applicable=ids_with_status(free, "not_applicable"),
+        ineligible=tuple(sorted(blocked, key=attrgetter("id"))),
+    )
+
+
+def records_of[T: Record](
+    snap: Snapshot, ids: Iterable[str], kind: type[T]
+) -> tuple[T, ...]:
+    """The records among `ids` that exist and have type `kind`."""
+    found = (find(snap, item) for item in ids)
+    return tuple(record for record in found if isinstance(record, kind))
+
+
+def seed_fact(seed: ScenarioSeed) -> SeedFact:
+    """What one seed contributes to a scenario."""
+    return SeedFact(
+        seed=seed.id,
+        uca=seed.derived_from_uca,
+        uca_type=seed.uca_type,
+        uca_occurs=seed.uca_occurs,
+        scenario_class=seed.scenario_class,
+    )
+
+
+def seed_placeholders(seed: ScenarioSeed) -> tuple[str, ...]:
+    """What the seed's flows and path leave open."""
+    return tuple(
+        part.missing
+        for part in (seed.flows, seed.path)
+        if isinstance(part, Placeholder)
+    )
+
+
+def scenario_facts(snap: Snapshot, ls_id: str) -> ScenarioFacts:
+    """The facts a test designer needs about one loss scenario.
+
+    Seeds come in id order. `origins` covers the required and the alternative
+    factors, and `placeholders` lists each open link of the seeds once, sorted.
+    """
+    scenario: LossScenario = get(snap, ls_id)
+    seeds = sorted(records_of(snap, scenario.seeds, ScenarioSeed), key=attrgetter("id"))
+    factors = (*scenario.requires, *chain.from_iterable(scenario.alternatives))
+    origins = frozenset(f.origin for f in records_of(snap, factors, CausalFactor))
+    open_links = {text for seed in seeds for text in seed_placeholders(seed)}
+    return ScenarioFacts(
+        loss_scenario=ls_id,
+        seeds=tuple(seed_fact(seed) for seed in seeds),
+        origins=origins,
+        adversarial="adversarial" in origins,
+        placeholders=tuple(sorted(open_links)),
+    )
+
+
+def build_handoff(snap: Snapshot, run: RunStatus) -> Handoff:
+    """What the analysis offers the test designer, and what it withholds.
+
+    Every tuple is sorted by id, and `scenario_facts` holds one entry per
+    offered loss scenario.
+    """
+    unavailable = unavailable_ids(snap)
+    split = split_scenarios(snap, unavailable)
+    offered = frozenset(split.loss_scenarios)
+    ordered = sorted(snap.requirements, key=attrgetter("id"))
+    checked = tuple(
+        (item.id, requirement_ineligibility(snap, item.id, offered, unavailable))
+        for item in ordered
+    )
+    return Handoff(
+        status=handoff_status(run, len(split.loss_scenarios)),
+        loss_scenarios=split.loss_scenarios,
+        open=split.open,
+        not_applicable=split.not_applicable,
+        requirements=tuple(item for item, reason in checked if reason is None),
+        scenario_facts=tuple(
+            scenario_facts(snap, item) for item in split.loss_scenarios
+        ),
+        ineligible=(*split.ineligible, *(r for _, r in checked if r is not None)),
+    )

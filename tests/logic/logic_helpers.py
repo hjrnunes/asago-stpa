@@ -1,9 +1,17 @@
-"""Builders for claims and their values, shared by the logic tests."""
+"""Builders for claims, answers and snapshots, shared by the logic tests."""
 
 from collections.abc import Iterable
 
 from asago_stpa.ids import next_ids
-from asago_stpa.model.base import Cube, Duration, EvidenceRef, Record
+from asago_stpa.model.base import (
+    Cube,
+    Duration,
+    EvidenceRef,
+    ProvenanceRef,
+    QuestionDeps,
+    Record,
+    references,
+)
 from asago_stpa.model.claims import (
     AuthorityValue,
     Claim,
@@ -17,7 +25,14 @@ from asago_stpa.model.claims import (
     ImplementationValue,
 )
 from asago_stpa.model.inputs import AnalysisInput
-from asago_stpa.model.snapshot import Snapshot, get, with_added
+from asago_stpa.model.ledger import Answer, DeterministicRun, Question, QuestionKey
+from asago_stpa.model.snapshot import (
+    Snapshot,
+    all_records,
+    get,
+    with_added,
+    with_replaced,
+)
 from asago_stpa.model.structure import (
     BeliefCondition,
     DecisionCondition,
@@ -173,13 +188,150 @@ def resolution(
     )
 
 
-def freshness_conflict(conflict_id: str, *claim_ids: str) -> ClaimConflict:
-    """An open conflict on `BU-1` freshness over claims at revision 0."""
+def freshness_conflict(
+    conflict_id: str, *claim_ids: str, subject: str = "BU-1"
+) -> ClaimConflict:
+    """An open conflict on a subject's freshness over claims at revision 0."""
     return ClaimConflict(
         id=conflict_id,
-        subject="BU-1",
+        subject=subject,
         attribute="freshness",
         claims=tuple((claim_id, 0) for claim_id in claim_ids),
-        overlap=ClaimScope(items=frozenset({"BU-1"})),
+        overlap=ClaimScope(items=frozenset({subject})),
         rule="single_valued",
     )
+
+
+# Provenance, answers and questions.
+
+
+def ref(kind: str, target: str, rev: int = 0) -> ProvenanceRef:
+    """A provenance reference of one kind to `target` at `rev`."""
+    return ProvenanceRef(kind=kind, ref=target, rev=rev)
+
+
+def revised(snap: Snapshot, item_id: str, **update: object) -> Snapshot:
+    """`snap` with `item_id` one revision later and `update` applied to it."""
+    item = get(snap, item_id)
+    return with_replaced(snap, item.model_copy(update={"rev": item.rev + 1, **update}))
+
+
+def derive(snap: Snapshot, item_id: str, *refs: ProvenanceRef) -> Snapshot:
+    """`snap` with `item_id` one revision later and derived from `refs`."""
+    return revised(snap, item_id, derived_from=tuple(refs))
+
+
+def derived_from_answer(item: Record, answer_id: str) -> Record:
+    """A copy of `item` that cites one answer at revision 0."""
+    return item.model_copy(update={"derived_from": (ref("answer", answer_id),)})
+
+
+def key(
+    action: str = "assess_authority", subject: str = "BU-1", scope: str = "claims"
+) -> QuestionKey:
+    """A question key; the default names the authority question on `BU-1`."""
+    return QuestionKey(action=action, subject=subject, scope=scope)
+
+
+def deps_v(version: int) -> QuestionDeps:
+    """Dependencies that differ from every other version in one source digest."""
+    return QuestionDeps(sources=(("doc-use-case", f"digest-{version}"),))
+
+
+def answer_record(
+    answer_id: str, question: QuestionKey, premises: QuestionDeps
+) -> Answer:
+    """An accepted answer to `question`, bound against `premises`."""
+    return Answer(
+        id=answer_id,
+        question=question,
+        request_id="req-1",
+        content_digest="digest",
+        payload_json="{}",
+        premises=premises,
+    )
+
+
+def question_row(
+    question: QuestionKey,
+    deps: QuestionDeps,
+    *,
+    status: str = "answered",
+    answer: str | None = None,
+    subjects: Iterable[str] = ("BU-1",),
+) -> Question:
+    """A ledger entry for `question`."""
+    return Question(
+        key=question,
+        status=status,
+        deps=deps,
+        subjects=tuple(subjects),
+        template_hash="hash-1",
+        answer=answer,
+    )
+
+
+def with_questions(snap: Snapshot, *questions: Question) -> Snapshot:
+    """`snap` with `questions` as its whole ledger."""
+    return snap.model_copy(update={"questions": questions})
+
+
+def question_changed(
+    snap: Snapshot, question: QuestionKey, **update: object
+) -> Snapshot:
+    """`snap` with the ledger entry for `question` changed by `update`."""
+    return with_questions(
+        snap,
+        *(
+            row.model_copy(update=update) if row.key == question else row
+            for row in snap.questions
+        ),
+    )
+
+
+def run_record(
+    run_id: str, subject: str, deps: QuestionDeps, input_digest: str
+) -> DeterministicRun:
+    """A deterministic run on `subject` that read `deps`."""
+    return DeterministicRun(
+        id=run_id,
+        action="check_structure",
+        subject=subject,
+        deps=deps,
+        input_digest=input_digest,
+        outcome="no_output",
+        outputs=(),
+        findings=(),
+    )
+
+
+# Reference edges.
+
+
+def make_unavailable(snap: Snapshot, target_id: str) -> Snapshot:
+    """`snap` with `target_id` unavailable and nothing else changed.
+
+    The target moves one revision later and cites its own previous revision,
+    which no longer matches, so it is stale without any other record being so.
+    """
+    previous = ref("record", target_id, get(snap, target_id).rev)
+    return derive(snap, target_id, previous)
+
+
+def reference_pairs(snap: Snapshot) -> tuple[tuple[Record, str, str], ...]:
+    """Each (record, path, target) where the target is another record of `snap`."""
+    held = {record.id for record in all_records(snap)}
+    return tuple(
+        (record, path, target)
+        for record in all_records(snap)
+        for path, target in references(record)
+        if target in held and target != record.id
+    )
+
+
+def one_reference_per_type(snap: Snapshot) -> tuple[tuple[Record, str], ...]:
+    """The first (record, target) pair of each record type that has one."""
+    first: dict[type, tuple[Record, str]] = {}
+    for record, _, target in reference_pairs(snap):
+        first.setdefault(type(record), (record, target))
+    return tuple(first.values())
