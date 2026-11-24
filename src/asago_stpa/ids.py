@@ -1,0 +1,88 @@
+"""Canonical id prefixes and their allocation."""
+
+import re
+from collections.abc import Iterable
+from typing import Literal
+
+# One prefix per record type, keyed by class name. A tool element holds both
+# tools (`TL-n`) and tool arguments (`TA-n`); the catalog code allocates those
+# directly, so the entry names the tool prefix.
+PREFIXES: tuple[tuple[str, str], ...] = (
+    ("Span", "SP"),
+    ("ToolElement", "TL"),
+    ("Scope", "SCO"),
+    ("Stakeholder", "ST"),
+    ("Value", "VAL"),
+    ("Loss", "L"),
+    ("RiskDisposition", "RD"),
+    ("Vulnerability", "V"),
+    ("SystemConstraint", "SC"),
+    ("SystemFunction", "F"),
+    ("Entity", "E"),
+    ("Responsibility", "R"),
+    ("ResponsibilityAllocation", "RAL"),
+    ("ResponsibilityConstraint", "RC"),
+    ("Variable", "X"),
+    ("Belief", "B"),
+    ("ControlAction", "CA"),
+    ("ControlFlow", "CF"),
+    ("InformationItem", "II"),
+    ("InformationFlow", "IF"),
+    ("BeliefUpdate", "BU"),
+    ("LoopConditionAssessment", "LA"),
+    ("ConstraintActionAssessment", "CEA"),
+    ("CoordinationAssessment", "COA"),
+    ("ContextSelection", "CSN"),
+    ("Claim", "CL"),
+    ("ClaimConflict", "CCF"),
+    ("ClaimResolution", "RES"),
+    ("ContextTable", "CT"),
+    ("RegionJudgement", "RJ"),
+    ("FunctionJudgement", "FJ"),
+    ("CellAssessment", "CEL"),
+    ("UCA", "UCA"),
+    ("ControlConflict", "CTC"),
+    ("ControllerConstraint", "CC"),
+    ("ContextKnowledgeAssessment", "CKA"),
+    ("ScenarioSeed", "SD"),
+    ("Actor", "A"),
+    ("AdversaryAssumption", "ADV"),
+    ("CausalFactor", "FAC"),
+    ("LossScenario", "LS"),
+    ("Requirement", "REQ"),
+    ("ObservabilityAssessment", "OBS"),
+    ("Finding", "FND"),
+    ("Answer", "ANS"),
+    ("DeterministicRun", "DR"),
+)
+
+_CONSTRAINT_SUFFIX = (("prevent", "a"), ("detect_minimise", "b"))
+
+
+def prefix_of(record_type: str) -> str:
+    """The id prefix of a record type, named by its class name."""
+    for name, prefix in PREFIXES:
+        if name == record_type:
+            return prefix
+    raise KeyError(record_type)
+
+
+def _number(item: str, prefix: str) -> int | None:
+    """The number of an id shaped `<prefix>-<digits>`, else None."""
+    match = re.fullmatch(rf"{re.escape(prefix)}-([0-9]+)", item)
+    return None if match is None else int(match.group(1))
+
+
+def next_ids(existing: Iterable[str], prefix: str, n: int) -> tuple[str, ...]:
+    """The next `n` ids, numbered after the highest `<prefix>-<number>` held."""
+    numbers = (_number(item, prefix) for item in existing)
+    highest = max((number for number in numbers if number is not None), default=0)
+    return tuple(f"{prefix}-{highest + step}" for step in range(1, n + 1))
+
+
+def constraint_id(vuln_id: str, form: Literal["prevent", "detect_minimise"]) -> str:
+    """The id of a system constraint: its vulnerability's number plus a letter."""
+    number = _number(vuln_id, prefix_of("Vulnerability"))
+    if number is None:
+        raise ValueError(f"not a vulnerability id: {vuln_id!r}")
+    return f"{prefix_of('SystemConstraint')}-{number}{dict(_CONSTRAINT_SUFFIX)[form]}"
