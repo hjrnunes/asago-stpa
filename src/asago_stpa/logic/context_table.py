@@ -17,6 +17,7 @@ from asago_stpa.model.base import Frozen
 from asago_stpa.model.ucas import ContextTable
 
 ROW_BUDGET = 256
+ROW_SEPARATOR = "|"
 
 Domains = tuple[tuple[str, tuple[str, ...]], ...]
 # Two (column position, value) halves, in position order.
@@ -40,8 +41,10 @@ def build_table(
 
     The table is exhaustive, in `itertools.product` order, when the product fits
     the row budget. Otherwise it is a covering table, and `uncovered_pairs` counts
-    the pairs the budget left out.
+    the pairs the budget left out. A value that holds the row separator raises
+    `ValueError`, because a row is named by joining its values.
     """
+    reject_separator(columns)
     exhaustive = product_size(columns) <= ROW_BUDGET
     rows, uncovered = (
         (exhaustive_rows(columns), 0) if exhaustive else covering_rows(columns)
@@ -55,6 +58,17 @@ def build_table(
         omitted=omitted,
     )
     return TableBuild(table=table, uncovered_pairs=uncovered)
+
+
+def reject_separator(columns: Domains) -> None:
+    """Raise `ValueError` naming the first value that holds the row separator."""
+    for var, domain in columns:
+        for value in domain:
+            if ROW_SEPARATOR in value:
+                raise ValueError(
+                    f"column {var} has the value {value!r}, "
+                    f"which contains {ROW_SEPARATOR!r}"
+                )
 
 
 def exhaustive_rows(columns: Domains) -> tuple[tuple[str, ...], ...]:

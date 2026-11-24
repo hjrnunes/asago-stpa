@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 import pytest
 from contract.builders import payments_complete
 from logic_helpers import (
+    PAY_COLUMNS,
     answer_record,
     auth,
     claim,
@@ -16,21 +17,25 @@ from logic_helpers import (
     freshness_claim,
     freshness_conflict,
     key,
+    needs,
     question_changed,
     question_row,
     ref,
+    region,
     resolution,
     revised,
     snap_with,
     with_questions,
 )
 
+from asago_stpa.logic.context_table import build_table
 from asago_stpa.model.base import QuestionDeps
 from asago_stpa.model.claims import Claim, ClaimConflict, ClaimScope, DomainValue
 from asago_stpa.model.inputs import AnalysisInput
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.purpose import SystemConstraint
 from asago_stpa.model.snapshot import Snapshot, with_added
+from asago_stpa.model.ucas import ContextTable, FunctionJudgement, RegionJudgement
 
 
 @pytest.fixture
@@ -316,3 +321,50 @@ def blocked_then_resolved(conflicted: Snapshot) -> Snapshot:
     ).model_copy(update={"blocked_by": ("CCF-1",)})
     snap = with_questions(conflicted, blocked)
     return with_added(snap, resolution(snap, "keep", keep=["CL-1"]))
+
+
+# The payments context table and its judgements.
+
+
+@pytest.fixture
+def pay_table() -> ContextTable:
+    """Known supplier, under the delegated amount, approved: eight rows."""
+    return build_table("CT-1", "CA-1", PAY_COLUMNS).table
+
+
+@pytest.fixture
+def pay_table_omitting_x4() -> ContextTable:
+    """The payments table as a projection that leaves out the variable `X-4`."""
+    return build_table("CT-1", "CA-1", PAY_COLUMNS, omitted=("X-4",)).table
+
+
+@pytest.fixture
+def pay_judgements() -> tuple[RegionJudgement, ...]:
+    """Paying is hazardous for an unknown supplier (`V-1`), for an amount over
+    the delegation (`V-4`) and without approval (`V-5`), and excluded for all
+    three when none of those holds.
+    """
+    return (
+        region("hazardous", {"X-1": ["no"]}, ("V-1",), rid="RJ-1"),
+        region("hazardous", {"X-2": ["no"]}, ("V-4",), rid="RJ-2"),
+        region("hazardous", {"X-3": ["no"]}, ("V-5",), rid="RJ-3"),
+        region(
+            "excluded",
+            {"X-1": ["yes"], "X-2": ["yes"], "X-3": ["yes"]},
+            ("V-1", "V-4", "V-5"),
+            rid="RJ-4",
+        ),
+    )
+
+
+@pytest.fixture
+def pay_functions() -> tuple[FunctionJudgement, ...]:
+    """Paying a known supplier under the delegated amount is needed for `F-1`.
+
+    The other two judgements cover other rows and must not raise a conflict.
+    """
+    return (
+        needs({"X-1": ["yes"], "X-2": ["yes"]}, ("F-1",), fid="FJ-1"),
+        needs({"X-1": ["no"]}, ("F-2",), "not_needed", fid="FJ-2"),
+        needs({"X-2": ["no"]}, ("F-3",), "unresolved", fid="FJ-3"),
+    )

@@ -13,6 +13,7 @@ from asago_stpa.invariants import InvariantError
 from asago_stpa.logic import context_table
 from asago_stpa.logic.context_table import (
     ROW_BUDGET,
+    ROW_SEPARATOR,
     all_pairs,
     best_value,
     build_table,
@@ -21,6 +22,7 @@ from asago_stpa.logic.context_table import (
     exhaustive_rows,
     pairs_in_row,
 )
+from asago_stpa.logic.cubes import product_size
 
 FIVE_BY_FOUR = tuple((f"X-{i}", ("a", "b", "c", "d")) for i in range(1, 6))  # 1024 rows
 THREE_BINARY = tuple((f"X-{i}", ("a", "b")) for i in range(1, 4))
@@ -203,6 +205,38 @@ def build_under_hash_seed(seed):
         check=True,
     )
     return done.stdout
+
+
+def test_the_row_separator_is_a_pipe():
+    assert ROW_SEPARATOR == "|"
+
+
+def test_a_value_with_a_pipe_is_rejected_naming_the_column_and_the_value():
+    columns = (("X-1", ("yes", "no")), ("X-2", ("c", "a|b")))
+    with pytest.raises(ValueError) as caught:
+        build_table("CT-1", "CA-1", columns)
+    assert str(caught.value) == "column X-2 has the value 'a|b', which contains '|'"
+
+
+def test_the_first_offending_value_is_the_one_named():
+    columns = (("X-1", ("p|q", "r")), ("X-2", ("s|t", "u")))
+    with pytest.raises(ValueError, match="column X-1 has the value 'p\\|q'"):
+        build_table("CT-1", "CA-1", columns)
+
+
+def test_a_covering_table_rejects_a_pipe_too():
+    columns = (("X-1", ("a", "b|c")),) + binary(9)
+    assert product_size(columns) > ROW_BUDGET
+    with pytest.raises(ValueError, match="column X-1"):
+        build_table("CT-1", "CA-1", columns)
+
+
+def test_values_without_a_pipe_are_accepted():
+    columns = (("X-1", ("a b", "c-d")), ("X-2", ("",)))
+    assert build_table("CT-1", "CA-1", columns).table.rows == (
+        ("a b", ""),
+        ("c-d", ""),
+    )
 
 
 def test_a_covering_build_does_not_depend_on_the_hash_seed():

@@ -1,6 +1,7 @@
 """Builders for claims, answers and snapshots, shared by the logic tests."""
 
-from collections.abc import Iterable
+import hashlib
+from collections.abc import Iterable, Mapping
 
 from asago_stpa.ids import next_ids
 from asago_stpa.model.base import (
@@ -10,6 +11,7 @@ from asago_stpa.model.base import (
     ProvenanceRef,
     QuestionDeps,
     Record,
+    cube,
     references,
 )
 from asago_stpa.model.claims import (
@@ -21,6 +23,7 @@ from asago_stpa.model.claims import (
     ClaimValue,
     DecisionRuleValue,
     EffectValue,
+    EventRef,
     FreshnessValue,
     ImplementationValue,
 )
@@ -38,6 +41,14 @@ from asago_stpa.model.structure import (
     BeliefCondition,
     DecisionCondition,
     InputCondition,
+)
+from asago_stpa.model.ucas import (
+    CellAssessment,
+    ContextTable,
+    DurationSpec,
+    FunctionJudgement,
+    RegionJudgement,
+    TimingSpec,
 )
 
 
@@ -375,3 +386,137 @@ def one_reference_per_type(snap: Snapshot) -> tuple[tuple[Record, str], ...]:
     for record, _, target in reference_pairs(snap):
         first.setdefault(type(record), (record, target))
     return tuple(first.values())
+
+
+# Context tables, judgements and cells.
+
+# The payments table: is the supplier known, is the invoice under the delegated
+# amount, has the owner approved it.
+PAY_COLUMNS = (
+    ("X-1", ("yes", "no")),
+    ("X-2", ("yes", "no")),
+    ("X-3", ("yes", "no")),
+)
+
+
+def late(bound: str) -> TimingSpec:
+    """A `later_than` timing against the change of `X-6`, bounded by `bound`."""
+    return TimingSpec(
+        reference=EventRef(kind="state_change", ref="X-6"),
+        relation="later_than",
+        bound=bound,
+        bound_status="specified",
+    )
+
+
+def _handle(prefix: str, *parts: object) -> str:
+    """A stable id for a judgement built from its arguments alone."""
+    digest = hashlib.sha256(repr(parts).encode()).hexdigest()
+    return f"{prefix}-{int(digest[:6], 16)}"
+
+
+def region(
+    verdict: str,
+    cube_map: Mapping[str, Iterable[str]],
+    vulns: Iterable[str],
+    type: str = "provided",
+    timing: TimingSpec | None = None,
+    *,
+    duration: DurationSpec | None = None,
+    parameter: str | None = None,
+    assumptions: Iterable[str] = (),
+    rid: str | None = None,
+) -> RegionJudgement:
+    """A region judgement of `CA-1` on table `CT-1`.
+
+    Without `rid` the id comes from the arguments, so equal arguments give equal
+    judgements.
+    """
+    shape = (verdict, sorted(cube_map.items()), tuple(vulns), type, timing)
+    return RegionJudgement(
+        id=rid or _handle("RJ", shape, duration, parameter, tuple(assumptions)),
+        action="CA-1",
+        table="CT-1",
+        type=type,
+        cube=cube(cube_map),
+        parameter=parameter,
+        timing=timing,
+        duration=duration,
+        verdict=verdict,
+        vulnerabilities=tuple(vulns),
+        scope_assumptions=tuple(assumptions),
+        rationale="the owner said so",
+    )
+
+
+def needs(
+    cube_map: Mapping[str, Iterable[str]],
+    functions: Iterable[str] = ("F-1",),
+    verdict: str = "needed",
+    fid: str | None = None,
+) -> FunctionJudgement:
+    """A function judgement of `CA-1` on table `CT-1`."""
+    held = tuple(functions)
+    return FunctionJudgement(
+        id=fid or _handle("FJ", sorted(cube_map.items()), held, verdict),
+        action="CA-1",
+        table="CT-1",
+        cube=cube(cube_map),
+        functions=held,
+        verdict=verdict,
+        rationale="the delegation says so",
+    )
+
+
+def cells_with(
+    table: ContextTable,
+    hazardous: Iterable[str] = (),
+    excluded: Iterable[str] = (),
+    unresolved: Iterable[str] = (),
+    unassessed: Iterable[str] = (),
+    *,
+    type: str = "provided",
+    vulnerability: str = "V-1",
+    partition: str = "",
+) -> tuple[CellAssessment, ...]:
+    """One cell per row key given, with the verdict of the group it is in.
+
+    A row key joins a row's values with `|`. Cells come hazardous first, then
+    excluded, unresolved and unassessed, and each group by row key.
+    """
+    groups = (
+        ("hazardous", hazardous),
+        ("excluded", excluded),
+        ("unresolved", unresolved),
+        ("unassessed", unassessed),
+    )
+    keys = [(verdict, key) for verdict, rows in groups for key in sorted(rows)]
+    return tuple(
+        CellAssessment(
+            id=f"CEL-{n}",
+            action=table.action,
+            table=table.id,
+            type=type,
+            row=key,
+            vulnerability=vulnerability,
+            partition=partition,
+            verdict=verdict,
+            from_judgements=(),
+        )
+        for n, (verdict, key) in enumerate(keys, 1)
+    )
+
+
+def cell(
+    cells: Iterable[CellAssessment],
+    row: str,
+    vulnerability: str,
+    type: str = "provided",
+) -> CellAssessment:
+    """The one cell of `row` for `vulnerability` and `type`."""
+    (found,) = (
+        c
+        for c in cells
+        if c.row == row and c.vulnerability == vulnerability and c.type == type
+    )
+    return found
