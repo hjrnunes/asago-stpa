@@ -1,2 +1,22 @@
 # Each entry records why no test can tell the mutant from the original code.
 # Add one [[mutant]] table per entry with name, diff_sha256 and reason.
+
+[[mutant]]
+name = "asago_stpa.logic.claim_state.x__domain__mutmut_1"
+diff_sha256 = "0264b4a9012c5ff742095729f18874dc9e9f0211e0891d7dcc76c50bfd28c83d"
+reason = "shared_domain never reads its attribute argument, because the claims it receives already share one attribute, so passing None returns the same domain."
+
+[[mutant]]
+name = "asago_stpa.logic.claim_state.x__new_conflict__mutmut_12"
+diff_sha256 = "fd016e4923f5d69465bb1c61c46cffc2c78978552afd83aee3bf2e2fd34f0317"
+reason = "shared_domain never reads its attribute argument, because the claims it receives already share one attribute, so passing None returns the same domain."
+
+[[mutant]]
+name = "asago_stpa.logic.claim_state.x_components__mutmut_13"
+diff_sha256 = "bdb72ed019e6189f8e6814a536d872b6026af1e80ca030537803bc3f4ce13896"
+reason = "shared_domain never reads its attribute argument, because the claims it receives already share one attribute, so passing None returns the same domain."
+
+[[mutant]]
+name = "asago_stpa.logic.claim_state.x_residual_incompatibility__mutmut_29"
+diff_sha256 = "8ce1c79708f2c86aabfa0a75e99f5411032971daa78236736e302cf7a5246902"
+reason = "shared_domain never reads its attribute argument, because the claims it receives already share one attribute, so passing None returns the same domain."
