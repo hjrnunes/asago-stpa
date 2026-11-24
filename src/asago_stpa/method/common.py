@@ -1,4 +1,5 @@
-"""Helpers the step modules share: subjects, dependencies and provenance.
+"""Helpers the step modules share: subjects, dependencies, provenance and
+domain claims.
 
 A consequence gives each record it creates a handle: `n1`, `n2`, ... It cites
 the answer or run that produced the records as `n0`. `apply` allocates the
@@ -17,7 +18,9 @@ from asago_stpa.model.base import (
     ProvenanceRef,
     QuestionDeps,
     Record,
+    SpanId,
 )
+from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import SourceDocument
 from asago_stpa.model.snapshot import Snapshot, find
@@ -80,6 +83,36 @@ def provenance(snap: Snapshot, subject: Subject) -> tuple[ProvenanceRef, ...]:
 def evidence(spans: Iterable[str]) -> tuple[EvidenceRef, ...]:
     """One span reference for each span id."""
     return tuple(EvidenceRef(kind="span", ref=span) for span in spans)
+
+
+# The rationale of a domain claim no source states.
+UNSTATED_DOMAIN = "The sources do not state this domain; the model proposed it."
+
+
+def domain_claim(
+    handle: str,
+    subject: str,
+    domain: Iterable[str],
+    spans: Iterable[SpanId],
+    origin: tuple[ProvenanceRef, ...],
+) -> Claim:
+    """The values a new variable may take, as the reply lists them.
+
+    The claim rests on the sources when the reply cites spans, and on the
+    analysis as an assumption when it does not.
+    """
+    return Claim(
+        id=handle,
+        subject=subject,
+        attribute="domain",
+        scope=ClaimScope(items=frozenset(domain), exhaustive=True),
+        polarity="asserts",
+        value=DomainValue(kind="domain"),
+        basis="source" if (cited := tuple(spans)) else "assumption",
+        evidence=evidence(cited),
+        rationale=None if cited else UNSTATED_DOMAIN,
+        derived_from=origin,
+    )
 
 
 def added(records: Iterable[Record]) -> tuple[NewRecord, ...]:

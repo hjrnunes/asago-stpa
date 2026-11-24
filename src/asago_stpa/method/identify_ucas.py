@@ -40,13 +40,14 @@ from asago_stpa.method.common import (
     added,
     collection,
     deps,
+    domain_claim,
     evidence,
     next_handles,
     numbered,
     provenance,
     template_path,
 )
-from asago_stpa.method.define_purpose import SOURCE, THESIS, UNSTATED_DOMAIN
+from asago_stpa.method.define_purpose import SOURCE, THESIS
 from asago_stpa.method.replies import AnswerSchema, Handle, HandleOr
 from asago_stpa.method.spec import ActionSpec, Citation, Subject
 from asago_stpa.method.structure_sources import Text
@@ -60,7 +61,6 @@ from asago_stpa.model.base import (
     VulnId,
     deps_digest,
 )
-from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.findings import RULES, Finding
 from asago_stpa.model.ledger import DeterministicRun
 from asago_stpa.model.snapshot import Snapshot, get
@@ -462,24 +462,6 @@ def _new_variable(
     )
 
 
-def _domain_claim(
-    handle: str, item: NewContextVariable, origin: tuple[ProvenanceRef, ...]
-) -> Claim:
-    """The values the new variable may take, as the reply lists them."""
-    return Claim(
-        id=handle,
-        subject=item.handle,
-        attribute="domain",
-        scope=ClaimScope(items=frozenset(item.domain), exhaustive=True),
-        polarity="asserts",
-        value=DomainValue(kind="domain"),
-        basis="source" if item.spans else "assumption",
-        evidence=evidence(item.spans),
-        rationale=None if item.spans else UNSTATED_DOMAIN,
-        derived_from=origin,
-    )
-
-
 def _check_candidates(selected: Iterable[str], candidates: tuple[str, ...]) -> None:
     """Raise when the selection names a held variable that is no candidate."""
     for item in selected:
@@ -504,7 +486,7 @@ def selection_consequence(
     return CandidateDelta(
         new=added((*(_new_variable(i, origin) for i in answer.new), selection)),
         claims=tuple(
-            _domain_claim(h, item, origin)
+            domain_claim(h, item.handle, item.domain, item.spans, origin)
             for h, item in zip(claim_handles, answer.new, strict=True)
         ),
     )

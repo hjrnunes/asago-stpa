@@ -11,11 +11,13 @@ from asago_stpa.method.common import (
     ANSWER_REF,
     PENDING,
     RUN_REF,
+    UNSTATED_DOMAIN,
     added,
     cited_by_run,
     collection,
     deps,
     documents,
+    domain_claim,
     evidence,
     merged,
     next_handles,
@@ -29,6 +31,7 @@ from asago_stpa.method.common import (
 from asago_stpa.method.replies import Handle
 from asago_stpa.method.spec import Subject
 from asago_stpa.model.base import EvidenceRef, ProvenanceRef, QuestionDeps
+from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.purpose import Loss, Vulnerability
 from asago_stpa.model.snapshot import Snapshot, with_added
@@ -214,6 +217,48 @@ def test_evidence_gives_one_span_ref_for_each_span():
         EvidenceRef(kind="span", ref="SP-1"),
     )
     assert evidence(()) == ()
+
+
+# Domain claims.
+
+
+def test_a_domain_claim_that_cites_spans_rests_on_the_sources():
+    claim = domain_claim(
+        "n3", "n1", ("approved", "not approved"), ("SP-1", "SP-2"), (ANSWER_REF,)
+    )
+    assert claim == Claim(
+        id="n3",
+        subject="n1",
+        attribute="domain",
+        scope=ClaimScope(
+            items=frozenset({"approved", "not approved"}), exhaustive=True
+        ),
+        polarity="asserts",
+        value=DomainValue(kind="domain"),
+        basis="source",
+        evidence=(
+            EvidenceRef(kind="span", ref="SP-1"),
+            EvidenceRef(kind="span", ref="SP-2"),
+        ),
+        rationale=None,
+        derived_from=(ANSWER_REF,),
+    )
+
+
+def test_a_domain_claim_that_cites_no_span_is_an_assumption():
+    claim = domain_claim("n2", "n1", ("yes", "no"), (), (ANSWER_REF,))
+    assert claim == Claim(
+        id="n2",
+        subject="n1",
+        attribute="domain",
+        scope=ClaimScope(items=frozenset({"yes", "no"}), exhaustive=True),
+        polarity="asserts",
+        value=DomainValue(kind="domain"),
+        basis="assumption",
+        evidence=(),
+        rationale=UNSTATED_DOMAIN,
+        derived_from=(ANSWER_REF,),
+    )
 
 
 # New records.

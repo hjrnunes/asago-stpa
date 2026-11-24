@@ -22,12 +22,14 @@ from asago_stpa.logic.checks import (
     check_variable_hierarchy,
 )
 from asago_stpa.logic.judgements import canonical
+from asago_stpa.method.common import UNSTATED_DOMAIN as UNSTATED_DOMAIN
 from asago_stpa.method.common import (
     added,
     cited_by_run,
     collection,
     deps,
     documents,
+    domain_claim,
     evidence,
     merged,
     next_handles,
@@ -49,7 +51,6 @@ from asago_stpa.model.base import (
     ValueId,
     VarId,
 )
-from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.purpose import (
     Loss,
@@ -86,7 +87,6 @@ WORDING_CRITERIA = (
 CONSTRAINT_FORMS = ("prevent", "detect_minimise")
 # The number of vulnerabilities the Handbook advises.
 WORDING_COUNT = (7, 10)
-UNSTATED_DOMAIN = "The sources do not state this domain; the model proposed it."
 
 _HANDLE = re.compile(r"n[1-9][0-9]*")
 
@@ -676,24 +676,6 @@ def _system_variable(item: NewVariable, origin: tuple[ProvenanceRef, ...]) -> Va
     )
 
 
-def _domain_claim(
-    handle: str, item: NewVariable, origin: tuple[ProvenanceRef, ...]
-) -> Claim:
-    """The values the variable may take, as the reply lists them."""
-    return Claim(
-        id=handle,
-        subject=item.handle,
-        attribute="domain",
-        scope=ClaimScope(items=frozenset(item.domain), exhaustive=True),
-        polarity="asserts",
-        value=DomainValue(kind="domain"),
-        basis="source" if item.spans else "assumption",
-        evidence=evidence(item.spans),
-        rationale=None if item.spans else UNSTATED_DOMAIN,
-        derived_from=origin,
-    )
-
-
 def variables_consequence(
     snap: Snapshot, subject: Subject, answer: IdentifyVulnerabilityVariablesAnswer
 ) -> CandidateDelta:
@@ -708,7 +690,7 @@ def variables_consequence(
     return CandidateDelta(
         new=added(_system_variable(item, origin) for item in answer.variables),
         claims=tuple(
-            _domain_claim(handle, item, origin)
+            domain_claim(handle, item.handle, item.domain, item.spans, origin)
             for handle, item in zip(claim_handles, answer.variables, strict=True)
         ),
         edits=revision_of(vulnerability, (("about", about),)),
