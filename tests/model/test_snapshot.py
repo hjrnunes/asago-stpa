@@ -142,6 +142,21 @@ def test_adding_the_same_id_to_two_tables_is_rejected(payments_input):
         with_added(snap, same_id)
 
 
+def test_adding_two_records_of_one_table_in_one_call_keeps_both(payments_input):
+    snap = with_added(empty_snapshot(payments_input), loss("L-1", "kept"))
+    added = with_added(snap, loss("L-2", "first"), loss("L-3", "second"))
+    assert [record.id for record in added.losses] == ["L-1", "L-2", "L-3"]
+
+
+def test_adding_the_same_new_id_twice_in_one_call_is_rejected(payments_input):
+    with pytest.raises(ValueError, match="L-9"):
+        with_added(
+            empty_snapshot(payments_input),
+            loss("L-9", "first"),
+            loss("L-9", "second"),
+        )
+
+
 def test_replacement_must_bump_revision(payments_input):
     snap = with_added(empty_snapshot(payments_input), loss())
     with pytest.raises(ValueError, match="L-1"):
@@ -158,6 +173,24 @@ def test_replacement_with_the_next_revision_succeeds(payments_input):
 def test_replacing_an_unknown_id_is_rejected(payments_input):
     with pytest.raises(KeyError):
         with_replaced(empty_snapshot(payments_input), loss(loss_id="L-9", rev=1))
+
+
+def test_replacing_two_records_of_one_table_in_one_call_applies_both(payments_input):
+    snap = with_added(
+        empty_snapshot(payments_input),
+        loss("L-1", "old one"),
+        loss("L-2", "old two"),
+    )
+    replaced = with_replaced(
+        snap, loss("L-1", "new one", rev=1), loss("L-2", "new two", rev=1)
+    )
+    assert [record.statement for record in replaced.losses] == ["new one", "new two"]
+
+
+def test_replacing_the_same_id_twice_in_one_call_is_rejected(payments_input):
+    snap = with_added(empty_snapshot(payments_input), loss("L-1", "old"))
+    with pytest.raises(ValueError, match="L-1"):
+        with_replaced(snap, loss("L-1", "first", rev=1), loss("L-1", "second", rev=2))
 
 
 def test_a_snapshot_is_frozen(payments_input):

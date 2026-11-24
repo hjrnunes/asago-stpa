@@ -209,7 +209,8 @@ def with_added(snap: Snapshot, *records: Record) -> Snapshot:
     """A snapshot with `records` appended to their tables.
 
     Ids are unique across every table: adding an id any table already holds
-    raises `ValueError` naming it.
+    raises `ValueError` naming it. Records of one table keep their argument
+    order, after the records the snapshot already holds.
     """
     held = {record.id for record in all_records(snap)}
     updates: dict[str, tuple[Record, ...]] = {}
@@ -218,7 +219,8 @@ def with_added(snap: Snapshot, *records: Record) -> Snapshot:
             raise ValueError(f"the snapshot already holds {record.id}")
         held.add(record.id)
         name = _table_of(snap, record)
-        updates[name] = (*getattr(snap, name), record)
+        table = updates.get(name, getattr(snap, name))
+        updates[name] = (*table, record)
     return snap.model_copy(update=updates)
 
 
@@ -226,10 +228,15 @@ def with_replaced(snap: Snapshot, *records: Record) -> Snapshot:
     """A snapshot with `records` swapped for the ones they replace.
 
     Each replacement must name a record the snapshot holds and carry its
-    revision plus one.
+    revision plus one. One id can appear once per call: replacing it twice
+    in one call is ambiguous, so that raises `ValueError` naming it.
     """
     updates: dict[str, tuple[Record, ...]] = {}
+    replaced: set[str] = set()
     for record in records:
+        if record.id in replaced:
+            raise ValueError(f"{record.id}: replaced twice in one call")
+        replaced.add(record.id)
         current = get(snap, record.id)
         if record.rev != current.rev + 1:
             raise ValueError(
@@ -237,7 +244,7 @@ def with_replaced(snap: Snapshot, *records: Record) -> Snapshot:
                 f"{current.rev + 1}"
             )
         name = _table_of(snap, record)
-        table = getattr(snap, name)
+        table = updates.get(name, getattr(snap, name))
         updates[name] = tuple(
             record if item.id == record.id else item for item in table
         )
