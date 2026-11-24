@@ -1,0 +1,91 @@
+"""Findings: recorded problems, each named by a rule from one registry."""
+
+from typing import Literal, Self
+
+from pydantic import model_validator
+
+from asago_stpa.model.base import (
+    ElementRef,
+    Frozen,
+    QuestionDeps,
+    Record,
+)
+
+FindingKind = Literal["document_error", "system_deficiency", "coverage_gap", "review"]
+
+
+class RuleSpec(Frozen):
+    """One finding rule: its name, kind and whether it blocks the merge.
+
+    `name` is `<area>.<condition>`, such as `structure.dangling_reference`.
+    Only a blocking rule stops the run; every other rule is reported.
+    """
+
+    name: str
+    kind: FindingKind
+    blocking: bool = False
+
+
+# The finding rules, one entry per rule. `blocking` defaults to False; only
+# the two blocking rules state it.
+RULES: tuple[RuleSpec, ...] = (
+    RuleSpec(name="structure.responsibility_unallocated", kind="coverage_gap"),
+    RuleSpec(name="structure.cap_reached", kind="coverage_gap"),
+    RuleSpec(name="structure.dangling_reference", kind="document_error", blocking=True),
+    RuleSpec(name="structure.constraint_unenforced", kind="system_deficiency"),
+    RuleSpec(name="structure.enforcement_undocumented", kind="coverage_gap"),
+    RuleSpec(name="structure.review_note", kind="review"),
+    RuleSpec(name="coordination.models_inconsistent", kind="system_deficiency"),
+    RuleSpec(name="uca.contradictory_judgements", kind="review"),
+    RuleSpec(name="uca.control_conflict", kind="system_deficiency"),
+    RuleSpec(name="uca.functional_conflict", kind="system_deficiency"),
+    RuleSpec(name="uca.unassessed_cells", kind="coverage_gap"),
+    RuleSpec(name="uca.table_covering", kind="coverage_gap"),
+    RuleSpec(name="uca.domain_unknown", kind="coverage_gap"),
+    RuleSpec(name="uca.vulnerability_uncited", kind="coverage_gap"),
+    RuleSpec(name="context.knowledge_undocumented", kind="coverage_gap"),
+    RuleSpec(name="context.knowledge_absent", kind="system_deficiency"),
+    RuleSpec(name="context.knowledge_inadequate", kind="system_deficiency"),
+    RuleSpec(name="context.source_undocumented", kind="coverage_gap"),
+    RuleSpec(name="context.source_absent", kind="system_deficiency"),
+    RuleSpec(name="context.source_not_authoritative", kind="system_deficiency"),
+    RuleSpec(name="context.decision_rule_undocumented", kind="coverage_gap"),
+    RuleSpec(name="context.stale_window", kind="review"),
+    RuleSpec(name="context.information_stale", kind="system_deficiency"),
+    RuleSpec(name="context.freshness_undocumented", kind="coverage_gap"),
+    RuleSpec(name="claims.conflicting", kind="coverage_gap", blocking=True),
+    RuleSpec(name="risks.untraced", kind="coverage_gap"),
+    RuleSpec(name="scenarios.ungrounded", kind="document_error"),
+    RuleSpec(name="purpose.wording_review", kind="review"),
+    RuleSpec(name="inputs.risk_incomplete", kind="coverage_gap"),
+)
+
+_RULES_BY_NAME: dict[str, RuleSpec] = {rule.name: rule for rule in RULES}
+
+
+class Finding(Record):
+    """One recorded problem, named by a rule from the registry.
+
+    `subjects` names the elements the problem is about. `dependencies` record
+    what the finding read, so a change makes it stale like any answer.
+    """
+
+    rule: str
+    kind: FindingKind
+    severity: Literal["error", "warning", "info"]
+    subjects: tuple[ElementRef, ...]
+    dependencies: QuestionDeps = QuestionDeps()
+    status: Literal["open", "stale", "resolved", "accepted"] = "open"
+    message: str
+
+    @model_validator(mode="after")
+    def _rule_is_registered(self) -> Self:
+        rule = _RULES_BY_NAME.get(self.rule)
+        if rule is None:
+            raise ValueError(f"finding {self.id}: {self.rule!r} is not a finding rule")
+        if self.kind != rule.kind:
+            raise ValueError(
+                f"finding {self.id}: rule {self.rule!r} has kind {rule.kind!r}, "
+                f"not {self.kind!r}"
+            )
+        return self

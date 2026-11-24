@@ -2,6 +2,7 @@
 
 from asago_stpa.model.base import EvidenceRef
 from asago_stpa.model.claims import AuthorityValue, Claim, ClaimScope
+from asago_stpa.model.scenarios import ScenarioSeed
 
 
 def make_claim(**overrides) -> Claim:
@@ -20,3 +21,20 @@ def make_claim(**overrides) -> Claim:
         "rationale": None,
     }
     return Claim(**(fields | overrides))
+
+
+def make_seed(**overrides) -> ScenarioSeed:
+    """A valid class-1 seed of a provided UCA; `overrides` replace any field."""
+    fields = {
+        "id": "SD-1",
+        "derived_from_uca": "UCA-1",
+        "uca_type": "provided",
+        "scenario_class": 1,
+        "uca_occurs": True,
+        "skeleton": "the controller provides the action on stale information",
+        "timing": None,
+        "duration": None,
+        "flows": ("IF-2",),
+        "path": ("E-5", "E-4"),
+    }
+    return ScenarioSeed(**(fields | overrides))
