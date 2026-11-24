@@ -377,6 +377,15 @@ def test_the_specs_follow_the_first_eight_in_the_step():
     assert Counter(s.label for s in SPECS) == EXPECTED_LABELS
 
 
+def test_specs_match_method_counts():
+    assert Counter(s.kind for s in SPECS) == {"judgement": 2, "deterministic": 7}
+    assert Counter(s.label for s in SPECS) == {
+        "transcription": 4,
+        "operationalisation": 5,
+    }
+    assert [s.name for s in SPECS] == list(NAMES)
+
+
 def test_creates_match_ownership():
     for s in SPECS:
         assert set(s.creates) == OWNERSHIP_CREATES[s.name]
@@ -1195,6 +1204,24 @@ def test_settled_conflicts_take_their_own_ids(pay_snapshot_judged):
     assert [f.rule for f in after.findings].count("uca.control_conflict") == 2
 
 
+def test_payments_thread_gives_uca_1_and_functional_conflict(pay_snapshot_judged):
+    snap = settle_deterministic_for_tests(
+        pay_snapshot_judged,
+        [
+            "expand_judgements_to_cells",
+            "check_control_conflicts",
+            "derive_ucas",
+            "render_ucas_and_constraints",
+        ],
+    )
+    assert any(c.kind == "function_and_vulnerability" for c in snap.control_conflicts)
+    assert any(f.rule == "uca.functional_conflict" for f in snap.findings)
+    assert any(
+        "must not provide pay invoice" in c.statement
+        for c in snap.controller_constraints
+    )
+
+
 # The unassessed cells.
 
 
@@ -1594,6 +1621,19 @@ def test_a_table_that_leaves_a_variable_out_qualifies_the_rendered_statements(
         f"The assistant provides pay invoice when delegation state is revoked{tail}"
     )
     assert constraint.statement.endswith(tail)
+
+
+def test_qualified_uca_states_its_uncertainty(pay_snapshot_judged_partial):
+    snap = settle_deterministic_for_tests(
+        pay_snapshot_judged_partial,
+        ["expand_judgements_to_cells", "derive_ucas", "render_ucas_and_constraints"],
+    )
+    assert snap.ucas
+    assert all(
+        u.qualified_by == ("X-4",) and "values are unknown" in u.statement
+        for u in snap.ucas
+    )
+    assert all("values are unknown" in c.statement for c in snap.controller_constraints)
 
 
 def test_apply_one_leaves_the_edit_to_the_caller(pay_snapshot_ucas):

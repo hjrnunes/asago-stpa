@@ -1227,6 +1227,15 @@ def test_the_omitted_variable_has_no_column_after_the_action_runs(
     assert any(f.rule == "uca.domain_unknown" for f in snap.findings)
 
 
+def test_unknown_domain_variable_is_an_explicit_omission(pay_snapshot_unknown_domain):
+    snap = settle_deterministic_for_tests(
+        pay_snapshot_unknown_domain, ["build_context_table"]
+    )
+    t = snap.context_tables[-1]
+    assert t.omitted == ("X-4",) and "X-4" not in {c for c, _ in t.columns}
+    assert any(f.rule == "uca.domain_unknown" for f in snap.findings)
+
+
 def test_each_variable_without_a_domain_is_reported_once(pay_snapshot_controllers):
     selection = ContextSelection(
         id="CSN-1", action="CA-1", variables=("X-2", "X-3", "X-4")
