@@ -6,7 +6,7 @@ from typing import get_args
 import pytest
 
 import asago_stpa.model.base as base
-from asago_stpa.ids import PREFIXES, constraint_id, next_ids, prefix_of
+from asago_stpa.ids import PREFIXES, constraint_id, id_prefix, next_ids, prefix_of
 
 EXPECTED_PREFIXES = {
     "Span": "SP",
@@ -157,3 +157,32 @@ def test_constraint_id_follows_the_vulnerability_number(vuln, form, expected):
 def test_constraint_id_rejects_anything_but_a_vulnerability_id(bad):
     with pytest.raises(ValueError, match="vulnerability"):
         constraint_id(bad, "prevent")
+
+
+@pytest.mark.parametrize(
+    ("item_id", "prefix"),
+    [
+        ("L-1", "L"),
+        ("UCA-12", "UCA"),
+        ("CCF-3", "CCF"),
+        ("SC-2a", "SC"),
+        ("SC-10b", "SC"),
+        ("doc-use-case-4", "doc-use-case"),
+    ],
+)
+def test_id_prefix_is_the_part_before_the_number(item_id, prefix):
+    assert id_prefix(item_id) == prefix
+
+
+@pytest.mark.parametrize(
+    "item_id",
+    ["R1", "", "L-", "-1", "L-x", "L-1ab", "L-1A", "L-1-", "L-1 ", "L-1\n"],
+)
+def test_id_prefix_of_an_id_without_the_shape_is_none(item_id):
+    assert id_prefix(item_id) is None
+
+
+def test_id_prefix_undoes_next_ids():
+    for prefix in ("L", "RJ", "UCA"):
+        assert {id_prefix(item) for item in next_ids([], prefix, 12)} == {prefix}
+    assert id_prefix(constraint_id("V-7", "prevent")) == prefix_of("SystemConstraint")

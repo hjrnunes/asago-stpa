@@ -12,6 +12,9 @@ from asago_stpa.contract import (
     RAW_CHECKS,
     ContractError,
     ContractIssue,
+    accept_any,
+    admits_of,
+    admitted,
     availability_detail,
     check_document,
     check_handoff,
@@ -25,21 +28,26 @@ from asago_stpa.contract import (
     first_difference,
     first_failure,
     first_unequal_index,
+    fits,
     held_ids,
     load_bundle,
+    namespace_pools,
     packaged_schema,
     parse_bundle,
     pointer,
+    pools_for,
     reference_holders,
     validate_bundle,
     value_difference,
 )
 from asago_stpa.export.schema import bundle_json_schema
-from asago_stpa.model.base import references
+from asago_stpa.model.base import RefField, cube, references
 from asago_stpa.model.bundle import AnalysisBundle
-from asago_stpa.model.inputs import ToolElement
+from asago_stpa.model.inputs import Span, ToolElement
 from asago_stpa.model.ledger import Question, QuestionKey
+from asago_stpa.model.purpose import Loss
 from asago_stpa.model.snapshot import TABLES, Snapshot, with_added
+from asago_stpa.model.ucas import CellAssessment, FunctionJudgement
 from contract.builders import (
     empty_complete,
     payments_blocked,
@@ -428,6 +436,175 @@ def test_the_conflicts_a_question_waits_on_must_exist(partial_doc):
     )
 
 
+def dangling(path: str, label: str, field: str, target: str) -> ContractIssue:
+    return issue(
+        "reference.dangling",
+        path,
+        f"{label}.{field} names {target}, which the snapshot does not hold",
+    )
+
+
+# Each reference resolves in the namespace and prefixes its field expects.
+
+
+def test_a_risk_field_naming_a_loss_dangles(partial_doc):
+    partial_doc["snapshot"]["losses"][0]["from_risks"] = ["L-1"]
+    assert validate_bundle(partial_doc) == (
+        dangling("/snapshot/losses/0", "L-1", "from_risks[]", "L-1"),
+    )
+
+
+def test_a_risk_field_takes_every_input_risk(partial_doc):
+    partial_doc["snapshot"]["losses"][0]["from_risks"] = ["R1", "R2"]
+    assert validate_bundle(partial_doc) == ()
+
+
+def test_a_seed_field_naming_a_requirement_dangles(partial_doc):
+    partial_doc["snapshot"]["loss_scenarios"][0]["seeds"].append("REQ-1")
+    assert validate_bundle(partial_doc) == (
+        dangling("/snapshot/loss_scenarios/0", "LS-1", "seeds[]", "REQ-1"),
+    )
+
+
+def test_seeded_from_naming_a_record_that_is_no_tool_dangles(partial_doc):
+    partial_doc["snapshot"]["control_actions"][0]["seeded_from"] = "L-1"
+    assert validate_bundle(partial_doc) == (
+        dangling("/snapshot/control_actions/0", "CA-1", "seeded_from", "L-1"),
+    )
+
+
+def tool_element(item_id: str, kind: str) -> dict:
+    return TOOL | {"id": item_id, "kind": kind}
+
+
+def with_tools(doc: dict, *elements: dict) -> dict:
+    doc["snapshot"]["tool_elements"] = list(elements)
+    return doc
+
+
+def pay_with_arg(doc: dict, tool_arg: str) -> dict:
+    doc["snapshot"]["control_actions"][0]["params"] = [
+        {"name": "amount", "tool_arg": tool_arg}
+    ]
+    return doc
+
+
+def test_a_tool_arg_field_resolves_through_a_tool_arg_element(partial_doc):
+    with_tools(partial_doc, TOOL, tool_element("TA-1", "tool_arg"))
+    assert validate_bundle(pay_with_arg(partial_doc, "TA-1")) == ()
+
+
+@pytest.mark.parametrize("named", ["TL-1", "TA-2"])
+def test_a_tool_arg_field_naming_a_tool_element_dangles(partial_doc, named):
+    # TA-2 has the argument prefix but is a tool, so only its kind rules it out.
+    with_tools(
+        partial_doc,
+        TOOL,
+        tool_element("TA-1", "tool_arg"),
+        tool_element("TA-2", "tool"),
+    )
+    assert validate_bundle(pay_with_arg(partial_doc, named)) == (
+        dangling("/snapshot/control_actions/0", "CA-1", "params[].tool_arg", named),
+    )
+
+
+@pytest.mark.parametrize("named", ["TA-1", "TL-2"])
+def test_a_tool_field_naming_a_tool_arg_element_dangles(partial_doc, named):
+    # TL-2 has the tool prefix but is an argument, so only its kind rules it out.
+    with_tools(
+        partial_doc,
+        TOOL,
+        tool_element("TA-1", "tool_arg"),
+        tool_element("TL-2", "tool_arg"),
+    )
+    partial_doc["snapshot"]["control_actions"][0]["seeded_from"] = named
+    assert validate_bundle(partial_doc) == (
+        dangling("/snapshot/control_actions/0", "CA-1", "seeded_from", named),
+    )
+
+
+def judged(*named: str) -> AnalysisBundle:
+    """The empty run with a function judgement and a cell that cites `named`."""
+    bundle = empty_complete()
+    snapshot = with_added(
+        bundle.snapshot,
+        FunctionJudgement(
+            id="FJ-1",
+            action="CA-1",
+            table="CT-1",
+            cube=cube({"X-1": ["no"]}),
+            functions=(),
+            verdict="unresolved",
+            rationale="The sources do not say.",
+        ),
+        CellAssessment(
+            id="CEL-1",
+            action="CA-1",
+            table="CT-1",
+            type="provided",
+            row="no",
+            vulnerability="V-1",
+            partition="",
+            verdict="unassessed",
+            from_judgements=named,
+        ),
+    )
+    return bundle.model_copy(update={"snapshot": snapshot})
+
+
+@pytest.mark.parametrize("named", [("RJ-0",), ("FJ-1",), ("RJ-0", "FJ-1")])
+def test_a_judgement_field_takes_either_judgement_prefix(named):
+    assert check_references(judged(*named)) == ()
+
+
+def test_a_judgement_field_refuses_a_third_prefix():
+    # CT-1 and CEL-1 are held, but neither is a judgement.
+    assert check_references(judged("RJ-0", "CT-1", "CEL-1")) == (
+        dangling("/snapshot/cell_assessments/0", "CEL-1", "from_judgements[]", "CT-1"),
+        dangling("/snapshot/cell_assessments/0", "CEL-1", "from_judgements[]", "CEL-1"),
+    )
+
+
+def test_a_record_subject_may_not_name_an_input_risk(partial_doc):
+    partial_doc["snapshot"]["claims"][0]["subject"] = "R1"
+    assert validate_bundle(partial_doc) == (
+        dangling("/snapshot/claims/0", "CL-1", "subject", "R1"),
+    )
+
+
+def test_a_question_subject_names_an_input_risk_where_a_record_may_not(partial_doc):
+    assert partial_doc["snapshot"]["questions"][0]["subjects"] == ["R1"]
+    partial_doc["snapshot"]["claims"][0]["subject"] = "R1"
+    assert [i.path for i in validate_bundle(partial_doc)] == ["/snapshot/claims/0"]
+
+
+@pytest.mark.parametrize("named", ["R1", "L-1"])
+def test_a_question_waits_only_on_conflicts(partial_doc, named):
+    partial_doc["snapshot"]["questions"][3]["blocked_by"] = [named]
+    assert validate_bundle(partial_doc) == (
+        dangling(
+            "/snapshot/questions/3",
+            "assign_responsibilities|SCO-1|structure",
+            "blocked_by[]",
+            named,
+        ),
+    )
+
+
+def test_issues_of_one_record_come_in_field_order(partial_doc):
+    loss = partial_doc["snapshot"]["losses"][0]
+    loss["from_values"], loss["from_risks"] = ["L-1"], ["R9"]
+    assert [i.detail for i in validate_bundle(partial_doc)] == [
+        "L-1.from_values[] names L-1, which the snapshot does not hold",
+        "L-1.from_risks[] names R9, which the snapshot does not hold",
+    ]
+    loss["from_values"], loss["from_risks"] = ["VAL-99"], ["L-1"]
+    assert [i.detail for i in validate_bundle(partial_doc)] == [
+        "L-1.from_values[] names VAL-99, which the snapshot does not hold",
+        "L-1.from_risks[] names L-1, which the snapshot does not hold",
+    ]
+
+
 def swap_first(value, target):
     """The value with the first reference-position string equal to the target
     replaced; ids and provenance are not reference positions."""
@@ -547,6 +724,141 @@ def test_dangling_issues_report_only_the_ids_not_held():
         ),
     )
     assert dangling_issues(frozenset({"R1", "R2", "CCF-1"}), question, "q", "/w") == ()
+
+
+def test_dangling_issues_also_report_an_id_its_field_refuses():
+    question = asked(("R1",), ("L-1",))
+    held = frozenset({"R1", "L-1"})
+    seen = []
+
+    def admits(path: str, target: str) -> bool:
+        seen.append((path, target))
+        return target != "L-1"
+
+    assert dangling_issues(held, question, "q", "/w", admits) == (
+        issue(
+            "reference.dangling",
+            "/w",
+            "q.blocked_by[] names L-1, which the snapshot does not hold",
+        ),
+    )
+    assert seen == [("subjects[]", "R1"), ("blocked_by[]", "L-1")]
+
+
+def test_dangling_issues_report_an_id_not_held_whatever_its_field_admits():
+    question = asked(("R1",), ("CCF-1",))
+    found = dangling_issues(frozenset(), question, "q", "/w", lambda path, target: True)
+    assert [i.detail for i in found] == [
+        "q.subjects[] names R1, which the snapshot does not hold",
+        "q.blocked_by[] names CCF-1, which the snapshot does not hold",
+    ]
+
+
+def test_accept_any_admits_every_id():
+    assert accept_any("subjects[]", "anything") is True
+
+
+POOLS = {
+    "element": frozenset(
+        {"L-1", "L1", "R-1", "SC-2a", "V-1", "VAL-1", "SP-1", "TL-1", "TA-1"}
+    ),
+    "risk": frozenset({"R1"}),
+    "span": frozenset({"SP-1"}),
+    "tool": frozenset({"TL-1"}),
+    "tool_arg": frozenset({"TA-1"}),
+}
+
+
+def rule(namespace: str, *prefixes: str, path: str = "p") -> RefField:
+    return RefField(path=path, namespace=namespace, prefixes=prefixes)
+
+
+def test_namespace_pools_hold_the_ids_of_each_namespace(payments_input):
+    snap = with_added(
+        tool_snapshot(payments_input),
+        Span(id="SP-1", document="doc-use-case", start=0, end=3, text="The"),
+    )
+    assert namespace_pools(snap) == {
+        "element": {"SP-1", "TL-1", "TA-1"},
+        "risk": {"R1"},
+        "span": {"SP-1"},
+        "tool": {"TL-1"},
+        "tool_arg": {"TA-1"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("ref", "target", "taken"),
+    [
+        (rule("element"), "L-1", True),
+        (rule("element"), "L-9", False),
+        (rule("element"), "R1", False),
+        (rule("element", "L"), "L-1", True),
+        (rule("element", "L"), "L-9", False),
+        (rule("element", "V"), "L-1", False),
+        (rule("element", "L", "V"), "V-1", True),
+        (rule("element", "L", "V"), "R-1", False),
+        (rule("element", "L"), "L1", False),
+        (rule("element", "SC"), "SC-2a", True),
+        (rule("element", "R"), "R-1", True),
+        (rule("risk"), "R1", True),
+        (rule("risk"), "R2", False),
+        (rule("risk"), "L-1", False),
+        (rule("span", "SP"), "SP-1", True),
+        (rule("span", "SP"), "TL-1", False),
+        (rule("tool", "TL"), "TL-1", True),
+        (rule("tool", "TL"), "TA-1", False),
+        (rule("tool_arg", "TA"), "TA-1", True),
+        (rule("tool_arg", "TA"), "TL-1", False),
+    ],
+)
+def test_an_id_fits_its_namespace_and_prefixes(ref, target, taken):
+    assert fits(POOLS, ref, target) is taken
+
+
+def test_a_field_admits_an_id_that_one_of_its_rules_takes():
+    rules = (
+        rule("element", "L", path="a"),
+        rule("risk", path="a"),
+        rule("tool", "TL", path="b"),
+    )
+    assert admitted(POOLS, rules, "a", "L-1") is True
+    assert admitted(POOLS, rules, "a", "R1") is True
+    assert admitted(POOLS, rules, "b", "TL-1") is True
+    assert admitted(POOLS, rules, "a", "TL-1") is False
+    assert admitted(POOLS, rules, "b", "L-1") is False
+    assert admitted(POOLS, rules, "c", "L-1") is False
+    assert admitted(POOLS, (), "a", "L-1") is False
+
+
+def test_a_question_sees_the_input_risks_as_elements():
+    widened = pools_for(asked(("R1",)), POOLS)
+    assert widened["element"] == POOLS["element"] | {"R1"}
+    assert {k: v for k, v in widened.items() if k != "element"} == {
+        k: v for k, v in POOLS.items() if k != "element"
+    }
+
+
+def test_a_record_sees_the_pools_as_they_are():
+    loss = Loss(id="L-1", statement="s", from_values=(), from_risks=())
+    assert pools_for(loss, POOLS) == POOLS
+
+
+def test_admits_of_applies_the_rules_of_the_type_of_the_item():
+    loss = Loss(id="L-1", statement="s", from_values=("VAL-1",), from_risks=("R1",))
+    admits = admits_of(loss, POOLS)
+    assert admits("from_risks[]", "R1") is True
+    assert admits("from_risks[]", "L-1") is False
+    assert admits("from_values[]", "VAL-1") is True
+    assert admits("from_values[]", "R1") is False
+    assert admits("from_values[]", "V-1") is False
+
+
+def test_admits_of_a_question_takes_a_risk_as_a_subject_only():
+    admits = admits_of(asked(("R1",)), POOLS)
+    assert admits("subjects[]", "R1") is True
+    assert admits("subjects[]", "L-1") is True
+    assert admits("blocked_by[]", "R1") is False
 
 
 # Stage 5: the run status.

@@ -58,6 +58,8 @@ PREFIXES: tuple[tuple[str, str], ...] = (
 
 _CONSTRAINT_SUFFIX = (("prevent", "a"), ("detect_minimise", "b"))
 
+_ID_SHAPE = re.compile(r"(?P<prefix>.+)-[0-9]+[a-z]?")
+
 
 def prefix_of(record_type: str) -> str:
     """The id prefix of a record type, named by its class name."""
@@ -65,6 +67,15 @@ def prefix_of(record_type: str) -> str:
         if name == record_type:
             return prefix
     raise KeyError(record_type)
+
+
+def id_prefix(item_id: str) -> str | None:
+    """The prefix of an id shaped `<prefix>-<digits>`, else None.
+
+    A system constraint id may end in a letter, as in `SC-2a`.
+    """
+    match = _ID_SHAPE.fullmatch(item_id)
+    return None if match is None else match["prefix"]
 
 
 def _number(item: str, prefix: str) -> int | None:

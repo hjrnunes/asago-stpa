@@ -9,6 +9,7 @@ references, the run status, the unavailable ids and the handoff.
 
 import json
 from collections.abc import Callable, Iterable, Iterator
+from functools import partial
 from importlib import resources
 from pathlib import Path
 from typing import Literal
@@ -16,11 +17,13 @@ from typing import Literal
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ValidationError
 
+from asago_stpa.ids import id_prefix
 from asago_stpa.logic.availability import unavailable_ids
 from asago_stpa.logic.eligibility import build_handoff
 from asago_stpa.logic.ledger_state import run_status
-from asago_stpa.model.base import Frozen, references
+from asago_stpa.model.base import Frozen, RefField, reference_fields, references
 from asago_stpa.model.bundle import SCHEMA_VERSION, AnalysisBundle
+from asago_stpa.model.ledger import Question
 from asago_stpa.model.snapshot import TABLES, Snapshot, all_records
 
 IssueCode = Literal[
@@ -55,6 +58,10 @@ class ContractIssue(Frozen):
 
 
 Issues = tuple[ContractIssue, ...]
+# The ids each reference namespace holds, keyed by the namespace name.
+Pools = dict[str, frozenset[str]]
+# Whether the field at a dotted path may name an id.
+Admits = Callable[[str, str], bool]
 
 
 class ContractError(ValueError):
@@ -152,10 +159,69 @@ def reference_holders(snap: Snapshot) -> Iterator[tuple[str, str, BaseModel]]:
         yield f"/snapshot/questions/{index}", question.key.text(), question
 
 
+def tool_ids(snap: Snapshot, kind: str) -> frozenset[str]:
+    """The ids of the tool elements of one kind."""
+    return frozenset(record.id for record in snap.tool_elements if record.kind == kind)
+
+
+def namespace_pools(snap: Snapshot) -> Pools:
+    """The ids of each reference namespace.
+
+    A record of any table is an element, so a tool or a span is also one.
+    """
+    return {
+        "element": frozenset(record.id for record in all_records(snap)),
+        "risk": frozenset(risk.risk_id for risk in snap.input.risks),
+        "span": frozenset(span.id for span in snap.spans),
+        "tool": tool_ids(snap, "tool"),
+        "tool_arg": tool_ids(snap, "tool_arg"),
+    }
+
+
+def pools_for(item: BaseModel, pools: Pools) -> Pools:
+    """The pools `item` resolves against.
+
+    A question's subjects can name an input risk, because the risk step asks one
+    question per risk. A record's element fields never name one.
+    """
+    if isinstance(item, Question):
+        return {**pools, "element": pools["element"] | pools["risk"]}
+    return pools
+
+
+def fits(pools: Pools, rule: RefField, target: str) -> bool:
+    """Whether `target` is in the namespace of `rule` and, when the rule lists
+    prefixes, starts with one of them."""
+    if target not in pools[rule.namespace]:
+        return False
+    return not rule.prefixes or id_prefix(target) in rule.prefixes
+
+
+def admitted(pools: Pools, rules: tuple[RefField, ...], path: str, target: str) -> bool:
+    """Whether a rule at `path` takes `target`.
+
+    A union can give one path several rules, and one of them is enough.
+    """
+    return any(fits(pools, rule, target) for rule in rules if rule.path == path)
+
+
+def admits_of(item: BaseModel, pools: Pools) -> Admits:
+    """What the fields of `item` may name, by the type of `item`."""
+    return partial(admitted, pools_for(item, pools), reference_fields(type(item)))
+
+
+def accept_any(path: str, target: str) -> bool:
+    return True
+
+
 def dangling_issues(
-    held: frozenset[str], item: BaseModel, label: str, where: str
+    held: frozenset[str],
+    item: BaseModel,
+    label: str,
+    where: str,
+    admits: Admits = accept_any,
 ) -> Issues:
-    """One issue for each id `item` names that `held` lacks."""
+    """One issue for each id `item` names that `held` lacks or its field refuses."""
     return tuple(
         ContractIssue(
             code="reference.dangling",
@@ -163,17 +229,19 @@ def dangling_issues(
             detail=f"{label}.{field} names {target}, which the snapshot does not hold",
         )
         for field, target in references(item)
-        if target not in held
+        if target not in held or not admits(field, target)
     )
 
 
 def check_references(b: AnalysisBundle) -> Issues:
-    """Every id that a record in any table or a question names must exist."""
+    """Every id that a record in any table or a question names must exist, in
+    the namespace and with a prefix its field accepts."""
     held = held_ids(b.snapshot)
+    pools = namespace_pools(b.snapshot)
     return tuple(
         found
         for where, label, item in reference_holders(b.snapshot)
-        for found in dangling_issues(held, item, label, where)
+        for found in dangling_issues(held, item, label, where, admits_of(item, pools))
     )
 
 
