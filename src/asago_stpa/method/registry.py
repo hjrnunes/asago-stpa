@@ -1,0 +1,43 @@
+"""The action registry: every spec of the method, in method order."""
+
+from collections.abc import Sequence
+
+from asago_stpa.method.families import FAMILIES, Family
+from asago_stpa.method.spec import ActionSpec, sha256_json, spec_digest
+
+# The step modules append their specs here, in method order.
+ACTION_SPECS: tuple[ActionSpec, ...] = ()
+
+
+def find_spec(specs: Sequence[ActionSpec], name: str) -> ActionSpec:
+    """The spec called `name`, else the one that used to be called `name`.
+
+    A current name wins over an old one. Raises `KeyError` when no spec holds
+    the name.
+    """
+    current = [s for s in specs if s.name == name]
+    renamed = [s for s in specs if name in s.renamed_from]
+    found = current or renamed
+    if not found:
+        raise KeyError(name)
+    return found[0]
+
+
+def by_name(name: str) -> ActionSpec:
+    """The registered spec called `name`, or renamed from it."""
+    return find_spec(ACTION_SPECS, name)
+
+
+def digest_of(specs: Sequence[ActionSpec], families: Sequence[Family]) -> str:
+    """The sha256 of the specs' digests, in order, and the families."""
+    return sha256_json(
+        {
+            "specs": [[s.name, spec_digest(s)] for s in specs],
+            "families": [f.model_dump(mode="json") for f in families],
+        }
+    )
+
+
+def method_digest() -> str:
+    """The digest of the whole method: every spec and every family."""
+    return digest_of(ACTION_SPECS, FAMILIES)
