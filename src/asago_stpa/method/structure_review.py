@@ -49,9 +49,10 @@ from asago_stpa.model.base import (
     ProvenanceRef,
     Record,
     SpanId,
+    deps_digest,
 )
 from asago_stpa.model.findings import RULES, Finding
-from asago_stpa.model.ledger import Answer
+from asago_stpa.model.ledger import Answer, DeterministicRun
 from asago_stpa.model.snapshot import Snapshot, find, get
 from asago_stpa.model.structure import (
     ConstraintActionAssessment,
@@ -71,6 +72,7 @@ SILAWI = "Silawi et al. 2024"
 STEP = "model_control_structure"
 LOOP_FAMILY = "assess_loop_conditions"
 COORDINATION_FAMILY = "assess_coordination"
+ENUMERATION_ACTION = "enumerate_coordination_subjects"
 REVIEW_FAMILY = "review_control_structure"
 REVIEW_ACTION = "review_control_structure"
 REVIEW_TIPS = "p. 34, tips for reviewing a control structure"
@@ -477,9 +479,22 @@ def enforcement_consequence(
 
 
 def enumeration_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
-    """Nothing. The run only records that the coordination subjects were
-    enumerated: the questions come from `coordination_subjects`."""
-    return CandidateDelta()
+    """The run under `n1`, with the key of each coordination subject as its
+    output, in the order the questions come in. It changes no question: they come
+    from `coordination_subjects`, so the run only records what it saw."""
+    keys = tuple(question.key for question in coordination_questions(snap))
+    run = DeterministicRun(
+        id="n1",
+        action=ENUMERATION_ACTION,
+        subject=subject.key,
+        scope=subject.scope,
+        deps=subject.deps,
+        input_digest=deps_digest(subject.deps),
+        outcome="produced" if keys else "no_output",
+        outputs=keys,
+        findings=(),
+    )
+    return CandidateDelta(runs=(run,))
 
 
 def coordination_consequence(
@@ -704,7 +719,7 @@ ASSESS_LOOP_CONDITIONS = ActionSpec(
         "identify_belief_updates",
         "trace_control_paths",
     ),
-    gates=("enumerate_coordination_subjects",),
+    gates=(ENUMERATION_ACTION,),
     stop_when="The enumerator yields no new subject: every vulnerability "
     "variable has the conditions of its loop assessed.",
 )
@@ -754,13 +769,13 @@ ASSESS_CONSTRAINT_ENFORCEMENT = ActionSpec(
         "identify_control_actions",
         "trace_control_paths",
     ),
-    gates=("enumerate_coordination_subjects",),
+    gates=(ENUMERATION_ACTION,),
     stop_when="The enumerator yields no new subject: every system constraint "
     "has its enforcement assessed.",
 )
 
 ENUMERATE_COORDINATION_SUBJECTS = ActionSpec(
-    name="enumerate_coordination_subjects",
+    name=ENUMERATION_ACTION,
     title="List where parts of the structure can work against each other",
     renamed_from=("C17",),
     step=STEP,
@@ -852,7 +867,7 @@ ASSESS_COORDINATION = ActionSpec(
     requires=(
         "assess_loop_conditions",
         "assess_constraint_enforcement",
-        "enumerate_coordination_subjects",
+        ENUMERATION_ACTION,
     ),
     gates=("check_structure",),
     stop_when="The enumerator yields no new subject: every coordination "

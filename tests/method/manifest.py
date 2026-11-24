@@ -326,7 +326,12 @@ def _enforced(applied: Applied) -> bool:
 
 
 def _enumerated(applied: Applied) -> bool:
-    return applied.created == {} and applied.delta == CandidateDelta()
+    (run,) = applied.delta.runs
+    return (
+        applied.created == {"DeterministicRun": 1}
+        and applied.delta == CandidateDelta(runs=(run,))
+        and (run.outcome, run.outputs) == ("produced", ("R-1",))
+    )
 
 
 def _coordinated(applied: Applied) -> bool:

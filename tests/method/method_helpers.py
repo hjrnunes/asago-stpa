@@ -142,13 +142,24 @@ def _run_record(
     )
 
 
+def _settle_subject(snap: Snapshot, spec: ActionSpec, subject: Subject) -> Snapshot:
+    """`snap` after `spec` ran on `subject`. The runs the consequence returns
+    are recorded under canonical ids; a consequence that returns none gets the
+    run built from what it created."""
+    delta = spec.consequence(snap, subject)
+    snap, records = settle(snap, delta)
+    if delta.runs:
+        return snap
+    return with_added(snap, _run_record(snap, spec, subject, records))
+
+
 def settle_deterministic_for_tests(snap: Snapshot, names: Iterable[str]) -> Snapshot:
     """`snap` after each named deterministic action ran on every subject it
     enumerates, with the records, claims and findings it returned and one
-    `DeterministicRun` per subject."""
+    `DeterministicRun` per subject: the runs the consequence returns, or one
+    built from its records when it returns none."""
     for name in names:
         spec = by_name(name)
         for subject in spec.enumerate(snap):
-            snap, records = settle(snap, spec.consequence(snap, subject))
-            snap = with_added(snap, _run_record(snap, spec, subject, records))
+            snap = _settle_subject(snap, spec, subject)
     return snap

@@ -5,16 +5,30 @@ import re
 from collections.abc import Iterable, Iterator
 from types import SimpleNamespace
 
+import method_helpers
 import pytest
 from manifest import ACTION_MANIFEST
-from method_helpers import apply_one, consequence_of, settle
+from method_helpers import (
+    apply_one,
+    consequence_of,
+    settle,
+    settle_deterministic_for_tests,
+)
 from pydantic import BaseModel
 
 from asago_stpa.delta import CandidateDelta, NewRecord
 from asago_stpa.ids import constraint_id
 from asago_stpa.method.common import ANSWER_REF
 from asago_stpa.method.registry import by_name
-from asago_stpa.model.base import EvidenceRef, ProvenanceRef, Record, cube
+from asago_stpa.method.spec import Subject
+from asago_stpa.model.base import (
+    EvidenceRef,
+    ProvenanceRef,
+    QuestionDeps,
+    Record,
+    cube,
+    deps_digest,
+)
 from asago_stpa.model.claims import (
     Claim,
     ClaimScope,
@@ -22,6 +36,7 @@ from asago_stpa.model.claims import (
     EventRef,
     FreshnessValue,
 )
+from asago_stpa.model.ledger import DeterministicRun
 from asago_stpa.model.purpose import Loss, Vulnerability
 from asago_stpa.model.structure import (
     BeliefCondition,
@@ -257,3 +272,99 @@ def test_no_handle_survives_settling_the_sample_of_any_manifest_row(case, reques
     snap = request.getfixturevalue(case.snapshot_fixture)
     applied = apply_one(by_name(case.name), snap, case)
     assert handles_in(applied.records) == []
+
+
+ENUMERATE = "enumerate_coordination_subjects"
+CHECK = "check_structure"
+
+
+def test_settling_a_deterministic_action_keeps_the_run_its_consequence_returns(
+    pay_snapshot_two_holders,
+):
+    after = settle_deterministic_for_tests(pay_snapshot_two_holders, [ENUMERATE])
+    (recorded,) = after.deterministic_runs
+    assert recorded.id == "DR-1"
+    assert (recorded.action, recorded.subject, recorded.outcome) == (
+        ENUMERATE,
+        "coordination",
+        "produced",
+    )
+    assert (recorded.outputs, recorded.findings) == (("R-1",), ())
+    assert handles_in(after.deterministic_runs) == []
+
+
+def test_settling_a_returned_run_numbers_it_after_the_runs_already_held(
+    pay_snapshot_two_holders,
+):
+    after = settle_deterministic_for_tests(
+        pay_snapshot_two_holders, [ENUMERATE, ENUMERATE]
+    )
+    assert [r.id for r in after.deterministic_runs] == ["DR-1", "DR-2"]
+
+
+def returned_run(handle: str, subject: str) -> DeterministicRun:
+    return DeterministicRun(
+        id=handle,
+        action="stand_in",
+        subject=subject,
+        deps=QuestionDeps(),
+        input_digest=deps_digest(QuestionDeps()),
+        outcome="no_output",
+        outputs=(),
+        findings=(),
+    )
+
+
+def stand_in(*runs: DeterministicRun) -> SimpleNamespace:
+    """A spec that enumerates one subject and returns `runs` from its consequence."""
+    subject = Subject(key="stand_in", subjects=(), deps=QuestionDeps())
+    return SimpleNamespace(
+        name="stand_in",
+        enumerate=lambda snap: (subject,),
+        consequence=lambda snap, item: CandidateDelta(runs=runs),
+    )
+
+
+def test_settling_records_every_run_a_consequence_returns_and_builds_none(
+    monkeypatch, pay_snapshot_vulns
+):
+    spec = stand_in(returned_run("n1", "first"), returned_run("n2", "second"))
+    monkeypatch.setattr(method_helpers, "by_name", lambda name: spec)
+    after = settle_deterministic_for_tests(pay_snapshot_vulns, ["stand_in"])
+    assert [(r.id, r.subject) for r in after.deterministic_runs] == [
+        ("DR-1", "first"),
+        ("DR-2", "second"),
+    ]
+
+
+def test_settling_builds_the_run_of_a_consequence_that_returns_none(
+    pay_snapshot_responsibilities,
+):
+    (subject,) = by_name(CHECK).enumerate(pay_snapshot_responsibilities)
+    after = settle_deterministic_for_tests(pay_snapshot_responsibilities, [CHECK])
+    (recorded,) = after.deterministic_runs
+    assert after.findings
+    assert recorded.id == "DR-1"
+    assert (recorded.action, recorded.subject, recorded.scope) == (
+        CHECK,
+        subject.key,
+        subject.scope,
+    )
+    assert (recorded.deps, recorded.input_digest) == (
+        subject.deps,
+        deps_digest(subject.deps),
+    )
+    assert (recorded.outcome, recorded.outputs) == ("produced", ())
+    assert recorded.findings == tuple(f.id for f in after.findings)
+
+
+def test_settling_builds_a_no_output_run_for_an_empty_delta(pay_snapshot_controllers):
+    after = settle_deterministic_for_tests(pay_snapshot_controllers, [CHECK])
+    (recorded,) = after.deterministic_runs
+    assert after.findings == ()
+    assert (recorded.id, recorded.outcome, recorded.outputs, recorded.findings) == (
+        "DR-1",
+        "no_output",
+        (),
+        (),
+    )

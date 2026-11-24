@@ -27,10 +27,10 @@ from asago_stpa.method.registry import ACTION_SPECS, by_name, spec_digest
 from asago_stpa.method.spec import ActionSpec, Subject
 from asago_stpa.method.structure_review import STRUCTURE_REVIEW_SPECS
 from asago_stpa.method.structure_sources import STRUCTURE_SOURCE_SPECS
-from asago_stpa.model.base import EvidenceRef, ProvenanceRef, QuestionDeps
+from asago_stpa.model.base import EvidenceRef, ProvenanceRef, QuestionDeps, deps_digest
 from asago_stpa.model.claims import Claim, ClaimScope, EffectValue
 from asago_stpa.model.findings import RULES
-from asago_stpa.model.ledger import Answer, QuestionKey
+from asago_stpa.model.ledger import Answer, DeterministicRun, QuestionKey
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
 from asago_stpa.model.structure import Belief, ControlFlow
 
@@ -670,9 +670,55 @@ def test_the_enumeration_run_leaves_the_questions_as_they_were(
     assert (recorded.action, recorded.subject, recorded.outcome) == (
         ENUMERATE,
         "coordination",
-        "no_output",
+        "produced",
     )
+    assert recorded.outputs == tuple(s.key for s in before) == ("R-1",)
     assert subjects_of("assess_coordination", after) == before
+
+
+def test_the_enumeration_delta_holds_one_run_under_n1_and_nothing_else(
+    pay_snapshot_two_holders,
+):
+    (subject,) = subjects_of(ENUMERATE, pay_snapshot_two_holders)
+    delta = run(ENUMERATE, pay_snapshot_two_holders)
+    expected = DeterministicRun(
+        id="n1",
+        action=ENUMERATE,
+        subject="coordination",
+        scope="",
+        deps=subject.deps,
+        input_digest=deps_digest(subject.deps),
+        outcome="produced",
+        outputs=("R-1",),
+        findings=(),
+    )
+    assert delta == CandidateDelta(runs=(expected,))
+
+
+def test_the_enumeration_run_lists_the_key_of_every_kind_of_subject_in_order(
+    pay_snapshot_all_kinds,
+):
+    asked = subjects_of("assess_coordination", pay_snapshot_all_kinds)
+    after = settle_deterministic_for_tests(pay_snapshot_all_kinds, [ENUMERATE])
+    (recorded,) = after.deterministic_runs
+    assert recorded.outcome == "produced"
+    assert recorded.outputs == tuple(s.key for s in asked)
+    assert len(recorded.outputs) == len(coordination_subjects(pay_snapshot_all_kinds))
+    assert len(recorded.outputs) > 1
+    assert recorded.findings == ()
+
+
+def test_the_enumeration_run_of_a_structure_with_no_subject_is_no_output(
+    pay_snapshot_controllers,
+):
+    assert subjects_of("assess_coordination", pay_snapshot_controllers) == ()
+    after = settle_deterministic_for_tests(pay_snapshot_controllers, [ENUMERATE])
+    (recorded,) = after.deterministic_runs
+    assert (recorded.outcome, recorded.outputs, recorded.findings) == (
+        "no_output",
+        (),
+        (),
+    )
 
 
 def test_the_review_is_one_question_over_the_records_it_may_revise(
