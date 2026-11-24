@@ -128,6 +128,28 @@ def test_every_reference_of_every_record_resolves(builder):
             assert resolved, f"{record.id}.{path} names {target}, which no table holds"
 
 
+@pytest.mark.parametrize("builder", BUILDERS)
+def test_every_question_subject_resolves(builder):
+    snapshot = builder().snapshot
+    held = {record.id for record in all_records(snapshot)}
+    held |= {risk.risk_id for risk in snapshot.input.risks}
+    for question in snapshot.questions:
+        for _, target in references(question):
+            assert target in held, f"{question.key.text()} names {target}"
+
+
+@pytest.mark.parametrize("builder", BUILDERS)
+def test_the_risk_question_is_asked_once_per_risk(builder):
+    snapshot = builder().snapshot
+    asked = [
+        question
+        for question in snapshot.questions
+        if question.key.action == "relate_risks_to_losses"
+    ]
+    assert [q.key.subject for q in asked] == [r.risk_id for r in snapshot.input.risks]
+    assert [q.subjects for q in asked] == [(q.key.subject,) for q in asked]
+
+
 def test_empty_fixture_regions_are_all_excluded():
     empty = AnalysisBundle.model_validate_json(
         (FIXTURES / "empty-complete.json").read_text()

@@ -527,19 +527,25 @@ def _scenario_records() -> tuple[Record, ...]:
     )
 
 
+# The risk question is asked once per input risk, about that risk.
+_RISK_QUESTIONS = tuple(
+    ("relate_risks_to_losses", risk.risk_id, "risks") for risk in RISKS
+)
+
+
 def _questions(statuses: dict[str, str]) -> tuple[Question, ...]:
     """One answered question per named action, plus the given extras."""
-    named = {
-        "relate_risks_to_losses": ("snapshot", "risks"),
-        "identify_vulnerabilities": ("SCO-1", "purpose"),
-        "assign_responsibilities": ("SCO-1", "structure"),
-        "identify_beliefs": ("R-2", "structure"),
-        "judge_control_actions": ("CA-1", "ucas"),
-        "seed_scenarios": ("UCA-1", "seeds"),
-        "assemble_scenarios": ("SD-1", "scenarios"),
-        "derive_requirements": ("LS-1", "requirements"),
-        "assess_requirement_observability": ("REQ-1", "requirements"),
-    }
+    named = (
+        *_RISK_QUESTIONS,
+        ("identify_vulnerabilities", "SCO-1", "purpose"),
+        ("assign_responsibilities", "SCO-1", "structure"),
+        ("identify_beliefs", "R-2", "structure"),
+        ("judge_control_actions", "CA-1", "ucas"),
+        ("seed_scenarios", "UCA-1", "seeds"),
+        ("assemble_scenarios", "SD-1", "scenarios"),
+        ("derive_requirements", "LS-1", "requirements"),
+        ("assess_requirement_observability", "REQ-1", "requirements"),
+    )
     questions = [
         Question(
             key=QuestionKey(action=action, subject=subject, scope=scope),
@@ -548,7 +554,7 @@ def _questions(statuses: dict[str, str]) -> tuple[Question, ...]:
             subjects=(subject,),
             template_hash="hash-1",
         )
-        for action, (subject, scope) in named.items()
+        for action, subject, scope in named
     ]
     for scope, status in statuses.items():
         questions.append(
@@ -1025,13 +1031,13 @@ def _empty_questions() -> tuple[Question, ...]:
     """The questions of the empty run: terminal, known and about records the
     snapshot holds. The payments questions that name scenario records are
     dropped; the excluded regions answer the control-action question."""
-    named = {
-        "relate_risks_to_losses": ("snapshot", "risks"),
-        "identify_vulnerabilities": ("SCO-1", "purpose"),
-        "assign_responsibilities": ("SCO-1", "structure"),
-        "identify_beliefs": ("R-2", "structure"),
-        "judge_control_actions": ("CA-1", "ucas"),
-    }
+    named = (
+        *_RISK_QUESTIONS,
+        ("identify_vulnerabilities", "SCO-1", "purpose"),
+        ("assign_responsibilities", "SCO-1", "structure"),
+        ("identify_beliefs", "R-2", "structure"),
+        ("judge_control_actions", "CA-1", "ucas"),
+    )
     return tuple(
         Question(
             key=QuestionKey(action=action, subject=subject, scope=scope),
@@ -1040,7 +1046,7 @@ def _empty_questions() -> tuple[Question, ...]:
             subjects=(subject,),
             template_hash="hash-1",
         )
-        for action, (subject, scope) in named.items()
+        for action, subject, scope in named
     )
 
 

@@ -21,7 +21,7 @@
       ]
     ],
     "requests": 9,
-    "questions": 5,
+    "questions": 6,
     "input_tokens": 0,
     "output_tokens": 0,
     "replay": {
@@ -551,7 +551,7 @@
       {
         "key": {
           "action": "relate_risks_to_losses",
-          "subject": "snapshot",
+          "subject": "R1",
           "scope": "risks"
         },
         "status": "answered",
@@ -568,7 +568,38 @@
           ]
         },
         "subjects": [
-          "snapshot"
+          "R1"
+        ],
+        "template_hash": "hash-1",
+        "attempts": 0,
+        "scheduled_into": null,
+        "discharged_by": null,
+        "blocked_by": [],
+        "answer": null,
+        "reason": null,
+        "correction": null
+      },
+      {
+        "key": {
+          "action": "relate_risks_to_losses",
+          "subject": "R2",
+          "scope": "risks"
+        },
+        "status": "answered",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": [
+            [
+              "doc-use-case",
+              "5955ecb624f71b85bec8c88f1438e8972a35ef03743f280178601dc5b9ba3352"
+            ]
+          ]
+        },
+        "subjects": [
+          "R2"
         ],
         "template_hash": "hash-1",
         "attempts": 0,
@@ -727,7 +758,7 @@
       "counts": [
         [
           "answered",
-          5
+          6
         ],
         [
           "unknown",
