@@ -1164,7 +1164,8 @@
         ],
         "adversarial": true,
         "placeholders": [
-          "the flows the decision read"
+          "the flows the decision read",
+          "the path the action took"
         ]
       },
       {
@@ -1183,7 +1184,8 @@
         ],
         "adversarial": false,
         "placeholders": [
-          "the flows the decision read"
+          "the flows the decision read",
+          "the path the action took"
         ]
       },
       {
@@ -1202,7 +1204,8 @@
         ],
         "adversarial": false,
         "placeholders": [
-          "the flows the decision read"
+          "the flows the decision read",
+          "the path the action took"
         ]
       }
     ],

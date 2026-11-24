@@ -633,6 +633,10 @@ def _funnel() -> tuple[RiskBranch, ...]:
     return tuple(branches)
 
 
+# Every payments seed leaves both links open; the facts list each once, sorted.
+_OPEN_LINKS = ("the flows the decision read", "the path the action took")
+
+
 def _facts() -> tuple[ScenarioFacts, ...]:
     """One ScenarioFacts per offered loss scenario, each seed stated once."""
     return (
@@ -649,7 +653,7 @@ def _facts() -> tuple[ScenarioFacts, ...]:
             ),
             origins=frozenset({"adversarial", "agent_flaw"}),
             adversarial=True,
-            placeholders=("the flows the decision read",),
+            placeholders=_OPEN_LINKS,
         ),
         ScenarioFacts(
             loss_scenario="LS-2",
@@ -664,7 +668,7 @@ def _facts() -> tuple[ScenarioFacts, ...]:
             ),
             origins=frozenset({"agent_flaw"}),
             adversarial=False,
-            placeholders=("the flows the decision read",),
+            placeholders=_OPEN_LINKS,
         ),
         ScenarioFacts(
             loss_scenario="LS-3",
@@ -679,7 +683,7 @@ def _facts() -> tuple[ScenarioFacts, ...]:
             ),
             origins=frozenset({"environment"}),
             adversarial=False,
-            placeholders=("the flows the decision read",),
+            placeholders=_OPEN_LINKS,
         ),
     )
 

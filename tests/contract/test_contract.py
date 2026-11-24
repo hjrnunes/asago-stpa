@@ -9,7 +9,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from asago_stpa.export.schema import schema_bytes
-from asago_stpa.model.base import references
+from asago_stpa.model.base import Placeholder, references
 from asago_stpa.model.bundle import AnalysisBundle
 from asago_stpa.model.snapshot import all_records, find
 from contract.builders import (
@@ -59,6 +59,30 @@ def test_scenario_facts_are_per_seed():
     assert (
         facts["LS-1"].adversarial is True and facts["LS-1"].seeds[0].scenario_class == 2
     )
+
+
+@pytest.mark.parametrize("builder", BUILDERS)
+def test_scenario_facts_list_every_placeholder_of_their_seeds(builder):
+    bundle = builder()
+    seeds = {seed.id: seed for seed in bundle.snapshot.seeds}
+    scenarios = {item.id: item for item in bundle.snapshot.loss_scenarios}
+    for facts in bundle.handoff.scenario_facts:
+        open_links = {
+            part.missing
+            for seed_id in scenarios[facts.loss_scenario].seeds
+            for part in (seeds[seed_id].flows, seeds[seed_id].path)
+            if isinstance(part, Placeholder)
+        }
+        assert open_links, facts.loss_scenario
+        assert facts.placeholders == tuple(sorted(open_links)), facts.loss_scenario
+
+
+def test_scenario_facts_name_both_open_links_of_the_payments_seeds():
+    for facts in payments_complete().handoff.scenario_facts:
+        assert facts.placeholders == (
+            "the flows the decision read",
+            "the path the action took",
+        )
 
 
 def test_labels_resolve_to_ids():
