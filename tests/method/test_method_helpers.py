@@ -1,14 +1,35 @@
-"""Tests for the method test helpers: settling a delta keeps canonical ids."""
+"""Tests for the method test helpers: settling a delta keeps canonical ids and
+rewrites every handle, however deep it sits."""
 
+import re
+from collections.abc import Iterable, Iterator
 from types import SimpleNamespace
 
 import pytest
+from manifest import ACTION_MANIFEST
 from method_helpers import apply_one, consequence_of, settle
+from pydantic import BaseModel
 
 from asago_stpa.delta import CandidateDelta, NewRecord
 from asago_stpa.ids import constraint_id
+from asago_stpa.method.common import ANSWER_REF
 from asago_stpa.method.registry import by_name
+from asago_stpa.model.base import EvidenceRef, ProvenanceRef, Record, cube
+from asago_stpa.model.claims import (
+    Claim,
+    ClaimScope,
+    DecisionRuleValue,
+    EventRef,
+    FreshnessValue,
+)
 from asago_stpa.model.purpose import Loss, Vulnerability
+from asago_stpa.model.structure import (
+    BeliefCondition,
+    DecisionCondition,
+    InformationFlow,
+    InformationItem,
+    InputCondition,
+)
 
 SAMPLE = {"kind": "answer", "statement": "Pay only invoices the owner approved."}
 SPEC = by_name("derive_system_constraints")
@@ -104,3 +125,135 @@ def test_settle_skips_a_canonical_id_the_delta_holds_when_numbering_handles(
     after, records = settle(pay_snapshot_vulns, delta)
     assert [r.id for r in records] == ["L-3", "L-2"]
     assert sorted(item.id for item in after.losses) == ["L-1", "L-2", "L-3"]
+
+
+HANDLE = re.compile(r"n[1-9][0-9]*")
+
+
+def strings_in(value: object) -> Iterator[str]:
+    """Every string `value` holds, at any depth of models, tuples and sets."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, BaseModel):
+        for name in type(value).model_fields:
+            yield from strings_in(getattr(value, name))
+    elif isinstance(value, tuple | frozenset | set):
+        for item in value:
+            yield from strings_in(item)
+
+
+def handles_in(records: Iterable[Record]) -> list[str]:
+    """Every string in `records` that is still a handle."""
+    return [s for r in records for s in strings_in(r) if HANDLE.fullmatch(s)]
+
+
+def claim_with(**fields) -> Claim:
+    """A claim on the handle `n1`, with `fields` replacing the defaults."""
+    defaults = {
+        "id": "n3",
+        "subject": "n1",
+        "attribute": "decision_rule",
+        "scope": ClaimScope(items=frozenset({"n1"})),
+        "polarity": "asserts",
+        "value": DecisionRuleValue(kind="decision_rule", outcome="issue"),
+        "basis": "source",
+        "evidence": (EvidenceRef(kind="span", ref="SP-1"),),
+        "rationale": None,
+    }
+    return Claim(**(defaults | fields))
+
+
+def delta_with_claim(claim: Claim) -> CandidateDelta:
+    """A delta whose losses `n1` and `n2` stand in for the elements a claim names."""
+    return CandidateDelta(
+        new=tuple(NewRecord(handle=h, record=loss(h)) for h in ("n1", "n2")),
+        claims=(claim,),
+    )
+
+
+def test_settle_rewrites_the_handles_in_the_claims_of_an_evidenced_update(
+    pay_snapshot_held_beliefs,
+):
+    case = next(c for c in ACTION_MANIFEST if c.name == "identify_belief_updates")
+    applied = apply_one(by_name(case.name), pay_snapshot_held_beliefs, case)
+    (item,) = (r for r in applied.records if isinstance(r, InformationItem))
+    (flow,) = (r for r in applied.records if isinstance(r, InformationFlow))
+    claims = {r.attribute: r for r in applied.records if isinstance(r, Claim)}
+    assert (item.id, flow.id) == ("II-1", "IF-1")
+    implementation = claims["implementation"]
+    assert implementation.subject == flow.id
+    assert implementation.scope.items == frozenset({flow.id})
+    confidentiality = claims["confidentiality"]
+    assert confidentiality.subject == item.id
+    assert confidentiality.scope.items == frozenset({"E-2"})
+    assert handles_in(applied.records) == []
+
+
+def test_settle_rewrites_a_handle_in_a_claim_scope_and_value(pay_snapshot_vulns):
+    event = EventRef(kind="state_change", ref="n2", condition=cube({"n1": ["open"]}))
+    claim = claim_with(
+        attribute="freshness",
+        scope=ClaimScope(
+            items=frozenset({"n1", "L-1", "n9"}),
+            conditions=cube({"n2": ["open"]}),
+        ),
+        value=FreshnessValue(
+            kind="freshness",
+            max_observation_age=None,
+            update_guarantee="unknown",
+            update_interval=None,
+            invalidating_events=(event,),
+            validity_point="decision",
+            allowable_age=None,
+        ),
+        evidence=(EvidenceRef(kind="element", ref="n1"),),
+        derived_from=(ANSWER_REF, ProvenanceRef(kind="record", ref="n2", rev=0)),
+        rationale="The n1 entry names n9.",
+    )
+    after, (_, _, settled) = settle(pay_snapshot_vulns, delta_with_claim(claim))
+    assert (settled.id, settled.subject) == ("CL-1", "L-2")
+    assert settled.scope.items == frozenset({"L-2", "L-1", "n9"})
+    assert settled.scope.conditions == cube({"L-3": ["open"]})
+    (settled_event,) = settled.value.invalidating_events
+    assert settled_event == EventRef(
+        kind="state_change", ref="L-3", condition=cube({"L-2": ["open"]})
+    )
+    assert settled.evidence == (EvidenceRef(kind="element", ref="L-2"),)
+    assert settled.derived_from == (
+        ANSWER_REF,
+        ProvenanceRef(kind="record", ref="L-3", rev=0),
+    )
+    assert settled.rationale == "The n1 entry names n9."
+    assert after.claims == (settled,)
+
+
+def test_settle_rewrites_a_handle_in_a_decision_condition(pay_snapshot_vulns):
+    condition = DecisionCondition(
+        beliefs=(BeliefCondition(belief="n1", values=frozenset({"received"})),),
+        inputs=(InputCondition(flow="n2", state="received", label="n1 arrives"),),
+    )
+    claim = claim_with(scope=ClaimScope(items=frozenset({"n2"}), conditions=condition))
+    _, (_, _, settled) = settle(pay_snapshot_vulns, delta_with_claim(claim))
+    assert settled.scope.conditions == DecisionCondition(
+        beliefs=(BeliefCondition(belief="L-2", values=frozenset({"received"})),),
+        inputs=(InputCondition(flow="L-3", state="received", label="n1 arrives"),),
+    )
+    assert settled.scope.items == frozenset({"L-3"})
+
+
+def test_settle_keeps_the_type_of_every_container_it_rebuilds(pay_snapshot_vulns):
+    claim = claim_with(derived_from=(ANSWER_REF,))
+    _, (_, _, settled) = settle(pay_snapshot_vulns, delta_with_claim(claim))
+    assert type(settled) is Claim
+    assert type(settled.scope) is ClaimScope
+    assert type(settled.scope.items) is frozenset
+    assert type(settled.evidence) is tuple
+    assert settled.derived_from == (ANSWER_REF,)
+    assert Claim.model_validate_json(settled.model_dump_json()) == settled
+
+
+@pytest.mark.parametrize("case", ACTION_MANIFEST, ids=lambda c: c.name)
+def test_no_handle_survives_settling_the_sample_of_any_manifest_row(case, request):
+    snap = request.getfixturevalue(case.snapshot_fixture)
+    applied = apply_one(by_name(case.name), snap, case)
+    assert handles_in(applied.records) == []

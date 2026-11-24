@@ -9,7 +9,7 @@ from collections import Counter
 from collections.abc import Iterable
 from typing import NamedTuple
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from asago_stpa.delta import CandidateDelta
 from asago_stpa.ids import next_ids, prefix_of
@@ -84,20 +84,22 @@ def _allocate(snap: Snapshot, records: tuple[Record, ...]) -> dict[str, str]:
 
 
 def _swap(value: object, mapping: dict[str, str]) -> object:
-    """`value` with every handle string, at any tuple depth, replaced."""
+    """`value` with every handle string replaced, at any depth of models, tuples
+    and sets. Each container keeps its type."""
     if isinstance(value, str):
         return mapping.get(value, value)
-    if isinstance(value, tuple):
-        return tuple(_swap(item, mapping) for item in value)
+    if isinstance(value, BaseModel):
+        return _settled(value, mapping)
+    if isinstance(value, tuple | frozenset | set):
+        return type(value)(_swap(item, mapping) for item in value)
     return value
 
 
-def _settled(record: Record, mapping: dict[str, str]) -> Record:
+def _settled[M: BaseModel](model: M, mapping: dict[str, str]) -> M:
     fields = {
-        name: _swap(getattr(record, name), mapping)
-        for name in type(record).model_fields
+        name: _swap(getattr(model, name), mapping) for name in type(model).model_fields
     }
-    return record.model_copy(update=fields)
+    return model.model_copy(update=fields)
 
 
 def settle(
