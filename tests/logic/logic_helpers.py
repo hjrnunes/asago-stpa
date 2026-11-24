@@ -4,6 +4,7 @@ import hashlib
 from collections.abc import Iterable, Mapping
 
 from asago_stpa.ids import next_ids
+from asago_stpa.logic.render import Names
 from asago_stpa.model.base import (
     Cube,
     Duration,
@@ -43,6 +44,7 @@ from asago_stpa.model.structure import (
     InputCondition,
 )
 from asago_stpa.model.ucas import (
+    UCA,
     CellAssessment,
     ContextTable,
     DurationSpec,
@@ -520,3 +522,83 @@ def cell(
         if c.row == row and c.vulnerability == vulnerability and c.type == type
     )
     return found
+
+
+# Unsafe control actions and the names that render them.
+
+# The words for the payments action when the owner has not approved the invoice.
+N = Names(
+    controller="Ledger Assistant",
+    action="pay invoice",
+    context="Maria has not approved",
+)
+
+
+def uca(uca_type: str, **fields) -> UCA:
+    """A UCA of `CA-1` in the context where `X-3` is `no`.
+
+    `fields` replace the defaults, which leave the parameter, timing and
+    duration unset. `defaults_for` gives the ones a type needs.
+    """
+    base = {
+        "id": "UCA-1",
+        "action": "CA-1",
+        "type": uca_type,
+        "context": cube({"X-3": ["no"]}),
+        "parameter": None,
+        "timing": None,
+        "duration": None,
+        "vulnerabilities": ("V-1",),
+        "from_judgements": ("RJ-1",),
+    }
+    return UCA(**(base | fields))
+
+
+def defaults_for(uca_type: str) -> dict[str, TimingSpec | DurationSpec]:
+    """The timing or duration a UCA of `uca_type` needs; empty for the others.
+
+    The bounds are mixed on purpose: some are specified and some unresolved.
+    """
+    overdue = EventRef(kind="state_change", ref="X-6")
+    return {
+        "too_early": {
+            "timing": TimingSpec(
+                reference=overdue,
+                relation="before",
+                bound=None,
+                bound_status="unresolved",
+            )
+        },
+        "too_late": {
+            "timing": TimingSpec(
+                reference=overdue,
+                relation="later_than",
+                bound="1 day",
+                bound_status="specified",
+            )
+        },
+        "out_of_order": {
+            "timing": TimingSpec(
+                reference=EventRef(kind="action", ref="CA-2"),
+                relation="out_of_order_with",
+                bound=None,
+                bound_status="unresolved",
+            )
+        },
+        "stopped_too_soon": {
+            "duration": DurationSpec(
+                relation="stopped_before",
+                reference=overdue,
+                bound=None,
+                bound_status="unresolved",
+            )
+        },
+        "applied_too_long": {
+            "duration": DurationSpec(
+                relation="continued_after",
+                reference=None,
+                bound="2 hours",
+                bound_status="specified",
+            )
+        },
+    }.get(uca_type, {})
