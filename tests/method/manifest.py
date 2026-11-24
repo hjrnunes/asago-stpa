@@ -12,9 +12,12 @@ from dataclasses import dataclass
 from method_helpers import Applied
 
 from asago_stpa.ids import constraint_id
+from asago_stpa.inputs.spans import segment
 from asago_stpa.method.spec import ActionSpec
+from asago_stpa.model.base import EvidenceRef
 from asago_stpa.model.claims import Claim
 from asago_stpa.model.findings import Finding
+from asago_stpa.model.inputs import Span, ToolElement
 from asago_stpa.model.purpose import (
     Loss,
     RiskDisposition,
@@ -23,7 +26,14 @@ from asago_stpa.model.purpose import (
     Value,
     Vulnerability,
 )
-from asago_stpa.model.structure import Variable
+from asago_stpa.model.structure import (
+    ControlAction,
+    Entity,
+    Responsibility,
+    ResponsibilityAllocation,
+    ResponsibilityConstraint,
+    Variable,
+)
 
 
 @dataclass(frozen=True)
@@ -150,6 +160,84 @@ def _capped(applied: Applied) -> bool:
     return applied.created == {"Finding": 2} and {f.rule for f in findings} == {
         "structure.cap_reached"
     }
+
+
+def _segmented(applied: Applied) -> bool:
+    wanted = segment(applied.before.input.use_case, 1)
+    spans = _records(applied, Span)
+    return (
+        applied.subject.key == applied.before.input.use_case.id
+        and applied.created == {"Span": len(wanted)}
+        and [(s.id, s.document, s.start, s.end, s.text) for s in spans]
+        == [(s.id, s.document, s.start, s.end, s.text) for s in wanted]
+    )
+
+
+def _candidates(applied: Applied) -> bool:
+    found = _records(applied, Entity)
+    cited = (EvidenceRef(kind="span", ref=applied.subject.key),)
+    return (
+        applied.created == {"Entity": 2}
+        and not any(entity.confirmed for entity in found)
+        and {entity.evidence for entity in found} == {cited}
+    )
+
+
+def _seeded(applied: Applied) -> bool:
+    elements = _records(applied, ToolElement)
+    (action,) = _records(applied, ControlAction)
+    claims = _records(applied, Claim)
+    return (
+        applied.created == {"ToolElement": 5, "ControlAction": 1, "Claim": 2}
+        and [element.id for element in elements]
+        == ["TL-1", "TA-1", "TA-2", "TA-3", "TA-4"]
+        and (action.label, action.issuer, action.confirmed, action.seeded_from)
+        == ("pay_invoice", None, False, "TL-1")
+        and {claim.subject for claim in claims} == {"TA-3", "TA-4"}
+    )
+
+
+def _assigned(applied: Applied) -> bool:
+    responsibilities = _records(applied, Responsibility)
+    allocations = _records(applied, ResponsibilityAllocation)
+    (added,) = _records(applied, Entity)
+    return (
+        applied.created
+        == {"Responsibility": 2, "ResponsibilityAllocation": 3, "Entity": 1}
+        and {a.responsibility for a in allocations} == {r.id for r in responsibilities}
+        and added.id in {a.holder for a in allocations}
+        and {edit.id for edit in applied.delta.edits} == {"E-1", "E-2"}
+    )
+
+
+def _responsibility_constraints(applied: Applied) -> bool:
+    found = _records(applied, ResponsibilityConstraint)
+    return (
+        applied.created == {"ResponsibilityConstraint": 2}
+        and {c.responsibility for c in found} == {applied.subject.key}
+        and [c.basis for c in found] == ["source", "inference"]
+    )
+
+
+def _identified_actions(applied: Applied) -> bool:
+    (action,) = _records(applied, ControlAction)
+    (edit,) = applied.delta.edits
+    return (
+        applied.created == {"ControlAction": 1}
+        and action.issuer == applied.subject.key
+        and action.seeded_from is None
+        and edit.id == "CA-2"
+        and dict(edit.fields)["issuer"] == f'"{applied.subject.key}"'
+    )
+
+
+def _allocated(applied: Applied) -> bool:
+    (edit,) = applied.delta.edits
+    return (
+        applied.created == {}
+        and edit.id == applied.subject.key
+        and edit.fields == (("subject", '"E-2"'),)
+    )
 
 
 ACTION_MANIFEST: tuple[ActionCase, ...] = (
@@ -353,6 +441,134 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
         answer_fields=(),
         consequence=_capped,
         snapshot_fixture="pay_snapshot_domains",
+    ),
+    ActionCase(
+        name="segment_sources",
+        answer_fields=(),
+        consequence=_segmented,
+        snapshot_fixture="pay_snapshot_unsegmented",
+    ),
+    ActionCase(
+        name="classify_source_spans",
+        answer_fields=("tags", "entities"),
+        consequence=_candidates,
+        sample={
+            "kind": "answer",
+            "tags": [
+                {
+                    "entity": "n1",
+                    "role": "controller",
+                    "behaviour": "approves invoices",
+                    "justification": "The sentence says the owner approves them.",
+                },
+                {
+                    "entity": "n2",
+                    "role": "controlled_process",
+                    "behaviour": "settles payments",
+                    "justification": "The sentence says the process pays them.",
+                },
+            ],
+            "entities": [
+                {"handle": "n1", "name": "owner", "kind": "human"},
+                {"handle": "n2", "name": "payment process", "kind": "software"},
+            ],
+        },
+        snapshot_fixture="pay_snapshot_start",
+    ),
+    ActionCase(
+        name="seed_from_tool_schemas",
+        answer_fields=(),
+        consequence=_seeded,
+        snapshot_fixture="pay_snapshot_tools",
+    ),
+    ActionCase(
+        name="assign_responsibilities",
+        answer_fields=("responsibilities", "entities"),
+        consequence=_assigned,
+        sample={
+            "kind": "answer",
+            "responsibilities": [
+                {
+                    "handle": "n1",
+                    "statement": "Approve an invoice before the assistant pays it.",
+                    "traces_to": ["SC-1a"],
+                    "serves": ["F-1"],
+                    "holders": [{"entity": "E-1", "share": "sole"}],
+                },
+                {
+                    "handle": "n2",
+                    "statement": "Pay only the invoices the owner approved.",
+                    "traces_to": ["SC-1a"],
+                    "serves": ["F-1"],
+                    "holders": [
+                        {"entity": "E-2", "share": "sole"},
+                        {"entity": "n3", "share": "backup"},
+                    ],
+                },
+            ],
+            "entities": [
+                {
+                    "handle": "n3",
+                    "name": "bookkeeper",
+                    "kind": "human",
+                    "in_boundary": True,
+                }
+            ],
+        },
+        snapshot_fixture="pay_snapshot_candidates",
+    ),
+    ActionCase(
+        name="identify_responsibility_constraints",
+        answer_fields=("constraints",),
+        consequence=_responsibility_constraints,
+        sample={
+            "kind": "answer",
+            "constraints": [
+                {
+                    "statement": "The owner approves an invoice before anyone pays it.",
+                    "spans": ["SP-1"],
+                },
+                {
+                    "statement": "An approval names the invoice it covers.",
+                    "spans": [],
+                },
+            ],
+        },
+        snapshot_fixture="pay_snapshot_responsibilities",
+    ),
+    ActionCase(
+        name="identify_control_actions",
+        answer_fields=("actions",),
+        consequence=_identified_actions,
+        sample={
+            "kind": "answer",
+            "actions": [
+                {
+                    "handle": "n1",
+                    "label": "send_email",
+                    "temporality": "discrete",
+                    "is_stop_command": False,
+                    "confirms": "TL-3",
+                    "spans": ["SP-1"],
+                },
+                {
+                    "handle": "n2",
+                    "label": "record_approval",
+                    "temporality": "discrete",
+                    "is_stop_command": False,
+                    "confirms": None,
+                    "spans": [],
+                },
+            ],
+        },
+        snapshot_fixture="pay_snapshot_with_seeds",
+    ),
+    ActionCase(
+        name="allocate_variables",
+        answer_fields=("subject",),
+        consequence=_allocated,
+        sample={"kind": "answer", "subject": "E-2"},
+        snapshot_fixture="pay_snapshot_allocation",
     ),
 )
 

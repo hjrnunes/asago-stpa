@@ -18,6 +18,15 @@ OWNERSHIP_CREATES: dict[str, frozenset[str]] = {
     "identify_vulnerability_variables": frozenset({"Variable", "Claim"}),
     "decompose_variables": frozenset({"Variable"}),
     "check_variable_hierarchy": frozenset({"Finding"}),
+    "segment_sources": frozenset({"Span"}),
+    "classify_source_spans": frozenset({"Entity"}),
+    "seed_from_tool_schemas": frozenset({"ToolElement", "ControlAction", "Claim"}),
+    "assign_responsibilities": frozenset(
+        {"Responsibility", "ResponsibilityAllocation", "Entity"}
+    ),
+    "identify_responsibility_constraints": frozenset({"ResponsibilityConstraint"}),
+    "identify_control_actions": frozenset({"ControlAction"}),
+    "allocate_variables": frozenset(),
 }
 
 OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
@@ -34,4 +43,11 @@ OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
     "identify_vulnerability_variables": frozenset({"Vulnerability"}),
     "decompose_variables": frozenset({"Variable"}),
     "check_variable_hierarchy": frozenset(),
+    "segment_sources": frozenset(),
+    "classify_source_spans": frozenset(),
+    "seed_from_tool_schemas": frozenset(),
+    "assign_responsibilities": frozenset({"Entity"}),
+    "identify_responsibility_constraints": frozenset(),
+    "identify_control_actions": frozenset({"ControlAction"}),
+    "allocate_variables": frozenset({"Variable"}),
 }

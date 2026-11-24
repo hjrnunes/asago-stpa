@@ -6,10 +6,13 @@ test starts from exactly the records the action reads.
 
 import pytest
 from contract.builders import payments_complete
+from structure_inputs import catalog_of
 
 from asago_stpa.inputs.spans import segment
+from asago_stpa.inputs.tools import seed_from_tool_schemas, tool_elements
 from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
-from asago_stpa.model.purpose import RiskDisposition, SystemConstraint
+from asago_stpa.model.inputs import ToolCatalog
+from asago_stpa.model.purpose import RiskDisposition, SystemConstraint, SystemFunction
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
 
 
@@ -157,3 +160,92 @@ def pay_snapshot_domains(pay_snapshot_variables: Snapshot) -> Snapshot:
         _domain("CL-3", "X-4", {"a", "b", "c", "d", "e"}),
     )
     return with_added(pay_snapshot_variables, *claims)
+
+
+# The control structure: sources, tools, entities, responsibilities and actions.
+
+
+@pytest.fixture
+def pay_snapshot_unsegmented() -> Snapshot:
+    """The payments sources before any segmentation: no span yet."""
+    return Snapshot(input=payments_complete().snapshot.input)
+
+
+@pytest.fixture
+def pay_catalog() -> ToolCatalog:
+    """The tool catalog: `pay_invoice`, then `read_inbox`, then `send_email`."""
+    return catalog_of()
+
+
+@pytest.fixture
+def pay_snapshot_tools(
+    pay_snapshot_start: Snapshot, pay_catalog: ToolCatalog
+) -> Snapshot:
+    """The sources are cut into spans and the input holds the tool catalog; no
+    tool element exists yet."""
+    source = pay_snapshot_start.input.model_copy(update={"tools": pay_catalog})
+    return pay_snapshot_start.model_copy(update={"input": source})
+
+
+@pytest.fixture
+def pay_snapshot_functions(pay_snapshot_constraints: Snapshot) -> Snapshot:
+    """The system function `F-1` serves the goal `VAL-1`."""
+    function = SystemFunction(
+        id="F-1",
+        statement="Pay only the invoices the owner approved.",
+        from_goals=("VAL-1",),
+    )
+    return with_added(pay_snapshot_constraints, function)
+
+
+@pytest.fixture
+def pay_snapshot_candidates(pay_snapshot_functions: Snapshot) -> Snapshot:
+    """The entities `E-1` to `E-4` are candidates that nothing has confirmed."""
+    found = _payments("E-1", "E-2", "E-3", "E-4")
+    candidates = tuple(
+        entity.model_copy(update={"confirmed": False}) for entity in found
+    )
+    return with_added(pay_snapshot_functions, *candidates)
+
+
+@pytest.fixture
+def pay_snapshot_responsibilities(pay_snapshot_candidates: Snapshot) -> Snapshot:
+    """The entities are confirmed, and the owner and the assistant hold the
+    responsibilities `R-1` and `R-2`. No allocation exists yet."""
+    confirmed = tuple(
+        entity.model_copy(update={"rev": 1, "confirmed": True})
+        for entity in pay_snapshot_candidates.entities
+    )
+    snap = with_replaced(pay_snapshot_candidates, *confirmed)
+    return with_added(snap, *_payments("R-1", "R-2"))
+
+
+@pytest.fixture
+def pay_snapshot_with_seeds(
+    pay_snapshot_responsibilities: Snapshot, pay_catalog: ToolCatalog
+) -> Snapshot:
+    """The catalog is read: its tool elements stand, and the write tools
+    `pay_invoice` and `send_email` are seeded as the unconfirmed actions `CA-1`
+    and `CA-2`, with the domain claims `CL-1` and `CL-2`."""
+    elements = tool_elements(pay_catalog)
+    seeds = seed_from_tool_schemas(pay_catalog, elements)
+    actions = tuple(
+        action.model_copy(update={"id": f"CA-{number}"})
+        for number, action in enumerate(seeds.actions, 1)
+    )
+    claims = tuple(
+        claim.model_copy(update={"id": f"CL-{number}"})
+        for number, claim in enumerate(seeds.domain_claims, 1)
+    )
+    source = pay_snapshot_responsibilities.input.model_copy(
+        update={"tools": pay_catalog}
+    )
+    snap = pay_snapshot_responsibilities.model_copy(update={"input": source})
+    return with_added(snap, *elements, *actions, *claims)
+
+
+@pytest.fixture
+def pay_snapshot_allocation(pay_snapshot_variables: Snapshot) -> Snapshot:
+    """The variables `X-1` to `X-4` stand at system level, and the entities
+    `E-1` to `E-4` exist."""
+    return with_added(pay_snapshot_variables, *_payments("E-1", "E-2", "E-3", "E-4"))
