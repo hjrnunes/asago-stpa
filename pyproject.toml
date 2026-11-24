@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "asago-stpa"
+version = "0.1.0"
+description = "Runs the STPA-Sec method over a use case and risk cards and writes a checked analysis."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.7",
+    "jinja2>=3.1",
+    "pyyaml>=6.0",
+    "openai>=2.0,<4",
+    "jsonschema>=4.21",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "hypothesis",
+    "ruff>=0.6",
+    "pytest-cov>=7.1",
+    "crap4py==0.1.1",
+]
+
+# Hatch ships every file under the package directory, so the vocabulary YAML,
+# the Jinja2 templates and the JSON Schema copy travel with the wheel.
+[tool.hatch.build.targets.wheel]
+packages = ["src/asago_stpa"]
+
+# Branch coverage with `source` lists files that no test imports at 0%.
+[tool.coverage.run]
+source = ["src/asago_stpa"]
+branch = true
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
