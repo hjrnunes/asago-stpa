@@ -25,16 +25,18 @@ from logic_helpers import (
     resolution,
     revised,
     snap_with,
+    uca,
     with_questions,
 )
 
 from asago_stpa.logic.context_table import build_table
-from asago_stpa.model.base import QuestionDeps
+from asago_stpa.model.base import QuestionDeps, cube
 from asago_stpa.model.claims import Claim, ClaimConflict, ClaimScope, DomainValue
 from asago_stpa.model.inputs import AnalysisInput
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.purpose import SystemConstraint
 from asago_stpa.model.snapshot import Snapshot, with_added
+from asago_stpa.model.structure import BeliefUpdate
 from asago_stpa.model.ucas import ContextTable, FunctionJudgement, RegionJudgement
 
 
@@ -367,4 +369,30 @@ def pay_functions() -> tuple[FunctionJudgement, ...]:
         needs({"X-1": ["yes"], "X-2": ["yes"]}, ("F-1",), fid="FJ-1"),
         needs({"X-1": ["no"]}, ("F-2",), "not_needed", fid="FJ-2"),
         needs({"X-2": ["no"]}, ("F-3",), "unresolved", fid="FJ-3"),
+    )
+
+
+# Context-knowledge chains.
+
+
+@pytest.fixture
+def snap_no_belief_for_x4(complete_snapshot: Snapshot) -> Snapshot:
+    """`UCA-2` depends on `X-4`, which no belief of its issuer represents."""
+    return with_added(
+        complete_snapshot,
+        uca("provided", id="UCA-2", context=cube({"X-4": ["no"]})),
+    )
+
+
+@pytest.fixture
+def snap_conflicted_freshness(complete_snapshot: Snapshot) -> Snapshot:
+    """`BU-1` carries `IF-1` into `B-1`, the belief about `X-1` that `UCA-1`
+    depends on; its freshness is monthly in `CL-1` and nightly in `CL-2`: `CCF-1`.
+    """
+    return with_added(
+        complete_snapshot,
+        BeliefUpdate(id="BU-1", flow="IF-1", belief="B-1"),
+        freshness_claim("CL-1", 1, "month"),
+        freshness_claim("CL-2", 1, "day"),
+        freshness_conflict("CCF-1", "CL-1", "CL-2"),
     )
