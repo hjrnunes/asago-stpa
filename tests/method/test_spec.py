@@ -976,10 +976,9 @@ def test_the_registry_holds_the_step_tuples_in_method_order():
         DEFINE_PURPOSE_SPECS,
         STRUCTURE_SOURCE_SPECS,
         STRUCTURE_REVIEW_SPECS,
-        IDENTIFY_UCAS_SPECS[:8],
+        IDENTIFY_UCAS_SPECS,
     )
-    held = tuple(spec for step in steps for spec in step)
-    assert ACTION_SPECS[: len(held)] == held
+    assert ACTION_SPECS == tuple(spec for step in steps for spec in step)
     names = [spec.name for spec in ACTION_SPECS]
     assert len(names) == len(set(names))
 
