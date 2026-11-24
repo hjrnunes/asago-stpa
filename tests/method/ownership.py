@@ -27,6 +27,10 @@ OWNERSHIP_CREATES: dict[str, frozenset[str]] = {
     "identify_responsibility_constraints": frozenset({"ResponsibilityConstraint"}),
     "identify_control_actions": frozenset({"ControlAction"}),
     "allocate_variables": frozenset(),
+    "identify_beliefs": frozenset({"Belief"}),
+    "identify_belief_updates": frozenset(
+        {"InformationItem", "InformationFlow", "BeliefUpdate", "Claim"}
+    ),
 }
 
 OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
@@ -50,4 +54,6 @@ OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
     "identify_responsibility_constraints": frozenset(),
     "identify_control_actions": frozenset({"ControlAction"}),
     "allocate_variables": frozenset({"Variable"}),
+    "identify_beliefs": frozenset(),
+    "identify_belief_updates": frozenset(),
 }

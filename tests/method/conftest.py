@@ -14,6 +14,7 @@ from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.inputs import ToolCatalog
 from asago_stpa.model.purpose import RiskDisposition, SystemConstraint, SystemFunction
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
+from asago_stpa.model.structure import Belief
 
 
 def _payments(*item_ids: str):
@@ -249,3 +250,30 @@ def pay_snapshot_allocation(pay_snapshot_variables: Snapshot) -> Snapshot:
     """The variables `X-1` to `X-4` stand at system level, and the entities
     `E-1` to `E-4` exist."""
     return with_added(pay_snapshot_variables, *_payments("E-1", "E-2", "E-3", "E-4"))
+
+
+# The beliefs of the controllers and what updates them.
+
+
+@pytest.fixture
+def pay_snapshot_beliefs(pay_snapshot_responsibilities: Snapshot) -> Snapshot:
+    """The responsibilities `R-1` and `R-2` stand beside the variables `X-1` to
+    `X-4`. No belief exists yet."""
+    return with_added(
+        pay_snapshot_responsibilities, *_payments("X-1", "X-2", "X-3", "X-4")
+    )
+
+
+@pytest.fixture
+def pay_snapshot_held_beliefs(pay_snapshot_beliefs: Snapshot) -> Snapshot:
+    """The assistant holds the belief `B-1` and the owner the belief `B-2`. No
+    information item, flow or update exists yet."""
+    (first,) = _payments("B-1")
+    second = Belief(
+        id="B-2",
+        holder="R-1",
+        represents=("X-3",),
+        category="current_states_and_modes",
+        basis="inference",
+    )
+    return with_added(pay_snapshot_beliefs, first, second)

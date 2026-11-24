@@ -27,8 +27,12 @@ from asago_stpa.model.purpose import (
     Vulnerability,
 )
 from asago_stpa.model.structure import (
+    Belief,
+    BeliefUpdate,
     ControlAction,
     Entity,
+    InformationFlow,
+    InformationItem,
     Responsibility,
     ResponsibilityAllocation,
     ResponsibilityConstraint,
@@ -237,6 +241,32 @@ def _allocated(applied: Applied) -> bool:
         applied.created == {}
         and edit.id == applied.subject.key
         and edit.fields == (("subject", '"E-2"'),)
+    )
+
+
+def _beliefs(applied: Applied) -> bool:
+    found = _records(applied, Belief)
+    category = applied.subject.scope.removeprefix("category=")
+    return (
+        applied.created == {"Belief": 2}
+        and {belief.holder for belief in found} == {applied.subject.key}
+        and {belief.category for belief in found} == {category}
+        and [belief.represents for belief in found] == [("X-3",), ("X-4",)]
+    )
+
+
+def _belief_update(applied: Applied) -> bool:
+    (item,) = _records(applied, InformationItem)
+    (flow,) = _records(applied, InformationFlow)
+    (update,) = _records(applied, BeliefUpdate)
+    claims = _records(applied, Claim)
+    return (
+        applied.created
+        == {"InformationItem": 1, "InformationFlow": 1, "BeliefUpdate": 1, "Claim": 2}
+        and {claim.attribute for claim in claims}
+        == {"implementation", "confidentiality"}
+        and flow.item == item.id
+        and (update.flow, update.belief) == (flow.id, applied.subject.key)
     )
 
 
@@ -569,6 +599,41 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
         consequence=_allocated,
         sample={"kind": "answer", "subject": "E-2"},
         snapshot_fixture="pay_snapshot_allocation",
+    ),
+    ActionCase(
+        name="identify_beliefs",
+        answer_fields=("beliefs",),
+        consequence=_beliefs,
+        sample={
+            "kind": "answer",
+            "beliefs": [
+                {
+                    "handle": "n1",
+                    "represents": ["X-3"],
+                    "values": ["received", "not received"],
+                },
+                {
+                    "handle": "n2",
+                    "represents": ["X-4"],
+                    "values": ["settled", "not settled"],
+                },
+            ],
+        },
+        snapshot_fixture="pay_snapshot_beliefs",
+    ),
+    ActionCase(
+        name="identify_belief_updates",
+        answer_fields=("status", "source", "item", "sink", "spans"),
+        consequence=_belief_update,
+        sample={
+            "kind": "answer",
+            "status": "evidenced",
+            "source": "E-1",
+            "item": "supplier names",
+            "sink": "E-2",
+            "spans": ["SP-4"],
+        },
+        snapshot_fixture="pay_snapshot_held_beliefs",
     ),
 )
 

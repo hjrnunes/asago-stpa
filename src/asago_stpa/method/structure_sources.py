@@ -1,6 +1,7 @@
-"""The first seven control-structure actions: source spans, candidate entities,
-tool seeds, responsibilities, their constraints, control actions and the
-allocation of variables.
+"""The control-structure actions that read the sources and name what the
+controllers hold: source spans, candidate entities, tool seeds,
+responsibilities, their constraints, control actions, the allocation of
+variables, beliefs and the updates of those beliefs.
 
 Each action is one `ActionSpec`, built as in the define_purpose module: its
 data, an enumerator that yields the questions it asks and a consequence that
@@ -13,9 +14,9 @@ gives its elements.
 
 import re
 from collections.abc import Iterable
-from typing import Literal, Self
+from typing import Literal, Self, get_args
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from asago_stpa.delta import CandidateDelta, Edit
 from asago_stpa.inputs.spans import segment
@@ -39,20 +40,35 @@ from asago_stpa.method.replies import AnswerSchema, Handle, HandleOr
 from asago_stpa.method.spec import ActionSpec, Citation, Subject
 from asago_stpa.model.base import (
     ConstraintId,
+    ElementRef,
     EntityId,
     Frozen,
     FunctionId,
+    Placeholder,
     ProvenanceRef,
     QuestionDeps,
     Record,
     SpanId,
     ToolId,
+    VarId,
+)
+from asago_stpa.model.claims import (
+    Claim,
+    ClaimScope,
+    ConfidentialityValue,
+    ImplementationValue,
+    NotAssessableValue,
 )
 from asago_stpa.model.inputs import ToolElement
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import (
+    Belief,
+    BeliefCategory,
+    BeliefUpdate,
     ControlAction,
     Entity,
+    InformationFlow,
+    InformationItem,
     Responsibility,
     ResponsibilityAllocation,
     ResponsibilityConstraint,
@@ -65,6 +81,23 @@ POH = "Poh thesis"
 STEP = "model_control_structure"
 READ_FAMILY = "read_sources"
 FAMILY = "assign_responsibilities"
+BELIEF_FAMILY = "identify_beliefs_and_updates"
+
+# A belief question names its category in its scope: `category=<name>`.
+CATEGORY_PREFIX = "category="
+BELIEF_CATEGORIES: tuple[str, ...] = get_args(BeliefCategory)
+# The categories the belief action only marks, each with the action that asks it
+# later.
+SCHEDULED_BELIEFS: tuple[tuple[str, str], ...] = (
+    ("actuators", "explain_control_path"),
+    ("sensors", "check_information_causes"),
+)
+
+# The handles of the records one belief update creates, and the reason a claim
+# gives when the reply cites no sentence.
+ITEM, FLOW, UPDATE = "n1", "n2", "n3"
+UNCITED = "The reply cites no sentence."
+UNASSESSED_INPUT = "the inputs name no information that reaches the belief"
 
 EntityKind = Literal[
     "human",
@@ -216,6 +249,71 @@ class AllocateVariablesAnswer(Frozen):
     subject: EntityId | Literal["system"]
 
 
+class BeliefItem(Frozen):
+    """One belief of the holder: the variables it represents and the values the
+    holder may believe them to take."""
+
+    handle: Handle
+    represents: tuple[VarId, ...] = Field(min_length=1)
+    values: tuple[str, ...] = Field(min_length=1)
+
+
+class IdentifyBeliefsAnswer(Frozen):
+    """The beliefs the holder of one responsibility needs in one category."""
+
+    kind: Literal["answer"]
+    beliefs: tuple[BeliefItem, ...]
+
+    @model_validator(mode="after")
+    def _handles_are_distinct(self) -> Self:
+        _require_distinct((item.handle for item in self.beliefs), "a belief handle")
+        return self
+
+
+class IdentifyBeliefUpdatesAnswer(Frozen):
+    """What updates one belief: a flow the sentences show, a flow they state is
+    absent, or nothing the inputs let anyone assess.
+
+    A reply that names a flow gives its item and sink and cites the sentences. It
+    leaves `source` empty when they do not say where the information comes from.
+    """
+
+    kind: Literal["answer"]
+    status: Literal["evidenced", "stated_absent", "not_assessable"]
+    source: ElementRef | None = None
+    item: str | None = None
+    sink: ElementRef | None = None
+    spans: tuple[SpanId, ...] = ()
+
+    @model_validator(mode="after")
+    def _is_consistent(self) -> Self:
+        if self.status == "not_assessable":
+            problem = _unassessed_problem(self)
+        else:
+            problem = _flow_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
+
+def _flow_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
+    """What a reply that names a flow leaves out, or None."""
+    if not (answer.item or "").strip():
+        return f"a {answer.status} reply names the information item"
+    if answer.sink is None:
+        return f"a {answer.status} reply names the sink"
+    if not answer.spans:
+        return f"a {answer.status} reply cites the sentences that say so"
+    return None
+
+
+def _unassessed_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
+    """A reply that cannot assess the update names no flow."""
+    if answer.source or answer.item or answer.sink or answer.spans:
+        return "a not_assessable reply names no source, item, sink or sentence"
+    return None
+
+
 # Enumerators.
 
 
@@ -312,6 +410,74 @@ def allocation_subjects(snap: Snapshot) -> tuple[Subject, ...]:
         snap,
         (variable for variable in snap.variables if variable.subject == "system"),
         collection("entities", snap.entities),
+    )
+
+
+def _held_actions(snap: Snapshot, responsibility: Responsibility) -> tuple[str, str]:
+    """The control actions the responsibility issues, as one collection read."""
+    issued = (a for a in snap.control_actions if a.issuer == responsibility.id)
+    return collection("control_actions", issued)
+
+
+def _belief_questions(
+    snap: Snapshot, responsibility: Responsibility, variables: tuple[str, str]
+) -> tuple[Subject, ...]:
+    """One subject per belief category for the responsibility. Every category
+    reads what the responsibility reads."""
+    reads = deps(
+        snap, (responsibility,), (_held_actions(snap, responsibility), variables)
+    )
+    destinations = dict(SCHEDULED_BELIEFS)
+    return tuple(
+        Subject(
+            key=responsibility.id,
+            scope=f"{CATEGORY_PREFIX}{category}",
+            subjects=(responsibility.id,),
+            deps=reads,
+            scheduled_into=destinations.get(category),
+        )
+        for category in BELIEF_CATEGORIES
+    )
+
+
+def belief_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per responsibility and belief category, responsibility by
+    responsibility. The actuator and sensor categories name the action that asks
+    them later. A question reads the responsibility, the actions it issues and
+    the variables, so a new action or variable reopens it."""
+    variables = collection("variables", snap.variables)
+    return tuple(
+        subject
+        for responsibility in snap.responsibilities
+        for subject in _belief_questions(snap, responsibility, variables)
+    )
+
+
+def _candidate_flows(snap: Snapshot, belief: Belief) -> tuple[InformationFlow, ...]:
+    """The flows held that carry information about a variable the belief
+    represents."""
+    carried = {
+        item.id
+        for item in snap.information_items
+        if not set(item.describes).isdisjoint(belief.represents)
+    }
+    return tuple(flow for flow in snap.information_flows if flow.item in carried)
+
+
+def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per belief. It reads the candidate flows, so a new flow about
+    the variables the belief represents reopens it."""
+    return tuple(
+        Subject(
+            key=belief.id,
+            subjects=(belief.id,),
+            deps=deps(
+                snap,
+                (belief,),
+                (collection("information_flows", _candidate_flows(snap, belief)),),
+            ),
+        )
+        for belief in snap.beliefs
     )
 
 
@@ -583,6 +749,140 @@ def allocation_consequence(
     return CandidateDelta(edits=revision_of(variable, (("subject", answer.subject),)))
 
 
+def beliefs_consequence(
+    snap: Snapshot, subject: Subject, answer: IdentifyBeliefsAnswer
+) -> CandidateDelta:
+    """Each belief belongs to the responsibility asked about and takes the
+    category of the question. The reply cites no sentence, so the model's
+    inference grounds the belief. A belief holds no values: they stay in the
+    answer."""
+    origin = provenance(snap, subject)
+    category = subject.scope.removeprefix(CATEGORY_PREFIX)
+
+    def build(item: BeliefItem) -> Belief:
+        return Belief(
+            id=item.handle,
+            holder=subject.key,
+            represents=item.represents,
+            category=category,
+            basis="inference",
+            derived_from=origin,
+        )
+
+    return CandidateDelta(new=added(build(item) for item in answer.beliefs))
+
+
+def _stated(
+    handle: str,
+    spans: tuple[str, ...],
+    origin: tuple[ProvenanceRef, ...],
+    **fields: object,
+) -> Claim:
+    """An asserting claim that rests on the sentences cited, or on an assumption
+    when the reply cites none."""
+    return Claim(
+        id=handle,
+        polarity="asserts",
+        basis="source" if spans else "assumption",
+        evidence=evidence(spans),
+        rationale=None if spans else UNCITED,
+        derived_from=origin,
+        **fields,
+    )
+
+
+def _scoped(*items: str) -> ClaimScope:
+    return ClaimScope(items=frozenset(items))
+
+
+def _flow_records(
+    belief: Belief,
+    answer: IdentifyBeliefUpdatesAnswer,
+    origin: tuple[ProvenanceRef, ...],
+) -> tuple[Record, ...]:
+    """The item, the flow that carries it and the update of the belief. The flow
+    is a required element: the claims say whether the system implements it. A
+    reply that names no source leaves a placeholder."""
+    source = answer.source or Placeholder(missing=f"the source of {answer.item}")
+    return (
+        InformationItem(
+            id=ITEM, label=answer.item, describes=belief.represents, derived_from=origin
+        ),
+        InformationFlow(
+            id=FLOW,
+            item=ITEM,
+            source=source,
+            sink=answer.sink,
+            role="required",
+            basis="source",
+            evidence=evidence(answer.spans),
+            derived_from=origin,
+        ),
+        BeliefUpdate(id=UPDATE, flow=FLOW, belief=belief.id, derived_from=origin),
+    )
+
+
+def _flow_claims(
+    answer: IdentifyBeliefUpdatesAnswer, origin: tuple[ProvenanceRef, ...]
+) -> tuple[Claim, ...]:
+    """The implementation claim on the flow: evidenced or stated absent, as the
+    reply says. A flow the sentences show also gets a confidentiality claim: the
+    sink may read the item. No information moves in a flow stated absent."""
+    handles = next_handles((ITEM, FLOW, UPDATE), 2)
+    implementation = _stated(
+        handles[0],
+        answer.spans,
+        origin,
+        subject=FLOW,
+        attribute="implementation",
+        scope=_scoped(FLOW),
+        value=ImplementationValue(kind="implementation", implementation=answer.status),
+    )
+    if answer.status != "evidenced":
+        return (implementation,)
+    readable = _stated(
+        handles[1],
+        answer.spans,
+        origin,
+        subject=ITEM,
+        attribute="confidentiality",
+        scope=_scoped(answer.sink),
+        value=ConfidentialityValue(kind="confidentiality", level="may_read"),
+    )
+    return (implementation, readable)
+
+
+def _unassessed_claim(belief: Belief, origin: tuple[ProvenanceRef, ...]) -> Claim:
+    """No flow exists to carry the claim, so the belief itself does. The claim
+    cites nothing: the inputs say nothing about what updates the belief."""
+    (handle,) = next_handles((), 1)
+    return _stated(
+        handle,
+        (),
+        origin,
+        subject=belief.id,
+        attribute="implementation",
+        scope=_scoped(belief.id),
+        value=NotAssessableValue(kind="not_assessable", missing_input=UNASSESSED_INPUT),
+    )
+
+
+def belief_updates_consequence(
+    snap: Snapshot, subject: Subject, answer: IdentifyBeliefUpdatesAnswer
+) -> CandidateDelta:
+    """A flow the sentences show, or state is absent, gives an item, a flow, an
+    update and an implementation claim. An update that cannot be assessed gives
+    one claim and no record."""
+    origin = provenance(snap, subject)
+    belief = next(b for b in snap.beliefs if b.id == subject.key)
+    if answer.status == "not_assessable":
+        return CandidateDelta(claims=(_unassessed_claim(belief, origin),))
+    return CandidateDelta(
+        new=added(_flow_records(belief, answer, origin)),
+        claims=_flow_claims(answer, origin),
+    )
+
+
 # The actions.
 
 
@@ -850,6 +1150,105 @@ ALLOCATE_VARIABLES = ActionSpec(
     "variable is placed or kept at system level.",
 )
 
+IDENTIFY_BELIEFS = ActionSpec(
+    name="identify_beliefs",
+    title="Name what the holder of one responsibility must believe in one category",
+    renamed_from=("C8",),
+    step=STEP,
+    family=BELIEF_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(source=SOURCE, locator="p. 46, belief categories"),
+        Citation(source=SOURCE, locator="Table 2.2"),
+    ),
+    substitutions=(
+        "The Handbook lists the belief categories as a prompt for a later step; "
+        "this action asks them at the control-structure step, once for each "
+        "responsibility. It marks the actuator and sensor categories for the "
+        "loss-scenario step instead of asking them here (Handbook p. 31).",
+    ),
+    procedure=(
+        "Read the responsibility, the control actions it issues and the "
+        "variables of the analysis.",
+        "Take the belief category the question names.",
+        "Ask what the holder must believe in that category to decide whether "
+        "to issue each of its control actions.",
+        "Declare each belief under a handle, with the variables it represents.",
+        "List the values the holder may believe those variables to take.",
+        "Leave the beliefs empty when the category gives the holder nothing "
+        "to believe.",
+    ),
+    enumerate=belief_subjects,
+    view=BELIEF_FAMILY,
+    concepts=("responsibility", "belief", "belief_category", "variable"),
+    allowed_extensions=("spans", "tool_schema"),
+    question=template_path("identify_beliefs"),
+    answer=AnswerSchema(content=IdentifyBeliefsAnswer),
+    consequence=beliefs_consequence,
+    creates=("Belief",),
+    revises=(),
+    requires=(
+        "assign_responsibilities",
+        "identify_control_actions",
+        "decompose_variables",
+        "allocate_variables",
+    ),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every responsibility has "
+    "its beliefs in each category that is not marked for a later step.",
+)
+
+IDENTIFY_BELIEF_UPDATES = ActionSpec(
+    name="identify_belief_updates",
+    title="Say what updates one belief and where the information comes from",
+    renamed_from=("C9",),
+    step=STEP,
+    family=BELIEF_FAMILY,
+    kind="judgement",
+    label="transcription",
+    sources=(
+        Citation(source=SOURCE, locator="p. 29"),
+        Citation(source=SOURCE, locator="Table 2.2"),
+    ),
+    substitutions=(),
+    procedure=(
+        "Read the belief, the variables it represents and the information "
+        "flows the analysis already holds about them.",
+        "Find the information that updates the belief: feedback, an input or "
+        "a message the holder receives.",
+        "Name the information item as the sentences describe it, the entity "
+        "that sends it and the entity that receives it.",
+        "Leave the source empty when the sentences do not say where the "
+        "information comes from.",
+        "Cite the sentences that show the flow.",
+        "When the sentences state that nothing updates the belief, answer "
+        "stated_absent and cite them.",
+        "When the inputs do not let you decide, answer not_assessable and name "
+        "nothing: never guess a source.",
+    ),
+    enumerate=belief_update_subjects,
+    view=BELIEF_FAMILY,
+    concepts=(
+        "belief",
+        "belief_update",
+        "information_item",
+        "information_flow",
+        "implementation",
+        "confidentiality",
+    ),
+    allowed_extensions=("spans", "tool_schema"),
+    question=template_path("identify_belief_updates"),
+    answer=AnswerSchema(content=IdentifyBeliefUpdatesAnswer),
+    consequence=belief_updates_consequence,
+    creates=("InformationItem", "InformationFlow", "BeliefUpdate", "Claim"),
+    revises=(),
+    requires=("identify_beliefs",),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every belief has its "
+    "update, its stated absence or its recorded gap.",
+)
+
 STRUCTURE_SOURCE_SPECS: tuple[ActionSpec, ...] = (
     SEGMENT_SOURCES,
     CLASSIFY_SOURCE_SPANS,
@@ -858,4 +1257,6 @@ STRUCTURE_SOURCE_SPECS: tuple[ActionSpec, ...] = (
     IDENTIFY_RESPONSIBILITY_CONSTRAINTS,
     IDENTIFY_CONTROL_ACTIONS,
     ALLOCATE_VARIABLES,
+    IDENTIFY_BELIEFS,
+    IDENTIFY_BELIEF_UPDATES,
 )
