@@ -74,6 +74,7 @@ from asago_stpa.model.structure import (
     Belief,
     BeliefUpdate,
     ControlAction,
+    ControlFlow,
     Entity,
     Responsibility,
     Variable,
@@ -147,6 +148,11 @@ def _distinct(items: Iterable[str], what: str) -> None:
         raise ValueError(f"{what} twice")
 
 
+def _has_rationale(rationale: str | None) -> bool:
+    """Whether `rationale` holds any word."""
+    return bool((rationale or "").strip())
+
+
 def _grounded(spans: tuple[str, ...], hypothetical: bool, rationale: str | None):
     """Raise unless the capability rests on sentences of the sources, or is marked
     hypothetical with a rationale and cites no sentence."""
@@ -154,7 +160,7 @@ def _grounded(spans: tuple[str, ...], hypothetical: bool, rationale: str | None)
         raise ValueError("a hypothetical capability cites no sentence")
     if not hypothetical and not spans:
         raise ValueError("a capability with no sentence is marked hypothetical")
-    if hypothetical and not (rationale or "").strip():
+    if hypothetical and not _has_rationale(rationale):
         raise ValueError("a hypothetical capability needs a rationale")
 
 
@@ -430,14 +436,21 @@ def _hops(snap: Snapshot, via: Iterable[str], recipient: str) -> tuple[str, ...]
     return (*via, *((end.id,) if isinstance(end, Entity) else ()))
 
 
+def _carriers(snap: Snapshot, action: ControlAction) -> tuple[ControlFlow, ...]:
+    """The control flows that carry the action."""
+    return tuple(f for f in snap.control_flows if f.action == action.id)
+
+
+def _is_open(flow: ControlFlow) -> bool:
+    """Whether a flow leaves its hops or its recipient open."""
+    return isinstance(flow.via, Placeholder) or isinstance(flow.recipient, Placeholder)
+
+
 def _path_of(snap: Snapshot, action: ControlAction) -> tuple[str, ...] | None:
     """The entities the action passes, flow by flow; None when no flow carries
     it or a flow leaves its hops or its recipient open."""
-    flows = [f for f in snap.control_flows if f.action == action.id]
-    if not flows or any(
-        isinstance(f.via, Placeholder) or isinstance(f.recipient, Placeholder)
-        for f in flows
-    ):
+    flows = _carriers(snap, action)
+    if not flows or any(_is_open(f) for f in flows):
         return None
     return merged(*(_hops(snap, f.via, f.recipient) for f in flows))
 
@@ -532,6 +545,20 @@ def _belief_of(snap: Snapshot, locus: str) -> Belief | None:
     return record if isinstance(record, Belief) else None
 
 
+def _puts_in_question(
+    snap: Snapshot, seed: ScenarioSeed, factor: CausalFactor
+) -> tuple[Belief, CausalFactor] | None:
+    """The belief the factor puts in question, with the factor; None when the
+    factor belongs to another seed, names a component that asks no question,
+    holds no belief at its locus or already read the belief."""
+    belief = _belief_of(snap, factor.locus)
+    if factor.seed != seed.id or factor.component not in BELIEF_COMPONENTS:
+        return None
+    if belief is None or any(p.ref == belief.id for p in factor.derived_from):
+        return None
+    return (belief, factor)
+
+
 def _implicated(
     snap: Snapshot, seed: ScenarioSeed
 ) -> tuple[tuple[Belief, tuple[CausalFactor, ...]], ...]:
@@ -542,12 +569,10 @@ def _implicated(
     puts nothing in question again."""
     held: dict[str, tuple[Belief, list[CausalFactor]]] = {}
     for factor in snap.causal_factors:
-        belief = _belief_of(snap, factor.locus)
-        if factor.seed != seed.id or factor.component not in BELIEF_COMPONENTS:
-            continue
-        if belief is None or any(p.ref == belief.id for p in factor.derived_from):
-            continue
-        held.setdefault(belief.id, (belief, []))[1].append(factor)
+        pair = _puts_in_question(snap, seed, factor)
+        if pair is not None:
+            belief, implicated = pair
+            held.setdefault(belief.id, (belief, []))[1].append(implicated)
     return tuple((belief, tuple(factors)) for belief, factors in held.values())
 
 
@@ -742,15 +767,9 @@ def _check_input(snap: Snapshot, belief: Belief, flow: str | None) -> None:
         raise ValueError(f"{flow} does not feed {belief.id}")
 
 
-def _other_uca(
-    snap: Snapshot,
-    seed: ScenarioSeed,
-    other: OtherUca,
-    handle: str,
-    cited: tuple[ProvenanceRef, ...],
-) -> UCA:
-    """The unsafe control action of another controller. Its vulnerabilities are
-    those of the seed's, and its statement waits for the rendering."""
+def _check_action(snap: Snapshot, other: OtherUca) -> None:
+    """Raise unless the action the answer names is a control action of the
+    controller it names."""
     action = find(snap, other.action)
     if not isinstance(action, ControlAction):
         raise ValueError(f"{other.action} is not a control action")
@@ -760,14 +779,38 @@ def _other_uca(
             f"{other.controller} does not hold the responsibility that issues "
             f"{other.action}"
         )
+
+
+def _check_controller(snap: Snapshot, seed: ScenarioSeed, other: OtherUca) -> None:
+    """Raise when the controller the answer names is the controller of the seed,
+    because such a question asks for the unsafe control action of another one."""
     seeded = _controller_of(snap, get(snap, _uca_of(snap, seed).action))
     if seeded is not None and seeded.id == other.controller:
         raise ValueError(
             f"{other.controller} is the controller of {seed.id}; name another"
         )
+
+
+def _check_context(snap: Snapshot, other: OtherUca) -> None:
+    """Raise unless every variable the answer names is a variable of the
+    analysis."""
     for entry in other.context:
         if not isinstance(find(snap, entry.var), Variable):
             raise ValueError(f"{entry.var} is not a variable of the analysis")
+
+
+def _other_uca(
+    snap: Snapshot,
+    seed: ScenarioSeed,
+    other: OtherUca,
+    handle: str,
+    cited: tuple[ProvenanceRef, ...],
+) -> UCA:
+    """The unsafe control action of another controller. Its vulnerabilities are
+    those of the seed's, and its statement waits for the rendering."""
+    _check_action(snap, other)
+    _check_controller(snap, seed, other)
+    _check_context(snap, other)
     return UCA(
         id=handle,
         action=other.action,
