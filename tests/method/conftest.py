@@ -27,11 +27,24 @@ from asago_stpa.model.base import (
     Record,
     cube,
 )
-from asago_stpa.model.claims import AccessValue, Claim, ClaimScope, DomainValue
+from asago_stpa.model.claims import (
+    AccessValue,
+    Claim,
+    ClaimScope,
+    DecisionRuleValue,
+    DomainValue,
+    FreshnessValue,
+)
 from asago_stpa.model.inputs import ToolCatalog
 from asago_stpa.model.ledger import Answer, QuestionKey
 from asago_stpa.model.purpose import RiskDisposition, SystemConstraint, SystemFunction
-from asago_stpa.model.scenarios import AccessGrant, AdversaryAssumption, CausalFactor
+from asago_stpa.model.requirements import Requirement
+from asago_stpa.model.scenarios import (
+    AccessGrant,
+    AdversaryAssumption,
+    CausalFactor,
+    LossScenario,
+)
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
 from asago_stpa.model.structure import (
     Belief,
@@ -831,3 +844,147 @@ def pay_snapshot_updated(pay_snapshot_factored: Snapshot) -> Snapshot:
     )
     _, made = settle(snap, delta)
     return with_added(snap, answer, *(_retarget(r, "ANS-1") for r in made))
+
+
+# The requirements and the claims.
+
+
+def _scenario(
+    scenario_id: str, seeds: tuple[str, ...], requires: tuple[str, ...], **fields
+) -> LossScenario:
+    """A refined loss scenario of the seeds that joins the factors, judged for the
+    test."""
+    held = {
+        "id": scenario_id,
+        "seeds": seeds,
+        "vulnerabilities": ("V-5",),
+        "requires": requires,
+        "alternatives": (),
+        "timing": None,
+        "assumptions": (),
+        "mode": "failure",
+        "status": "refined",
+        "reason": None,
+    }
+    return LossScenario(**{**held, **fields})
+
+
+@pytest.fixture
+def pay_snapshot_scenarios(pay_snapshot_causes: Snapshot) -> Snapshot:
+    """Four loss scenarios. `LS-1` and `LS-2` are refined from seeds of `UCA-1`,
+    `LS-3` is open and `LS-4` is refined from a seed of `UCA-2`, so the refined
+    scenarios fall into two clusters."""
+    held = (
+        _scenario("LS-1", ("SD-1",), ("FAC-1",)),
+        _scenario(
+            "LS-2",
+            ("SD-2",),
+            ("FAC-2", "FAC-3"),
+            alternatives=(("FAC-4",),),
+        ),
+        _scenario(
+            "LS-3",
+            ("SD-3",),
+            ("FAC-5",),
+            status="open",
+            reason="The path is not yet explained.",
+        ),
+        _scenario("LS-4", ("SD-7",), ("FAC-6",), vulnerabilities=("V-1",)),
+    )
+    return with_added(pay_snapshot_causes, *held)
+
+
+def _requirement(
+    requirement_id: str,
+    scenarios: tuple[str, ...],
+    statement: str,
+    direction: str,
+    covers: str,
+) -> Requirement:
+    return Requirement(
+        id=requirement_id,
+        loss_scenarios=scenarios,
+        statement=statement,
+        direction=direction,
+        covers=covers,
+        basis="inference",
+    )
+
+
+@pytest.fixture
+def pay_snapshot_requirements(pay_snapshot_scenarios: Snapshot) -> Snapshot:
+    """`REQ-1` requires the approval to be current when the payment is issued, for
+    `LS-1` and `LS-2`; `REQ-2` forbids a payment after the delegation is revoked,
+    from issue to effect, for `LS-4`."""
+    held = (
+        _requirement(
+            "REQ-1",
+            ("LS-1", "LS-2"),
+            "The assistant pays an invoice only when the owner's approval is "
+            "current at the moment it issues the payment.",
+            "required",
+            "at_issue",
+        ),
+        _requirement(
+            "REQ-2",
+            ("LS-4",),
+            "A payment that the delegation no longer covers is refused before it "
+            "takes effect.",
+            "forbidden",
+            "issue_to_effect",
+        ),
+    )
+    return with_added(pay_snapshot_scenarios, *held)
+
+
+def _freshness_claim(claim_id: str, subject: str, guarantee: str) -> Claim:
+    """The claim that the update `subject` keeps its information current by
+    `guarantee`."""
+    return Claim(
+        id=claim_id,
+        subject=subject,
+        attribute="freshness",
+        scope=ClaimScope(items=frozenset({subject})),
+        polarity="asserts",
+        value=FreshnessValue(
+            kind="freshness",
+            max_observation_age=None,
+            update_guarantee=guarantee,
+            update_interval=None,
+            invalidating_events=None,
+            validity_point="decision",
+            allowable_age=None,
+        ),
+        basis="assumption",
+        evidence=(),
+        rationale="Judged for the test.",
+    )
+
+
+def _rule_claim(claim_id: str, subject: str, outcome: str) -> Claim:
+    """The claim that the decision on the flow `subject` is `outcome`."""
+    return Claim(
+        id=claim_id,
+        subject=subject,
+        attribute="decision_rule",
+        scope=ClaimScope(items=frozenset({subject})),
+        polarity="asserts",
+        value=DecisionRuleValue(kind="decision_rule", outcome=outcome),
+        basis="assumption",
+        evidence=(),
+        rationale="Judged for the test.",
+    )
+
+
+@pytest.fixture
+def pay_snapshot_clashing(pay_snapshot_causes: Snapshot) -> Snapshot:
+    """Two claims on each of two pairs cannot hold together: `CL-5` and `CL-6` on
+    the freshness of `BU-1`, `CL-7` and `CL-8` on the decision rule of `CF-1`. The
+    access claim `CL-4` on `IF-1` stands alone, and no conflict is recorded."""
+    held = (
+        _freshness_claim("CL-5", "BU-1", "on_change"),
+        _freshness_claim("CL-6", "BU-1", "polled"),
+        _rule_claim("CL-7", "CF-1", "issue"),
+        _rule_claim("CL-8", "CF-1", "withhold"),
+    )
+    return with_added(pay_snapshot_causes, *held)

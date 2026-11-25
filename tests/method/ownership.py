@@ -85,6 +85,11 @@ OWNERSHIP_CREATES: dict[str, frozenset[str]] = {
     # The run records the elements it hands on and creates no record: the
     # questions they raise come from the enumerators of the later actions.
     "hand_off_new_elements": frozenset(),
+    "derive_requirements_for_ucas": frozenset({"Requirement"}),
+    "assess_requirement_observability": frozenset({"ObservabilityAssessment"}),
+    # The run records the requirements it traced and creates no record.
+    "trace_requirements": frozenset(),
+    "check_claim_conflicts": frozenset({"ClaimConflict", "Finding"}),
 }
 
 OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
@@ -159,4 +164,8 @@ OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
     "assemble_scenarios": frozenset(),
     "check_scenario_grounding": frozenset(),
     "hand_off_new_elements": frozenset(),
+    "derive_requirements_for_ucas": frozenset(),
+    "assess_requirement_observability": frozenset(),
+    "trace_requirements": frozenset(),
+    "check_claim_conflicts": frozenset(),
 }

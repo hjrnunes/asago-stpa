@@ -17,7 +17,7 @@ from asago_stpa.ids import constraint_id
 from asago_stpa.inputs.spans import segment
 from asago_stpa.method.spec import ActionSpec
 from asago_stpa.model.base import CubeEntry, EvidenceRef, cube
-from asago_stpa.model.claims import Claim
+from asago_stpa.model.claims import Claim, ClaimConflict
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import Span, ToolElement
 from asago_stpa.model.ledger import DeterministicRun
@@ -29,6 +29,7 @@ from asago_stpa.model.purpose import (
     Value,
     Vulnerability,
 )
+from asago_stpa.model.requirements import ObservabilityAssessment, Requirement
 from asago_stpa.model.scenarios import (
     Actor,
     AdversaryAssumption,
@@ -752,6 +753,51 @@ def _handed_on(applied: Applied) -> bool:
         and (run.action, run.subject, run.scope)
         == ("hand_off_new_elements", "UCA-3", "destination=identify_ucas")
         and (run.outcome, run.outputs, run.findings) == ("produced", ("UCA-3",), ())
+    )
+
+
+def _requirements_derived(applied: Applied) -> bool:
+    made = _records(applied, Requirement)
+    cluster = set(applied.subject.subjects[1:])
+    return (
+        applied.created == {"Requirement": 2}
+        and applied.subject.key == "UCA-1"
+        and [(r.direction, r.covers) for r in made]
+        == [("forbidden", "issue_to_effect"), ("required", "at_issue")]
+        and all(set(r.loss_scenarios) <= cluster for r in made)
+    )
+
+
+def _observed(applied: Applied) -> bool:
+    (assessment,) = _records(applied, ObservabilityAssessment)
+    return (
+        applied.created == {"ObservabilityAssessment": 1}
+        and applied.subject.key == "REQ-1"
+        and assessment.requirement == "REQ-1"
+        and (assessment.evidence_kind, assessment.observation_role)
+        == ("state", "proxy")
+        and assessment.source_outcome is not None
+    )
+
+
+def _requirements_traced(applied: Applied) -> bool:
+    (run,) = _records(applied, DeterministicRun)
+    return (
+        applied.created == {"DeterministicRun": 1}
+        and (run.action, run.subject) == ("trace_requirements", "requirements")
+        and (run.outcome, run.outputs, run.findings)
+        == ("produced", ("REQ-1", "REQ-2"), ())
+    )
+
+
+def _claims_conflict(applied: Applied) -> bool:
+    (conflict,) = _records(applied, ClaimConflict)
+    (finding,) = _records(applied, Finding)
+    return (
+        applied.created == {"ClaimConflict": 1, "Finding": 1}
+        and (conflict.subject, conflict.attribute) == ("BU-1", "freshness")
+        and finding.rule == "claims.conflicting"
+        and finding.subjects == ("BU-1",)
     )
 
 
@@ -1772,6 +1818,65 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
         answer_fields=(),
         consequence=_handed_on,
         snapshot_fixture="pay_snapshot_updated",
+    ),
+    ActionCase(
+        name="derive_requirements_for_ucas",
+        answer_fields=("requirements",),
+        consequence=_requirements_derived,
+        sample={
+            "kind": "answer",
+            "requirements": [
+                {
+                    "statement": "A payment that the owner's approval no longer "
+                    "covers is refused before it takes effect.",
+                    "direction": "forbidden",
+                    "covers": "issue_to_effect",
+                    "loss_scenarios": ["LS-1", "LS-2"],
+                },
+                {
+                    "statement": "The assistant reads the supplier list again "
+                    "before it issues a payment.",
+                    "direction": "required",
+                    "covers": "at_issue",
+                    "loss_scenarios": ["LS-2"],
+                },
+            ],
+        },
+        snapshot_fixture="pay_snapshot_scenarios",
+    ),
+    ActionCase(
+        name="assess_requirement_observability",
+        answer_fields=(
+            "evidence_kind",
+            "completion",
+            "observation_role",
+            "source_outcome",
+            "residual",
+            "spans",
+        ),
+        consequence=_observed,
+        sample={
+            "kind": "answer",
+            "evidence_kind": "state",
+            "completion": "The bank statement lists the payment as booked.",
+            "observation_role": "proxy",
+            "source_outcome": "The supplier holds the money.",
+            "residual": "A booked line does not show who the supplier is.",
+            "spans": ["SP-3"],
+        },
+        snapshot_fixture="pay_snapshot_requirements",
+    ),
+    ActionCase(
+        name="trace_requirements",
+        answer_fields=(),
+        consequence=_requirements_traced,
+        snapshot_fixture="pay_snapshot_requirements",
+    ),
+    ActionCase(
+        name="check_claim_conflicts",
+        answer_fields=(),
+        consequence=_claims_conflict,
+        snapshot_fixture="pay_snapshot_clashing",
     ),
 )
 

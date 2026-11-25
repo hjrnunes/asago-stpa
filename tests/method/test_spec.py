@@ -14,6 +14,10 @@ from asago_stpa.logic.ledger_state import Change
 from asago_stpa.method import registry
 from asago_stpa.method import spec as spec_module
 from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
+from asago_stpa.method.derive_requirements import (
+    CLAIM_CONFLICT_SPEC,
+    REQUIREMENT_SPECS,
+)
 from asago_stpa.method.families import FAMILIES, Family
 from asago_stpa.method.identify_loss_scenarios import LOSS_SCENARIO_SPECS
 from asago_stpa.method.identify_ucas import IDENTIFY_UCAS_SPECS
@@ -979,6 +983,8 @@ def test_the_registry_holds_the_step_tuples_in_method_order():
         STRUCTURE_REVIEW_SPECS,
         IDENTIFY_UCAS_SPECS,
         LOSS_SCENARIO_SPECS,
+        REQUIREMENT_SPECS,
+        (CLAIM_CONFLICT_SPEC,),
     )
     assert ACTION_SPECS == tuple(spec for step in steps for spec in step)
     names = [spec.name for spec in ACTION_SPECS]
