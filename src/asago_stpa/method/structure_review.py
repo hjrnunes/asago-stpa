@@ -30,7 +30,11 @@ from pydantic import ValidationError, model_validator
 
 from asago_stpa.delta import CandidateDelta, Edit
 from asago_stpa.logic.checks import SEVERITIES, check_structure, table_read
-from asago_stpa.logic.coordination import CoordinationSubject, coordination_subjects
+from asago_stpa.logic.coordination import (
+    CoordinationSubject,
+    coordination_subjects,
+    effect_pairs,
+)
 from asago_stpa.logic.ledger_state import Change
 from asago_stpa.method.common import (
     RUN_REF,
@@ -317,37 +321,41 @@ def enforcement_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     return _asked(snap, snap.system_constraints, reads)
 
 
-def _coordination_reads(snap: Snapshot) -> tuple[tuple[str, str], ...]:
+def _coordination_reads(snap: Snapshot) -> QuestionDeps:
     """What the coordination subjects come from: the allocations, beliefs,
     actions, flows, responsibilities, vulnerabilities and entities, and the
-    effect claims with their resolutions."""
-    effects = (c for c in snap.claims if c.attribute == "effect")
-    return (
-        collection("allocations", snap.allocations),
-        collection("beliefs", snap.beliefs),
-        collection("control_actions", snap.control_actions),
-        collection("control_flows", snap.control_flows),
-        collection("responsibilities", snap.responsibilities),
-        collection("vulnerabilities", snap.vulnerabilities),
-        collection("entities", snap.entities),
-        collection("effect_claims", effects),
-        collection("claim_resolutions", snap.claim_resolutions),
+    effect claims of the flows as claim pairs, with the resolutions that settle
+    which of them stand. A change names a pair or a table, never a subset of the
+    effect claims, so the claims are read as pairs."""
+    return QuestionDeps(
+        claims=effect_pairs(snap),
+        collections=(
+            collection("allocations", snap.allocations),
+            collection("beliefs", snap.beliefs),
+            collection("control_actions", snap.control_actions),
+            collection("control_flows", snap.control_flows),
+            collection("responsibilities", snap.responsibilities),
+            collection("vulnerabilities", snap.vulnerabilities),
+            collection("entities", snap.entities),
+            collection("claim_resolutions", snap.claim_resolutions),
+        ),
     )
 
 
 def enumeration_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject that reads everything the coordination subjects come from."""
+    reads = _coordination_reads(snap)
     return (
         Subject(
             key=COORDINATION_KEY,
             subjects=(),
-            deps=deps(snap, (), _coordination_reads(snap)),
+            deps=deps(snap, (), reads.collections, reads.claims),
         ),
     )
 
 
 def _coordination_subject(
-    snap: Snapshot, found: CoordinationSubject, reads: tuple[tuple[str, str], ...]
+    snap: Snapshot, found: CoordinationSubject, reads: QuestionDeps
 ) -> Subject:
     """The question about one coordination subject. Its key joins the ids and
     its scope is the kind, so two kinds never share a question."""
@@ -356,7 +364,12 @@ def _coordination_subject(
         key="+".join(found.subjects),
         scope=found.kind,
         subjects=found.subjects,
-        deps=deps(snap, (r for r in named if r is not None), reads),
+        deps=deps(
+            snap,
+            (r for r in named if r is not None),
+            reads.collections,
+            reads.claims,
+        ),
     )
 
 

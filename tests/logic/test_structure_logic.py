@@ -25,7 +25,11 @@ from asago_stpa.logic.checks import (
     check_structure,
     check_variable_hierarchy,
 )
-from asago_stpa.logic.coordination import CoordinationSubject, coordination_subjects
+from asago_stpa.logic.coordination import (
+    CoordinationSubject,
+    coordination_subjects,
+    effect_pairs,
+)
 from asago_stpa.logic.trace import risk_branches, trace_requirements
 from asago_stpa.method.common import collection
 from asago_stpa.model.base import Placeholder, QuestionDeps, cube
@@ -205,6 +209,29 @@ ACTION_SUBJECT_BREAKERS = {
 )
 def test_an_action_subject_needs_every_part(snap_action_function, edit):
     assert coordination_subjects(edit(snap_action_function)) == ()
+
+
+def test_each_flow_gives_an_effect_pair_whether_or_not_a_claim_speaks_about_it(
+    snap_action_function,
+):
+    snap = with_added(snap_action_function, control_flow("CF-2", "CA-1", "E-4"))
+    assert [c.subject for c in snap.claims if c.attribute == "effect"] == ["CF-1"]
+    assert effect_pairs(snap) == frozenset({"CF-1|effect", "CF-2|effect"})
+
+
+def test_a_snapshot_without_flows_gives_no_effect_pair(snap_action_function):
+    snap = snap_action_function.model_copy(update={"control_flows": ()})
+    assert effect_pairs(snap) == frozenset()
+
+
+def test_the_effect_pairs_hold_the_claims_that_make_an_action_subject(
+    snap_action_function,
+):
+    assert coordination_subjects(snap_action_function)
+    (effect_claim,) = snap_action_function.claims
+    assert f"{effect_claim.subject}|{effect_claim.attribute}" in effect_pairs(
+        snap_action_function
+    )
 
 
 def test_a_controller_reaching_two_processes_is_a_subject(snap_two_processes):

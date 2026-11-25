@@ -48,10 +48,12 @@ def deps(
     snap: Snapshot,
     records: Iterable[Record],
     collections: tuple[tuple[str, str], ...] = (),
+    claims: Iterable[str] = (),
 ) -> QuestionDeps:
-    """What a question reads: `records` at their revisions, the collections
-    and every source document by digest."""
+    """What a question reads: `records` at their revisions, the collections,
+    the claim pairs `<subject>|<attribute>` and every source document by digest."""
     return QuestionDeps(
+        claims=frozenset(claims),
         records=tuple((record.id, record.rev) for record in records),
         collections=collections,
         sources=tuple((document.id, document.digest) for document in documents(snap)),

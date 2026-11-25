@@ -16,6 +16,7 @@ from typing import NamedTuple
 import pytest
 from core_helpers import Case, child_of, delta_of, flat_of, prepare
 from ledger import ledger_helpers as h
+from logic.logic_helpers import effect_claim
 
 from asago_stpa.aliasing import ViewRefs, build_alias_table
 from asago_stpa.core import apply
@@ -71,6 +72,11 @@ def _editing(snap: Snapshot, item_id: str, **fields) -> CandidateDelta:
         fields=tuple((name, json.dumps(value)) for name, value in fields.items()),
     )
     return CandidateDelta(base_rev=snap.rev, edits=(edit,))
+
+
+def _claiming(snap: Snapshot, claim_id: str, result: str) -> CandidateDelta:
+    """The delta that adds one effect claim of `CF-1`."""
+    return CandidateDelta(base_rev=snap.rev, claims=(effect_claim(claim_id, result),))
 
 
 def _with_unrelated(snap: Snapshot) -> Snapshot:
@@ -269,6 +275,18 @@ SCENARIOS = dict(
             reply=_coordination,
             refs=ViewRefs(),
             change=lambda s: _editing(s, "R-1", statement="Approve each bill."),
+            found=((INCONSISTENT, ("R-1",)),),
+            staled=((INCONSISTENT, ("R-1",)),),
+            questions=frozenset({"R-1"}),
+        ),
+        _scenario(
+            "inconsistent-effect-claim-added",
+            INCONSISTENT,
+            fixture="pay_snapshot_two_holders",
+            action="assess_coordination",
+            reply=_coordination,
+            refs=ViewRefs(),
+            change=lambda s: _claiming(s, "n1", "refund"),
             found=((INCONSISTENT, ("R-1",)),),
             staled=((INCONSISTENT, ("R-1",)),),
             questions=frozenset({"R-1"}),

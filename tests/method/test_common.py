@@ -129,6 +129,16 @@ def test_deps_list_the_records_the_collections_and_every_source(pay_snapshot_val
     assert (result.claims, result.spec_digest) == (frozenset(), "")
 
 
+def test_deps_list_the_claim_pairs_they_read(pay_snapshot_values):
+    snap = pay_snapshot_values
+    gathered = (collection("losses", snap.losses),)
+    result = deps(snap, snap.values, gathered, ("CF-2|effect", "CF-1|effect"))
+    assert result.claims == frozenset({"CF-1|effect", "CF-2|effect"})
+    assert result == deps(snap, snap.values, gathered).model_copy(
+        update={"claims": result.claims}
+    )
+
+
 def test_deps_without_records_or_collections_still_list_the_sources(
     pay_snapshot_start,
 ):

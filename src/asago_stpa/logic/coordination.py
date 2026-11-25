@@ -46,6 +46,17 @@ def _subjects(
     return tuple(CoordinationSubject(kind=kind, subjects=ids) for ids in found)
 
 
+def effect_pairs(snap: Snapshot) -> frozenset[str]:
+    """The `<flow>|effect` pair of each control flow, as `Change.claim_pairs`
+    names it.
+
+    The effect claims of the flows decide which action subjects exist. A flow no
+    claim speaks about yet has its pair too, because a claim that joins it can add
+    a subject.
+    """
+    return frozenset(f"{flow.id}|effect" for flow in snap.control_flows)
+
+
 def _effect_variables(snap: Snapshot, action_id: str) -> frozenset[str]:
     """The variables that known, asserted effect claims on the action's flows
     say the action changes."""
