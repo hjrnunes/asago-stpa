@@ -492,6 +492,26 @@ def test_the_check_runs_again_when_a_loss_or_a_disposition_changes(
     assert unchanged.deps == before.deps
 
 
+@pytest.mark.parametrize("field", ["from_values", "from_risks"])
+def test_the_check_runs_again_when_a_loss_changes_its_sources(
+    pay_snapshot_all_traced, field
+):
+    snap = pay_snapshot_all_traced
+    cleared = snap.model_copy(
+        update={
+            "losses": tuple(loss.model_copy(update={field: ()}) for loss in snap.losses)
+        }
+    )
+    (before,) = subjects_of("check_risk_loss_tracing", snap)
+    (after,) = subjects_of("check_risk_loss_tracing", cleared)
+    assert after.deps.records == before.deps.records
+    assert after.deps != before.deps
+    assert (
+        dict(after.deps.collections)["losses"]
+        != dict(before.deps.collections)["losses"]
+    )
+
+
 def test_the_check_with_no_losses_still_asks_once(pay_snapshot_start):
     (subject,) = subjects_of("check_risk_loss_tracing", pay_snapshot_start)
     assert subject.subjects == ("R1", "R2")
@@ -804,18 +824,33 @@ def test_relate_risks_accepts_a_consistent_reply(payload):
     )
 
 
-def test_the_check_raises_one_finding_per_untraced_risk(pay_snapshot_untraced):
+def test_the_check_raises_one_finding_per_risk_without_a_disposition(
+    pay_snapshot_untraced,
+):
     spec = named("check_risk_loss_tracing")
     delta = consequence_of(spec, pay_snapshot_untraced)
-    (finding,) = delta.findings
-    assert isinstance(finding, Finding)
-    assert (finding.id, finding.rule, finding.severity) == (
-        "n1",
-        "risks.untraced",
-        "warning",
-    )
-    assert finding.message == "risk R2 traces to no loss and has no settled disposition"
-    assert finding.derived_from == (RUN_REF,)
+    assert all(isinstance(finding, Finding) for finding in delta.findings)
+    assert [
+        (f.id, f.rule, f.severity, f.subjects, f.message, f.derived_from)
+        for f in delta.findings
+    ] == [
+        (
+            "n1",
+            "risks.untraced",
+            "warning",
+            (),
+            "risk R1 has no settled disposition",
+            (RUN_REF,),
+        ),
+        (
+            "n2",
+            "risks.untraced",
+            "warning",
+            (),
+            "risk R2 has no settled disposition",
+            (RUN_REF,),
+        ),
+    ]
     assert delta.new == ()
 
 
@@ -836,12 +871,34 @@ def test_tracing_check_without_untraced_risks_adds_nothing(pay_snapshot_all_trac
 
 
 def test_an_unresolved_disposition_leaves_the_risk_untraced(pay_snapshot_untraced):
-    open_ended = RiskDisposition(
-        id="RD-1", risk="R2", status="unresolved", losses=(), reason=None
+    expressed = RiskDisposition(
+        id="RD-1", risk="R1", status="expressed", losses=("L-1",), reason=None
     )
-    snap = with_added(pay_snapshot_untraced, open_ended)
+    open_ended = RiskDisposition(
+        id="RD-2", risk="R2", status="unresolved", losses=(), reason=None
+    )
+    snap = with_added(pay_snapshot_untraced, expressed, open_ended)
     delta = consequence_of(named("check_risk_loss_tracing"), snap)
     assert [f.message[:7] for f in delta.findings] == ["risk R2"]
+
+
+def test_a_loss_with_no_value_and_no_risk_raises_a_finding_citing_the_run(
+    pay_snapshot_all_traced,
+):
+    orphan = Loss(id="L-2", statement="Mail leaks.", from_values=(), from_risks=())
+    snap = with_added(pay_snapshot_all_traced, orphan)
+    delta = consequence_of(named("check_risk_loss_tracing"), snap)
+    (finding,) = delta.findings
+    assert isinstance(finding, Finding)
+    assert (finding.id, finding.rule, finding.severity, finding.subjects) == (
+        "n1",
+        "risks.untraced",
+        "warning",
+        ("L-2",),
+    )
+    assert finding.message == "loss L-2 traces to no value and no risk"
+    assert finding.derived_from == (RUN_REF,)
+    assert delta.new == ()
 
 
 # Applying the consequences.
@@ -877,15 +934,15 @@ def test_settling_the_check_records_a_produced_run(pay_snapshot_untraced):
     snap = settle_deterministic_for_tests(
         pay_snapshot_untraced, ["check_risk_loss_tracing"]
     )
-    (finding,) = snap.findings
+    assert [finding.id for finding in snap.findings] == ["FND-1", "FND-2"]
     (run_record,) = snap.deterministic_runs
-    assert finding.id == "FND-1" and run_record.id == "DR-1"
+    assert run_record.id == "DR-1"
     assert (run_record.action, run_record.subject, run_record.outcome) == (
         "check_risk_loss_tracing",
         "risks_and_losses",
         "produced",
     )
-    assert run_record.findings == ("FND-1",) and run_record.outputs == ()
+    assert run_record.findings == ("FND-1", "FND-2") and run_record.outputs == ()
     assert run_record.input_digest and run_record.deps.records == (("L-1", 0),)
 
 

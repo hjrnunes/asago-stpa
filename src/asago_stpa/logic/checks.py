@@ -46,26 +46,46 @@ def _finding(rule: str, subjects: tuple[str, ...], message: str) -> Finding:
 # Risks and losses.
 
 
-def check_risk_loss_tracing(snap: Snapshot) -> tuple[Finding, ...]:
-    """One finding for each input risk that no loss names and no settled
-    disposition covers.
+def _unsettled_risks(snap: Snapshot) -> tuple[Finding, ...]:
+    """A finding for each input risk with no settled disposition, in input order.
 
-    A disposition counts once it says the risk is expressed, outside the
-    boundary or not applicable; an unresolved one leaves the gap open. The
-    finding names the risk in its message, because a risk is no element.
+    A loss that names the risk does not settle it. The finding names the risk in
+    its message, because a risk is no element.
     """
-    traced = {risk for loss in snap.losses for risk in loss.from_risks} | {
-        d.risk for d in snap.risk_dispositions if d.status != "unresolved"
-    }
-    return with_handles(
+    settled = {d.risk for d in snap.risk_dispositions if d.status != "unresolved"}
+    return tuple(
         _finding(
             "risks.untraced",
             (),
-            f"risk {risk.risk_id} traces to no loss and has no settled disposition",
+            f"risk {risk.risk_id} has no settled disposition",
         )
         for risk in snap.input.risks
-        if risk.risk_id not in traced
+        if risk.risk_id not in settled
     )
+
+
+def _sourceless_losses(snap: Snapshot) -> tuple[Finding, ...]:
+    """A finding for each loss that names no value and no risk, in loss order."""
+    return tuple(
+        _finding(
+            "risks.untraced",
+            (loss.id,),
+            f"loss {loss.id} traces to no value and no risk",
+        )
+        for loss in snap.losses
+        if not (loss.from_values or loss.from_risks)
+    )
+
+
+def check_risk_loss_tracing(snap: Snapshot) -> tuple[Finding, ...]:
+    """Every risk has a settled disposition, and every loss traces to a value
+    or a risk.
+
+    A disposition settles a risk once it says the risk is expressed, outside the
+    boundary or not applicable; an unresolved one leaves the gap open. The risk
+    findings come first, in input order, then the loss findings, in loss order.
+    """
+    return with_handles(chain(_unsettled_risks(snap), _sourceless_losses(snap)))
 
 
 # The variable hierarchy.

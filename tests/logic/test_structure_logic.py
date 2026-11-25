@@ -29,7 +29,7 @@ from asago_stpa.logic.trace import risk_branches, trace_requirements
 from asago_stpa.model.base import Placeholder, QuestionDeps, cube
 from asago_stpa.model.bundle import RiskBranch
 from asago_stpa.model.claims import AccessValue, DomainValue, UnknownValue
-from asago_stpa.model.findings import RULES
+from asago_stpa.model.findings import RULES, Finding
 from asago_stpa.model.purpose import (
     Loss,
     RiskDisposition,
@@ -467,46 +467,173 @@ def test_candidates_are_sorted_without_synthetic_variables(pay_snap):
 # Risk and loss tracing.
 
 
-def disposition(status: str, losses: tuple[str, ...] = ()) -> RiskDisposition:
+def disposition(
+    status: str, losses: tuple[str, ...] = (), risk: str = "R2"
+) -> RiskDisposition:
+    """A disposition of `risk`, numbered after it: `RD-1` for `R1`."""
     return RiskDisposition(
-        id="RD-1", risk="R2", status=status, losses=losses, reason="Checked."
+        id=f"RD-{risk[1:]}", risk=risk, status=status, losses=losses, reason="Checked."
     )
 
 
-def test_an_untraced_risk_is_a_coverage_gap(complete_snapshot):
-    (found,) = check_risk_loss_tracing(complete_snapshot)
-    assert (
+def loss_from(
+    loss_id: str, values: tuple[str, ...] = (), risks: tuple[str, ...] = ()
+) -> Loss:
+    return Loss(
+        id=loss_id, statement="Mail leaks.", from_values=values, from_risks=risks
+    )
+
+
+def fields_of(found: Finding) -> tuple[object, ...]:
+    return (
         found.id,
         found.rule,
         found.kind,
         found.severity,
         found.status,
         found.subjects,
-    ) == ("n1", "risks.untraced", "coverage_gap", "warning", "open", ())
-    assert "R2" in found.message
+    )
 
 
-def test_a_loss_from_the_risk_traces_it(complete_snapshot):
-    loss = Loss(id="L-2", statement="Mail leaks.", from_values=(), from_risks=("R2",))
-    assert check_risk_loss_tracing(with_added(complete_snapshot, loss)) == ()
+@pytest.fixture
+def settled_snapshot(complete_snapshot: Snapshot) -> Snapshot:
+    """Both risks have a settled disposition and `L-1` names a value and a risk."""
+    return with_added(
+        complete_snapshot, disposition("expressed", risk="R1"), disposition("expressed")
+    )
 
 
+def test_a_snapshot_with_every_risk_settled_and_every_loss_sourced_is_clean(
+    settled_snapshot,
+):
+    assert check_risk_loss_tracing(settled_snapshot) == ()
+
+
+def test_an_untraced_risk_is_a_coverage_gap(complete_snapshot):
+    snap = with_added(complete_snapshot, disposition("expressed", risk="R1"))
+    (found,) = check_risk_loss_tracing(snap)
+    assert fields_of(found) == (
+        "n1",
+        "risks.untraced",
+        "coverage_gap",
+        "warning",
+        "open",
+        (),
+    )
+    assert found.message == "risk R2 has no settled disposition"
+
+
+def test_a_loss_naming_a_risk_does_not_settle_it(complete_snapshot):
+    snap = with_added(
+        complete_snapshot,
+        disposition("expressed", risk="R1"),
+        loss_from("L-2", risks=("R2",)),
+    )
+    (found,) = check_risk_loss_tracing(snap)
+    assert (found.rule, found.subjects) == ("risks.untraced", ())
+    assert found.message == "risk R2 has no settled disposition"
+
+
+def test_a_risk_a_loss_names_still_needs_a_disposition(complete_snapshot):
+    snap = with_added(complete_snapshot, disposition("expressed"))
+    assert complete_snapshot.losses[0].from_risks == ("R1",)
+    (found,) = check_risk_loss_tracing(snap)
+    assert found.message == "risk R1 has no settled disposition"
+
+
+@pytest.mark.parametrize("risk", ["R1", "R2"])
 @pytest.mark.parametrize("status", ["expressed", "outside_boundary", "not_applicable"])
-def test_a_settled_disposition_traces_the_risk(complete_snapshot, status):
-    snap = with_added(complete_snapshot, disposition(status))
+def test_a_settled_disposition_traces_the_risk(complete_snapshot, risk, status):
+    other = "R1" if risk == "R2" else "R2"
+    snap = with_added(
+        complete_snapshot,
+        disposition(status, risk=risk),
+        disposition("expressed", risk=other),
+    )
     assert check_risk_loss_tracing(snap) == ()
 
 
 def test_an_unresolved_disposition_leaves_the_risk_untraced(complete_snapshot):
-    snap = with_added(complete_snapshot, disposition("unresolved"))
-    assert [f.rule for f in check_risk_loss_tracing(snap)] == ["risks.untraced"]
+    snap = with_added(
+        complete_snapshot,
+        disposition("expressed", risk="R1"),
+        disposition("unresolved"),
+    )
+    (found,) = check_risk_loss_tracing(snap)
+    assert found.rule == "risks.untraced"
+    assert found.message == "risk R2 has no settled disposition"
 
 
 def test_every_untraced_risk_gets_a_finding_in_input_order(complete_snapshot):
-    snap = complete_snapshot.model_copy(update={"losses": ()})
+    found = check_risk_loss_tracing(complete_snapshot)
+    assert [(f.id, f.subjects) for f in found] == [("n1", ()), ("n2", ())]
+    assert [f.message for f in found] == [
+        "risk R1 has no settled disposition",
+        "risk R2 has no settled disposition",
+    ]
+
+
+def test_risk_findings_follow_the_order_of_the_input(complete_snapshot):
+    held = complete_snapshot.input
+    snap = complete_snapshot.model_copy(
+        update={"input": held.model_copy(update={"risks": held.risks[::-1]})}
+    )
+    assert [f.message for f in check_risk_loss_tracing(snap)] == [
+        "risk R2 has no settled disposition",
+        "risk R1 has no settled disposition",
+    ]
+
+
+def test_a_loss_with_no_value_and_no_risk_is_a_coverage_gap(settled_snapshot):
+    snap = with_added(settled_snapshot, loss_from("L-2"))
+    (found,) = check_risk_loss_tracing(snap)
+    assert fields_of(found) == (
+        "n1",
+        "risks.untraced",
+        "coverage_gap",
+        "warning",
+        "open",
+        ("L-2",),
+    )
+    assert found.message == "loss L-2 traces to no value and no risk"
+
+
+@pytest.mark.parametrize(
+    ("values", "risks"),
+    [(("VAL-1",), ()), ((), ("R1",)), (("VAL-1",), ("R1",))],
+)
+def test_a_loss_with_a_value_or_a_risk_has_a_source(settled_snapshot, values, risks):
+    snap = with_added(settled_snapshot, loss_from("L-2", values, risks))
+    assert check_risk_loss_tracing(snap) == ()
+
+
+def test_both_halves_report_together(complete_snapshot):
+    snap = with_added(
+        complete_snapshot, disposition("expressed", risk="R1"), loss_from("L-2")
+    )
     found = check_risk_loss_tracing(snap)
-    assert [f.id for f in found] == ["n1", "n2"]
-    assert ["R1" in found[0].message, "R2" in found[1].message] == [True, True]
+    assert [(f.id, f.subjects, f.message) for f in found] == [
+        ("n1", (), "risk R2 has no settled disposition"),
+        ("n2", ("L-2",), "loss L-2 traces to no value and no risk"),
+    ]
+
+
+def test_risk_findings_come_before_loss_findings_each_in_their_own_order(
+    complete_snapshot,
+):
+    losses = (loss_from("L-3"), *complete_snapshot.losses, loss_from("L-2"))
+    snap = complete_snapshot.model_copy(update={"losses": losses})
+    found = check_risk_loss_tracing(snap)
+    assert [(f.id, f.subjects) for f in found] == [
+        ("n1", ()),
+        ("n2", ()),
+        ("n3", ("L-3",)),
+        ("n4", ("L-2",)),
+    ]
+    assert [f.message for f in found[:2]] == [
+        "risk R1 has no settled disposition",
+        "risk R2 has no settled disposition",
+    ]
 
 
 # Variable hierarchy.

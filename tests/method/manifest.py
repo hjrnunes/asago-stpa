@@ -118,7 +118,7 @@ def _disposition(applied: Applied) -> bool:
 
 def _untraced(applied: Applied) -> bool:
     findings = _records(applied, Finding)
-    return applied.created == {"Finding": 1} and {f.rule for f in findings} == {
+    return applied.created == {"Finding": 2} and {f.rule for f in findings} == {
         "risks.untraced"
     }
 

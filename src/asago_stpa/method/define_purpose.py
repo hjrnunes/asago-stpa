@@ -907,7 +907,8 @@ RELATE_RISKS_TO_LOSSES = ActionSpec(
 
 CHECK_RISK_LOSS_TRACING = ActionSpec(
     name="check_risk_loss_tracing",
-    title="Check that every input risk traces to a loss or a settled disposition",
+    title="Check that every input risk has a settled disposition and every loss "
+    "traces to a value or a risk",
     renamed_from=("P6",),
     step="define_purpose",
     family=None,
@@ -916,11 +917,11 @@ CHECK_RISK_LOSS_TRACING = ActionSpec(
     sources=(),
     substitutions=(),
     procedure=(
-        "Collect the losses and the risks each one names.",
         "Collect the dispositions that settle a risk: expressed, outside the "
         "boundary or not applicable.",
-        "Raise one finding for each input risk that no loss names and no "
-        "settled disposition covers.",
+        "Raise one finding for each input risk with no settled disposition, "
+        "whether or not a loss names it.",
+        "Raise one finding for each loss that names no value and no risk.",
     ),
     enumerate=tracing_subjects,
     view=None,
