@@ -659,8 +659,10 @@ def pay_snapshot_judged_partial(pay_snapshot_unknown_domain: Snapshot) -> Snapsh
 
 @pytest.fixture
 def pay_snapshot_ucas(pay_snapshot_judged: Snapshot) -> Snapshot:
-    """The unsafe control action `UCA-1` is derived: `CA-1` provided where `X-1` is
-    revoked, for `V-1`. Its statement is still empty."""
+    """Two unsafe control actions are derived, with empty statements. `UCA-1` is
+    `CA-1` not provided where `X-1` is revoked and `X-2` is listed, for `V-5`, from
+    `RJ-2`. `UCA-2` is `CA-1` provided where `X-1` is revoked, for `V-1`, from
+    `RJ-1`."""
     return settle_deterministic_for_tests(pay_snapshot_judged, ["derive_ucas"])
 
 
@@ -672,7 +674,10 @@ def pay_snapshot_uncited(pay_snapshot_provided: Snapshot) -> Snapshot:
 
 @pytest.fixture
 def pay_snapshot_rendered(pay_snapshot_ucas: Snapshot) -> Snapshot:
-    """`UCA-1` carries its statement and `CC-1` is its controller constraint."""
+    """`UCA-1` (`CA-1` not provided where `X-1` is revoked and `X-2` is listed, for
+    `V-5`) and `UCA-2` (`CA-1` provided where `X-1` is revoked, for `V-1`) carry
+    their statements. `CC-1` is the controller constraint of `UCA-1` and `CC-2` the
+    one of `UCA-2`."""
     return settle_deterministic_for_tests(
         pay_snapshot_ucas, ["render_ucas_and_constraints"]
     )
