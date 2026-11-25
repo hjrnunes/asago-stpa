@@ -16,6 +16,7 @@ from asago_stpa.method.families import Family
 from asago_stpa.method.registry import by_name
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.prompts.render import offered_extensions
 from prompts.prompt_helpers import (
     Child,
     Request,
@@ -89,17 +90,14 @@ def golden_fixture(family_request: Callable[..., Request]) -> Callable[[str], Re
 @pytest.fixture
 def action_request(pay_snap_prompts: Snapshot) -> Callable[..., Request]:
     """The request of one question on the prompts snapshot, with the field groups
-    the action may ask for and the view of its family offers. The question is the
-    first one the enumerator asks unless `key` names another.
-
-    Some actions name a group that their family view lacks, such as the evidence of
-    access for a control path, so the groups are those both name."""
+    the action is offered. The question is the first one the enumerator asks unless
+    `key` names another."""
 
     def build(action: str, key: QuestionKey | None = None) -> Request:
         spec = by_name(action)
         family = str(spec.family)
         asked = key or keys_of(pay_snap_prompts, action)[0]
-        wider = frozenset(spec.allowed_extensions) & extensions_of(family)
+        wider = frozenset(offered_extensions(family, spec))
         return build_request(pay_snap_prompts, family, (asked,), wider)
 
     return build

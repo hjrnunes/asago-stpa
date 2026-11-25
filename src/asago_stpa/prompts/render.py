@@ -22,6 +22,7 @@ from asago_stpa.aliasing import AliasTable
 from asago_stpa.method.families import Family
 from asago_stpa.method.spec import ActionSpec
 from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.views.project import EXTENSIONS
 from asago_stpa.vocabulary.load import Term, term
 
 # Where the templates sit, relative to the package. An `ActionSpec` names its
@@ -171,9 +172,37 @@ def _entries(specs: Sequence[ActionSpec]) -> tuple[Term, ...]:
     )
 
 
-def _extensions(specs: Sequence[ActionSpec]) -> tuple[str, ...]:
-    """The kinds of context that some question may ask for, once each."""
-    return tuple(dict.fromkeys(e for s in specs for e in s.allowed_extensions))
+# Where a spec names a kind that the view of its family cannot add:
+# - explain_control_path and explain_process_behaviour name access_evidence, and
+#   the path family view adds spans and tool_schema, so they are offered spans.
+# - identify_other_causes names spans, and the assemble_scenarios view adds
+#   nothing, so it is offered nothing.
+# A kind that a family view adds and no action of the family names is never
+# offered: tool_schema on explain_path_and_process_causes.
+def offered_extensions(family_name: str, spec: ActionSpec) -> tuple[str, ...]:
+    """The kinds of context that a model may ask for when it answers `spec`: the
+    kinds `spec` names that the view of the family can add, in the order of the
+    spec.
+
+    A request that adds a kind its view lacks fails in `project`, so a model must
+    never be offered one. Pass the same kinds to the reply schema as its `needs`
+    choices (the `extensions` of `wire_schema`) and offer them in the system
+    prompt. Then the kinds that are offered, the kinds a reply may name and the
+    kinds a request can serve are one set.
+
+    Raises `ValueError` for a family that has no view.
+    """
+    views = dict(EXTENSIONS)
+    if family_name not in views:
+        raise ValueError(f"{family_name} is not a request family")
+    return tuple(kind for kind in spec.allowed_extensions if kind in views[family_name])
+
+
+def _extensions(family_name: str, specs: Sequence[ActionSpec]) -> tuple[str, ...]:
+    """The kinds of context that some question may ask for, once each, in the order
+    of first use."""
+    offered = (offered_extensions(family_name, spec) for spec in specs)
+    return tuple(dict.fromkeys(kind for group in offered for kind in group))
 
 
 def render_request(
@@ -186,7 +215,8 @@ def render_request(
 
     The questions are numbered `c1`, `c2`, ... in the order of `children`, the
     keys that the reply schema uses. `corrections` maps a question key to the
-    correction its question carries; a key that no child has is ignored.
+    correction its question carries; a key that no child has is ignored. The
+    system prompt offers the kinds of context in `offered_extensions`, once each.
 
     Raises `ValueError` for an id of the input that `aliases` lacks and for an
     action without a question, and `jinja2.TemplateNotFound` for a family
@@ -196,11 +226,11 @@ def render_request(
     targets, fixes = _targets(aliases), corrections or {}
     sections = [_section(n, c, targets, fixes) for n, c in enumerate(children, 1)]
     specs = [spec for _, spec, _ in children]
-    system = env.get_template("base.j2").render(
-        entries=_entries(specs), extensions=_extensions(specs)
-    )
     user = env.get_template(f"families/{family.name}.j2").render(
         family=family, children=sections
+    )
+    system = env.get_template("base.j2").render(
+        entries=_entries(specs), extensions=_extensions(family.name, specs)
     )
     return system, user
 

@@ -57,6 +57,7 @@ from asago_stpa.views.project import (
     Item,
     ParamLine,
     ReadSourcesView,
+    project,
 )
 from asago_stpa.vocabulary.load import Term, lint_text, term
 from prompts.prompt_helpers import (
@@ -491,16 +492,146 @@ def test_only_a_seed_whose_path_is_open_shows_a_gap(family_request, pay_snap_pro
     assert any(gaps) and not all(gaps)
 
 
-@pytest.mark.parametrize("family", FAMILY_NAMES)
-def test_the_system_prompt_names_the_field_groups_a_family_may_ask_for(
-    family, family_request
-):
-    system, _ = render_request(*family_request(family))
-    allowed = {
-        e for a in family_named(family).actions for e in by_name(a).allowed_extensions
+# The kinds of context that the system prompt offers.
+
+PATH_FAMILY = "explain_path_and_process_causes"
+OFFER = re.compile(r"You can ask for: (.+)\.$", re.MULTILINE)
+
+# The kinds an action names and its family view lacks, by action.
+LOST = {
+    "explain_control_path": ("access_evidence",),
+    "explain_process_behaviour": ("access_evidence",),
+    "identify_other_causes": ("spans",),
+}
+# The kinds a family view offers and no action of the family names, by family.
+UNASKED = {PATH_FAMILY: ("tool_schema",)}
+
+
+def offered_kinds(system: str) -> tuple[str, ...]:
+    """The kinds of context that a system prompt says a model can ask for."""
+    found = OFFER.search(system)
+    return tuple(found.group(1).split(", ")) if found else ()
+
+
+def offered_by(request: Request) -> tuple[str, ...]:
+    """The kinds the children of a request may ask for, once each, in the order of
+    first use."""
+    family, children, _ = request
+    kinds = (render.offered_extensions(family.name, spec) for _, spec, _ in children)
+    return tuple(dict.fromkeys(kind for group in kinds for kind in group))
+
+
+@pytest.mark.parametrize("spec", SPECS, ids=lambda s: s.name)
+def test_an_action_is_offered_the_kinds_both_it_and_its_family_view_name(spec):
+    family = str(spec.family)
+    offered = render.offered_extensions(family, spec)
+    assert set(offered) <= set(spec.allowed_extensions)
+    assert set(offered) <= extensions_of(family)
+    assert set(offered) == set(spec.allowed_extensions) & extensions_of(family)
+    assert len(offered) == len(set(offered))
+
+
+def test_a_control_path_question_is_not_offered_the_evidence_of_access():
+    for action in ("explain_control_path", "explain_process_behaviour"):
+        spec = by_name(action)
+        assert "access_evidence" in spec.allowed_extensions
+        assert render.offered_extensions(PATH_FAMILY, spec) == ("spans",)
+
+
+def test_a_question_whose_family_view_offers_nothing_is_offered_nothing():
+    spec = by_name("identify_other_causes")
+    assert spec.allowed_extensions == ("spans",)
+    assert render.offered_extensions("assemble_scenarios", spec) == ()
+
+
+def test_the_offered_kinds_follow_the_order_of_the_spec():
+    spec = by_name("judge_providing")
+    assert extensions_of("judge_control_actions") == {"loss_statements", "tool_schema"}
+    assert spec.allowed_extensions == ("loss_statements", "tool_schema")
+    flipped = spec.model_copy(update={"allowed_extensions": ("tool_schema", "spans")})
+    got = render.offered_extensions("judge_control_actions", flipped)
+    assert got == ("tool_schema",)
+    both = spec.model_copy(
+        update={"allowed_extensions": ("tool_schema", "loss_statements")}
+    )
+    got = render.offered_extensions("judge_control_actions", both)
+    assert got == ("tool_schema", "loss_statements")
+
+
+def test_a_family_that_is_not_a_request_family_offers_nothing_to_choose_from():
+    with pytest.raises(ValueError, match="fam-alpha"):
+        render.offered_extensions("fam-alpha", by_name("identify_other_causes"))
+
+
+def test_the_kinds_that_an_action_names_and_its_family_view_lacks():
+    lost = {
+        s.name: tuple(
+            e for e in s.allowed_extensions if e not in extensions_of(s.family)
+        )
+        for s in SPECS
     }
-    assert ("missing_context" in system) == bool(allowed)
-    assert all(e in system for e in allowed)
+    assert {name: kinds for name, kinds in lost.items() if kinds} == LOST
+
+
+def test_the_kinds_that_a_family_view_offers_and_no_action_names():
+    unasked = {
+        family: tuple(
+            sorted(
+                e
+                for e in extensions_of(family)
+                if not any(
+                    e in by_name(a).allowed_extensions
+                    for a in family_named(family).actions
+                )
+            )
+        )
+        for family in FAMILY_NAMES
+    }
+    assert {name: kinds for name, kinds in unasked.items() if kinds} == UNASKED
+
+
+@pytest.mark.parametrize("action", ACTIONS)
+def test_the_system_prompt_of_one_question_offers_what_its_view_can_add(
+    action, action_request
+):
+    spec = by_name(action)
+    system, _ = render_request(*action_request(action))
+    offered = render.offered_extensions(str(spec.family), spec)
+    assert offered_kinds(system) == offered
+    assert ("missing_context" in system) == bool(offered)
+
+
+@pytest.mark.parametrize("family", FAMILY_NAMES)
+def test_the_system_prompt_offers_the_ordered_union_over_the_children(
+    family, golden_fixture
+):
+    request = golden_fixture(family)
+    system, _ = render_request(*request)
+    union = offered_by(request)
+    assert offered_kinds(system) == union
+    assert ("missing_context" in system) == bool(union)
+
+
+@pytest.mark.parametrize("family", FAMILY_NAMES)
+def test_every_offered_kind_can_be_asked_of_the_view(
+    family, golden_fixture, pay_snap_prompts
+):
+    request = golden_fixture(family)
+    for key, spec, _ in request[1]:
+        for kind in render.offered_extensions(family, spec):
+            view = project(pay_snap_prompts, family, key, request[2], frozenset({kind}))
+            assert getattr(view, kind) is not None, (key, kind)
+    union = frozenset(offered_by(request))
+    for key, _, _ in request[1]:
+        project(pay_snap_prompts, family, key, request[2], union)
+
+
+def test_some_families_offer_a_kind_and_some_offer_none(golden_fixture):
+    offers = {family: offered_by(golden_fixture(family)) for family in FAMILY_NAMES}
+    assert any(offers.values()) and not all(offers.values())
+    assert offers["assemble_scenarios"] == ()
+    assert offers[PATH_FAMILY] == ("spans",)
+    assert offers["judge_control_actions"] == ("loss_statements", "tool_schema")
 
 
 @pytest.mark.parametrize("family", WIDENED_FAMILIES)

@@ -13,7 +13,6 @@ A request holds one or more questions. Each question has a key such as c1, a sub
    - not_applicable, with a reason, when the question does not apply to its subject.
    - unknown, with a note, when the sources do not settle the answer.
    - not_assessable, with the missing input, when the view lacks what the question needs.
-5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name what you need. You can ask for: spans.
 
 ## Terms
 
