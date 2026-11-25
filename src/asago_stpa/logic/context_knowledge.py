@@ -16,6 +16,7 @@ from typing import Literal
 
 from asago_stpa.ids import prefix_of
 from asago_stpa.logic.claim_state import active_claims, claim_state
+from asago_stpa.logic.current import current_assessments
 from asago_stpa.logic.freshness import (
     FreshnessResult,
     event_test,
@@ -394,9 +395,11 @@ def _controls_of(snap: Snapshot, action: str) -> tuple[ControlFlow, ...]:
 def _judged(
     snap: Snapshot, uca_id: str, variable: str
 ) -> tuple[ContextKnowledgeAssessment, ...]:
-    """The assessments of the UCA and variable, whatever their verdict."""
+    """The assessments of the UCA and variable that stand, whatever their verdict."""
     return tuple(
-        a for a in snap.context_knowledge if (a.uca, a.variable) == (uca_id, variable)
+        a
+        for a in current_assessments(snap)
+        if (a.uca, a.variable) == (uca_id, variable)
     )
 
 

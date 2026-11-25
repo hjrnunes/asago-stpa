@@ -37,6 +37,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from functools import partial
 from itertools import chain
 from typing import Any, Literal, NamedTuple
 
@@ -66,7 +67,11 @@ from asago_stpa.logic.judgements import canonical, with_handles
 from asago_stpa.logic.ledger_state import Change, mark_stale, refresh_blocks
 from asago_stpa.method.common import PENDING
 from asago_stpa.method.families import FAMILIES
-from asago_stpa.method.identify_ucas import KEY_JOINER
+from asago_stpa.method.identify_ucas import (
+    CONTRADICTORY_ACTION,
+    KEY_JOINER,
+    contradiction_consequence,
+)
 from asago_stpa.method.registry import ACTION_SPECS, by_name
 from asago_stpa.method.replies import MissingContext
 from asago_stpa.method.spec import ActionSpec, Subject
@@ -1082,7 +1087,7 @@ def compile_submission(
     snap: Snapshot,
     prepared: PreparedRequest,
     submission: Submission,
-    max_corrections: int = 2,
+    max_corrections: int = Budgets().max_corrections,
 ) -> CandidateDelta | DecodeFailure:
     """The delta of a reply, or the failure that says the reply holds no children.
 
@@ -1110,7 +1115,7 @@ def failure_delta(
     prepared: PreparedRequest,
     failure: DecodeFailure,
     submission: Submission,
-    max_corrections: int = 2,
+    max_corrections: int = Budgets().max_corrections,
 ) -> CandidateDelta:
     """The delta of a reply that holds no children: every question reopens with
     the problem as its correction, or ends unknown when it has had its
@@ -1458,7 +1463,21 @@ def _deterministic_spec(item: WorkItem) -> ActionSpec:
     return spec
 
 
-def run_deterministic(snap: Snapshot, item: WorkItem) -> CandidateDelta:
+def _bounded(spec: ActionSpec, max_corrections: int) -> ActionSpec:
+    """The spec, with the check that reopens a question for a correction told how
+    many corrections a question may have."""
+    if spec.name != CONTRADICTORY_ACTION:
+        return spec
+    bound = partial(contradiction_consequence, max_corrections=max_corrections)
+    return spec.model_copy(update={"consequence": bound})
+
+
+def run_deterministic(
+    snap: Snapshot,
+    item: WorkItem,
+    *,
+    max_corrections: int = Budgets().max_corrections,
+) -> CandidateDelta:
     """The delta of a deterministic item: the output and the run of each subject.
 
     The consequences run in order, each on the snapshot as the subjects before it
@@ -1467,10 +1486,12 @@ def run_deterministic(snap: Snapshot, item: WorkItem) -> CandidateDelta:
     consequence returns, else the one built from its output. The delta names its
     request after the subjects, whose keys name the action, and its content after
     what each subject reads, so applying it again changes nothing. A ledger row of
-    a subject's key is answered. Raises `ValueError` for an item that is not
-    deterministic or names a subject the snapshot does not enumerate.
+    a subject's key is answered. The check of contradictory judgements reopens a
+    question for at most `max_corrections` corrections. Raises `ValueError` for an
+    item that is not deterministic or names a subject the snapshot does not
+    enumerate.
     """
-    spec = _deterministic_spec(item)
+    spec = _bounded(_deterministic_spec(item), max_corrections)
     subjects, deltas = _run_all(snap, spec, item.children)
     texts = [key.text() for key in item.children]
     return CandidateDelta(

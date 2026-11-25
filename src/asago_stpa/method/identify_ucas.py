@@ -64,6 +64,7 @@ from asago_stpa.logic.current import (
     current_ucas,
     judgements_on,
     latest,
+    made_by,
     needs_on,
 )
 from asago_stpa.logic.judgements import (
@@ -115,7 +116,7 @@ from asago_stpa.model.base import (
 )
 from asago_stpa.model.claims import EventRef
 from asago_stpa.model.findings import RULES, Finding
-from asago_stpa.model.ledger import DeterministicRun, QuestionKey
+from asago_stpa.model.ledger import Budgets, DeterministicRun, QuestionKey
 from asago_stpa.model.snapshot import Snapshot, find, get
 from asago_stpa.model.structure import (
     ContextSelection,
@@ -801,20 +802,32 @@ def _judgement(
     )
 
 
+def _replaced_by(snap: Snapshot, subject: Subject, action: str) -> Change:
+    """The records that the earlier answers of the question of `action` about the
+    subject made. A new answer replaces them, so what read them goes stale."""
+    question = QuestionKey(action=action, subject=subject.key, scope=subject.scope)
+    return Change(records=frozenset(r.id for r in made_by(snap, question)))
+
+
 def _judged_regions(
     snap: Snapshot,
     subject: Subject,
+    action: str,
     regions: tuple[JudgedRegion, ...],
     shape: Callable[[JudgedRegion], dict[str, object]],
 ) -> CandidateDelta:
-    """One judgement for each region, under the handles `n1`, `n2`, ..."""
+    """One judgement for each region of the answer to the question of `action`,
+    under the handles `n1`, `n2`, ... The judgements replace those of the earlier
+    answers to the question."""
     table = _table_of(snap, subject)
     origin = provenance(snap, subject)
 
     def build(handle: str, region: JudgedRegion) -> RegionJudgement:
         return _judgement(handle, subject, table, region, shape(region), origin)
 
-    return CandidateDelta(new=numbered(regions, build))
+    return CandidateDelta(
+        new=numbered(regions, build), change=_replaced_by(snap, subject, action)
+    )
 
 
 def providing_consequence(
@@ -828,6 +841,7 @@ def providing_consequence(
     return _judged_regions(
         snap,
         subject,
+        "judge_providing",
         answer.regions,
         lambda r: {"type": "provided", "parameter": r.parameter},
     )
@@ -838,7 +852,11 @@ def not_providing_consequence(
 ) -> CandidateDelta:
     """The regions as judgements of not providing."""
     return _judged_regions(
-        snap, subject, answer.regions, lambda r: {"type": "not_provided"}
+        snap,
+        subject,
+        "judge_not_providing",
+        answer.regions,
+        lambda r: {"type": "not_provided"},
     )
 
 
@@ -849,6 +867,7 @@ def timing_consequence(
     return _judged_regions(
         snap,
         subject,
+        "judge_timing",
         answer.regions,
         lambda r: {"type": r.type, "timing": r.timing},
     )
@@ -861,6 +880,7 @@ def duration_consequence(
     return _judged_regions(
         snap,
         subject,
+        "judge_duration",
         answer.regions,
         lambda r: {"type": r.type, "duration": r.duration},
     )
@@ -870,7 +890,8 @@ def need_consequence(
     snap: Snapshot, subject: Subject, answer: JudgeFunctionNeedAnswer
 ) -> CandidateDelta:
     """One function judgement for each region. The function a region names is the
-    one the question asks about."""
+    one the question asks about. The judgements replace those of the earlier
+    answers to the question."""
     table = _table_of(snap, subject)
     function = subject.subjects[2]
     origin = provenance(snap, subject)
@@ -891,7 +912,10 @@ def need_consequence(
             derived_from=origin,
         )
 
-    return CandidateDelta(new=numbered(answer.regions, build))
+    return CandidateDelta(
+        new=numbered(answer.regions, build),
+        change=_replaced_by(snap, subject, "judge_function_need"),
+    )
 
 
 # The cells, the unsafe control actions and what the controller knows.
@@ -1148,27 +1172,46 @@ def _correction(table_id: str, disputes: Iterable[_Contradiction]) -> str:
     )
 
 
+def _corrections_had(snap: Snapshot, key: QuestionKey) -> int:
+    """The corrections the question has had, none while the ledger holds no row."""
+    return next((q.attempts for q in snap.questions if q.key == key), 0)
+
+
 def _reopened(
-    action_id: str, table_id: str, disputes: Iterable[_Contradiction]
+    snap: Snapshot,
+    action_id: str,
+    table_id: str,
+    disputes: Iterable[_Contradiction],
+    max_corrections: int,
 ) -> tuple[QuestionUpdate, ...]:
     """One update for each judging action that gave a disputed type, reopening
-    its question for the action."""
+    its question for the action. Each reopening is a correction, and a question
+    that has had `max_corrections` of them stays answered."""
     by_judge: dict[str, list[_Contradiction]] = {}
     for dispute in disputes:
         by_judge.setdefault(JUDGE_OF[dispute.type], []).append(dispute)
+    keys = {j: QuestionKey(action=j, subject=action_id) for j in by_judge}
     return tuple(
         QuestionUpdate(
-            key=QuestionKey(action=judge, subject=action_id),
+            key=keys[judge],
             status="open",
             correction=_correction(table_id, group),
         )
         for judge, group in by_judge.items()
+        if _corrections_had(snap, keys[judge]) < max_corrections
     )
 
 
-def contradiction_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+def contradiction_consequence(
+    snap: Snapshot,
+    subject: Subject,
+    *,
+    max_corrections: int = Budgets().max_corrections,
+) -> CandidateDelta:
     """One finding for each type and vulnerability that regions judge both
-    hazardous and excluded, and the reopened questions of the judging actions."""
+    hazardous and excluded, and the reopened questions of the judging actions.
+    A question reopens at most `max_corrections` times; after that the finding
+    stays open for a person."""
     table = _table_of(snap, subject)
     disputes = _contradicted(contradictions(table, judgements_on(snap, table)))
     findings = tuple(
@@ -1184,7 +1227,10 @@ def contradiction_consequence(snap: Snapshot, subject: Subject) -> CandidateDelt
         for n, d in enumerate(disputes, 1)
     )
     return CandidateDelta(
-        findings=findings, question_updates=_reopened(table.action, table.id, disputes)
+        findings=findings,
+        question_updates=_reopened(
+            snap, table.action, table.id, disputes, max_corrections
+        ),
     )
 
 
@@ -1400,7 +1446,8 @@ def knowledge_consequence(
     snap: Snapshot, subject: Subject, answer: AssessContextKnowledgeAnswer
 ) -> CandidateDelta:
     """The assessment of the pair, citing the answer, the unsafe control action
-    and the variable."""
+    and the variable. It replaces the assessments of the earlier answers to the
+    question."""
     uca_id, variable = subject.subjects
     _check_knowledge(snap, get(snap, uca_id), variable, answer)
     record = ContextKnowledgeAssessment(
@@ -1414,7 +1461,9 @@ def knowledge_consequence(
         evidence=evidence(answer.spans),
         derived_from=provenance(snap, subject),
     )
-    return CandidateDelta(new=added((record,)))
+    return CandidateDelta(
+        new=added((record,)), change=_replaced_by(snap, subject, KNOWLEDGE_ACTION)
+    )
 
 
 def explanation_consequence(

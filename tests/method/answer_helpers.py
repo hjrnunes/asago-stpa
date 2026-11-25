@@ -36,8 +36,17 @@ def answered(snap: Snapshot, name: str, subject: str, **reply: Any) -> Snapshot:
     case = case_of(opened, (child,), aliases=names, request_id=request)
     kept = tuple(held.get(q.key, q) for q in case.snap.questions)
     ledger = case.snap.model_copy(update={"questions": kept})
-    wire = flat_of(key, kind="answer", **_aliased(reply, _aliases(names)))
+    wire = reply_of(opened, name, subject, **reply)
     return apply(ledger, delta_of(case._replace(snap=ledger), {child.child: wire}))
+
+
+def reply_of(snap: Snapshot, name: str, subject: str, **reply: Any) -> dict[str, Any]:
+    """The flat child that answers the question of the action `name` about
+    `subject` as a model writes it: `reply` names the ids of `snap`, the child the
+    aliases the request shows."""
+    key = QuestionKey(action=name, subject=subject)
+    wire = _aliased(reply, _aliases(_names(snap, key)))
+    return flat_of(key, kind="answer", **wire)
 
 
 def question_of(snap: Snapshot, name: str, subject: str) -> Question:

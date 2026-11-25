@@ -93,8 +93,12 @@ def settle_bound() -> int:
     return count**2
 
 
-def settle_deterministic(snap: Snapshot, bound: int) -> Snapshot:
-    """The snapshot with every due deterministic item run, in method order.
+def settle_deterministic(
+    snap: Snapshot, bound: int, max_corrections: int = Budgets().max_corrections
+) -> Snapshot:
+    """The snapshot with every due deterministic item run, in method order. A
+    check that reopens a question for a correction does so `max_corrections` times
+    at most.
 
     Raises `InvariantError` when an item is still due after `bound` steps.
     """
@@ -102,7 +106,8 @@ def settle_deterministic(snap: Snapshot, bound: int) -> Snapshot:
         items = deterministic_items(snap)
         if not items:
             return snap
-        snap = apply(snap, run_deterministic(snap, items[0]))
+        delta = run_deterministic(snap, items[0], max_corrections=max_corrections)
+        snap = apply(snap, delta)
     items = deterministic_items(snap)
     if items:
         raise InvariantError(
@@ -167,14 +172,14 @@ async def run_pass(
     """
     steps = pass_bound(snap, budgets) if bound is None else bound
     for _ in range(steps):
-        snap = settle_deterministic(snap, settle_bound())
+        snap = settle_deterministic(snap, settle_bound(), budgets.max_corrections)
         items = pending_work(snap, budgets)
         if not items:
             return snap.model_copy(update={"pass_open": False})
         if over_budget(snap, budgets):
             return mark_exhausted(snap)
         snap = await ask(snap, items[0], acquirer, budgets)
-    snap = settle_deterministic(snap, settle_bound())
+    snap = settle_deterministic(snap, settle_bound(), budgets.max_corrections)
     if pending_work(snap, budgets):
         raise InvariantError(f"pass did not end after {steps} asks")
     return snap.model_copy(update={"pass_open": False})
