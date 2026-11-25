@@ -8,3 +8,4 @@ crap-report.txt
 .pytest_cache/
 .ruff_cache/
 .hypothesis/
+approved-profiles.toml

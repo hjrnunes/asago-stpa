@@ -1,6 +1,7 @@
 """Shared pytest configuration."""
 
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from contract.builders import payments_complete
@@ -31,6 +32,7 @@ from method.structure_inputs import catalog_of
 from prompts.prompt_helpers import with_open_flows
 from views import view_helpers
 
+from asago_stpa.acquire.approval import ENV_VAR
 from asago_stpa.aliasing import AliasTable, ViewRefs, build_alias_table
 from asago_stpa.core import PreparedRequest
 from asago_stpa.delta import CandidateDelta
@@ -51,6 +53,16 @@ from asago_stpa.model.snapshot import Snapshot, all_records, with_added
 # way on every run, so the mutation gate gives one answer for one code state.
 settings.register_profile("asago", derandomize=True, deadline=None, database=None)
 settings.load_profile("asago")
+
+
+@pytest.fixture(autouse=True)
+def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the developer's own approved-profiles file out of every test: the
+    configuration directories point at an empty temporary directory and the
+    environment variable that names the file is unset."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv(ENV_VAR, raising=False)
 
 
 @pytest.fixture
