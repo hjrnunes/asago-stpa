@@ -140,7 +140,7 @@ CITED = {
     PROCESS: [
         (
             HANDBOOK,
-            "ch. 2, identifying loss scenarios, p. 51, the cases of a flawed "
+            "ch. 2, identifying loss scenarios, pp. 50 to 51, the cases of a flawed "
             "controlled process and the security question on the process",
         ),
     ],
@@ -217,7 +217,11 @@ PATH_CASES = (
     "applied_improperly",
     "executed_without_command",
 )
-PROCESS_SLUGS = ("does_not_respond", "responds_inadequately", "changed_by_other_inputs")
+PROCESS_SLUGS = (
+    "does_not_respond",
+    "responds_improperly",
+    "responds_without_the_action",
+)
 ACTUATORS = ("scheduled=R-2:category=actuators", "scheduled=E-2:row=2")
 ATTACK = {
     "actor": {"role": "counterparty", "entity": None},
@@ -476,6 +480,27 @@ def test_the_security_questions_say_how_a_capability_is_grounded():
 def test_the_cases_are_the_handbooks_seven_of_the_path_and_three_of_the_process():
     assert CONTROL_PATH_CASES == PATH_CASES
     assert PROCESS_CASES == PROCESS_SLUGS
+
+
+def test_the_process_cases_are_the_three_the_handbook_lists_in_its_order():
+    assert PROCESS_CASES == (
+        "does_not_respond",
+        "responds_improperly",
+        "responds_without_the_action",
+    )
+
+
+def test_the_actuator_case_keeps_its_own_slug_apart_from_the_process_cases():
+    assert "responded_inadequately" in CONTROL_PATH_CASES
+    assert not {"responded_inadequately", "responds_inadequately"} & set(PROCESS_CASES)
+
+
+def test_the_process_procedure_asks_the_three_cases_and_no_cause_as_a_case():
+    first = named(PROCESS).procedure[0]
+    for phrase in ("does not respond", "responds improperly", "as if"):
+        assert phrase in first
+    for cause in ("disturbance", "other controllers", "process input"):
+        assert cause not in first
 
 
 # The answers.
@@ -987,6 +1012,21 @@ def test_each_class_4_seed_is_asked_the_three_cases_and_the_security_question(
         *process_children("SD-8"),
     ]
     assert len(PROCESS_CASES) == 3
+
+
+def test_each_class_4_seed_is_asked_exactly_the_three_new_slugs_then_security(
+    pay_snapshot_seeded,
+):
+    scopes = [
+        "case=does_not_respond",
+        "case=responds_improperly",
+        "case=responds_without_the_action",
+        "case=security",
+    ]
+    asked = subjects_of(PROCESS, pay_snapshot_seeded)
+    for seed in ("SD-4", "SD-8"):
+        assert [s.scope for s in asked if s.key == seed] == scopes
+    assert {s.key for s in asked} == {"SD-4", "SD-8"}
 
 
 def test_a_question_about_the_process_reads_the_seed(pay_snapshot_seeded):

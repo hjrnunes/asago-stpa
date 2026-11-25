@@ -160,13 +160,14 @@ CONTROL_PATH_CASES = (
     "applied_improperly",
     "executed_without_command",
 )
-# The cases of a flawed controlled process: it does not respond to the action, it
-# responds inadequately, or other inputs change its behaviour, such as the actions
-# of other controllers, a missing or wrong process input, or a disturbance.
+# The cases of a flawed controlled process, in the order of the Handbook: the
+# process has the control action applied or received and does not respond; it has
+# it applied or received and responds improperly; it has no action applied or
+# received and responds as if it had.
 PROCESS_CASES = (
     "does_not_respond",
-    "responds_inadequately",
-    "changed_by_other_inputs",
+    "responds_improperly",
+    "responds_without_the_action",
 )
 CASE = "case="
 SECURITY_CASE = f"{CASE}security"
@@ -1915,16 +1916,17 @@ EXPLAIN_PROCESS_BEHAVIOUR = ActionSpec(
     sources=(
         Citation(
             source=SOURCE,
-            locator="ch. 2, identifying loss scenarios, p. 51, the cases of a "
+            locator="ch. 2, identifying loss scenarios, pp. 50 to 51, the cases of a "
             "flawed controlled process and the security question on the process",
         ),
     ),
     substitutions=(),
     procedure=(
-        "Read the class 4 seed and the case asked: the controlled process does "
-        "not respond to the control action, it responds inadequately, or other "
-        "inputs change how it behaves, such as the actions of other controllers, "
-        "a missing or wrong process input, or a disturbance.",
+        "Read the class 4 seed and the case asked: the control action is applied "
+        "to or received by the controlled process and the process does not "
+        "respond; the action is applied or received and the process responds "
+        "improperly; or the action is not applied or received and the process "
+        "responds as if it had been.",
         "Name the place in the structure where the cause sits, explain it in one "
         "sentence, give its origin and mark whether it is a failure.",
         "Answer not applicable when the case cannot happen to this process.",
