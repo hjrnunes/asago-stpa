@@ -521,6 +521,31 @@ def _signature(finding: Finding) -> tuple[str, tuple[str, ...], str]:
     return finding.rule, finding.subjects, finding.message
 
 
+# The statuses of a finding that a run does not report again.
+_HELD = frozenset({"open", "accepted"})
+
+
+def _unheld(snap: Snapshot, raw: CandidateDelta) -> CandidateDelta:
+    """The delta without the findings `snap` already holds, and without a finding
+    the delta holds twice.
+
+    An open or an accepted finding of `snap` holds each finding of the delta that
+    has its rule, subjects and message, so a check that runs again reports a cause
+    once, and a finding a person accepted stays accepted. A stale or a resolved
+    finding holds none: its cause is still there, so the run reports it again as
+    a fresh open finding. Of several findings of the delta that share a rule,
+    subjects and message, the first stays. A run that reports nothing new is
+    recorded as `no_output`.
+    """
+    seen = {_signature(f) for f in snap.findings if f.status in _HELD}
+    kept: list[Finding] = []
+    for finding in raw.findings:
+        if _signature(finding) not in seen:
+            seen.add(_signature(finding))
+            kept.append(finding)
+    return raw.model_copy(update={"findings": tuple(kept)})
+
+
 def check(snap: Snapshot, delta: CandidateDelta) -> CheckReport:
     """The structure findings that adding the delta to `snap` would add.
 
@@ -829,12 +854,14 @@ def answer_outcome(
     """The outcome of a child that answers: the answer, and what the consequence
     of the action makes of it, on `snap` as the children before left it.
 
-    `used` handles belong to those children. Raises `ValueError` when the
-    consequence refuses the answer or its output does not fit `snap`.
+    `used` handles belong to those children. A finding the consequence reports
+    that `snap` already holds is not reported again, as in a check that runs
+    again. Raises `ValueError` when the consequence refuses the answer or its
+    output does not fit `snap`.
     """
     key = child.info.key
     bound = _canonical_choices(content, child.info.restrictions, rnd.prepared.aliases)
-    raw = child.spec.consequence(snap, child.subject, bound)
+    raw = _unheld(snap, child.spec.consequence(snap, child.subject, bound))
     shifted, handle = _shifted(snap, raw, used)
     answer = _answer_record(rnd, key, bound, handle, _edit_refs(shifted.edits))
     delta = shifted.model_copy(update={"answers": (answer,)})
@@ -1377,25 +1404,6 @@ def _subject_of(snap: Snapshot, spec: ActionSpec, key: QuestionKey) -> Subject:
     if subject is None:
         raise ValueError(f"{key.text()} is no subject of {spec.name} on this snapshot")
     return subject
-
-
-# The statuses of a finding that a run does not report again.
-_HELD = frozenset({"open", "accepted"})
-
-
-def _unheld(snap: Snapshot, raw: CandidateDelta) -> CandidateDelta:
-    """The delta without the findings `snap` already holds.
-
-    An open or an accepted finding of `snap` holds each finding of the delta that
-    has its rule, subjects and message, so a check that runs again reports a cause
-    once, and a finding a person accepted stays accepted. A stale or a resolved
-    finding holds none: its cause is still there, so the run reports it again as
-    a fresh open finding. A run that reports nothing new is recorded as
-    `no_output`.
-    """
-    held = {_signature(f) for f in snap.findings if f.status in _HELD}
-    kept = tuple(f for f in raw.findings if _signature(f) not in held)
-    return raw.model_copy(update={"findings": kept})
 
 
 def _stepped(

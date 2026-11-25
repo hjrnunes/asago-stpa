@@ -118,7 +118,13 @@ def _risk(card: _Card) -> RiskInput:
 
 
 def _incomplete(card: _Card) -> Finding | None:
-    """An open finding that one risk has no description, else None."""
+    """An open finding that one risk has no description, else None.
+
+    The finding has no dependencies, and that is correct: it comes from the input
+    risk cards, `runner.initial_snapshot` is the only writer of `Snapshot.input`
+    and no field of a `CandidateDelta` writes inputs, so no change can alter what
+    the finding read. It must read `sources` if inputs ever become editable.
+    """
     if card.description:
         return None
     kind = next(spec.kind for spec in RULES if spec.name == "inputs.risk_incomplete")

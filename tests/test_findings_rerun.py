@@ -18,6 +18,7 @@ from rerun_helpers import (
     open_findings,
     reported_once,
     reruns,
+    standing,
     statuses,
 )
 
@@ -29,6 +30,7 @@ from asago_stpa.method.identify_loss_scenarios import GROUNDING_KEY
 from asago_stpa.method.structure_review import REVISIONS_KEY, STRUCTURE_KEY
 from asago_stpa.model.base import QuestionDeps
 from asago_stpa.model.claims import AccessValue, Claim, ClaimScope, DomainValue
+from asago_stpa.model.findings import Finding
 from asago_stpa.model.ledger import Answer, QuestionKey
 from asago_stpa.model.purpose import Loss, RiskDisposition
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
@@ -405,6 +407,59 @@ def test_a_claim_on_another_pair_leaves_the_conflict_check_covered():
     after = apply(snap, _claiming(snap, _access_claim("n1", "IF-1")))
     assert statuses(after)[held.id] == "open"
     assert due(after, CLAIM_CONFLICTS) == ("IF-1|access",)
+
+
+def _conflicting_beside_another_finding():
+    """`_unrecorded_conflict` and an open finding that no claim change touches."""
+    other = Finding(
+        id="FND-9",
+        rule="inputs.risk_incomplete",
+        kind="coverage_gap",
+        severity="warning",
+        subjects=(),
+        dependencies=QuestionDeps(collections=(("risk_dispositions", "x"),)),
+        status="open",
+        message="A risk is incomplete.",
+    )
+    return with_added(_unrecorded_conflict(), other)
+
+
+def test_a_conflict_that_remains_is_reported_once_after_its_finding_goes_stale():
+    snap = _conflicting_beside_another_finding()
+    held, fresh = reruns(
+        snap,
+        CLAIM_CONFLICTS,
+        _after(lambda s: _claiming(s, _domain_claim("n1", "X-4", "g"))),
+        rule=CONFLICTING,
+        subjects=("X-4",),
+        keys=("X-4|domain",),
+    )
+    (new,) = fresh
+    assert [f.id for f in held] != [new.id]
+    assert "CCF-1" in held[0].message and "CCF-1" not in new.message
+    again = checked(
+        apply(snap, _claiming(snap, _domain_claim("n1", "X-4", "g"))), CLAIM_CONFLICTS
+    )
+    assert [f.subjects for f in again.findings if f.status == "open"] == [
+        (),
+        ("X-4",),
+    ]
+    assert statuses(again)["FND-9"] == "open"
+
+
+def test_an_unrelated_finding_stays_open_while_the_conflict_goes_stale_and_returns():
+    snap = _conflicting_beside_another_finding()
+    after = apply(snap, _claiming(snap, _domain_claim("n1", "X-4", "g")))
+    assert statuses(after)["FND-9"] == "open"
+    assert statuses(checked(after, CLAIM_CONFLICTS))["FND-9"] == "open"
+
+
+def test_a_check_that_runs_again_on_the_same_conflict_reports_it_once():
+    snap = _conflicting_beside_another_finding()
+    again = checked(snap, CLAIM_CONFLICTS)
+    assert standing(again) == standing(snap)
+    assert len(open_findings(again, CONFLICTING, ("X-4",))) == 1
+    assert checked(again, CLAIM_CONFLICTS).findings == snap.findings
 
 
 # A run that finds a held finding again.
