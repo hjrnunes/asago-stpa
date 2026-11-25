@@ -8,6 +8,7 @@ import json
 
 import pytest
 from contract.builders import payments_complete
+from logic.logic_helpers import claim, effect
 from manifest import cases_for
 from method_helpers import (
     consequence_of,
@@ -435,6 +436,38 @@ def pay_snapshot_two_holders(pay_snapshot_controllers: Snapshot) -> Snapshot:
         basis="inference",
     )
     return with_added(pay_snapshot_controllers, second)
+
+
+@pytest.fixture
+def pay_snapshot_acting(pay_snapshot_two_holders: Snapshot) -> Snapshot:
+    """A subject of each kind of coordination. The actions `CA-1` (flows `CF-1`
+    and `CF-3`) and `CA-2` (flow `CF-2`) serve `F-1` and change the variable of a
+    vulnerability, by the effect claims of `CF-1` and `CF-2`; no claim speaks about
+    `CF-3`. The holders of `R-1` share it, the holders of `R-1` and `R-2` both
+    represent `X-2`, and `E-2` reaches `E-3` and `E-4`."""
+    snap = pay_snapshot_two_holders
+    changed = tuple(
+        get(snap, item).model_copy(update={"rev": 1, **fields})
+        for item, fields in (
+            ("R-2", {"serves": ("F-1",)}),
+            ("V-1", {"about": ("X-1",)}),
+            ("V-5", {"about": ("X-4",)}),
+        )
+    )
+    snap = with_replaced(snap, *changed)
+    flow = get(snap, "CF-1")
+    effects = (("CL-80", "CF-1", "X-1"), ("CL-81", "CF-2", "X-4"))
+    return with_added(
+        snap,
+        get(snap, "CA-1").model_copy(update={"id": "CA-2"}),
+        flow.model_copy(update={"id": "CF-2", "action": "CA-2", "recipient": "E-4"}),
+        flow.model_copy(update={"id": "CF-3", "recipient": "E-4"}),
+        get(snap, "B-2").model_copy(update={"id": "B-3", "represents": ("X-2",)}),
+        *(
+            claim(subject, "effect", items={item}, value=effect("pay"), claim_id=ident)
+            for ident, subject, item in effects
+        ),
+    )
 
 
 @pytest.fixture

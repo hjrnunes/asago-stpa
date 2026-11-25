@@ -57,13 +57,29 @@ def effect_pairs(snap: Snapshot) -> frozenset[str]:
     return frozenset(f"{flow.id}|effect" for flow in snap.control_flows)
 
 
+def _flows_of(snap: Snapshot, action_id: str) -> tuple[str, ...]:
+    return tuple(f.id for f in snap.control_flows if f.action == action_id)
+
+
+def effect_pairs_of(snap: Snapshot, found: CoordinationSubject) -> frozenset[str]:
+    """The effect pairs that decide `found`, as `Change.claim_pairs` names them.
+
+    Only an action subject depends on effect claims, and only on those of the
+    flows of its action, as `_effect_variables` reads them. A flow no claim speaks
+    about yet has its pair too. The other kinds come from allocations, beliefs and
+    flows, and a reader of the subject sees no claim.
+    """
+    if found.kind != "action_function_vulnerability":
+        return frozenset()
+    return frozenset(f"{flow}|effect" for flow in _flows_of(snap, found.subjects[0]))
+
+
 def _effect_variables(snap: Snapshot, action_id: str) -> frozenset[str]:
     """The variables that known, asserted effect claims on the action's flows
     say the action changes."""
-    flows = (f.id for f in snap.control_flows if f.action == action_id)
     return frozenset(
         item
-        for flow in flows
+        for flow in _flows_of(snap, action_id)
         for c in active_claims(snap, flow, "effect")
         if c.polarity == "asserts" and c.status == "known"
         for item in c.scope.items

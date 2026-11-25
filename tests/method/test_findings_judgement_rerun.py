@@ -74,9 +74,12 @@ def _editing(snap: Snapshot, item_id: str, **fields) -> CandidateDelta:
     return CandidateDelta(base_rev=snap.rev, edits=(edit,))
 
 
-def _claiming(snap: Snapshot, claim_id: str, result: str) -> CandidateDelta:
-    """The delta that adds one effect claim of `CF-1`."""
-    return CandidateDelta(base_rev=snap.rev, claims=(effect_claim(claim_id, result),))
+def _claiming(
+    snap: Snapshot, claim_id: str, result: str, flow: str = "CF-1"
+) -> CandidateDelta:
+    """The delta that adds one effect claim of `flow`."""
+    claim = effect_claim(claim_id, result, flow)
+    return CandidateDelta(base_rev=snap.rev, claims=(claim,))
 
 
 def _with_unrelated(snap: Snapshot) -> Snapshot:
@@ -199,6 +202,13 @@ def _adequate(key: QuestionKey) -> dict:
 SPANS = ViewRefs(spans={"SP-1"})
 ENFORCED = (("structure.constraint_unenforced", ("SC-1a",)),)
 BOTH = (*ENFORCED, ("structure.enforcement_undocumented", ("SC-1b",)))
+ACTING = (
+    (INCONSISTENT, ("CA-1", "F-1", "V-1")),
+    (INCONSISTENT, ("CA-2", "F-1", "V-5")),
+    (INCONSISTENT, ("R-1",)),
+    (INCONSISTENT, ("X-2",)),
+    (INCONSISTENT, ("E-2",)),
+)
 
 
 def _scenario(name: str, rule: str, **fields) -> tuple[str, Scenario]:
@@ -282,14 +292,26 @@ SCENARIOS = dict(
         _scenario(
             "inconsistent-effect-claim-added",
             INCONSISTENT,
-            fixture="pay_snapshot_two_holders",
+            fixture="pay_snapshot_acting",
             action="assess_coordination",
             reply=_coordination,
             refs=ViewRefs(),
             change=lambda s: _claiming(s, "n1", "refund"),
-            found=((INCONSISTENT, ("R-1",)),),
-            staled=((INCONSISTENT, ("R-1",)),),
-            questions=frozenset({"R-1"}),
+            found=ACTING,
+            staled=(ACTING[0],),
+            questions=frozenset({"CA-1+F-1+V-1"}),
+        ),
+        _scenario(
+            "inconsistent-effect-claim-of-another-action-added",
+            INCONSISTENT,
+            fixture="pay_snapshot_acting",
+            action="assess_coordination",
+            reply=_coordination,
+            refs=ViewRefs(),
+            change=lambda s: _claiming(s, "n1", "refund", "CF-2"),
+            found=ACTING,
+            staled=(ACTING[1],),
+            questions=frozenset({"CA-2+F-1+V-5"}),
         ),
         _scenario(
             "uncited-vulnerability-edited",

@@ -8,11 +8,12 @@ record the edit names. The end-to-end tests make each finding through the engine
 
 import json
 import re
+from collections.abc import Iterable
 
 import pytest
 from core_helpers import case_of, child_of, delta_of, flat_of
 from ledger import ledger_helpers as h
-from logic.logic_helpers import effect_claim, freshness_claim
+from logic.logic_helpers import claim, effect, effect_claim, freshness_claim
 from method_helpers import consequence_of
 from rerun_helpers import checked, due
 
@@ -70,11 +71,12 @@ def _constraint_reads(snap: Snapshot, constraint: str) -> QuestionDeps:
     )
 
 
-def _coordination_reads(snap: Snapshot, responsibility: str) -> QuestionDeps:
-    effects = frozenset(f"{flow.id}|effect" for flow in snap.control_flows)
-    read = deps(
+def _coordination_reads(
+    snap: Snapshot, subjects: tuple[str, ...], pairs: Iterable[str] = ()
+) -> QuestionDeps:
+    return deps(
         snap,
-        (get(snap, responsibility),),
+        tuple(get(snap, subject) for subject in subjects),
         (
             collection("allocations", snap.allocations),
             collection("beliefs", snap.beliefs),
@@ -85,8 +87,8 @@ def _coordination_reads(snap: Snapshot, responsibility: str) -> QuestionDeps:
             collection("entities", snap.entities),
             collection("claim_resolutions", snap.claim_resolutions),
         ),
+        pairs,
     )
-    return read.model_copy(update={"claims": effects})
 
 
 def _review_reads(snap: Snapshot) -> QuestionDeps:
@@ -200,7 +202,7 @@ def test_an_inconsistent_subject_reads_what_its_question_read(pay_snapshot_two_h
     snap = pay_snapshot_two_holders
     (found,) = _findings(COORDINATION, snap, "R-1", _inconsistent())
     assert found.rule == INCONSISTENT
-    assert found.dependencies == _coordination_reads(snap, "R-1")
+    assert found.dependencies == _coordination_reads(snap, ("R-1",))
     assert found.dependencies.records == (("R-1", 0),)
     assert found.dependencies.sources
     assert found.dependencies == _subject(COORDINATION, snap, "R-1").deps
@@ -504,11 +506,26 @@ def test_a_record_no_coordination_question_reads_leaves_its_finding_open(
     assert _statuses(after) == {(INCONSISTENT, ("R-1",)): "open"}
 
 
-# The coordination reads the effect claims of the control flows by claim pair, so a
-# new claim or a resolution of a conflict between them stales what it answered.
+# The coordination subjects read the effect claims their answer depends on, by claim
+# pair, so a new claim or a resolution of a conflict between them stales what
+# only the subjects of its action answered.
 
 ENUMERATION = "enumerate_coordination_subjects"
 SHA = "ab" * 32
+
+# The questions of `pay_snapshot_acting`, by key, and the elements each finding
+# names.
+BY_CA_1 = "CA-1+F-1+V-1"
+BY_CA_2 = "CA-2+F-1+V-5"
+ACTING = {
+    BY_CA_1: ("CA-1", "F-1", "V-1"),
+    BY_CA_2: ("CA-2", "F-1", "V-5"),
+    "R-1": ("R-1",),
+    "X-2": ("X-2",),
+    "E-2": ("E-2",),
+}
+# The subject that an effect claim of each flow of `pay_snapshot_acting` can move.
+ACTION_OF = {"CF-1": BY_CA_1, "CF-3": BY_CA_1, "CF-2": BY_CA_2}
 
 
 def _claiming(snap: Snapshot, *claims: Claim) -> CandidateDelta:
@@ -516,10 +533,27 @@ def _claiming(snap: Snapshot, *claims: Claim) -> CandidateDelta:
     return CandidateDelta(base_rev=snap.rev, claims=claims)
 
 
-def _with_second_flow(snap: Snapshot) -> Snapshot:
-    """`snap` with `CF-2`, a flow of `CA-1` that no claim speaks about."""
-    flow = get(snap, "CF-1").model_copy(update={"id": "CF-2", "recipient": "E-4"})
-    return with_added(snap, flow)
+def _effect_on(claim_id: str, flow: str, variable: str, result: str = "pay") -> Claim:
+    """An effect claim saying that `flow` changes `variable`. Two of them on one
+    flow and variable clash when their results differ."""
+    return claim(
+        flow, "effect", items={variable}, value=effect(result), claim_id=claim_id
+    )
+
+
+def _outcomes(snap: Snapshot) -> dict[str, tuple[str, str]]:
+    """The status of each question of `pay_snapshot_acting` and of the finding it
+    raised."""
+    held = {f.subjects: f.status for f in snap.findings if f.rule == INCONSISTENT}
+    return {
+        q.key.subject: (q.status, held[ACTING[q.key.subject]]) for q in snap.questions
+    }
+
+
+def _settled(moved: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
+    """The outcomes when every question is answered and every finding open, but
+    the ones in `moved`."""
+    return {**{key: ("answered", "open") for key in ACTING}, **moved}
 
 
 def _in_conflict(snap: Snapshot) -> Snapshot:
@@ -527,6 +561,12 @@ def _in_conflict(snap: Snapshot) -> Snapshot:
     between them, added so that no question or finding of the ledger moves."""
     clashing = (effect_claim("CL-90", "refund"), effect_claim("CL-91", "charge"))
     return record_conflicts(with_added(snap, *clashing))
+
+
+def _clashing(snap: Snapshot) -> Snapshot:
+    """`snap` with a claim that clashes with `CL-80` and the open conflict between
+    them, added so that no question or finding of the ledger moves."""
+    return record_conflicts(with_added(snap, _effect_on("CL-90", "CF-1", "X-1", "no")))
 
 
 def _keeping_first(snap: Snapshot) -> ResolutionEntry:
@@ -547,44 +587,63 @@ def _inconsistencies(snap: Snapshot) -> list[str]:
     return sorted(f.status for f in snap.findings if f.rule == INCONSISTENT)
 
 
-def test_the_coordination_subjects_read_the_effect_claims_of_every_flow_by_pair(
-    pay_snapshot_two_holders,
+def test_each_kind_of_coordination_subject_reads_the_effect_claims_its_answer_needs(
+    pay_snapshot_acting,
 ):
-    snap = with_added(
-        _with_second_flow(pay_snapshot_two_holders), effect_claim("CL-90", "refund")
-    )
-    pairs = frozenset({"CF-1|effect", "CF-2|effect"})
-    asked = by_name(COORDINATION).enumerate(snap)
-    (enumerated,) = by_name(ENUMERATION).enumerate(snap)
-    assert asked
-    for found in (*asked, enumerated):
-        assert found.deps.claims == pairs
-        assert all(name in dict(TABLES) for name, _ in found.deps.collections)
-    assert _subject(COORDINATION, snap, "R-1").deps == _coordination_reads(snap, "R-1")
-
-
-def test_a_new_effect_claim_stales_the_inconsistency_finding_and_its_question(
-    pay_snapshot_two_holders,
-):
-    snap = _with_unrelated(_coordinated(pay_snapshot_two_holders))
-    after = apply(snap, _claiming(snap, effect_claim("n1", "refund")))
-    assert _statuses(after) == {
-        (INCONSISTENT, ("R-1",)): "stale",
-        (UNRELATED, ()): "open",
+    snap = pay_snapshot_acting
+    asked = {s.key: s.deps for s in by_name(COORDINATION).enumerate(snap)}
+    assert asked == {
+        BY_CA_1: _coordination_reads(
+            snap, ACTING[BY_CA_1], {"CF-1|effect", "CF-3|effect"}
+        ),
+        BY_CA_2: _coordination_reads(snap, ACTING[BY_CA_2], {"CF-2|effect"}),
+        "R-1": _coordination_reads(snap, ("R-1",)),
+        "X-2": _coordination_reads(snap, ("X-2",)),
+        "E-2": _coordination_reads(snap, ("E-2",)),
     }
-    assert [q.status for q in after.questions] == ["stale"]
+    assert all(
+        name in dict(TABLES) for d in asked.values() for name, _ in d.collections
+    )
 
 
-def test_an_effect_claim_on_a_flow_no_claim_spoke_about_stales_them_too(
-    pay_snapshot_two_holders,
+def test_the_enumeration_reads_the_effect_claims_of_every_flow(
+    pay_snapshot_acting,
 ):
-    snap = _coordinated(_with_second_flow(pay_snapshot_two_holders))
-    assert not [c for c in snap.claims if c.subject == "CF-2"]
-    assert len(snap.questions) > 1
-    after = apply(snap, _claiming(snap, effect_claim("n1", "refund", "CF-2")))
-    assert set(_statuses(after).values()) == {"stale"}
-    assert _statuses(after).keys() == _statuses(snap).keys()
-    assert {q.status for q in after.questions} == {"stale"}
+    snap = pay_snapshot_acting
+    (enumerated,) = by_name(ENUMERATION).enumerate(snap)
+    pairs = {"CF-1|effect", "CF-2|effect", "CF-3|effect"}
+    assert enumerated.deps == _coordination_reads(snap, (), pairs)
+
+
+def test_every_kind_of_subject_is_answered_and_held_open_before_a_claim_moves(
+    pay_snapshot_acting,
+):
+    snap = _coordinated(pay_snapshot_acting)
+    assert _outcomes(snap) == _settled({})
+    assert len(snap.findings) == len(ACTING)
+
+
+@pytest.mark.parametrize("flow", ACTION_OF)
+def test_a_new_effect_claim_stales_only_the_subjects_of_its_action(
+    pay_snapshot_acting, flow
+):
+    snap = _coordinated(pay_snapshot_acting)
+    after = apply(snap, _claiming(snap, _effect_on("n1", flow, "X-3")))
+    assert _outcomes(after) == _settled({ACTION_OF[flow]: ("stale", "stale")})
+
+
+@pytest.mark.parametrize("flow", ["CF-1", "CF-2"])
+def test_an_effect_conflict_blocks_only_the_subjects_of_its_action(
+    pay_snapshot_acting, flow
+):
+    snap = _coordinated(pay_snapshot_acting)
+    variable = "X-1" if flow == "CF-1" else "X-4"
+    clash = _effect_on("n1", flow, variable, "refund")
+    after = apply(snap, _claiming(snap, clash))
+    assert len(after.claim_conflicts) == 1
+    assert _outcomes(after) == _settled(
+        {ACTION_OF[flow]: ("blocked_conflict", "stale")}
+    )
 
 
 UNREAD = {
@@ -608,16 +667,22 @@ def test_a_claim_on_a_pair_the_coordination_does_not_read_leaves_both_alone(
     assert [q.status for q in after.questions] == ["answered"]
 
 
-def test_resolving_a_conflict_of_effect_claims_stales_the_finding_and_its_question(
-    pay_snapshot_two_holders,
+@pytest.mark.parametrize("make", UNREAD.values(), ids=UNREAD.keys())
+def test_a_claim_on_a_pair_no_subject_reads_leaves_every_question_alone(
+    pay_snapshot_acting, make
 ):
-    snap = _in_conflict(_with_unrelated(_coordinated(pay_snapshot_two_holders)))
-    assert _statuses(snap)[(INCONSISTENT, ("R-1",))] == "open"
+    snap = _coordinated(pay_snapshot_acting)
+    after = apply(snap, _claiming(snap, make()))
+    assert _outcomes(after) == _settled({})
+
+
+def test_resolving_a_conflict_of_effect_claims_stales_only_the_subjects_of_its_action(
+    pay_snapshot_acting,
+):
+    snap = _clashing(_coordinated(pay_snapshot_acting))
+    assert _outcomes(snap) == _settled({})
     after = resolve(snap, [_keeping_first(snap)], person="maria", bundle_sha256=SHA)
-    held = _statuses(after)
-    assert held[(INCONSISTENT, ("R-1",))] == "stale"
-    assert held[(UNRELATED, ())] == "open"
-    assert [q.status for q in after.questions] == ["stale"]
+    assert _outcomes(after) == _settled({BY_CA_1: ("stale", "stale")})
 
 
 def test_a_resolution_that_only_moves_standings_makes_the_enumeration_due(
@@ -632,21 +697,19 @@ def test_a_resolution_that_only_moves_standings_makes_the_enumeration_due(
 
 
 def test_a_resolved_effect_conflict_leaves_one_open_finding_when_answered_again(
-    pay_snapshot_two_holders,
+    pay_snapshot_acting,
 ):
-    snap = _with_unrelated(_coordinated(pay_snapshot_two_holders))
-    clashing = (effect_claim("n1", "refund"), effect_claim("n2", "charge"))
-    conflicted = apply(snap, _claiming(snap, *clashing))
-    assert [q.status for q in conflicted.questions] == ["blocked_conflict"]
-    assert _inconsistencies(conflicted) == ["stale"]
+    snap = _coordinated(pay_snapshot_acting)
+    clash = _effect_on("n1", "CF-1", "X-1", "refund")
+    conflicted = apply(snap, _claiming(snap, clash))
+    assert _outcomes(conflicted)[BY_CA_1] == ("blocked_conflict", "stale")
     entry = _keeping_first(conflicted)
     resolved = resolve(conflicted, [entry], person="maria", bundle_sha256=SHA)
-    assert [q.status for q in resolved.questions] == ["stale"]
+    assert _outcomes(resolved)[BY_CA_1] == ("stale", "stale")
     again = _answered_held(
         resolved, COORDINATION, _coordination_reply, request_id="req-2"
     )
-    assert _inconsistencies(again) == ["open", "stale"]
-    assert _statuses(again)[(UNRELATED, ())] == "open"
+    assert _inconsistencies(again) == ["open"] * len(ACTING) + ["stale"]
 
 
 def test_the_review_note_reads_what_its_question_read(pay_snapshot_controllers):

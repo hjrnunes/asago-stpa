@@ -29,6 +29,7 @@ from asago_stpa.logic.coordination import (
     CoordinationSubject,
     coordination_subjects,
     effect_pairs,
+    effect_pairs_of,
 )
 from asago_stpa.logic.trace import risk_branches, trace_requirements
 from asago_stpa.method.common import collection
@@ -232,6 +233,62 @@ def test_the_effect_pairs_hold_the_claims_that_make_an_action_subject(
     assert f"{effect_claim.subject}|{effect_claim.attribute}" in effect_pairs(
         snap_action_function
     )
+
+
+def _action_subject(action: str) -> CoordinationSubject:
+    return subject("action_function_vulnerability", action, "F-1", "V-1")
+
+
+def test_an_action_subject_reads_the_effect_pair_of_each_flow_of_its_action(
+    snap_action_function,
+):
+    snap = with_added(
+        snap_action_function,
+        control_flow("CF-2", "CA-1", "E-4"),
+        control_action("CA-2", "R-1"),
+        control_flow("CF-3", "CA-2", "E-4"),
+    )
+    assert effect_pairs_of(snap, _action_subject("CA-1")) == frozenset(
+        {"CF-1|effect", "CF-2|effect"}
+    )
+    assert effect_pairs_of(snap, _action_subject("CA-2")) == frozenset({"CF-3|effect"})
+
+
+def test_an_action_without_flows_gives_no_effect_pair(snap_action_function):
+    snap = with_added(snap_action_function, control_action("CA-2", "R-1"))
+    assert effect_pairs_of(snap, _action_subject("CA-2")) == frozenset()
+
+
+def test_an_effect_claim_outside_the_pairs_of_an_action_leaves_its_subjects(
+    snap_action_function,
+):
+    snap = with_added(
+        snap_action_function,
+        control_action("CA-2", "R-1"),
+        control_flow("CF-2", "CA-2", "E-4"),
+    )
+    more = with_added(snap, effect_on("CL-2", "CF-2", {"X-4"}))
+    assert "CF-2|effect" not in effect_pairs_of(snap, _action_subject("CA-1"))
+
+    def of_action(found):
+        return [s for s in coordination_subjects(found) if s.subjects[0] == "CA-1"]
+
+    assert of_action(snap) == [_action_subject("CA-1")]
+    assert of_action(more) == of_action(snap)
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        subject("shared_responsibility", "R-2"),
+        subject("shared_process_model", "X-1"),
+        subject("multi_process", "E-2"),
+    ],
+    ids=lambda found: found.kind,
+)
+def test_the_other_kinds_read_no_effect_pair(snap_action_function, found):
+    assert effect_pairs(snap_action_function)
+    assert effect_pairs_of(snap_action_function, found) == frozenset()
 
 
 def test_a_controller_reaching_two_processes_is_a_subject(snap_two_processes):

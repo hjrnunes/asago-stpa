@@ -34,6 +34,7 @@ from asago_stpa.logic.coordination import (
     CoordinationSubject,
     coordination_subjects,
     effect_pairs,
+    effect_pairs_of,
 )
 from asago_stpa.logic.ledger_state import Change
 from asago_stpa.method.common import (
@@ -321,44 +322,43 @@ def enforcement_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     return _asked(snap, snap.system_constraints, reads)
 
 
-def _coordination_reads(snap: Snapshot) -> QuestionDeps:
+def _coordination_tables(snap: Snapshot) -> tuple[tuple[str, str], ...]:
     """What the coordination subjects come from: the allocations, beliefs,
-    actions, flows, responsibilities, vulnerabilities and entities, and the
-    effect claims of the flows as claim pairs, with the resolutions that settle
-    which of them stand. A change names a pair or a table, never a subset of the
-    effect claims, so the claims are read as pairs."""
-    return QuestionDeps(
-        claims=effect_pairs(snap),
-        collections=(
-            collection("allocations", snap.allocations),
-            collection("beliefs", snap.beliefs),
-            collection("control_actions", snap.control_actions),
-            collection("control_flows", snap.control_flows),
-            collection("responsibilities", snap.responsibilities),
-            collection("vulnerabilities", snap.vulnerabilities),
-            collection("entities", snap.entities),
-            collection("claim_resolutions", snap.claim_resolutions),
-        ),
+    actions, flows, responsibilities, vulnerabilities and entities, with the
+    resolutions that settle which effect claims stand."""
+    return (
+        collection("allocations", snap.allocations),
+        collection("beliefs", snap.beliefs),
+        collection("control_actions", snap.control_actions),
+        collection("control_flows", snap.control_flows),
+        collection("responsibilities", snap.responsibilities),
+        collection("vulnerabilities", snap.vulnerabilities),
+        collection("entities", snap.entities),
+        collection("claim_resolutions", snap.claim_resolutions),
     )
 
 
 def enumeration_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject that reads everything the coordination subjects come from."""
-    reads = _coordination_reads(snap)
+    """One subject that reads everything the coordination subjects come from,
+    and the effect claims of every flow, which decide the action subjects. A
+    change names a claim pair or a table, never a subset of the claims, so it
+    reads them as pairs."""
     return (
         Subject(
             key=COORDINATION_KEY,
             subjects=(),
-            deps=deps(snap, (), reads.collections, reads.claims),
+            deps=deps(snap, (), _coordination_tables(snap), effect_pairs(snap)),
         ),
     )
 
 
 def _coordination_subject(
-    snap: Snapshot, found: CoordinationSubject, reads: QuestionDeps
+    snap: Snapshot, found: CoordinationSubject, tables: tuple[tuple[str, str], ...]
 ) -> Subject:
     """The question about one coordination subject. Its key joins the ids and
-    its scope is the kind, so two kinds never share a question."""
+    its scope is the kind, so two kinds never share a question. It reads the
+    effect claims its subject depends on, so an effect claim of another action
+    leaves it alone."""
     named = (find(snap, item) for item in found.subjects)
     return Subject(
         key="+".join(found.subjects),
@@ -367,8 +367,8 @@ def _coordination_subject(
         deps=deps(
             snap,
             (r for r in named if r is not None),
-            reads.collections,
-            reads.claims,
+            tables,
+            effect_pairs_of(snap, found),
         ),
     )
 
@@ -376,9 +376,9 @@ def _coordination_subject(
 def coordination_questions(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per coordination subject of the snapshot. The logic finds the
     subjects, so the questions never depend on a recorded run."""
-    reads = _coordination_reads(snap)
+    tables = _coordination_tables(snap)
     return tuple(
-        _coordination_subject(snap, found, reads)
+        _coordination_subject(snap, found, tables)
         for found in coordination_subjects(snap)
     )
 
