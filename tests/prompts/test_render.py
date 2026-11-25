@@ -67,6 +67,7 @@ from prompts.prompt_helpers import (
     assert_matches_golden,
     extensions_of,
     family_named,
+    view_fields,
 )
 
 SPECS = tuple(s for s in ACTION_SPECS if s.kind == "judgement")
@@ -442,6 +443,29 @@ def test_every_view_field_reaches_the_user_prompt(family, extended, family_reque
         for name, value in view:
             assert context_text(value) in user, f"{family}: view field {name} unused"
     assert not re.search(r"\bNone\b|\(\)", user)
+
+
+def test_no_dead_context(all_family_fixtures):
+    shown = {family.name for family, _, _, _ in all_family_fixtures}
+    assert shown == set(FAMILY_NAMES)
+    for family, children, aliases, view in all_family_fixtures:
+        _, user = render_request(family, children, aliases)
+        fields = tuple(view_fields(view))
+        assert fields, f"{family.name}: the view holds no field"
+        for field_name, value in fields:
+            assert context_text(value) in user, (
+                f"{family.name}: view field {field_name} unused"
+            )
+
+
+def test_view_fields_leave_out_a_field_that_holds_none(family_request):
+    _, children, _ = family_request("read_sources")
+    view = children[0][2]
+    held = {name for name, _ in view_fields(view)}
+    assert "span" in held
+    blank = view.model_copy(update={"span": None})
+    assert {name for name, _ in view_fields(blank)} == held - {"span"}
+    assert all(value is not None for _, value in view_fields(view))
 
 
 @pytest.mark.parametrize("family", FAMILY_NAMES)

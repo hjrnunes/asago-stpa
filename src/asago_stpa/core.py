@@ -30,6 +30,7 @@ and merges their deltas the way the children of a request merge: each subject
 cites its own run, and each run is the one the consequence returns or the one
 `recorded_run` builds from what the consequence made. `pending_work` says what to
 do next: deterministic work first, else the questions to ask, in batches.
+`prepare` turns one judgement item into the request that asks its questions.
 """
 
 import hashlib
@@ -37,12 +38,20 @@ import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel, ValidationError
 
 from asago_stpa.acquire.protocol import ChildInfo, RenderedRequest, Submission
-from asago_stpa.aliasing import AliasTable, _order, is_handle, table_digest
+from asago_stpa.aliasing import (
+    AliasTable,
+    ViewRefs,
+    _order,
+    _record_label,
+    build_alias_table,
+    is_handle,
+    table_digest,
+)
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
 from asago_stpa.ids import next_ids, prefix_of
 from asago_stpa.ledger.generate import (
@@ -96,12 +105,15 @@ from asago_stpa.model.snapshot import (
 )
 from asago_stpa.model.structure import Belief, BeliefUpdate, ControlAction, Variable
 from asago_stpa.model.ucas import UCA
+from asago_stpa.prompts.render import offered_extensions, render_request
 from asago_stpa.replies.compile import (
     DecodeFailure,
     decode,
     resolve_child,
     restore_branch,
 )
+from asago_stpa.replies.schema import reply_schema
+from asago_stpa.views.project import project, view_ids
 
 # A reply child that the reply does not hold.
 _ABSENT = object()
@@ -1642,4 +1654,239 @@ def pending_work(snap: Snapshot, budgets: Budgets) -> tuple[WorkItem, ...]:
     fan-out entity."""
     return deterministic_items(snap) or batches(
         snap, askable(snap), budgets.batch_child_cap
+    )
+
+
+# Preparing a request.
+
+# The fields an action narrows for a subject, each with the values it may take.
+Restrictions = tuple[tuple[str, tuple[str, ...]], ...]
+# The hex digits of a request id.
+_ID_DIGITS = 16
+# The kind of context a missing-context reason names.
+_CONTEXT_KIND = re.compile(r"[a-z_]+")
+
+
+class _Asked(NamedTuple):
+    """One question of a work item as the snapshot holds it: its reply key, its
+    row, its action, the subject the action enumerates for it, the kinds of
+    context the action offers and the kinds its model asked for."""
+
+    name: str
+    question: Question
+    spec: ActionSpec
+    subject: Subject | None
+    offered: tuple[str, ...]
+    widened: frozenset[str]
+
+
+def _judgement_family(item: WorkItem) -> str:
+    """The family of a judgement item. Raises `ValueError` for deterministic
+    work, which has no request, and for an item with no family or no question."""
+    if item.kind != "judgement":
+        raise ValueError(
+            f"only a judgement item becomes a request, not {item.kind} work"
+        )
+    if item.family is None or not item.children:
+        raise ValueError("a judgement item names a family and a question")
+    return item.family
+
+
+def _context_kinds(question: Question, offered: Iterable[str]) -> frozenset[str]:
+    """The kind of context that the reason of the question says its model asked
+    for, when the view of its action can show it."""
+    reason = question.reason
+    if reason is None or not reason.startswith(MISSING_CONTEXT):
+        return frozenset()
+    named = _CONTEXT_KIND.match(reason, len(MISSING_CONTEXT))
+    asked = frozenset({named.group()}) if named else frozenset()
+    return asked & frozenset(offered)
+
+
+def _asked_child(
+    snap: Snapshot,
+    family: str,
+    name: str,
+    key: QuestionKey,
+    found: Mapping[QuestionKey, Subject],
+) -> _Asked:
+    """The question of `key` in a request of `family`. Raises `ValueError` when
+    the action belongs to another family or the snapshot holds no row for the
+    question, and `KeyError` for an action no method defines."""
+    spec = by_name(key.action)
+    if spec.family != family:
+        raise ValueError(
+            f"{key.text()} belongs to the family {spec.family}, not {family}"
+        )
+    question = _question_of(snap, key)
+    if question is None:
+        raise ValueError(f"the snapshot holds no question {key.text()}")
+    offered = offered_extensions(family, spec)
+    kinds = _context_kinds(question, offered)
+    return _Asked(name, question, spec, found.get(key), offered, kinds)
+
+
+def _choices(snap: Snapshot, asked: _Asked) -> Restrictions:
+    """What the action of the question narrows for its subject, naming each tool
+    by its id. An action without the hook, or a subject the snapshot no longer
+    enumerates, narrows nothing."""
+    if asked.spec.choices is None or asked.subject is None:
+        return ()
+    return asked.spec.choices(snap, asked.subject)
+
+
+def _merged(refs: Iterable[ViewRefs]) -> ViewRefs:
+    """The ids of all `refs`, by namespace."""
+    held = tuple(refs)
+    return ViewRefs(
+        **{
+            name: frozenset().union(*(getattr(r, name) for r in held))
+            for name in ViewRefs.model_fields
+        }
+    )
+
+
+def _view_refs(snap: Snapshot, family: str, asked: Sequence[_Asked]) -> ViewRefs:
+    """The ids that the views of the children show."""
+    return _merged(view_ids(snap, family, c.question.key, c.widened) for c in asked)
+
+
+def _in_aliases(pairs: Restrictions, aliases: AliasTable) -> Restrictions:
+    """`pairs` with each tool id replaced by its alias. Another value, such as
+    `none_bound`, stays as it is."""
+    alias = {e.target: e.alias for e in aliases.entries if e.namespace == "tool"}
+    return tuple(
+        (field, tuple(alias.get(value, value) for value in values))
+        for field, values in pairs
+    )
+
+
+def _label(snap: Snapshot, item_id: str) -> str:
+    """The name of an input risk, or the name, label or statement of a record,
+    for the harness to show. The id itself when there is none."""
+    risks = {card.risk_id: card.name for card in snap.input.risks}
+    return risks.get(item_id) or _record_label(snap, item_id) or item_id
+
+
+def _labels(snap: Snapshot, question: Question) -> tuple[str, ...]:
+    """The labels of what the question is about, or of its subject key when it
+    cites no record."""
+    return tuple(_label(snap, i) for i in question.subjects or (question.key.subject,))
+
+
+def _render(
+    snap: Snapshot, family: str, asked: Sequence[_Asked], aliases: AliasTable
+) -> tuple[str, str]:
+    """The system prompt and the user prompt of the request. Each view shows the
+    kinds of context its own question asked for, and each correction shows with
+    its own question."""
+    children = tuple(
+        (
+            c.question.key,
+            c.spec,
+            project(snap, family, c.question.key, aliases, c.widened),
+        )
+        for c in asked
+    )
+    fixes = {
+        c.question.key: c.question.correction for c in asked if c.question.correction
+    }
+    held = next(f for f in FAMILIES if f.name == family)
+    return render_request(held, children, aliases, fixes)
+
+
+def _wire_schema(
+    asked: Sequence[_Asked],
+    aliases: AliasTable,
+    restrictions: Mapping[str, Restrictions],
+) -> dict[str, Any]:
+    """The reply schema: each child under its reply key, offering the kinds of
+    context its action may ask for and narrowed by its restrictions."""
+    return reply_schema(
+        [(c.name, c.spec) for c in asked],
+        aliases,
+        tuple((c.name, c.offered) for c in asked),
+        tuple((name, pairs) for name, pairs in restrictions.items() if pairs),
+    )
+
+
+def _child_info(
+    snap: Snapshot,
+    asked: Sequence[_Asked],
+    restrictions: Mapping[str, Restrictions],
+) -> tuple[ChildInfo, ...]:
+    """What the harness knows of each child: its reply key, question, the labels
+    of its subject and the restrictions on its reply."""
+    return tuple(
+        ChildInfo(
+            child=c.name,
+            key=c.question.key,
+            subject_labels=_labels(snap, c.question),
+            restrictions=restrictions[c.name],
+        )
+        for c in asked
+    )
+
+
+def _request_id(
+    family: str,
+    keys: Sequence[QuestionKey],
+    extensions: Iterable[str],
+    attempt: int,
+    base_rev: int,
+) -> str:
+    """The first 16 hex digits of the sha256 of the canonical JSON of the family,
+    the keys of the children, the extensions, the attempt and the base revision."""
+    parts = {
+        "family": family,
+        "children": [key.text() for key in keys],
+        "extensions": sorted(extensions),
+        "attempt": attempt,
+        "base_rev": base_rev,
+    }
+    return _digest(canonical(parts))[:_ID_DIGITS]
+
+
+def prepare(snap: Snapshot, item: WorkItem) -> PreparedRequest:
+    """The request that asks the questions of a judgement item.
+
+    The children keep the order of the item, and `prepare` never regroups them.
+    One alias table covers the views of all of them. Each view is widened with
+    the kind of context that the reason of its own question asks for, when its
+    action offers that kind; `extensions` holds every kind a view was widened
+    with. The reply schema keys the children `c1`, `c2`, ... and offers each the
+    kinds its action may ask for. An action with the `choices` hook narrows the
+    fields of its child for its subject, and the child carries those values, with
+    the tools by alias, in its `ChildInfo`. The attempt is the largest among the
+    questions. The labels in `child_info` and `aliases` are harness metadata: the
+    prompts and their hashes never hold them.
+
+    Raises `ValueError` for an item that is no judgement item, has no family or no
+    question, holds a question of another family or a question the snapshot has no
+    row for, and `KeyError` for an action no method defines.
+    """
+    family = _judgement_family(item)
+    found = _enumerated(snap, item.children)
+    asked = tuple(
+        _asked_child(snap, family, f"c{number}", key, found)
+        for number, key in enumerate(item.children, 1)
+    )
+    aliases = build_alias_table(snap, _view_refs(snap, family, asked))
+    restrictions = {c.name: _in_aliases(_choices(snap, c), aliases) for c in asked}
+    system, user = _render(snap, family, asked, aliases)
+    extensions = frozenset().union(*(c.widened for c in asked))
+    attempt = max(c.question.attempts for c in asked)
+    return PreparedRequest(
+        request_id=_request_id(family, item.children, extensions, attempt, snap.rev),
+        family=family,
+        children=item.children,
+        child_info=_child_info(snap, asked, restrictions),
+        extensions=extensions,
+        system=system,
+        user=user,
+        reply_schema=_wire_schema(asked, aliases, restrictions),
+        aliases=aliases,
+        base_rev=snap.rev,
+        prompt_hash=_digest(canonical([system, user])),
+        attempt=attempt,
     )

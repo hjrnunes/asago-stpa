@@ -10,9 +10,10 @@ from a control action to its requirements, so every family has a question to ask
 from collections.abc import Callable
 
 import pytest
+from pydantic import BaseModel
 
 from asago_stpa.aliasing import AliasTable
-from asago_stpa.method.families import Family
+from asago_stpa.method.families import FAMILIES, Family
 from asago_stpa.method.registry import by_name
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import Snapshot
@@ -25,7 +26,6 @@ from prompts.prompt_helpers import (
     extra_keys,
     family_named,
     keys_of,
-    with_open_flows,
 )
 
 DEFINE_PURPOSE = "define_purpose"
@@ -51,14 +51,6 @@ def fixture_define_purpose(pay_snap_aliased: Snapshot) -> Request:
 
 
 @pytest.fixture
-def pay_snap_prompts(pay_snap_requirements: Snapshot) -> Snapshot:
-    """`pay_snap_requirements` and a second class 2 seed, `SD-5`, whose flows the
-    sources leave open. The seed `SD-2` lists its flow, so a request can show both
-    a flow and the gap where a flow is missing."""
-    return with_open_flows(pay_snap_requirements)
-
-
-@pytest.fixture
 def family_request(pay_snap_prompts: Snapshot) -> Callable[..., Request]:
     """The request of one family on the prompts snapshot: the first question of
     each action of the family, and the questions that show a gap. With `extended`,
@@ -74,6 +66,25 @@ def family_request(pay_snap_prompts: Snapshot) -> Callable[..., Request]:
         return build_request(snap, family, keys, wider)
 
     return build
+
+
+@pytest.fixture
+def all_family_fixtures(
+    family_request: Callable[..., Request],
+) -> tuple[tuple[Family, tuple[Child, ...], AliasTable, BaseModel], ...]:
+    """One entry for each view of the request of every family, with and without
+    the field groups the family offers: the family, the children and the aliases
+    of the request, and the view."""
+    requests = (
+        family_request(family.name, extended)
+        for family in FAMILIES
+        for extended in (False, True)
+    )
+    return tuple(
+        (family, children, aliases, view)
+        for family, children, aliases in requests
+        for _, _, view in children
+    )
 
 
 @pytest.fixture

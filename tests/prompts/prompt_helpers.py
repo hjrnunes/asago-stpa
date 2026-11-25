@@ -10,7 +10,7 @@ is written only when the environment sets `UPDATE_GOLDEN=1`.
 
 import difflib
 import os
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -99,6 +99,12 @@ def family_named(name: str) -> Family:
 def extensions_of(family: str) -> frozenset[str]:
     """Every field group the views of `family` may be widened with."""
     return frozenset(dict(EXTENSIONS)[family])
+
+
+def view_fields(view: BaseModel) -> Iterator[tuple[str, object]]:
+    """The fields of a view that hold a value, as (name, value) pairs. A field
+    the fixture leaves None is skipped: no template has to show it."""
+    return ((name, value) for name, value in view if value is not None)
 
 
 def keys_of(snap: Snapshot, action: str) -> tuple[QuestionKey, ...]:

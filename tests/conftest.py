@@ -28,6 +28,7 @@ from core_helpers import (
 from hypothesis import settings
 from ledger import ledger_helpers
 from method.structure_inputs import catalog_of
+from prompts.prompt_helpers import with_open_flows
 from views import view_helpers
 
 from asago_stpa.aliasing import AliasTable, ViewRefs, build_alias_table
@@ -35,6 +36,7 @@ from asago_stpa.core import PreparedRequest
 from asago_stpa.delta import CandidateDelta
 from asago_stpa.inputs.spans import segment
 from asago_stpa.inputs.tools import tool_elements
+from asago_stpa.ledger.generate import sync_ledger
 from asago_stpa.model.inputs import (
     AnalysisInput,
     RiskInput,
@@ -42,7 +44,7 @@ from asago_stpa.model.inputs import (
     Span,
     ToolElement,
 )
-from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.model.ledger import Budgets, QuestionKey
 from asago_stpa.model.snapshot import Snapshot, all_records, with_added
 
 # A fixed example sequence makes a property test kill or miss a mutant the same
@@ -144,6 +146,15 @@ def pay_aliases(pay_snap_aliased: Snapshot) -> AliasTable:
     )
 
 
+# The deterministic work that is due on the structure fixtures before any
+# question can be asked.
+DUE_BEFORE_QUESTIONS = (
+    "segment_sources",
+    "seed_from_tool_schemas",
+    "check_claim_conflicts",
+)
+
+
 @pytest.fixture
 def pay_snap_structure(pay_snap_aliased: Snapshot) -> Snapshot:
     """The aliased payments snapshot with a second controller.
@@ -152,8 +163,58 @@ def pay_snap_structure(pay_snap_aliased: Snapshot) -> Snapshot:
     `R-2`, which issues `CA-1` (bound to the tool `TL-3`) and `CA-3`. The two
     controllers' actions share the variables `X-1` and `X-2`. Every variable
     has a domain, and the selection `CSN-1` names three variables of `CA-1`.
+
+    The deterministic work that was due has run and the ledger is synced, so the
+    first pending work is judgement work: the scope question and the reads of the
+    source spans.
     """
-    return view_helpers.structure(pay_snap_aliased)
+    snap = view_helpers.structure(pay_snap_aliased)
+    return sync_ledger(ledger_helpers.settled(snap, DUE_BEFORE_QUESTIONS), Budgets())
+
+
+@pytest.fixture
+def pay_snap_missing_tool_schema(pay_snap_aliased: Snapshot) -> Snapshot:
+    """The aliased payments structure at the start of the judgements of control
+    actions, with no ledger held before.
+
+    Every action before `select_context_variables` is settled, so the questions
+    of that action are the next work, one request for each control action. The
+    model asked for the tool schema when it answered the one about `CA-1`, and
+    the question is open again with that reason.
+    """
+    bare = view_helpers.structure(pay_snap_aliased).model_copy(
+        update={"questions": (), "answers": (), "deterministic_runs": ()}
+    )
+    before = ledger_helpers.settled_before(bare, "select_context_variables")
+    ready = sync_ledger(
+        ledger_helpers.settled(before, ("check_claim_conflicts",)), Budgets()
+    )
+    key = QuestionKey(action="select_context_variables", subject="CA-1", scope="")
+    asked = tuple(
+        q.model_copy(update={"reason": "missing_context:tool_schema"})
+        if q.key == key
+        else q
+        for q in ready.questions
+    )
+    return ready.model_copy(update={"questions": asked})
+
+
+@pytest.fixture
+def pay_snap_partial_catalog() -> Snapshot:
+    """The payments structure whose input holds a partial catalog of one tool,
+    `pay_invoice` as `TL-1`, with every action before the path questions settled.
+
+    The ledger holds no question of the path action yet: `sync_ledger` adds the
+    one about `CA-1`.
+    """
+    catalog = catalog_of("pay_invoice", completeness="partial")
+    bare = ledger_helpers.bundle()
+    source = bare.input.model_copy(update={"tools": catalog})
+    held = bare.model_copy(
+        update={"input": source, "tool_elements": tool_elements(catalog)}
+    )
+    before = ledger_helpers.settled_before(held, "trace_control_paths")
+    return ledger_helpers.settled(before, ("check_claim_conflicts",))
 
 
 @pytest.fixture
@@ -162,6 +223,14 @@ def pay_snap_requirements(pay_snap_structure: Snapshot) -> Snapshot:
     in: seeds that name their flows and path, and the claims and the constraint
     that the views of the cause and requirement families read."""
     return view_helpers.requirements(pay_snap_structure)
+
+
+@pytest.fixture
+def pay_snap_prompts(pay_snap_requirements: Snapshot) -> Snapshot:
+    """`pay_snap_requirements` and a second class 2 seed, `SD-5`, whose flows the
+    sources leave open. The seed `SD-2` lists its flow, so a request can show both
+    a flow and the gap where a flow is missing."""
+    return with_open_flows(pay_snap_requirements)
 
 
 @pytest.fixture
