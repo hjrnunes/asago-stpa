@@ -36,3 +36,10 @@ View:
 
 {% endif %}
 {% endmacro %}
+
+{% macro gap(missing) %}
+{% if missing is not none %}
+Not yet known: {{ missing | context_text }}
+
+{% endif %}
+{% endmacro %}

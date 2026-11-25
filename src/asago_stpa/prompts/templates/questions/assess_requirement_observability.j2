@@ -1,0 +1,13 @@
+The subject is one requirement. The view shows the requirement, its loss scenarios and the control actions they involve. It also shows the claims about what the actions do, the tools that carry them out and the information that reaches the controller.
+
+Ask what evidence would show that the requirement holds or is broken. The evidence can be an `attempt` to act, a completed `outcome`, a `reply` that comes back, a change of `state`, or a `result` that a tool returns. Give the kind `unknown` when no evidence can show it. It is a value of `evidence_kind` in an ordinary answer, not a non-answer.
+
+State what evidence at the level of the attempt leaves unobserved. A `proxy` reading stands in for an outcome: name the outcome at its source that it stands in for. A `source` reading is the outcome itself: name no source outcome. State what the evidence leaves uncovered, and cite the sentences that the judgement rests on.
+
+Reply fields:
+- `evidence_kind`: `attempt`, `outcome`, `reply`, `state`, `result` or `unknown`.
+- `completion`: what evidence at the level of the attempt leaves unobserved, such as whether the action took effect, or null when it leaves nothing.
+- `observation_role`: `source` when the evidence is the outcome itself, `proxy` when it stands in for the outcome, and null when no evidence can show the requirement.
+- `source_outcome`: the outcome at its source that a proxy stands in for. Give it only when the role is `proxy`, and leave it null otherwise.
+- `residual`: what the evidence leaves uncovered, or null when it leaves nothing.
+- `spans`: the aliases of the sentences that the judgement rests on. Leave it empty only for a judgement you infer.

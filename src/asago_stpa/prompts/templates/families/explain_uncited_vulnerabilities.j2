@@ -1,0 +1,6 @@
+{% from "section.j2" import field, frame %}
+{% for child in children %}
+{{ frame(child) }}
+{{ field("Vulnerability", child.view.vulnerability) -}}
+{{ field("Unsafe control actions that do not cite it", child.view.ucas) -}}
+{% endfor %}

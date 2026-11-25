@@ -1,0 +1,16 @@
+{% from "section.j2" import field, frame %}
+{% for child in children %}
+{{ frame(child) }}
+{{ field("Requirement", child.view.requirement) -}}
+{{ field("Unsafe control actions", child.view.ucas) -}}
+{{ field("Loss scenarios", child.view.scenarios) -}}
+{{ field("Causal factors of the loss scenarios", child.view.factors) -}}
+{{ field("Controller constraints", child.view.constraints) -}}
+{{ field("Claims about what the control actions do", child.view.effects) -}}
+{{ field("Claims about the tools that carry out the actions", child.view.bindings) -}}
+{{ field("Claims about how fresh the information is", child.view.freshness) -}}
+{{ field("What the tools return", child.view.tool_outputs) -}}
+{{ field("Information flows into the controllers", child.view.feedback) -}}
+{{ field("Sentences that the requirement and the claims cite", child.view.spans) -}}
+{{ field("Schemas of the tools", child.view.tool_schema) -}}
+{% endfor %}

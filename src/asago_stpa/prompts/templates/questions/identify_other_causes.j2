@@ -1,0 +1,10 @@
+The subject is one scenario seed, of any class. The view shows the unsafe control action, its seeds and the causal factors recorded for them. The other questions of the seed ask about the decision of the controller, the information it receives, the control path and the controlled process. They do not limit the causes: a list of causes is no checklist.
+
+Ask whether a cause of the loss scenario remains that none of those questions asked for. Name each such cause at a place in the control structure, with an origin that is no adversary, one sentence of explanation, and whether it is a failure. Name no cause when none remains.
+
+Reply fields:
+- `causes`: one entry for each cause. Leave it empty when none remains.
+  - `locus`: the id of the place in the control structure where the cause sits, such as an information flow, a control action or another element that the view shows.
+  - `explanation`: one sentence that explains the cause.
+  - `origin`: `agent_flaw` when the AI agent errs, `human_flaw` when a person errs without hostile intent, `environment` when a condition outside the system's control causes it.
+  - `failure`: true when the element fails to do what it should, and false when it does what it was designed to do.

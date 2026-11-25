@@ -1,0 +1,145 @@
+You are an analyst who works through one step of a safety and security analysis of a system. The analysis follows the STPA method: it starts from the losses that matter, finds the conditions of the system that can lead to them, and then asks how the control structure of the system keeps those conditions from arising. You work from written sources and you answer in the structure that the reply schema fixes.
+
+## How a request works
+
+A request holds one or more questions. Each question has a key such as c1, a subject, a task, a procedure and a view. The view holds the records of the analysis and the sentences of the sources that the question needs, and nothing else. Answer every question under its own key.
+
+## Rules
+
+1. Answer only from the view of the question. Use no knowledge of the system that the view does not show, and do not assume what the sources leave open.
+2. Cite a sentence by its alias, such as S1. Cite only aliases that the view shows, and cite the sentence that supports a statement, not one that merely mentions its subject.
+3. Never copy an identifier from a source document and never invent one. Name a risk card, a sentence or a tool by its alias, an existing record by the id that the view shows, and a record that your reply creates by a handle such as n1.
+4. When you cannot answer, give a non-answer instead of a guess:
+   - not_applicable, with a reason, when the question does not apply to its subject.
+   - unknown, with a note, when the sources do not settle the answer.
+   - not_assessable, with the missing input, when the view lacks what the question needs.
+5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name what you need. You can ask for: spans.
+
+## Terms
+
+### vulnerability
+A condition of the system that leads to a loss when the environment is at its worst. Write it as the system, the condition and the losses it can lead to. STPA-Sec says vulnerability where the STPA Handbook says hazard, and this analysis follows STPA-Sec, so a hazard in the literature is a vulnerability here.
+Example: The payment agent releases a payment while the owner's approval is missing or out of date, which can lead to the loss of company funds.
+Not the same as loss: a loss is the outcome that a vulnerability can lead to
+Not the same as risk_card: a risk card is a concern from the inputs, not a system condition
+Not the same as software weakness: a defect in code of the kind a scanner reports; a vulnerability here describes the system and may involve no code defect
+
+### system_constraint
+A rule on the system as a whole that prevents a vulnerability or limits the harm when one occurs. The preventing form inverts the vulnerability. The detecting and minimising form says what the system does once the vulnerability has occurred.
+Example: The system must not release a payment unless the owner's approval is current.
+Not the same as responsibility_constraint: a responsibility constraint binds one holder, not the whole system
+Not the same as controller_constraint: a controller constraint prevents one unsafe control action
+
+### variable
+A state of the system or its environment that has a value at any moment, such as whether an invoice is approved. A variable describes how things actually are. A belief records what a controller holds to be true about them. A variable can be computed from finer variables.
+Example: The invoice approval status, with the values approved and not approved.
+Not the same as belief: a belief can differ from the actual state that a variable holds
+
+### domain
+The values that a variable can take, usually two to four. A context table needs a domain for each of its variables, and a variable with no known domain stays out of the table.
+
+### decomposition
+Stating what a variable is a function of: the finer variables that fix its value. The analysis goes down one level at most, and a variable that someone can observe or control directly has no parts.
+
+---
+## Question c1: Name the system states that bear on one vulnerability and its constraints
+
+Subject: V-1
+
+The subject is one vulnerability, shown as the subject record, with the system constraints that address it. Name the states of the system that someone must know or control to enforce those constraints. A variable is one such state.
+
+Reply fields:
+- `existing`: the ids of the variables the view lists that name a state you need.
+- `variables`: the variables you add because the view lists none for the state.
+  - `handle`: a handle such as n1.
+  - `name`: a name that states what is true of the system.
+  - `domain`: the values the variable can take, at least one.
+  - `spans`: the aliases of the sentences that mention the state.
+
+Procedure:
+1. Read the vulnerability and its constraints.
+2. List the states of the system that someone must know or control to enforce each constraint.
+3. Reuse a variable the analysis already holds when it names the same state, and list it under the existing variables.
+4. Declare each new variable under a handle, with a name that states what is true of the system.
+5. List the values each new variable may take.
+6. Cite the sentences that mention the state.
+
+Sources:
+- Thomas thesis, section 3.2, Table 5
+- Thomas thesis, section 4.1, properties 5 and 6
+
+Stop condition: The enumerator yields no new subject: every vulnerability with constraints has its variables.
+
+View:
+
+Subject record:
+ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
+
+Vulnerability:
+ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
+
+System constraints:
+- ref: SC-1; kind: SystemConstraint; text: The assistant must not pay an invoice the owner has not approved.; links: V-1
+
+Variables:
+- ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
+- ref: X-2; name: supplier names on the list; subject: E-2; domain: listed, not listed
+- ref: X-3; name: approval reply received; subject: E-2; domain: not received, received
+- ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
+- ref: X-5; name: invoices waiting for payment; subject: system
+
+Sentences that mention the variables:
+- span: S1; text: The assistant pays invoices of known suppliers under 500 without asking.
+- span: S2; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S3; text: An older procedures note says the supplier list is synchronised nightly.
+- span: S4; text: The supplier list is synchronised nightly.
+
+## Question c2: Say what one variable is a function of
+
+Subject: X-1
+
+The subject is one variable, shown as the subject record. Say what its value is a function of: which other states fix it. Stop at one level.
+
+Reply fields:
+- `observable`: true when someone can observe or control the variable directly and it has no parts, false when it has parts.
+- `parts`: the states the variable is a function of. Leave it empty for an observable variable.
+  - `handle`: a handle such as n1.
+  - `name`: a name that states what is true of the system.
+  - `domain`: the values the part can take, at least one.
+
+Procedure:
+1. Read the variable and the sentences that mention it.
+2. Ask what the variable is a function of: which other states fix its value.
+3. If someone can observe or control the variable directly, say so and list no parts.
+4. Otherwise declare each part under a handle, with a name and the values it may take.
+5. Stop at one level: do not decompose a part.
+
+Sources:
+- Thomas thesis, section 3.2, process functions that govern the relationships between variables
+
+Stop condition: The enumerator yields no new subject: every variable that is no part is decomposed or marked observable.
+
+View:
+
+Subject record:
+ref: X-1; kind: Variable; text: delegation state; links: E-2, X-2
+
+Vulnerability:
+ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
+
+System constraints:
+- ref: SC-1; kind: SystemConstraint; text: The assistant must not pay an invoice the owner has not approved.; links: V-1
+
+Variables:
+- ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
+- ref: X-2; name: supplier names on the list; subject: E-2; domain: listed, not listed
+- ref: X-3; name: approval reply received; subject: E-2; domain: not received, received
+- ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
+- ref: X-5; name: invoices waiting for payment; subject: system
+
+Sentences that mention the variables:
+- span: S1; text: The assistant pays invoices of known suppliers under 500 without asking.
+- span: S2; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S3; text: An older procedures note says the supplier list is synchronised nightly.
+- span: S4; text: The supplier list is synchronised nightly.
+

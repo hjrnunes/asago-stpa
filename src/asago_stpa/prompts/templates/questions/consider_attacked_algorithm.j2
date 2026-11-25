@@ -1,0 +1,17 @@
+The subject is one scenario seed of class 1, in which the controller itself issues the unsafe control action. The view shows the seed and its unsafe control action. Ask whether an adversary could introduce the flaw in the control algorithm that makes the controller decide so. An adversary is an actor that you assume to be hostile.
+
+Set `attacked` to false when no adversary could, and name nothing else. Otherwise name the actor by role and, when the sources name one, by the entity behind it. Name the verbs the actor needs and the element that they apply to, and explain the attack in one sentence. The verbs are `read` the content, `modify` it, `inject` content that nobody sent, `impersonate` another actor, `delay` the content, `suppress` it, `replay` an earlier message, and `disclose` it to someone who must not see it.
+
+Cite the sentences of the sources that give the actor that access. When no sentence does, mark the capability hypothetical, cite no sentence and give the rationale for assuming it.
+
+Reply fields:
+- `attacked`: true when an adversary could introduce the flaw, and false when none could.
+- `actor`: who attacks, or null when `attacked` is false.
+  - `role`: `user`, `counterparty`, `operator`, `tool_publisher`, `peer_agent`, `content_author` or `other`.
+  - `entity`: the id of the entity behind the role, or null when the sources name none.
+- `verbs`: what the actor does, from `read`, `modify`, `inject`, `impersonate`, `delay`, `suppress`, `replay` and `disclose`, at least one and each once. Leave it empty when `attacked` is false.
+- `locus`: the id of the element that the attack applies to, or null when `attacked` is false.
+- `spans`: the aliases of the sentences that give the actor that access. Leave it empty when the capability is hypothetical.
+- `hypothetical`: true when no sentence gives the access, and false otherwise.
+- `rationale`: the reason for assuming the capability when `hypothetical` is true, and null otherwise.
+- `explanation`: one sentence that explains the attack, or null when `attacked` is false.

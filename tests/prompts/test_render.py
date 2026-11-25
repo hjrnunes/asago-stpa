@@ -1,12 +1,15 @@
-"""Tests of the prompt renderer and the first question templates.
+"""Tests of the prompt renderer and the question and family templates.
 
 Every test is offline. A request is built the way `prepare` builds one: the keys
 come from the enumerators of the registered actions, one alias table covers the
-ids of every view, and each view is projected through that table.
+ids of every view, and each view is projected through that table. The golden
+prompts in `tests/prompts/golden` hold the rendering of one request for each
+family; `UPDATE_GOLDEN=1` rewrites them.
 """
 
 import hashlib
 import re
+from collections import Counter
 from pathlib import Path
 from typing import get_args
 
@@ -23,6 +26,13 @@ from asago_stpa.method.define_purpose import (
     WORDING_CRITERIA,
 )
 from asago_stpa.method.families import FAMILIES, Family
+from asago_stpa.method.identify_loss_scenarios import (
+    COMPONENTS,
+    CONTROL_PATH_CASES,
+    INFORMATION_FAULTS,
+    PROCESS_CASES,
+    UPDATE_FAULTS,
+)
 from asago_stpa.method.registry import ACTION_SPECS, by_name
 from asago_stpa.method.spec import ActionSpec, template_file, template_part
 from asago_stpa.method.structure_sources import (
@@ -32,6 +42,7 @@ from asago_stpa.method.structure_sources import (
     ROW_PREFIX,
 )
 from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.prompts import render
 from asago_stpa.prompts.render import (
     context_text,
     environment,
@@ -46,14 +57,21 @@ from asago_stpa.views.project import (
     ReadSourcesView,
 )
 from asago_stpa.vocabulary.load import Term, lint_text, term
-from prompts.prompt_helpers import Request, extensions_of
+from prompts.prompt_helpers import (
+    REPO,
+    UPDATE_GOLDEN,
+    Request,
+    assert_matches_golden,
+    extensions_of,
+    family_named,
+)
 
-FIRST_HALF = ("define_purpose", "model_control_structure")
-SPECS = tuple(s for s in ACTION_SPECS if s.kind == "judgement" and s.step in FIRST_HALF)
+SPECS = tuple(s for s in ACTION_SPECS if s.kind == "judgement")
 ACTIONS = tuple(s.name for s in SPECS)
-FAMILY_NAMES = tuple(f.name for f in FAMILIES if f.name in {s.family for s in SPECS})
+FAMILY_NAMES = tuple(f.name for f in FAMILIES)
 WIDENED_FAMILIES = tuple(f for f in FAMILY_NAMES if extensions_of(f))
 TEMPLATES = Path(asago_stpa.__file__).parent / "prompts" / "templates"
+GOLDEN = "tests/prompts/golden"
 INPUT_RISKS = ("credo-risk-026", "atlas-hallucination")
 UNALIASED = re.compile(r"\b(SP|TL|TA)-[0-9]+\b")
 
@@ -186,6 +204,12 @@ def test_no_input_id_reaches_a_prompt(family, family_request, pay_snap_structure
         ("read_sources", "S1"),
         ("assign_responsibilities", "T1"),
         ("identify_beliefs_and_updates", "T1"),
+        ("judge_control_actions", "T1"),
+        ("assess_context_knowledge", "S1"),
+        ("explain_controller_causes", "S1"),
+        ("explain_information_causes", "S1"),
+        ("explain_path_and_process_causes", "T1"),
+        ("derive_requirements", "T1"),
     ],
 )
 def test_the_prompt_shows_the_alias_of_an_input_id(family, alias, family_request):
@@ -362,6 +386,19 @@ def test_a_correction_for_a_question_that_is_not_asked_is_ignored(
     assert "Correction" not in user
 
 
+def test_procedure_and_correction_are_rendered(fixture_judge_with_correction):
+    _, user = render_request(*fixture_judge_with_correction)
+    assert "Procedure" in user and "\n1. " in user and "Correction" in user
+    _, children, _, corrections = fixture_judge_with_correction
+    ((asked, note),) = corrections.items()
+    held = sections(user)
+    assert len(held) == len(children) > 2
+    assert all("Procedure:\n1. " in text for text in held.values())
+    wanted = f"c{[k for k, _, _ in children].index(asked) + 1}"
+    assert [n for n, text in held.items() if "Correction" in text] == [wanted]
+    assert user.count(note) == 1 and f"Correction: {note}\n" in held[wanted]
+
+
 def test_render_is_deterministic(fixture_define_purpose):
     assert render_request(*fixture_define_purpose) == render_request(
         *fixture_define_purpose
@@ -416,6 +453,43 @@ def test_the_fixture_fills_every_field_it_can(family, family_request):
     assert empty == []
 
 
+@pytest.mark.parametrize(
+    "family", ["explain_information_causes", "explain_path_and_process_causes"]
+)
+def test_a_gap_is_stated_as_not_yet_known(family, family_request):
+    request = family_request(family, True)
+    held = sections(render_request(*request)[1])
+    gaps = 0
+    for number, (_, _, view) in enumerate(request[1], 1):
+        section = held[f"c{number}"]
+        if view.missing is None:
+            assert "Not yet known" not in section
+        else:
+            gaps += 1
+            assert f"Not yet known: {view.missing}\n" in section
+    assert gaps > 0
+
+
+def test_only_a_seed_whose_flows_are_open_shows_a_gap(family_request):
+    request = family_request("explain_information_causes", True)
+    gaps = [v.missing is not None for _, _, v in request[1]]
+    assert any(gaps) and not all(gaps)
+    flows = [bool(v.flows) for _, _, v in request[1]]
+    assert flows == [not gap for gap in gaps]
+
+
+@pytest.mark.parametrize("family", FAMILY_NAMES)
+def test_the_system_prompt_names_the_field_groups_a_family_may_ask_for(
+    family, family_request
+):
+    system, _ = render_request(*family_request(family))
+    allowed = {
+        e for a in family_named(family).actions for e in by_name(a).allowed_extensions
+    }
+    assert ("missing_context" in system) == bool(allowed)
+    assert all(e in system for e in allowed)
+
+
 @pytest.mark.parametrize("family", WIDENED_FAMILIES)
 def test_a_field_group_shows_only_when_the_request_asks_for_it(family, family_request):
     minimal, extended = family_request(family), family_request(family, True)
@@ -437,9 +511,30 @@ def test_the_question_template_exists(spec: ActionSpec):
     assert template_file(spec.question) is not None
 
 
-def test_the_first_half_has_25_judgement_actions_in_10_families():
-    assert len(SPECS) == 25
-    assert len(FAMILY_NAMES) == 10
+def test_the_method_has_45_judgement_actions_in_18_families():
+    assert len(SPECS) == 45
+    assert len(FAMILY_NAMES) == 18
+    carried = Counter(a for f in FAMILIES for a in f.actions)
+    assert carried == Counter(ACTIONS)
+    assert {str(s.family) for s in SPECS} == set(FAMILY_NAMES)
+
+
+def test_the_templates_are_the_45_questions_and_the_18_families():
+    questions = {p.stem for p in (TEMPLATES / "questions").glob("*.j2")}
+    families = {p.stem for p in (TEMPLATES / "families").glob("*.j2")}
+    assert questions == set(ACTIONS) and len(questions) == 45
+    assert families == set(FAMILY_NAMES) and len(families) == 18
+    assert {p.name for p in TEMPLATES.glob("*.j2")} == {
+        "base.j2",
+        "concept.j2",
+        "section.j2",
+    }
+    assert {p.name for p in TEMPLATES.iterdir()} >= {"questions", "families"}
+
+
+def test_only_a_judgement_action_has_a_question_template():
+    for spec in ACTION_SPECS:
+        assert (spec.question is not None) == (spec.kind == "judgement"), spec.name
 
 
 def test_no_question_template_lacks_an_action():
@@ -485,6 +580,33 @@ def test_the_choice_check_has_choices_to_check():
 
 
 SCOPED = {
+    "explain_controller_decision": ("SD-1", [f"component={c}" for c in COMPONENTS]),
+    "explain_belief_update": ("SD-1+B-1", [f"update={u}" for u in UPDATE_FAULTS]),
+    "explain_misleading_information": ("SD-2", ["flow=IF-2", "flow=none"]),
+    "check_information_causes": (
+        "SD-2",
+        [
+            *(f"cause={c}" for c in INFORMATION_FAULTS),
+            "scheduled=R-2:category=sensors",
+            "scheduled=E-2:row=4",
+        ],
+    ),
+    "consider_attacked_information": ("SD-2", ["flow=IF-2", "flow=none"]),
+    "explain_control_path": (
+        "SD-3",
+        [
+            *(f"case={c}" for c in CONTROL_PATH_CASES),
+            "case=security",
+            "element=E-2:case=security",
+            "element=E-4:case=security",
+            "scheduled=R-2:category=actuators",
+            "scheduled=E-2:row=2",
+        ],
+    ),
+    "explain_process_behaviour": (
+        "SD-4",
+        [*(f"case={c}" for c in PROCESS_CASES), "case=security"],
+    ),
     "review_vulnerability_wording": ("V-1", list(WORDING_CRITERIA)),
     "derive_system_constraints": ("V-1", list(CONSTRAINT_FORMS)),
     "identify_beliefs": ("R-1", [f"{CATEGORY_PREFIX}{c}" for c in BELIEF_CATEGORIES]),
@@ -617,3 +739,172 @@ def test_template_hashes_agree_with_the_spec_digest():
     for spec in SPECS:
         part = template_part(spec.question)
         assert part == {"bytes": held[str(spec.question)]}
+
+
+# The golden prompts.
+
+HOME_PATH = re.compile(r"/(Users|home)/|~/")
+
+
+def golden_text(request: Request) -> str:
+    """The text of a golden file: the system prompt, a rule, the user prompt."""
+    system, user = render_request(*request)
+    return system + "\n---\n" + user
+
+
+def golden_files() -> list[Path]:
+    return sorted((REPO / GOLDEN).glob("*.txt"))
+
+
+def with_family_template(
+    monkeypatch: pytest.MonkeyPatch, family: str, extra: str
+) -> None:
+    """Make the template of `family` end with `extra`; the others stay as they are."""
+    name = f"families/{family}.j2"
+    packaged = render._loader
+    source = packaged().get_source(environment(), name)[0]
+    changed = jinja2.DictLoader({name: source + extra})
+    monkeypatch.setattr(
+        render, "_loader", lambda: jinja2.ChoiceLoader([changed, packaged()])
+    )
+
+
+@pytest.mark.parametrize("family", [f.name for f in FAMILIES])
+def test_golden_prompt(family, golden_fixture):
+    system, user = render_request(*golden_fixture(family))
+    assert_matches_golden(f"{GOLDEN}/{family}.txt", system + "\n---\n" + user)
+
+
+def test_there_is_one_golden_file_for_each_family():
+    held = list((REPO / GOLDEN).iterdir())
+    assert sorted(p.name for p in held) == sorted(f"{n}.txt" for n in FAMILY_NAMES)
+    assert len(held) == 18
+
+
+@pytest.mark.parametrize("family", FAMILY_NAMES)
+def test_a_golden_fixture_asks_every_action_of_its_family(family, golden_fixture):
+    asked = {key.action for key, _, _ in golden_fixture(family)[1]}
+    assert asked == set(family_named(family).actions)
+
+
+def test_every_action_is_asked_in_exactly_one_golden_fixture(golden_fixture):
+    asked = Counter(
+        action
+        for family in FAMILY_NAMES
+        for action in {key.action for key, _, _ in golden_fixture(family)[1]}
+    )
+    assert asked == Counter(ACTIONS)
+    assert len(asked) == 45
+
+
+@pytest.mark.parametrize("family", FAMILY_NAMES)
+def test_a_golden_fixture_fills_every_field_its_view_shows(family, golden_fixture):
+    request = golden_fixture(family)
+    assert extensions_of(family) <= {n for n, _ in request[1][0][2]}
+    empty = [
+        n
+        for n in type(request[1][0][2]).model_fields
+        if all(not context_text(getattr(v, n)) for _, _, v in request[1])
+    ]
+    assert empty == []
+
+
+@pytest.mark.parametrize("family", FAMILY_NAMES)
+def test_a_golden_prompt_is_reproducible(family, golden_fixture):
+    assert golden_text(golden_fixture(family)) == golden_text(golden_fixture(family))
+
+
+def test_no_golden_file_holds_an_input_id_or_a_path(pay_snap_structure):
+    snap = pay_snap_structure
+    held = {
+        *INPUT_RISKS,
+        *(c.risk_id for c in snap.input.risks),
+        *(s.id for s in snap.spans),
+        *(e.id for e in snap.tool_elements),
+    }
+    assert len(held) > 10 and len(golden_files()) == 18
+    for path in golden_files():
+        text = path.read_text(encoding="utf-8")
+        assert not UNALIASED.search(text), path.name
+        assert not HOME_PATH.search(text), path.name
+        assert [i for i in held if re.search(rf"\b{re.escape(i)}\b", text)] == []
+
+
+def test_a_golden_file_is_written_only_when_asked(tmp_path, monkeypatch):
+    target = tmp_path / "held" / "prompt.txt"
+    monkeypatch.delenv(UPDATE_GOLDEN, raising=False)
+    for value in (None, "0", "", "true", "yes"):
+        if value is not None:
+            monkeypatch.setenv(UPDATE_GOLDEN, value)
+        with pytest.raises(AssertionError, match="does not exist"):
+            assert_matches_golden(target, "first\n")
+        assert not target.parent.exists()
+    monkeypatch.setenv(UPDATE_GOLDEN, "1")
+    assert_matches_golden(target, "first\nsecond\n")
+    assert target.read_bytes() == b"first\nsecond\n"
+
+
+def test_a_golden_file_that_differs_fails_and_stays_as_it_was(tmp_path, monkeypatch):
+    target = tmp_path / "prompt.txt"
+    target.write_bytes(b"first\nsecond\n")
+    monkeypatch.delenv(UPDATE_GOLDEN, raising=False)
+    assert_matches_golden(target, "first\nsecond\n")
+    with pytest.raises(AssertionError) as caught:
+        assert_matches_golden(target, "first\nchanged\n")
+    assert "-second" in str(caught.value) and "+changed" in str(caught.value)
+    assert f"{UPDATE_GOLDEN}=1" in str(caught.value)
+    with pytest.raises(AssertionError):
+        assert_matches_golden(target, "first\nsecond")
+    assert target.read_bytes() == b"first\nsecond\n"
+
+
+def test_updating_a_golden_file_replaces_it_byte_for_byte(tmp_path, monkeypatch):
+    target = tmp_path / "prompt.txt"
+    target.write_bytes(b"old\n")
+    monkeypatch.setenv(UPDATE_GOLDEN, "1")
+    assert_matches_golden(target, "new\r\n\n")
+    assert target.read_bytes() == b"new\r\n\n"
+    monkeypatch.delenv(UPDATE_GOLDEN)
+    assert_matches_golden(target, "new\r\n\n")
+
+
+def test_a_relative_golden_path_starts_at_the_repository_root(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(UPDATE_GOLDEN, raising=False)
+    helper = REPO / "tests" / "prompts" / "prompt_helpers.py"
+    assert_matches_golden("tests/prompts/prompt_helpers.py", helper.read_text("utf-8"))
+
+
+def test_a_changed_template_fails_only_its_own_golden(
+    tmp_path, monkeypatch, golden_fixture
+):
+    kept, changed = "define_purpose", "read_sources"
+    monkeypatch.setenv(UPDATE_GOLDEN, "1")
+    for family in (kept, changed):
+        assert_matches_golden(
+            tmp_path / f"{family}.txt", golden_text(golden_fixture(family))
+        )
+    monkeypatch.delenv(UPDATE_GOLDEN)
+    with_family_template(monkeypatch, changed, "Another line.\n")
+    passed = {}
+    for family in (kept, changed):
+        try:
+            assert_matches_golden(
+                tmp_path / f"{family}.txt", golden_text(golden_fixture(family))
+            )
+            passed[family] = True
+        except AssertionError:
+            passed[family] = False
+    assert passed == {kept: True, changed: False}
+
+
+def test_updating_twice_writes_the_same_files(tmp_path, monkeypatch, golden_fixture):
+    monkeypatch.setenv(UPDATE_GOLDEN, "1")
+    for run in ("first", "second"):
+        for family in FAMILY_NAMES:
+            assert_matches_golden(
+                tmp_path / run / f"{family}.txt", golden_text(golden_fixture(family))
+            )
+    for family in FAMILY_NAMES:
+        first = (tmp_path / "first" / f"{family}.txt").read_bytes()
+        assert first == (tmp_path / "second" / f"{family}.txt").read_bytes()

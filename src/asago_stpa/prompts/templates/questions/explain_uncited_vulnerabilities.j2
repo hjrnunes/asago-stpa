@@ -1,0 +1,8 @@
+The subject is one vulnerability that no unsafe control action cites. The view shows the vulnerability and the unsafe control actions of the analysis. Decide what became of it. Another unsafe control action can cover the vulnerability without citing it. No control action of the analysis may be able to lead to it. Or neither holds, and the vulnerability stays a finding.
+
+Answer `reached_elsewhere` and name the unsafe control actions when an unsafe control action covers the vulnerability without citing it. Answer `not_applicable` when no control action of the analysis can lead to the vulnerability. Answer `gap` when neither holds. The three are the values of `disposition` in an ordinary answer, and no value is a non-answer.
+
+Reply fields:
+- `disposition`: `reached_elsewhere`, `not_applicable` or `gap`.
+- `ucas`: the ids of the unsafe control actions that cover the vulnerability, each once, at least one for `reached_elsewhere` and none for any other disposition.
+- `reason`: one sentence that gives the reason for the disposition.

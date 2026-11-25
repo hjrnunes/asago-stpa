@@ -1,0 +1,11 @@
+{% from "section.j2" import field, frame, gap %}
+{% for child in children %}
+{{ frame(child) }}
+{{ field("Seed", child.view.seed) -}}
+{{ field("Unsafe control action", child.view.uca) -}}
+{{ field("Information flows that feed the controller", child.view.flows) -}}
+{{ gap(child.view.missing) -}}
+{{ field("Claims about the flows and their updates", child.view.claims) -}}
+{{ field("Sentences that the flows and claims cite", child.view.spans) -}}
+{{ field("Claims about who can reach the flows", child.view.access_evidence) -}}
+{% endfor %}

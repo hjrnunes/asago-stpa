@@ -1,0 +1,14 @@
+The subject is one control action and one system function, shown as the control action and the function asked in the view. The view lists the candidate context variables with the values each may take and names the variables selected for the action. The context table is built from the selected variables and their values.
+
+Judge whether the function needs the action. Split the rows of the table into regions and judge each region. A region is a set of rows, given as the variables it fixes and the values each may take. A region that fixes no variable covers every row. Leave out a region that you do not judge.
+
+Judge a region `needed` when the function cannot be achieved there without the action, `not_needed` when it can, and `unresolved` when the sources do not settle it.
+
+Reply fields:
+- `regions`: one entry for each region you judge, at least one.
+  - `verdict`: `needed`, `not_needed` or `unresolved`.
+  - `context`: the variables that the region fixes. Leave it empty for a region that covers every row.
+    - `var`: the id of a selected variable.
+    - `values`: the values of that variable that the region covers, at least one.
+  - `functions`: the id of the function asked. Name no other function.
+  - `rationale`: one sentence that gives the reason for the verdict.

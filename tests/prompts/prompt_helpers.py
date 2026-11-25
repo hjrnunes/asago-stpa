@@ -3,9 +3,15 @@
 A request is `(family, children, aliases)`, the arguments of `render_request`.
 The keys come from the enumerators of the registered actions, one alias table
 covers the ids of every view, and each view is projected through that table.
+
+`assert_matches_golden` compares a rendered prompt with its golden file. The file
+is written only when the environment sets `UPDATE_GOLDEN=1`.
 """
 
+import difflib
+import os
 from collections.abc import Iterable, Sequence
+from pathlib import Path
 
 from pydantic import BaseModel
 
@@ -13,12 +19,77 @@ from asago_stpa.aliasing import AliasTable, ViewRefs, build_alias_table
 from asago_stpa.method.families import FAMILIES, Family
 from asago_stpa.method.registry import by_name
 from asago_stpa.method.spec import ActionSpec
+from asago_stpa.model.base import Placeholder
 from asago_stpa.model.ledger import QuestionKey
-from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.model.scenarios import ScenarioSeed
+from asago_stpa.model.snapshot import Snapshot, with_added
 from asago_stpa.views.project import EXTENSIONS, project, view_ids
 
 Child = tuple[QuestionKey, ActionSpec, BaseModel]
 Request = tuple[Family, tuple[Child, ...], AliasTable]
+
+REPO = Path(__file__).resolve().parents[2]
+UPDATE_GOLDEN = "UPDATE_GOLDEN"
+INFORMATION_FAMILY = "explain_information_causes"
+MISLEADING = "explain_misleading_information"
+OPEN_FLOW = "flow=none"
+
+
+def assert_matches_golden(path: str | Path, rendered: str) -> None:
+    """Fail unless the golden file at `path` holds `rendered` byte for byte.
+
+    A relative `path` starts at the repository root. The file is written, and
+    the call passes, only when the environment sets `UPDATE_GOLDEN=1`; every
+    other run compares and writes nothing.
+    """
+    target = REPO / path
+    if os.environ.get(UPDATE_GOLDEN) == "1":
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(rendered.encode("utf-8"))
+        return
+    if not target.is_file():
+        raise AssertionError(f"{path} does not exist; run with {UPDATE_GOLDEN}=1")
+    held = target.read_bytes().decode("utf-8")
+    if held != rendered:
+        diff = difflib.unified_diff(
+            held.splitlines(keepends=True),
+            rendered.splitlines(keepends=True),
+            "golden",
+            "rendered",
+            n=2,
+        )
+        shown = "".join(diff)[:3000]
+        raise AssertionError(
+            f"{path} differs from the rendered prompt; run with "
+            f"{UPDATE_GOLDEN}=1 to update it:\n{shown}"
+        )
+
+
+def with_open_flows(snap: Snapshot) -> Snapshot:
+    """`snap` with a second class 2 seed of `UCA-1` whose flows the sources leave
+    open, so one request can show a seed that lists its flows next to one that
+    states what is missing."""
+    seed = ScenarioSeed(
+        id="SD-5",
+        derived_from_uca="UCA-1",
+        uca_type="provided",
+        scenario_class=2,
+        uca_occurs=True,
+        skeleton="The controller reads a status that no flow of the structure carries.",
+        timing=None,
+        duration=None,
+        flows=Placeholder(missing="the flows that report the status to the assistant"),
+        path=Placeholder(missing="the path the action took"),
+    )
+    return with_added(snap, seed)
+
+
+def extra_keys(snap: Snapshot, family: str) -> tuple[QuestionKey, ...]:
+    """The questions a request of `family` asks besides the first of each action:
+    the one that shows the gap of a seed whose flows the sources leave open."""
+    if family != INFORMATION_FAMILY:
+        return ()
+    return tuple(k for k in keys_of(snap, MISLEADING) if k.scope == OPEN_FLOW)
 
 
 def family_named(name: str) -> Family:

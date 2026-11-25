@@ -1,0 +1,17 @@
+{% from "section.j2" import field, frame %}
+{% for child in children %}
+{{ frame(child) }}
+{{ field("Control action", child.view.action) -}}
+{{ field("Responsibility that issues the action", child.view.responsibility) -}}
+{{ field("Constraints on the responsibility", child.view.constraints) -}}
+{{ field("Tool that carries out the action", child.view.tool) -}}
+{{ field("Candidate context variables", child.view.candidate_variables) -}}
+{{ field("Context variables selected for the action", child.view.selected_variables) -}}
+{{ field("Vulnerabilities", child.view.vulnerabilities) -}}
+{{ field("System functions", child.view.functions) -}}
+{{ field("System function asked", child.view.function) -}}
+{{ field("Other actions of the same responsibility", child.view.issuer_actions) -}}
+{{ field("Actions of other controllers", child.view.other_controller_actions) -}}
+{{ field("Losses that the vulnerabilities lead to", child.view.loss_statements) -}}
+{{ field("Schemas of the tools", child.view.tool_schema) -}}
+{% endfor %}

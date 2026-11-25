@@ -1,0 +1,12 @@
+{% from "section.j2" import field, frame %}
+{% for child in children %}
+{{ frame(child) }}
+{{ field("Seed", child.view.seed) -}}
+{{ field("Unsafe control action", child.view.uca) -}}
+{{ field("Control action", child.view.action) -}}
+{{ field("Belief asked", child.view.belief) -}}
+{{ field("Beliefs of the controller", child.view.beliefs) -}}
+{{ field("Decision rules", child.view.decision_rules) -}}
+{{ field("Information flows into the controller", child.view.inputs) -}}
+{{ field("Sentences that the records cite", child.view.spans) -}}
+{% endfor %}
