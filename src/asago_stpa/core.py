@@ -527,7 +527,8 @@ def check(snap: Snapshot, delta: CandidateDelta) -> CheckReport:
     The delta goes on a trial snapshot, which `snap` itself never becomes. The
     report holds the findings the trial has and `snap` has not, numbered `n1`,
     `n2`, ..., and those whose rule blocks. Their subjects name the new elements
-    of the delta by the handles the delta holds.
+    of the delta by the handles the delta holds. They read nothing: what the trial
+    holds, its ids and revisions, no snapshot ever holds.
     """
     mapping = _canonical_ids(snap, delta)
     trial = add_outputs(snap, _allocated(snap, delta, mapping))
@@ -535,7 +536,12 @@ def check(snap: Snapshot, delta: CandidateDelta) -> CheckReport:
     new = tuple(f for f in check_structure(trial) if _signature(f) not in held)
     back = {new_id: handle for handle, new_id in mapping.items()}
     named = tuple(
-        f.model_copy(update={"subjects": tuple(back.get(s, s) for s in f.subjects)})
+        f.model_copy(
+            update={
+                "subjects": tuple(back.get(s, s) for s in f.subjects),
+                "dependencies": QuestionDeps(),
+            }
+        )
         for f in with_handles(new)
     )
     return CheckReport(

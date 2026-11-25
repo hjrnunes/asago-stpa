@@ -19,6 +19,7 @@ from core_helpers import (
     submission_raw,
     three_replies,
 )
+from ledger import ledger_helpers as h
 from pydantic import BaseModel
 
 from asago_stpa.core import (
@@ -35,9 +36,11 @@ from asago_stpa.core import (
     failure_delta,
     finish,
     record_conflicts,
+    run_deterministic,
     split_rejected,
 )
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
+from asago_stpa.ids import next_ids
 from asago_stpa.logic.availability import ref_satisfied
 from asago_stpa.logic.checks import check_structure
 from asago_stpa.logic.ledger_state import Change
@@ -47,7 +50,16 @@ from asago_stpa.model.claims import ClaimScope
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.ledger import Answer, DeterministicRun, Question, QuestionKey
 from asago_stpa.model.purpose import Loss, Vulnerability
-from asago_stpa.model.snapshot import TABLES, Snapshot, all_records, with_added
+from asago_stpa.model.snapshot import (
+    TABLES,
+    Snapshot,
+    all_records,
+    find,
+    get,
+    with_added,
+    with_replaced,
+)
+from asago_stpa.model.structure import ResponsibilityAllocation
 from asago_stpa.replies.compile import DecodeFailure
 
 HANDLE = re.compile(r"^n[0-9]+$")
@@ -847,6 +859,177 @@ def test_a_finding_that_read_what_the_delta_adds_goes_stale(snap, delta_three_an
     after = apply(snap, delta_three_answers)
     assert after.findings[0].status == "stale"
     assert after.findings[0].rev == 0
+
+
+# Findings of the structure check go stale with what they read.
+
+UNALLOCATED = "structure.responsibility_unallocated"
+DANGLING = "structure.dangling_reference"
+
+
+def _structure_run(snap):
+    """`snap` after one run of `check_structure`."""
+    return apply(snap, run_deterministic(snap, h.item(snap, "check_structure")))
+
+
+def _status(snap, rule, subject):
+    """The status of the one finding of `rule` about `subject`."""
+    (found,) = (f for f in snap.findings if (f.rule, f.subjects) == (rule, (subject,)))
+    return found.status
+
+
+def _revised(snap, item_id, **update):
+    item = get(snap, item_id)
+    return with_replaced(snap, item.model_copy(update={"rev": item.rev + 1, **update}))
+
+
+def _adding(snap, *records):
+    """The delta that adds `records`, whose ids are their handles."""
+    return CandidateDelta(
+        base_rev=snap.rev,
+        new=tuple(NewRecord(handle=r.id, record=r) for r in records),
+    )
+
+
+def _editing(snap, item_id, **fields):
+    """The delta that sets `fields` of a record at the revision it holds."""
+    edit = Edit(
+        id=item_id,
+        rev=get(snap, item_id).rev,
+        fields=tuple((name, json.dumps(value)) for name, value in fields.items()),
+    )
+    return CandidateDelta(base_rev=snap.rev, edits=(edit,))
+
+
+def _allocated_to_owner(handle, responsibility):
+    return ResponsibilityAllocation(
+        id=handle,
+        responsibility=responsibility,
+        holder="E-2",
+        share="sole",
+        basis="assumption",
+    )
+
+
+def _flow_into_missing_entity():
+    """The payments snapshot whose flow `IF-1` ends at the next entity id, and
+    that id."""
+    snap = h.bundle()
+    (missing,) = next_ids((e.id for e in snap.entities), "E", 1)
+    return _revised(snap, "IF-1", sink=missing), missing
+
+
+def _with_issuerless_action():
+    snap = h.bundle()
+    action = get(snap, "CA-1").model_copy(update={"id": "CA-2", "issuer": None})
+    return with_added(snap, action)
+
+
+def _unrelated(finding_id):
+    """An open finding that reads a table no structure delta here touches."""
+    return Finding(
+        id=finding_id,
+        rule="structure.review_note",
+        kind="review",
+        severity="info",
+        subjects=(),
+        dependencies=QuestionDeps(collections=(("risk_dispositions", "x"),)),
+        status="open",
+        message="Look.",
+    )
+
+
+def test_an_allocation_made_later_stales_the_unallocated_finding():
+    snap = with_added(_structure_run(h.bundle()), _unrelated("FND-9"))
+    assert _status(snap, UNALLOCATED, "R-2") == "open"
+    after = apply(snap, _adding(snap, _allocated_to_owner("n1", "R-2")))
+    assert _status(after, UNALLOCATED, "R-2") == "stale"
+    assert {f.id: f.status for f in after.findings}["FND-9"] == "open"
+    assert [f.rev for f in after.findings] == [0] * len(after.findings)
+
+
+def test_editing_an_unallocated_responsibility_stales_its_finding():
+    snap = _structure_run(h.bundle())
+    after = apply(snap, _editing(snap, "R-2", statement="Pay approved invoices."))
+    assert _status(after, UNALLOCATED, "R-2") == "stale"
+
+
+def test_a_delta_that_adds_no_allocation_leaves_the_unallocated_finding_open():
+    snap = _structure_run(h.bundle())
+    after = apply(snap, _adding(snap, _loss("n1")))
+    assert _status(after, UNALLOCATED, "R-2") == "open"
+
+
+def test_adding_the_missing_target_stales_the_dangling_finding():
+    snap, missing = _flow_into_missing_entity()
+    snap = _structure_run(snap)
+    assert _status(snap, DANGLING, "IF-1") == "open"
+    entity = get(snap, "E-2").model_copy(update={"id": "n1", "rev": 0})
+    after = apply(snap, _adding(snap, entity))
+    assert find(after, missing) is not None
+    assert _status(after, DANGLING, "IF-1") == "stale"
+
+
+def test_editing_the_holder_stales_the_dangling_finding():
+    snap = _structure_run(_flow_into_missing_entity()[0])
+    after = apply(snap, _editing(snap, "IF-1", sink="E-2"))
+    assert _status(after, DANGLING, "IF-1") == "stale"
+
+
+def test_a_delta_that_adds_no_entity_leaves_the_dangling_finding_open():
+    snap = _structure_run(_flow_into_missing_entity()[0])
+    after = apply(snap, _adding(snap, _loss("n1")))
+    assert _status(after, DANGLING, "IF-1") == "open"
+
+
+def test_editing_an_issuerless_action_stales_its_finding():
+    snap = _structure_run(_with_issuerless_action())
+    assert _status(snap, UNALLOCATED, "CA-2") == "open"
+    after = apply(snap, _editing(snap, "CA-2", issuer="R-1"))
+    assert _status(after, UNALLOCATED, "CA-2") == "stale"
+
+
+def test_an_allocation_leaves_the_issuerless_action_finding_open():
+    snap = _structure_run(_with_issuerless_action())
+    after = apply(snap, _adding(snap, _allocated_to_owner("n1", "R-2")))
+    assert _status(after, UNALLOCATED, "CA-2") == "open"
+    assert _status(after, UNALLOCATED, "R-2") == "stale"
+
+
+def test_the_findings_of_a_run_read_records_the_snapshot_held():
+    snap, _ = _flow_into_missing_entity()
+    snap = with_added(snap, get(_with_issuerless_action(), "CA-2"))
+    after = _structure_run(snap)
+    assert sorted((f.rule, f.subjects) for f in after.findings) == [
+        (DANGLING, ("IF-1",)),
+        (UNALLOCATED, ("CA-2",)),
+        (UNALLOCATED, ("R-1",)),
+        (UNALLOCATED, ("R-2",)),
+    ]
+    for finding in after.findings:
+        assert finding.dependencies != QuestionDeps()
+        for record_id, rev in finding.dependencies.records:
+            assert not HANDLE.match(record_id)
+            assert get(snap, record_id).rev == rev
+        assert all(name in dict(TABLES) for name, _ in finding.dependencies.collections)
+
+
+def test_check_reports_new_findings_that_read_nothing():
+    snap = payments_complete().snapshot
+    record = snap.responsibilities[0].model_copy(update={"id": "n1", "rev": 0})
+    report = check(snap, _adding(snap, record))
+    (finding,) = report.findings
+    assert (finding.rule, finding.subjects) == (UNALLOCATED, ("n1",))
+    assert finding.dependencies == QuestionDeps()
+
+
+def test_check_reports_a_dangling_edit_that_reads_nothing(snap_vuln_review):
+    report = check(
+        snap_vuln_review, _editing(snap_vuln_review, "V-1", losses=["L-999"])
+    )
+    (finding,) = report.blocking
+    assert (finding.rule, finding.subjects) == (DANGLING, ("V-1",))
+    assert finding.dependencies == QuestionDeps()
 
 
 def test_a_delta_applies_without_changing_the_snapshot_it_meets(

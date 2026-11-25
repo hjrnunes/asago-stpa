@@ -14,12 +14,14 @@ from asago_stpa.contract import (
     namespace_pools,
     reference_holders,
 )
+from asago_stpa.ids import id_prefix, prefix_of
 from asago_stpa.logic.claim_state import active_claims
 from asago_stpa.logic.judgements import UNNUMBERED, with_handles
-from asago_stpa.model.base import Record, references
+from asago_stpa.method.common import collection
+from asago_stpa.model.base import QuestionDeps, Record, references
 from asago_stpa.model.findings import RULES, Finding
 from asago_stpa.model.scenarios import AdversaryAssumption, CausalFactor
-from asago_stpa.model.snapshot import Snapshot, find
+from asago_stpa.model.snapshot import TABLES, Snapshot, find
 
 SEVERITIES: tuple[tuple[str, str], ...] = (
     ("document_error", "error"),
@@ -29,8 +31,17 @@ SEVERITIES: tuple[tuple[str, str], ...] = (
 )
 
 
-def _finding(rule: str, subjects: tuple[str, ...], message: str) -> Finding:
-    """An open finding of `rule` that has no handle yet."""
+NO_READS = QuestionDeps()
+
+
+def _finding(
+    rule: str,
+    subjects: tuple[str, ...],
+    message: str,
+    dependencies: QuestionDeps = NO_READS,
+) -> Finding:
+    """An open finding of `rule` that has no handle yet and has read
+    `dependencies`."""
     kind = next(spec.kind for spec in RULES if spec.name == rule)
     return Finding(
         id=UNNUMBERED,
@@ -38,6 +49,7 @@ def _finding(rule: str, subjects: tuple[str, ...], message: str) -> Finding:
         kind=kind,
         severity=dict(SEVERITIES)[kind],
         subjects=subjects,
+        dependencies=dependencies,
         status="open",
         message=message,
     )
@@ -167,8 +179,40 @@ def check_variable_hierarchy(
 # The control structure.
 
 
+def _at(record: Record) -> tuple[tuple[str, int], ...]:
+    """The record at the revision a check read."""
+    return ((record.id, record.rev),)
+
+
+# The table that holds the records of each id prefix. A tool argument is a tool
+# element too, so `TA` shares the table of `TL`.
+_TABLE_OF_PREFIX = {
+    **{prefix_of(kind.__name__): name for name, kind in TABLES},
+    "TA": "tool_elements",
+}
+
+
+def _dangling_reads(snap: Snapshot, holder: object, target: str) -> QuestionDeps:
+    """What a dangling reference read: its holder, and the table that would hold
+    `target`, so a record added there or an edit of the holder can mend it.
+
+    A question is no record, so it names no holder. An id of a shape no table
+    holds, such as an input risk that the input lacks, only an edit of the holder
+    can mend, so no table is read.
+    """
+    table = _TABLE_OF_PREFIX.get(id_prefix(target) or "")
+    return QuestionDeps(
+        records=_at(holder) if isinstance(holder, Record) else (),
+        collections=() if table is None else (collection(table, getattr(snap, table)),),
+    )
+
+
 def _dangling_of(
-    held: frozenset[str], pools: dict[str, frozenset[str]], holder: object, label: str
+    snap: Snapshot,
+    held: frozenset[str],
+    pools: dict[str, frozenset[str]],
+    holder: object,
+    label: str,
 ) -> tuple[Finding, ...]:
     admits = admits_of(holder, pools)
     subjects = (holder.id,) if isinstance(holder, Record) else ()
@@ -177,6 +221,7 @@ def _dangling_of(
             "structure.dangling_reference",
             subjects,
             f"{label}.{field} names {target}, which does not resolve",
+            _dangling_reads(snap, holder, target),
         )
         for field, target in references(holder)
         if target not in held or not admits(field, target)
@@ -190,7 +235,7 @@ def _dangling(snap: Snapshot) -> tuple[Finding, ...]:
     pools = namespace_pools(snap)
     return tuple(
         chain.from_iterable(
-            _dangling_of(held, pools, holder, label)
+            _dangling_of(snap, held, pools, holder, label)
             for _, label, holder in reference_holders(snap)
         )
     )
@@ -198,13 +243,20 @@ def _dangling(snap: Snapshot) -> tuple[Finding, ...]:
 
 def _unallocated(snap: Snapshot) -> tuple[Finding, ...]:
     """A responsibility that no allocation names, and a confirmed action that
-    names no issuing responsibility."""
+    names no issuing responsibility.
+
+    A responsibility finding reads the responsibility and every allocation, so
+    an allocation added or edited later makes it stale. An action finding reads
+    the action alone.
+    """
     allocated = {a.responsibility for a in snap.allocations}
+    allocations = collection("allocations", snap.allocations)
     responsibilities = (
         _finding(
             "structure.responsibility_unallocated",
             (r.id,),
             f"responsibility {r.id} has no allocation to a holder",
+            QuestionDeps(records=_at(r), collections=(allocations,)),
         )
         for r in snap.responsibilities
         if r.id not in allocated
@@ -214,6 +266,7 @@ def _unallocated(snap: Snapshot) -> tuple[Finding, ...]:
             "structure.responsibility_unallocated",
             (a.id,),
             f"control action {a.id} is confirmed but names no issuing responsibility",
+            QuestionDeps(records=_at(a)),
         )
         for a in snap.control_actions
         if a.issuer is None and a.confirmed

@@ -17,6 +17,7 @@ from logic_helpers import (
     variable,
 )
 
+from asago_stpa.ids import prefix_of
 from asago_stpa.logic.candidates import context_variable_candidates
 from asago_stpa.logic.checks import (
     check_risk_loss_tracing,
@@ -26,6 +27,7 @@ from asago_stpa.logic.checks import (
 )
 from asago_stpa.logic.coordination import CoordinationSubject, coordination_subjects
 from asago_stpa.logic.trace import risk_branches, trace_requirements
+from asago_stpa.method.common import collection
 from asago_stpa.model.base import Placeholder, QuestionDeps, cube
 from asago_stpa.model.bundle import RiskBranch
 from asago_stpa.model.claims import AccessValue, DomainValue, UnknownValue
@@ -39,7 +41,7 @@ from asago_stpa.model.purpose import (
 )
 from asago_stpa.model.requirements import Requirement
 from asago_stpa.model.scenarios import AccessGrant
-from asago_stpa.model.snapshot import Snapshot, with_added
+from asago_stpa.model.snapshot import TABLES, Snapshot, with_added
 from asago_stpa.model.structure import Entity
 from asago_stpa.model.ucas import ControlConflict
 
@@ -861,6 +863,133 @@ def test_findings_come_dangling_first_then_responsibilities_then_actions(
         ("n3", "structure.responsibility_unallocated", ("R-2",)),
         ("n4", "structure.responsibility_unallocated", ("CA-2",)),
     ]
+
+
+# What the structure findings read.
+
+
+def asking_about(snap: Snapshot, *subjects: str) -> Snapshot:
+    """`snap` with a ledger entry whose subjects are `subjects`."""
+    ask = question_row(
+        key("check_structure", "-".join(subjects), "structure"),
+        QuestionDeps(),
+        subjects=subjects,
+    )
+    return snap.model_copy(update={"questions": (*snap.questions, ask)})
+
+
+def test_an_unallocated_responsibility_reads_itself_and_the_allocations(
+    snap_unallocated,
+):
+    (found,) = check_structure(snap_unallocated)
+    assert found.dependencies == QuestionDeps(
+        records=(("R-2", 0),),
+        collections=(collection("allocations", snap_unallocated.allocations),),
+    )
+    assert snap_unallocated.allocations
+
+
+def test_an_unallocated_responsibility_reads_the_revision_it_found(snap_unallocated):
+    snap = revised(snap_unallocated, "R-2")
+    (found,) = check_structure(snap)
+    assert found.dependencies.records == (("R-2", 1),)
+
+
+def test_each_unallocated_responsibility_reads_only_itself(complete_snapshot):
+    found = check_structure(revised(complete_snapshot, "R-2"))
+    assert [f.dependencies.records for f in found] == [(("R-1", 0),), (("R-2", 1),)]
+    assert len({f.dependencies.collections for f in found}) == 1
+
+
+def test_an_issuerless_confirmed_action_reads_only_the_action(snap_unallocated):
+    snap = with_added(
+        snap_unallocated,
+        allocation("RAL-2", "R-2", "E-2", "sole"),
+        control_action("CA-2", None),
+    )
+    (found,) = check_structure(revised(snap, "CA-2"))
+    assert found.dependencies == QuestionDeps(records=(("CA-2", 1),))
+
+
+def test_a_dangling_reference_reads_its_holder_and_the_table_of_the_missing_id(
+    snap_dangling_flow,
+):
+    (found,) = dangling(check_structure(snap_dangling_flow))
+    assert found.dependencies == QuestionDeps(
+        records=(("IF-1", 1),),
+        collections=(collection("entities", snap_dangling_flow.entities),),
+    )
+
+
+def test_each_dangling_reference_of_a_holder_reads_the_table_of_its_own_target(
+    complete_snapshot,
+):
+    snap = revised(complete_snapshot, "IF-1", sink="E-99", item="II-99")
+    found = dangling(check_structure(snap))
+    assert [(f.dependencies.records, f.dependencies.collections) for f in found] == [
+        (
+            (("IF-1", 1),),
+            (collection("information_items", snap.information_items),),
+        ),
+        (
+            (("IF-1", 1),),
+            (collection("entities", snap.entities),),
+        ),
+    ]
+
+
+def test_an_id_a_field_cannot_name_reads_its_holder(complete_snapshot):
+    snap = revised(complete_snapshot, "B-1", holder="E-1")
+    (found,) = dangling(check_structure(snap))
+    assert found.dependencies == QuestionDeps(
+        records=(("B-1", 1),),
+        collections=(collection("entities", snap.entities),),
+    )
+
+
+def test_a_dangling_question_subject_reads_the_table_of_the_missing_id(
+    complete_snapshot,
+):
+    snap = asking_about(complete_snapshot, "E-99")
+    (found,) = dangling(check_structure(snap))
+    assert found.dependencies == QuestionDeps(
+        collections=(collection("entities", snap.entities),)
+    )
+
+
+@pytest.mark.parametrize(
+    ("target", "table"),
+    [
+        ("E-99", "entities"),
+        ("L-999", "losses"),
+        ("SP-99", "spans"),
+        ("TL-99", "tool_elements"),
+        ("TA-99", "tool_elements"),
+        ("SC-9a", "system_constraints"),
+        ("DR-99", "deterministic_runs"),
+    ],
+)
+def test_a_missing_id_reads_the_table_its_prefix_names(
+    complete_snapshot, target, table
+):
+    snap = asking_about(complete_snapshot, target)
+    (found,) = dangling(check_structure(snap))
+    assert found.dependencies.collections == (collection(table, getattr(snap, table)),)
+
+
+@pytest.mark.parametrize("name", [name for name, _ in TABLES])
+def test_every_table_is_the_home_of_the_ids_of_its_prefix(complete_snapshot, name):
+    kind = dict(TABLES)[name]
+    snap = asking_about(complete_snapshot, f"{prefix_of(kind.__name__)}-9999")
+    (found,) = dangling(check_structure(snap))
+    assert found.dependencies.collections == (collection(name, getattr(snap, name)),)
+
+
+@pytest.mark.parametrize("target", ["ZZ-1", "R9", "n3", "-1"])
+def test_an_id_no_table_can_hold_reads_no_table(complete_snapshot, target):
+    snap = asking_about(complete_snapshot, target)
+    (found,) = dangling(check_structure(snap))
+    assert found.dependencies == QuestionDeps()
 
 
 # Scenario grounding.
