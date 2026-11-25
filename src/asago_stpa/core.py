@@ -23,14 +23,21 @@ The consequences of the children run in order, each on the snapshot as the
 children before it left it. A consequence that takes a canonical id at once, such
 as a new actor, therefore sees the actors the children before it made and neither
 repeats nor duplicates them.
+
+Deterministic work follows the same rules. `run_deterministic` runs the subjects
+of one work item in order, each on the snapshot as the subjects before it left it,
+and merges their deltas the way the children of a request merge: each subject
+cites its own run, and each run is the one the consequence returns or the one
+`recorded_run` builds from what the consequence made. `pending_work` says what to
+do next: deterministic work first, else the questions to ask, in batches.
 """
 
 import hashlib
 import json
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
@@ -38,12 +45,18 @@ from asago_stpa.acquire.protocol import ChildInfo, RenderedRequest, Submission
 from asago_stpa.aliasing import AliasTable, is_handle, table_digest
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
 from asago_stpa.ids import next_ids, prefix_of
+from asago_stpa.ledger.generate import (
+    completed_actions,
+    due_deterministic,
+    judgements_ready,
+    key_of,
+)
 from asago_stpa.logic.checks import SEVERITIES, check_structure
 from asago_stpa.logic.claim_state import find_conflicts
 from asago_stpa.logic.judgements import canonical, with_handles
 from asago_stpa.logic.ledger_state import Change, mark_stale, refresh_blocks
 from asago_stpa.method.common import PENDING
-from asago_stpa.method.registry import by_name
+from asago_stpa.method.registry import ACTION_SPECS, by_name
 from asago_stpa.method.replies import MissingContext
 from asago_stpa.method.spec import ActionSpec, Subject
 from asago_stpa.model.base import (
@@ -53,6 +66,7 @@ from asago_stpa.model.base import (
     QuestionDeps,
     Record,
     SortedSet,
+    deps_digest,
     reference_fields,
     references,
 )
@@ -61,6 +75,7 @@ from asago_stpa.model.findings import RULES, Finding
 from asago_stpa.model.ledger import (
     TERMINAL,
     Answer,
+    Budgets,
     DeterministicRun,
     Question,
     QuestionKey,
@@ -1257,3 +1272,224 @@ def apply(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
             f"but the snapshot is at revision {snap.rev}"
         )
     return _applied(snap, delta)
+
+
+# Deterministic work.
+
+
+class WorkItem(Frozen):
+    """One unit of work for the runner.
+
+    A deterministic item names the `action` and the subjects to run, as keys. A
+    judgement item names the `family` whose request carries its children; the
+    children may belong to several actions of that family, so `action` is None.
+    """
+
+    kind: Literal["judgement", "deterministic"]
+    action: str | None
+    family: str | None
+    children: tuple[QuestionKey, ...]
+
+
+def _free_handle(raw: CandidateDelta) -> str:
+    """A handle that no record of the delta holds."""
+    handles = _handles_of(raw)
+    return f"n{int(handles[-1][1:]) + 1}" if handles else "n1"
+
+
+def _outputs(raw: CandidateDelta) -> tuple[str, ...]:
+    """What the delta adds or revises besides findings: records, claims, then
+    the records it edits."""
+    return (
+        *(n.record.id for n in raw.new),
+        *(c.id for c in raw.claims),
+        *(e.id for e in raw.edits),
+    )
+
+
+def recorded_run(
+    spec: ActionSpec, subject: Subject, raw: CandidateDelta
+) -> DeterministicRun:
+    """The run that records `spec` on `subject`, whose consequence returned
+    `raw`: a free handle, what the subject read, and `produced` with the ids of
+    its output when the consequence added or revised anything, `no_output`
+    when it added nothing. A revision of a record counts as output."""
+    outputs = _outputs(raw)
+    findings = tuple(f.id for f in raw.findings)
+    return DeterministicRun(
+        id=_free_handle(raw),
+        action=spec.name,
+        subject=subject.key,
+        scope=subject.scope,
+        deps=subject.deps,
+        input_digest=deps_digest(subject.deps),
+        outcome="produced" if outputs or findings else "no_output",
+        outputs=outputs,
+        findings=findings,
+    )
+
+
+def _with_run(
+    spec: ActionSpec, subject: Subject, raw: CandidateDelta
+) -> CandidateDelta:
+    """The delta with the run of its subject: the runs the consequence returns,
+    else the one `recorded_run` builds."""
+    if raw.runs:
+        return raw
+    return raw.model_copy(update={"runs": (recorded_run(spec, subject, raw),)})
+
+
+def _subject_of(snap: Snapshot, spec: ActionSpec, key: QuestionKey) -> Subject:
+    found = (
+        s for s in spec.enumerate(snap) if (s.key, s.scope) == (key.subject, key.scope)
+    )
+    subject = next(found, None)
+    if subject is None:
+        raise ValueError(f"{key.text()} is no subject of {spec.name} on this snapshot")
+    return subject
+
+
+def _stepped(
+    snap: Snapshot, spec: ActionSpec, subject: Subject, used: int
+) -> tuple[CandidateDelta, int]:
+    """The delta of one subject on `snap`, its handles moved past the `used`
+    handles of the subjects before and its pending reference `n0` made the
+    handle of its own run, and the number of handles it holds."""
+    raw = _with_run(spec, subject, spec.consequence(snap, subject))
+    handles = _handles_of(raw)
+    mapping = {handle: f"n{used + n}" for n, handle in enumerate(handles, 1)}
+    shifted = _renamed_delta(snap, raw, _swap(mapping), _sole(raw, mapping))
+    return shifted, len(handles)
+
+
+def _run_all(
+    snap: Snapshot, spec: ActionSpec, keys: tuple[QuestionKey, ...]
+) -> tuple[tuple[Subject, ...], tuple[CandidateDelta, ...]]:
+    """The subjects the keys name and their deltas. Each consequence runs on the
+    snapshot with the output of the subjects before it."""
+    trial, used = snap, 0
+    subjects: list[Subject] = []
+    deltas: list[CandidateDelta] = []
+    for key in keys:
+        subject = _subject_of(trial, spec, key)
+        delta, count = _stepped(trial, spec, subject, used)
+        trial = _advanced(trial, delta)
+        used += count
+        subjects.append(subject)
+        deltas.append(delta)
+    return tuple(subjects), tuple(deltas)
+
+
+def _fingerprint(parts: list[str]) -> str:
+    return _digest(json.dumps(parts))
+
+
+def _answered_rows(
+    snap: Snapshot, keys: tuple[QuestionKey, ...]
+) -> tuple[QuestionUpdate, ...]:
+    """The update that settles each key the ledger holds a row for."""
+    held = {question.key for question in snap.questions}
+    return tuple(QuestionUpdate(key=k, status="answered") for k in keys if k in held)
+
+
+def _deterministic_spec(item: WorkItem) -> ActionSpec:
+    if item.kind != "deterministic" or item.action is None:
+        raise ValueError("only a deterministic item that names an action runs")
+    spec = by_name(item.action)
+    if spec.kind != "deterministic":
+        raise ValueError(f"{spec.name} is a judgement action, not a deterministic one")
+    return spec
+
+
+def run_deterministic(snap: Snapshot, item: WorkItem) -> CandidateDelta:
+    """The delta of a deterministic item: the output and the run of each subject.
+
+    The consequences run in order, each on the snapshot as the subjects before it
+    left it, so a subject that numbers its records after the ones that exist sees
+    the ones the subjects before it made. Every subject has one run: the one its
+    consequence returns, else the one built from its output. The delta names its
+    request after the subjects, whose keys name the action, and its content after
+    what each subject reads, so applying it again changes nothing. A ledger row of
+    a subject's key is answered. Raises `ValueError` for an item that is not
+    deterministic or names a subject the snapshot does not enumerate.
+    """
+    spec = _deterministic_spec(item)
+    subjects, deltas = _run_all(snap, spec, item.children)
+    texts = [key.text() for key in item.children]
+    return CandidateDelta(
+        request_id="det-" + _fingerprint(texts)[:16],
+        content_digest=_fingerprint([deps_digest(s.deps) for s in subjects]),
+        base_rev=snap.rev,
+        new=_joined(deltas, "new"),
+        claims=_joined(deltas, "claims"),
+        edits=_joined(deltas, "edits"),
+        question_updates=(
+            *_answered_rows(snap, item.children),
+            *_joined(deltas, "question_updates"),
+        ),
+        findings=_joined(deltas, "findings"),
+        runs=_joined(deltas, "runs"),
+        change=_union(d.change for d in deltas),
+    )
+
+
+# What to do next.
+
+
+def deterministic_items(snap: Snapshot) -> tuple[WorkItem, ...]:
+    """One item for each deterministic action with a subject due, in method
+    order, naming the due subjects."""
+    due = due_deterministic(snap)
+    return tuple(
+        WorkItem(
+            kind="deterministic",
+            action=name,
+            family=None,
+            children=tuple(key_of(s, subject) for s, subject in due if s.name == name),
+        )
+        for name in dict.fromkeys(spec.name for spec, _ in due)
+    )
+
+
+def askable(snap: Snapshot) -> tuple[Question, ...]:
+    """The `open` and `stale` questions of the judgement actions whose
+    requirements are complete, in method order. A question that waits on a
+    conflict, is scheduled or is deferred is not askable."""
+    ready = {spec.name for spec in judgements_ready(completed_actions(snap))}
+    order = {spec.name: place for place, spec in enumerate(ACTION_SPECS)}
+    found = (
+        q
+        for q in snap.questions
+        if q.status in ("open", "stale") and q.key.action in ready
+    )
+    return tuple(sorted(found, key=lambda q: order[q.key.action]))
+
+
+def batches(questions: Sequence[Question], cap: int) -> tuple[WorkItem, ...]:
+    """The questions as judgement items: one request family each, at most `cap`
+    children each, in the order the questions come. A family holds the actions
+    that share a view, so its questions go in one request whatever their
+    subjects. Raises `ValueError` for a cap below one."""
+    if cap < 1:
+        raise ValueError(f"the batch cap is {cap}; it must be at least 1")
+    groups: dict[str | None, list[QuestionKey]] = {}
+    for question in questions:
+        family = by_name(question.key.action).family
+        groups.setdefault(family, []).append(question.key)
+    return tuple(
+        WorkItem(
+            kind="judgement",
+            action=None,
+            family=family,
+            children=tuple(keys[start : start + cap]),
+        )
+        for family, keys in groups.items()
+        for start in range(0, len(keys), cap)
+    )
+
+
+def pending_work(snap: Snapshot, budgets: Budgets) -> tuple[WorkItem, ...]:
+    """The work to do next. Deterministic work due comes first, and alone: its
+    output changes what the questions ask. With none due, the askable questions
+    follow in batches of at most `budgets.batch_child_cap`."""
+    return deterministic_items(snap) or batches(askable(snap), budgets.batch_child_cap)

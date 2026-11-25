@@ -1,0 +1,287 @@
+"""Generate the questions of a pass and find the work that is due.
+
+An action is *complete* when it has nothing left to do: a judgement action holds
+a settled entry for every subject it enumerates, a deterministic action holds a
+run for every subject. Requirements make the check transitive. An action counts
+as complete only when every action it requires does too, so an action whose
+subjects an earlier answer has yet to make is never complete, and never lets its
+dependants start early.
+
+A `scheduled` entry is asked later, in its destination step, and that step
+cannot start before the action that scheduled it finishes. For the actions that
+require its action, the entry counts as handled while it waits: demanding its
+discharge first would make the step wait for itself. The action is *complete*
+for `action_complete` and `completed_steps`, though, only once something has
+discharged every entry of it.
+"""
+
+from collections.abc import Sequence
+from itertools import accumulate
+from typing import NamedTuple
+
+from asago_stpa.method.common import documents
+from asago_stpa.method.registry import ACTION_SPECS
+from asago_stpa.method.spec import ActionSpec, Subject, spec_digest
+from asago_stpa.model.base import deps_digest
+from asago_stpa.model.ledger import TERMINAL, Budgets, Question, QuestionKey
+from asago_stpa.model.snapshot import Snapshot
+
+# The reason a question carries while the cap on new subjects per pass holds it.
+BUDGET_REASON = "budget: new subjects per pass"
+
+
+class Progress(NamedTuple):
+    """Where the method stands on a snapshot: the names of the actions that are
+    complete, and the deterministic subjects that are due, in method order."""
+
+    done: frozenset[str]
+    due: tuple[tuple[ActionSpec, Subject], ...]
+
+
+def key_of(spec: ActionSpec, subject: Subject) -> QuestionKey:
+    """The key of the question that asks `spec` about `subject`."""
+    return QuestionKey(action=spec.name, subject=subject.key, scope=subject.scope)
+
+
+# Questions.
+
+
+def cited_elements(snap: Snapshot, ids: Sequence[str]) -> tuple[str, ...]:
+    """`ids` without the source documents of the input.
+
+    `Question.subjects` names records and input risks only. A document is cited
+    through the spans of its text and through provenance, never as an element:
+    no table holds one, so its id in `Question.subjects` would dangle. Every
+    other id stays, an unknown record included, so the structure check still
+    reports the reference that breaks.
+    """
+    sources = frozenset(document.id for document in documents(snap))
+    return tuple(item for item in ids if item not in sources)
+
+
+def _new_question(snap: Snapshot, spec: ActionSpec, subject: Subject) -> Question:
+    """The question of a subject the ledger holds none for: `scheduled` when
+    another action asks it later, else `open`."""
+    return Question(
+        key=key_of(spec, subject),
+        status="open" if subject.scheduled_into is None else "scheduled",
+        deps=subject.deps,
+        subjects=cited_elements(snap, subject.subjects),
+        template_hash=spec_digest(spec),
+        scheduled_into=subject.scheduled_into,
+    )
+
+
+def _carried(held: Question, current: Question) -> Question:
+    """The held question, stale when it has an outcome and its subject reads
+    something else now."""
+    changed = deps_digest(held.deps) != deps_digest(current.deps)
+    if changed and held.status in TERMINAL:
+        return held.model_copy(update={"status": "stale"})
+    return held
+
+
+def questions_for(snap: Snapshot, spec: ActionSpec) -> tuple[Question, ...]:
+    """One question for each subject `spec` enumerates on `snap`.
+
+    A question the ledger holds with an equal key and equal dependencies comes
+    back as it is. When its dependencies changed it goes stale if it has an
+    outcome. A new question is `scheduled`, with its destination, when the
+    subject belongs to a later action, and `open` otherwise.
+    """
+    held = {question.key: question for question in snap.questions}
+    current = (_new_question(snap, spec, subject) for subject in spec.enumerate(snap))
+    return tuple(
+        _carried(held[question.key], question) if question.key in held else question
+        for question in current
+    )
+
+
+# What is complete and what is due.
+
+
+def _unrun(snap: Snapshot, spec: ActionSpec) -> tuple[Subject, ...]:
+    """The subjects of the deterministic action that no run covers: a run covers
+    a subject when it names the same action, subject and scope and its input
+    digest is the digest of what the subject reads now."""
+    ran = {
+        (run.subject, run.scope, run.input_digest)
+        for run in snap.deterministic_runs
+        if run.action == spec.name
+    }
+    return tuple(
+        subject
+        for subject in spec.enumerate(snap)
+        if (subject.key, subject.scope, deps_digest(subject.deps)) not in ran
+    )
+
+
+def _handled(question: Question) -> bool:
+    return question.status in TERMINAL or question.status == "scheduled"
+
+
+def _settled(snap: Snapshot, spec: ActionSpec) -> bool:
+    """Whether the judgement action asks nothing more: the ledger holds an entry
+    for every subject it enumerates, and every entry it holds is handled."""
+    held = {q.key: q for q in snap.questions if q.key.action == spec.name}
+    wanted = {key_of(spec, subject) for subject in spec.enumerate(snap)}
+    return wanted <= held.keys() and all(map(_handled, held.values()))
+
+
+def _standing(
+    snap: Snapshot, spec: ActionSpec, done: frozenset[str]
+) -> tuple[bool, tuple[Subject, ...]]:
+    """Whether `spec` is complete, and the subjects of a deterministic `spec`
+    that are due, given the actions complete before it. An action whose
+    requirements are not all complete is neither."""
+    if not done.issuperset(spec.requires):
+        return False, ()
+    if spec.kind == "judgement":
+        return _settled(snap, spec), ()
+    pending = _unrun(snap, spec)
+    return not pending, pending
+
+
+def _progress(snap: Snapshot) -> Progress:
+    done: frozenset[str] = frozenset()
+    due: tuple[tuple[ActionSpec, Subject], ...] = ()
+    for spec in ACTION_SPECS:
+        complete, pending = _standing(snap, spec, done)
+        due += tuple((spec, subject) for subject in pending)
+        done |= {spec.name} if complete else frozenset()
+    return Progress(done=done, due=due)
+
+
+def completed_actions(snap: Snapshot) -> frozenset[str]:
+    """The names of the actions that are complete, requirements included. A
+    scheduled entry counts as handled whether or not it is discharged."""
+    return _progress(snap).done
+
+
+def judgements_ready(done: frozenset[str]) -> tuple[ActionSpec, ...]:
+    """The judgement actions all of whose requirements are among `done`."""
+    return tuple(
+        spec
+        for spec in ACTION_SPECS
+        if spec.kind == "judgement" and done.issuperset(spec.requires)
+    )
+
+
+def due_deterministic(snap: Snapshot) -> tuple[tuple[ActionSpec, Subject], ...]:
+    """The subjects of deterministic actions whose requirements are complete and
+    that no run covers, in method order."""
+    return _progress(snap).due
+
+
+def _discharged(snap: Snapshot, spec: ActionSpec) -> bool:
+    """Whether every scheduled entry of the action has a discharge."""
+    return all(
+        question.discharged_by is not None
+        for question in snap.questions
+        if question.key.action == spec.name and question.status == "scheduled"
+    )
+
+
+def action_complete(snap: Snapshot, spec: ActionSpec) -> bool:
+    """Whether the action has nothing left.
+
+    A judgement action is complete when its questions are all terminal, or
+    scheduled and discharged; a deterministic action when no subject is due. An
+    action whose requirements are not complete is not complete.
+    """
+    return spec.name in completed_actions(snap) and _discharged(snap, spec)
+
+
+def requirements_met(snap: Snapshot, spec: ActionSpec) -> bool:
+    """Whether every action `spec` requires is complete. A scheduled entry
+    counts as handled here, discharged or not."""
+    return completed_actions(snap).issuperset(spec.requires)
+
+
+def completed_steps(snap: Snapshot) -> frozenset[str]:
+    """The method steps all of whose actions are complete, in the names
+    `discharge_scheduled` takes."""
+    done = completed_actions(snap)
+    open_steps = {
+        spec.step
+        for spec in ACTION_SPECS
+        if spec.name not in done or not _discharged(snap, spec)
+    }
+    return frozenset(spec.step for spec in ACTION_SPECS) - open_steps
+
+
+# Admitting questions within the budget.
+
+
+def _deferred(question: Question) -> Question:
+    return question.model_copy(update={"status": "deferred", "reason": BUDGET_REASON})
+
+
+def admit(new: Sequence[Question], cap: int) -> tuple[Question, ...]:
+    """The new questions with the first `cap` open ones left open and the rest
+    `deferred` with the budget reason. A scheduled question costs nothing, so
+    it neither counts against the cap nor waits for it."""
+    ranks = tuple(accumulate(question.status == "open" for question in new))
+    return tuple(
+        _deferred(question)
+        if question.status == "open" and ranks[at] > cap
+        else question
+        for at, question in enumerate(new)
+    )
+
+
+def _reopened(question: Question) -> Question:
+    return question.model_copy(update={"status": "open", "reason": None})
+
+
+def reopen_deferred(snap: Snapshot, room: int) -> Snapshot:
+    """The snapshot with its first `room` deferred questions open again."""
+    ranks = tuple(
+        accumulate(question.status == "deferred" for question in snap.questions)
+    )
+    questions = tuple(
+        _reopened(question)
+        if question.status == "deferred" and ranks[at] <= room
+        else question
+        for at, question in enumerate(snap.questions)
+    )
+    return snap.model_copy(update={"questions": questions})
+
+
+def _deferred_count(snap: Snapshot) -> int:
+    return sum(question.status == "deferred" for question in snap.questions)
+
+
+def _generated(snap: Snapshot) -> tuple[Question, ...]:
+    """The question of every subject of every judgement action whose
+    requirements are complete, in method order."""
+    ready = judgements_ready(completed_actions(snap))
+    return tuple(q for spec in ready for q in questions_for(snap, spec))
+
+
+def sync_ledger(snap: Snapshot, budgets: Budgets) -> Snapshot:
+    """The snapshot at the start of the next pass.
+
+    The pass index moves up by one. Deferred questions open again while the cap
+    on new subjects allows. Then every judgement action whose requirements are
+    complete adds a question for each subject the ledger lacks: the first ones
+    that fit in what is left of the cap open, the rest deferred. A question the
+    ledger holds is read against what its subject reads now. A snapshot with
+    nothing deferred comes back with the same questions.
+    """
+    cap = budgets.max_new_subjects_per_pass
+    reopened = reopen_deferred(snap, cap)
+    room = max(cap - _deferred_count(snap), 0)
+    generated = _generated(reopened)
+    held = {question.key for question in reopened.questions}
+    carried = {q.key: q for q in generated if q.key in held}
+    fresh = tuple(q for q in generated if q.key not in held)
+    return reopened.model_copy(
+        update={
+            "pass_index": snap.pass_index + 1,
+            "questions": (
+                *(carried.get(q.key, q) for q in reopened.questions),
+                *admit(fresh, room),
+            ),
+        }
+    )

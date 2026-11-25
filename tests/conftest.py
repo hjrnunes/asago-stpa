@@ -1,5 +1,7 @@
 """Shared pytest configuration."""
 
+from collections.abc import Callable
+
 import pytest
 from contract.builders import payments_complete
 from core_helpers import (
@@ -24,6 +26,7 @@ from core_helpers import (
     with_vulnerability,
 )
 from hypothesis import settings
+from ledger import ledger_helpers
 from method.structure_inputs import catalog_of
 
 from asago_stpa.aliasing import AliasTable, ViewRefs, build_alias_table
@@ -38,6 +41,7 @@ from asago_stpa.model.inputs import (
     Span,
     ToolElement,
 )
+from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import Snapshot, all_records, with_added
 
 # A fixed example sequence makes a property test kill or miss a mutant the same
@@ -284,3 +288,72 @@ def delta_nightly_claim(
 def one_child() -> Case:
     """One question whose answer makes one loss."""
     return case_one()
+
+
+# Ledger fixtures: snapshots whose ledger and runs a correct run could have left.
+
+
+@pytest.fixture
+def pay_snap_after_scope() -> Snapshot:
+    """The payments sources cut into spans and the scope `SCO-1`, with the scope
+    question answered and the source segmentation run."""
+    return ledger_helpers.settled(
+        ledger_helpers.after_scope(),
+        ("define_scope", "segment_sources", "check_claim_conflicts"),
+    )
+
+
+@pytest.fixture
+def pay_snap_all_traced() -> Snapshot:
+    """The purpose records through the dispositions of both risks, every action
+    before the tracing check settled, and the check due."""
+    return ledger_helpers.settled(ledger_helpers.traced(), ledger_helpers.TRACED_BY)
+
+
+@pytest.fixture
+def new_risk_disposition_delta() -> Callable[[Snapshot], CandidateDelta]:
+    """The delta, for a snapshot, that adds a disposition the tracing check reads."""
+    return ledger_helpers.risk_disposition_delta
+
+
+@pytest.fixture
+def pay_snapshot_structure() -> Snapshot:
+    """The payments records of the control structure, with no question or run."""
+    return ledger_helpers.structure()
+
+
+@pytest.fixture
+def pay_snap_before_table() -> Snapshot:
+    """The payments structure with every action before the context table settled,
+    so the table is the next work."""
+    before = ledger_helpers.settled_before(
+        ledger_helpers.structure(), "build_context_table"
+    )
+    return ledger_helpers.settled(before, ("check_claim_conflicts",))
+
+
+@pytest.fixture
+def snap_with_60_open_questions() -> Snapshot:
+    """Sixty open reads of source spans, with every other action settled."""
+    return ledger_helpers.open_rows(
+        ledger_helpers.with_spans(60), "classify_source_spans"
+    )
+
+
+@pytest.fixture
+def snap_with_300_new_subjects() -> Snapshot:
+    """Three hundred source spans no question reads yet, every other action
+    settled."""
+    return ledger_helpers.with_spans(300)
+
+
+@pytest.fixture
+def snap_with_blocked_and_scheduled() -> Snapshot:
+    """A ledger with open, stale, blocked, deferred and scheduled questions."""
+    return ledger_helpers.withheld()
+
+
+@pytest.fixture
+def blocked_or_scheduled_keys() -> Callable[[Snapshot], frozenset[QuestionKey]]:
+    """The keys of a snapshot's blocked, scheduled and deferred questions."""
+    return ledger_helpers.blocked_or_scheduled_keys
