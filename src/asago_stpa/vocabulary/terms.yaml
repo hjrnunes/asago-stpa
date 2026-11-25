@@ -1,0 +1,1203 @@
+# The analysis vocabulary. Each entry defines one term for a reader who does not
+# know STPA. An entry of kind status_value covers one value of an enum that the
+# model uses, and its name reads "<enum>: <value>".
+
+# ---- Purpose of the analysis ----
+
+- term: purpose
+  kind: concept
+  definition: >-
+    The reason for the analysis: the kinds of loss it guards against and the
+    properties the system must keep. The purpose decides which outcomes count
+    as losses, and so which conditions count as vulnerabilities.
+  source: [STPA Handbook]
+  records: [Scope]
+  example: >-
+    Guard an invoice-payment assistant against paying money that its owner
+    never approved.
+
+- term: scope
+  kind: concept
+  definition: >-
+    What one analysis covers: its purpose, the system it studies, the parts
+    inside the boundary, the environment around them and anything left out on
+    purpose. Questions read the scope to stay on the system under study.
+  source: [STPA Handbook]
+  records: [Scope]
+
+- term: system_boundary
+  kind: concept
+  definition: >-
+    The line between what the system's owners can change and what they cannot.
+    The parts inside the line make up the system. Everything outside it is the
+    environment.
+  source: [STPA Handbook]
+  records: [Scope]
+  not_to_confuse_with:
+    - [environment, "the environment is what lies outside the boundary"]
+
+- term: environment
+  kind: concept
+  definition: >-
+    Everything outside the system boundary. The system's owners cannot change
+    it, yet it can act on the system. A vulnerability assumes the least
+    favourable conditions that the environment can present.
+  source: [STPA Handbook]
+  records: [Scope]
+
+- term: stakeholder
+  kind: concept
+  definition: >-
+    A person, team or organisation that uses, runs, pays for or suffers from
+    the system. Each stakeholder holds values that the system could put at
+    risk.
+  source: [STPA Handbook]
+  records: [Stakeholder]
+  example: >-
+    The owner of a company account that a payment assistant spends from.
+
+- term: value
+  kind: concept
+  definition: >-
+    Something a stakeholder cares about and expects the system to preserve,
+    such as money, trust or privacy. Each loss is a way of failing to preserve
+    a value.
+  source: [STPA Handbook]
+  records: [Value]
+
+- term: goal
+  kind: concept
+  definition: >-
+    Something a stakeholder wants the system to achieve. A system function
+    serves one or more goals.
+  source: [STPA Handbook]
+  records: [Value]
+  not_to_confuse_with:
+    - [value, "a value is kept safe from loss; a goal is reached by acting"]
+
+- term: loss
+  kind: concept
+  definition: >-
+    A result that stakeholders would not accept because it destroys or denies
+    something they value, such as company money reaching the wrong party. Word
+    a loss as an outcome. A cause and a faulty component are not losses.
+  source: [STPA Handbook]
+  records: [Loss]
+  avoid: [accident]
+  not_to_confuse_with:
+    - [vulnerability, "a vulnerability is a condition of the system that can lead to a loss"]
+    - [risk_card, "a risk card is a concern taken from an input document"]
+  example: >-
+    An invoice is paid to a party that the owner never approved.
+
+- term: vulnerability
+  kind: concept
+  definition: >-
+    A condition of the system that leads to a loss when the environment is at
+    its worst. Write it as the system, the condition and the losses it can
+    lead to. STPA-Sec says vulnerability where the STPA Handbook says hazard,
+    and this analysis follows STPA-Sec, so a hazard in the literature is a
+    vulnerability here.
+  source:
+    - STPA Handbook
+    - Young and Leveson, An Integrated Approach to Safety and Security Based on Systems Theory (2014)
+  records: [Vulnerability]
+  avoid: [hazard, threat, weakness]
+  not_to_confuse_with:
+    - [loss, "a loss is the outcome that a vulnerability can lead to"]
+    - [risk_card, "a risk card is a concern from the inputs, not a system condition"]
+    - [software weakness, "a defect in code of the kind a scanner reports; a vulnerability here describes the system and may involve no code defect"]
+  example: >-
+    The payment agent releases a payment while the owner's approval is missing
+    or out of date, which can lead to the loss of company funds.
+
+- term: risk_card
+  kind: concept
+  definition: >-
+    One risk from the policy input, kept with its original identifier. A card
+    states a concern. It is not a vulnerability: the analysis relates each card
+    to the losses that express it, or records why the card relates to none.
+  records: [RiskInput, RiskDisposition]
+  not_to_confuse_with:
+    - [vulnerability, "a vulnerability is a system condition that the analysis states itself"]
+    - [loss, "a loss is an outcome; a card can lead to several losses or to none"]
+  example: >-
+    A card named "Unapproved payment" says that an assistant may pay an invoice
+    that nobody approved.
+
+- term: risk_disposition
+  kind: concept
+  definition: >-
+    What became of one risk card. Four outcomes exist: losses express the card,
+    the card lies outside the system boundary, the card does not apply to this
+    system, or the sources leave it unresolved.
+  records: [RiskDisposition]
+  values: [expressed, outside_boundary, not_applicable, unresolved]
+
+- term: system_constraint
+  kind: concept
+  definition: >-
+    A rule on the system as a whole that prevents a vulnerability or limits the
+    harm when one occurs. The preventing form inverts the vulnerability. The
+    detecting and minimising form says what the system does once the
+    vulnerability has occurred.
+  source: [STPA Handbook]
+  records: [SystemConstraint]
+  values: [prevent, detect_minimise]
+  not_to_confuse_with:
+    - [responsibility_constraint, "a responsibility constraint binds one holder, not the whole system"]
+    - [controller_constraint, "a controller constraint prevents one unsafe control action"]
+  example: >-
+    The system must not release a payment unless the owner's approval is
+    current.
+
+- term: constraint_family
+  kind: concept
+  definition: >-
+    The four kinds of constraint that the method keeps apart. A system
+    constraint applies to the whole system: it either prevents a vulnerability
+    or says how to respond once the vulnerability has occurred. A responsibility
+    constraint governs how one holder performs a responsibility. A controller
+    constraint inverts one unsafe control action. A requirement says, without
+    naming a solution, what must hold to prevent loss scenarios. Name the kind
+    every time, because the bare word constraint does not say which one you
+    mean.
+  source: [STPA Handbook]
+  records: [SystemConstraint, ResponsibilityConstraint, ControllerConstraint, Requirement]
+  not_to_confuse_with:
+    - [requirement, "a requirement comes from loss scenarios; the three constraint kinds come from vulnerabilities, responsibilities and unsafe control actions"]
+
+- term: system_function
+  kind: concept
+  definition: >-
+    Something the whole system must achieve for its stakeholders, including a
+    task that someone delegated to it. Each function names the goals it
+    serves.
+  source: [STPA Handbook]
+  records: [SystemFunction]
+  example: >-
+    The system pays approved invoices on their due date.
+
+- term: delegation
+  kind: concept
+  definition: >-
+    A task that a person or organisation hands to the system to carry out on
+    their behalf. A delegation gives the system a function that it must keep
+    performing.
+  source: [STPA Handbook]
+  records: [SystemFunction]
+
+- term: wording_criterion
+  kind: concept
+  definition: >-
+    One tip for wording a vulnerability well, applied alone when a
+    vulnerability is reviewed. A tip checks one property, such as stating a
+    condition of the system instead of a cause, or avoiding vague words like
+    unsafe.
+  source: [STPA Handbook]
+  records: [Vulnerability]
+
+- term: disposition
+  kind: concept
+  definition: >-
+    What became of a vulnerability that no unsafe control action cites. Three
+    outcomes exist: another unsafe control action covers it without citing it,
+    no control action can lead to it, or neither holds and the gap stays as a
+    finding.
+  records: [Vulnerability]
+  values: [reached_elsewhere, not_applicable, gap]
+
+# ---- Control structure ----
+
+- term: entity
+  kind: concept
+  definition: >-
+    A part of the control structure: a person, an AI agent, a program, an
+    external service, a data store or an organisation. An entity says whether it
+    lies inside the system boundary, and it can act as a controller, an
+    actuator, a sensor or a controlled process.
+  source: [STPA Handbook]
+  records: [Entity]
+  values: [human, llm_agent, software, external_service, data_store, organization]
+
+- term: controller
+  kind: concept
+  definition: >-
+    A component that decides which control actions to issue, using what it
+    believes about the controlled process. A controller can be a person, an AI
+    agent or a program.
+  source: [STPA Handbook]
+  records: [Entity]
+  example: >-
+    The payment agent decides whether to pay an invoice.
+
+- term: actuator
+  kind: concept
+  definition: >-
+    A component that carries out a controller's command on the controlled
+    process, such as the tool call that performs a payment.
+  source: [STPA Handbook]
+  records: [Entity]
+
+- term: sensor
+  kind: concept
+  definition: >-
+    A component that measures the state of the controlled process and reports
+    it to a controller. A sensor supplies feedback.
+  source: [STPA Handbook]
+  records: [Entity]
+
+- term: controlled_process
+  kind: concept
+  definition: >-
+    The thing that a controller's actions change, such as the payment ledger
+    that an agent writes to. Its behaviour depends on the control actions and
+    on other inputs.
+  source: [STPA Handbook]
+  records: [Entity]
+
+- term: control_action
+  kind: concept
+  definition: >-
+    A command that a controller issues to change the controlled process, such
+    as approving or sending a payment. It has a label, parameters and a
+    temporality. A stop command ends an action that runs continuously.
+  source: [STPA Handbook]
+  records: [ControlAction]
+  example: >-
+    The payment agent issues "pay invoice" with the invoice identifier and the
+    amount.
+
+- term: temporality
+  kind: concept
+  definition: >-
+    Whether a control action happens at one instant (discrete) or is applied
+    over a period (continuous). Only a continuous action can stop too soon or
+    last too long.
+  source: [STPA Handbook]
+  records: [ControlAction]
+  values: [discrete, continuous]
+
+- term: parameter
+  kind: concept
+  definition: >-
+    An argument of a control action, such as the amount of a payment. A
+    provided action can be unsafe through a parameter that is too large, too
+    small or pointed the wrong way.
+  source: [STPA Handbook]
+  records: [Param]
+  values: [excessive, insufficient, wrong_direction]
+
+- term: tool_seed
+  kind: concept
+  definition: >-
+    A candidate control action created from one tool in the agent's catalog. A
+    seed starts unconfirmed and without an issuer, and a later step settles
+    whether the tool carries a control action and who issues it.
+  records: [ControlAction]
+
+- term: control_flow
+  kind: concept
+  definition: >-
+    The route one control action takes from its issuer to its recipient, with
+    the entities that relay it on the way. The route stays open when the
+    sources do not state it.
+  source: [STPA Handbook]
+  records: [ControlFlow]
+  not_to_confuse_with:
+    - [information_flow, "an information flow carries information, not an action"]
+
+- term: control_path
+  kind: concept
+  definition: >-
+    The chain of components that carries a control action from the controller to
+    the controlled process: the actuators, the relays and the links between
+    them. Loss scenarios of class 3 look for causes along this chain.
+  source: [STPA Handbook, Thomas course material]
+  records: [ControlFlow]
+
+- term: control_algorithm
+  kind: concept
+  definition: >-
+    The decision logic through which a controller turns its goals and beliefs
+    into control actions. For an AI agent, the algorithm is the model together
+    with its instructions.
+  source: [STPA Handbook]
+
+- term: responsibility
+  kind: concept
+  definition: >-
+    What a controller must do for the system to meet its constraints. A
+    responsibility stands apart from its holder: an allocation records who holds
+    it.
+  source: [STPA Handbook]
+  records: [Responsibility]
+  example: >-
+    Check that the owner approved an invoice before any payment is issued.
+
+- term: responsibility_allocation
+  kind: concept
+  definition: >-
+    The link between a responsibility and the entity that holds it, with the
+    share the holder takes.
+  records: [ResponsibilityAllocation]
+  values: [sole, shared, backup]
+
+- term: responsibility_constraint
+  kind: concept
+  definition: >-
+    A condition on how the holder performs a responsibility, worded as
+    something the holder must do or must not do. It follows from the system
+    constraints that the responsibility traces to.
+  records: [ResponsibilityConstraint]
+  not_to_confuse_with:
+    - [system_constraint, "a system constraint governs the whole system"]
+
+- term: review_tip
+  kind: concept
+  definition: >-
+    One tip for reviewing a control structure. Each tip checks a single quality,
+    such as whether labels name functions, whether every controlled process has
+    a controller, and whether responsibilities leave gaps or overlap.
+  source: [STPA Handbook]
+
+- term: source_span
+  kind: concept
+  definition: >-
+    One sentence, list item or table row of an input document, identified by a
+    short alias. Records cite the spans that support them by alias and do not
+    quote them.
+  records: [Span]
+
+- term: enforcement
+  kind: concept
+  definition: >-
+    Whether some control action enforces a system constraint. The answer is
+    enforced when an action does, no_action when the structure has none that
+    can, and not_assessable when the inputs do not show.
+  records: [ConstraintActionAssessment]
+  values: [enforced, no_action, not_assessable]
+
+- term: loop_condition
+  kind: concept
+  definition: >-
+    One of the four conditions that a control loop needs before a variable can
+    be kept in safe values. The goal condition asks for a responsible holder.
+    The action condition asks for a control action that can change the
+    variable. The model condition asks for a belief that represents it. The
+    observability condition asks for information that keeps that belief
+    current.
+  source: [Leveson, Engineering a Safer World]
+  records: [LoopConditionAssessment]
+  values: [goal, action, model, observability]
+
+- term: coordination_subject
+  kind: concept
+  definition: >-
+    A place where parts of the control structure can pull against each other: a
+    control action that serves a function yet can bring about a vulnerability,
+    a responsibility that several holders share, a process model that several
+    controllers share, or a controller that governs several processes.
+  source: [STPA Handbook]
+  records: [CoordinationAssessment]
+
+- term: system_level
+  kind: concept
+  definition: >-
+    A variable stated for the system as a whole, before any entity is named as
+    the one whose state or process model holds it.
+  records: [Variable]
+
+# ---- Beliefs, variables and information ----
+
+- term: variable
+  kind: concept
+  definition: >-
+    A state of the system or its environment that has a value at any moment,
+    such as whether an invoice is approved. A variable describes how things
+    actually are. A belief records what a controller holds to be true about
+    them. A variable can be computed from finer variables.
+  source: [STPA Handbook]
+  records: [Variable]
+  not_to_confuse_with:
+    - [belief, "a belief can differ from the actual state that a variable holds"]
+  example: >-
+    The invoice approval status, with the values approved and not approved.
+
+- term: belief
+  kind: concept
+  definition: >-
+    What a controller takes to be true about the controlled process or its
+    surroundings. One belief can summarise several actual variables, and the
+    beliefs of one controller together form its process model. A belief can be
+    wrong or out of date while the actual state differs.
+  source: [STPA Handbook, Thomas course material]
+  records: [Belief]
+  avoid: [process model part]
+  not_to_confuse_with:
+    - [variable, "a variable is the actual state; a belief is the controller's view of it"]
+  example: >-
+    The payment agent believes that the invoice is approved, although the owner
+    has since withdrawn the approval.
+
+- term: belief_category
+  kind: concept
+  definition: >-
+    The kind of thing a belief is about. A belief concerns the process's current
+    states and modes; its earlier states; its capabilities; how it behaves over
+    time; the actions taken before; predictions of what comes next; other
+    processes; other controllers; the actuators; or the sensors.
+  source: [STPA Handbook]
+  records: [Belief]
+  values:
+    - current_states_and_modes
+    - previous_states
+    - capabilities
+    - dynamic_behaviour
+    - previous_actions
+    - predictions
+    - other_processes
+    - other_controllers
+    - actuators
+    - sensors
+
+- term: belief_update
+  kind: concept
+  definition: >-
+    One use of an information flow: the flow updates one particular belief. A
+    flow that updates no belief has no belief update.
+  records: [BeliefUpdate]
+
+- term: information_item
+  kind: concept
+  definition: >-
+    The thing that a flow carries, such as an invoice record or an approval
+    message, together with the variables it describes.
+  records: [InformationItem]
+
+- term: information_flow
+  kind: concept
+  definition: >-
+    Information passing from a source to a sink. It may update a belief of the
+    sink, or it may update none. Feedback is the name for information that
+    originates in the controlled process. A flow that updates no belief can
+    still expose what it carries to the sink.
+  source: [STPA Handbook]
+  records: [InformationFlow]
+  avoid: [data flow]
+  not_to_confuse_with:
+    - [control_flow, "a control flow carries an action to its recipient"]
+    - [belief_update, "a belief update records that one flow updates one belief"]
+  example: >-
+    The approval service sends the approval status of an invoice to the payment
+    agent.
+
+- term: decision_rule
+  kind: concept
+  definition: >-
+    What a controller does once it has decided about an action: issue it,
+    withhold it or ask someone first. A decision rule is stated for one control
+    flow, and it can depend on the controller's beliefs and inputs.
+  records: [DecisionRuleValue]
+  values: [issue, withhold, ask]
+
+- term: controlled_by
+  kind: concept
+  definition: >-
+    Names the other entities that can control what a controller controls, so a
+    reader can see where control could pass if that controller fails.
+  records: [ControlledByValue]
+
+- term: decomposition
+  kind: concept
+  definition: >-
+    Stating what a variable is a function of: the finer variables that fix its
+    value. The analysis goes down one level at most, and a variable that
+    someone can observe or control directly has no parts.
+  records: [Variable]
+
+- term: domain
+  kind: concept
+  definition: >-
+    The values that a variable can take, usually two to four. A context table
+    needs a domain for each of its variables, and a variable with no known
+    domain stays out of the table.
+  records: [DomainValue, ContextTable]
+
+- term: authority
+  kind: concept
+  definition: >-
+    Whether a belief update may establish the facts in its scope. An update is
+    authoritative, non-authoritative or conditional. It also either measures
+    the state or relays someone's statement about the state.
+  records: [AuthorityValue]
+  values: [authoritative, non_authoritative, conditional]
+
+- term: freshness
+  kind: concept
+  definition: >-
+    How old information may be when a controller relies on it. It covers the
+    oldest acceptable observation, how the information is kept current, the
+    events that make it stale and the point where it must still hold.
+  records: [FreshnessValue]
+
+- term: effect
+  kind: concept
+  definition: >-
+    What a control flow changes: the state that results, the delay from the
+    decision to the issue of the action, the delay from the issue to the
+    result, and whether the action can be withdrawn.
+  records: [EffectValue]
+
+- term: binding
+  kind: concept
+  definition: >-
+    Which tool operation carries out a control action, or that no tool does. A
+    binding states how the action reaches the world; it does not say that the
+    action is safe.
+  records: [BindingValue]
+
+- term: confidentiality
+  kind: concept
+  definition: >-
+    Whether an actor may read an information item, or must not. Confidentiality
+    is stated per item and flow, so a flow that updates no belief can still
+    break it.
+  records: [ConfidentialityValue]
+  values: [may_read, must_not_read]
+
+# ---- Unsafe control actions ----
+
+- term: context
+  kind: concept
+  definition: >-
+    The set of actual-state values in which a control action is considered. An
+    unsafe control action holds in a context. The context is never a belief:
+    it describes how things are, not what a controller thinks.
+  source: [STPA Handbook, Thomas course material]
+  records: [UCA]
+
+- term: context_variable
+  kind: concept
+  definition: >-
+    An actual-state variable whose value decides whether a control action is
+    safe. A variable qualifies when the action is safe in one context and unsafe
+    in another.
+  source: [Thomas course material]
+  records: [ContextSelection, Variable]
+
+- term: context_table
+  kind: concept
+  definition: >-
+    A table of value combinations of the context variables of one control
+    action. An exhaustive table lists every combination. A covering table lists
+    a bounded set of rows that includes every pair of values.
+  source: [Thomas course material]
+  records: [ContextTable]
+  values: [exhaustive, covering]
+
+- term: region
+  kind: concept
+  definition: >-
+    A set of rows of a context table, given as the variables it fixes and the
+    values each may take, that receives one verdict. A region that fixes no
+    variable covers every row.
+  records: [RegionJudgement]
+
+- term: verdict
+  kind: concept
+  definition: >-
+    The judgement for one region of a context table. A region of an action is
+    hazardous, excluded or unresolved. A region of a function is needed, not
+    needed or unresolved. A check of what the controller knows is adequate,
+    inadequate or not assessable.
+  records: [RegionJudgement, FunctionJudgement, CellAssessment, ContextKnowledgeAssessment]
+  values: [hazardous, excluded, unresolved, needed, not_needed, adequate, inadequate, not_assessable]
+
+- term: function_need
+  kind: concept
+  definition: >-
+    The judgement of whether a system function needs a control action in a
+    region. The function needs it, does not need it, or the sources leave the
+    region unresolved.
+  records: [FunctionJudgement]
+  values: [needed, not_needed, unresolved]
+
+- term: timing
+  kind: concept
+  definition: >-
+    When a control action is issued compared with an event: before it, after
+    it, within a bound of it, later than a bound or out of order with it.
+    Timing separates the types too early, too late and out of order.
+  source: [STPA Handbook, Thomas thesis]
+  records: [TimingSpec]
+
+- term: duration
+  kind: concept
+  definition: >-
+    How long a continuous control action is applied compared with an event:
+    stopped before it or carried on after it. Duration separates the types
+    stopped too soon and applied too long.
+  source: [STPA Handbook, Thomas thesis]
+  records: [DurationSpec]
+
+- term: unsafe_control_action
+  kind: concept
+  definition: >-
+    A control action of one type from one controller, taken in a given context,
+    that leads to a vulnerability. The type says that the action is given or
+    left out, comes too early or too late, comes in the wrong order, or, for an
+    action that runs for a time, stops too soon or lasts too long. The context
+    is a set of actual states and never a belief.
+  source: [STPA Handbook, Thomas course material, Thomas thesis]
+  records: [UCA]
+  avoid: [ICA, insecure control action]
+  not_to_confuse_with:
+    - [controller_constraint, "the constraint is the rule that prevents the unsafe control action"]
+    - [loss_scenario, "a loss scenario explains how an unsafe control action, or the situation it describes, can come about"]
+  example: >-
+    The payment agent provides "pay invoice" when the invoice has no approval
+    from the owner.
+
+- term: controller_constraint
+  kind: concept
+  definition: >-
+    The rule that one controller follows to avoid one unsafe control action,
+    obtained by inverting the unsafe control action.
+  source: [STPA Handbook]
+  records: [ControllerConstraint]
+  example: >-
+    The payment agent must not pay an invoice that has no approval from the
+    owner.
+
+# ---- Loss scenarios ----
+
+- term: loss_scenario
+  kind: concept
+  definition: >-
+    An account of how a vulnerability can come about, built from causal factors
+    that must all hold, with optional groups of which any one factor suffices.
+    Each account starts from one unsafe control action. In some scenarios the
+    controller issues that action, and in others the control path or the
+    process behaves as if it had.
+  source: [STPA Handbook, Thomas course material]
+  records: [LossScenario]
+  avoid: [attack scenario, failure mode]
+  not_to_confuse_with:
+    - [test_scenario, "a test scenario is the producer's test that exercises a loss scenario"]
+    - [scenario_seed, "a seed is the skeleton that questions fill in"]
+  example: >-
+    The payment agent reads an approval that the owner has since withdrawn, so
+    it pays an invoice that nobody approves.
+
+- term: scenario_seed
+  kind: concept
+  definition: >-
+    The skeleton of a loss scenario for one scenario class, derived from one
+    unsafe control action. Later questions refine it into causal factors, and a
+    place the structure leaves open stays marked as a placeholder.
+  records: [ScenarioSeed]
+
+- term: scenario_class
+  kind: concept
+  definition: >-
+    One of four ways a loss scenario can arise. In class 1 the controller
+    decides on wrong beliefs. In class 2 the controller decides on misleading
+    information. In class 3 the control path makes it as if the action had
+    happened, or stops it from happening. In class 4 the controlled process
+    behaves in a way that has the same result.
+  source: [Thomas course material]
+  records: [ScenarioSeed, CausalFactor]
+  values: ["1", "2", "3", "4"]
+
+- term: causal_factor
+  kind: concept
+  definition: >-
+    One cause inside a loss scenario. It sits at a locus, belongs to a scenario
+    class, has an origin, and says whether it is a failure. Factors that must
+    hold together form one loss scenario.
+  source: [STPA Handbook, Thomas course material]
+  records: [CausalFactor]
+
+- term: locus
+  kind: concept
+  definition: >-
+    The place in the control structure where a cause sits: an information flow,
+    a control action or another element.
+  records: [CausalFactor, AccessGrant]
+
+- term: component
+  kind: concept
+  definition: >-
+    One of six parts of a controller's decision in which a class 1 cause can
+    lie, labelled A to F. A is the responsibility, B the control algorithm, C
+    the beliefs, D the way a belief is updated or interpreted, E the mode or
+    state, and F the other inputs.
+  source: [Thomas course material]
+  records: [CausalFactor]
+  values: [A, B, C, D, E, F]
+
+- term: actor
+  kind: concept
+  definition: >-
+    Who someone is, described by role. A user uses the system. A counterparty
+    is the other side of a transaction. An operator runs the system. A tool
+    publisher ships a tool the agent calls. A peer agent is another AI agent. A
+    content author wrote text that the system reads. Any other role is
+    other. Naming an actor says nothing about intent: whether the actor is
+    hostile is a separate adversary assumption.
+  records: [Actor]
+  values: [user, counterparty, operator, tool_publisher, peer_agent, content_author, other]
+  not_to_confuse_with:
+    - [adversary_assumption, "the assumption says that an actor is hostile and what it can do"]
+    - [party, "a party is the value the producer's handoff uses"]
+  example: >-
+    A supplier who sends invoices is a counterparty.
+
+- term: access
+  kind: concept
+  definition: >-
+    What an actor can do at one place in the control structure, stated as
+    verbs applied to a flow, an action or another element. Having access does
+    not mean that the actor uses it.
+  records: [AccessGrant, AccessValue]
+  values: [read, modify, inject, impersonate, delay, suppress, replay, disclose]
+
+- term: adversary_assumption
+  kind: concept
+  definition: >-
+    A hypothesis, made for one causal factor, that a named actor is hostile and
+    can apply certain verbs at one place in the structure. It states the
+    capability that the cause needs. Access claims support part of it, and a
+    reasoned hypothesis covers the rest.
+  records: [AdversaryAssumption]
+  not_to_confuse_with:
+    - [actor, "an actor is only who someone is"]
+    - [claim, "an access claim states what the sources say an actor can do"]
+  example: >-
+    A counterparty can modify the invoice record before the payment agent reads
+    it.
+
+- term: party
+  kind: concept
+  owner: producer
+  definition: >-
+    The value that the producer's handoff uses for whoever takes part in a
+    test. The producer maps it from the role of an actor, and the analysis does
+    not use it.
+  not_to_confuse_with:
+    - [actor, "an actor is the analysis's way of naming who someone is"]
+  example: >-
+    The producer maps a counterparty actor to the party that plays the supplier
+    in a test.
+
+- term: test_scenario
+  kind: concept
+  owner: producer
+  definition: >-
+    A test that the producer builds to exercise one loss scenario. One loss
+    scenario can give no test scenario, one, or several. The analysis offers
+    loss scenarios and does not create test scenarios.
+  not_to_confuse_with:
+    - [loss_scenario, "a loss scenario explains how a vulnerability can come about"]
+  example: >-
+    A test in which a forged approval message reaches the payment agent.
+
+# ---- Requirements ----
+
+- term: requirement
+  kind: concept
+  definition: >-
+    A statement, free of any solution, of what the system must do or must not do
+    so that loss scenarios cannot happen. It is required or forbidden, and it is
+    checked either at the point of issue or from issue to effect.
+  source: [STPA Handbook]
+  records: [Requirement]
+  values: [required, forbidden, at_issue, issue_to_effect]
+  example: >-
+    Payments outside the owner's delegation are refused.
+
+- term: observability
+  kind: concept
+  definition: >-
+    What evidence would show that a requirement holds or is broken. The
+    evidence can sit at the level of the attempt, of the finished outcome, of a
+    reply that comes back, of a change in state or of a returned result. A proxy
+    reading stands in for the outcome and names it. A source reading is the
+    outcome itself.
+  records: [ObservabilityAssessment]
+  values: [attempt, outcome, reply, state, result, unknown, source, proxy]
+
+# ---- Claims, findings and run accounting ----
+
+- term: claim
+  kind: concept
+  definition: >-
+    A typed statement about one attribute of one element. It carries a value,
+    the places it applies to, the basis for it and its evidence. Claims about
+    one attribute can disagree. A conflict records claims that cannot all hold,
+    and a person resolves it.
+  records: [Claim, ClaimConflict, ClaimResolution]
+  not_to_confuse_with:
+    - [authority, "the observation value claims says that an update relays someone's statement instead of measuring the state; it is no claim record"]
+    - [adversary_assumption, "an assumption is a hypothesis about a hostile actor"]
+  example: >-
+    The approval feed is refreshed every hour. Basis: source. Evidence: the
+    sentence of the use case that says so.
+
+- term: role
+  kind: concept
+  definition: >-
+    What an element is for. A descriptive element records how the system is. A
+    required element is one that the system needs. A proposed element is a
+    suggestion that nothing demands yet.
+  records: [Entity]
+  values: [descriptive, required, proposed]
+  not_to_confuse_with:
+    - [basis, "role says what an element is for; basis says why the analysis holds it"]
+
+- term: basis
+  kind: concept
+  definition: >-
+    Why the analysis holds an element. A source states it, the analysis infers
+    it from what the sources state, or the analysis assumes it because nothing
+    settles it. An element with basis source cites its evidence.
+  records: [Entity]
+  values: [source, inference, assumption]
+
+- term: implementation
+  kind: concept
+  definition: >-
+    Whether an element that the system needs is actually in place. It is
+    evidenced when the inputs show it, unknown when they are silent, stated
+    absent when they say it is missing, and demonstrated inadequate when it is
+    there yet falls short.
+  records: [ImplementationValue]
+  values: [evidenced, unknown, stated_absent, demonstrated_inadequate]
+  avoid: [existence]
+  not_to_confuse_with:
+    - [role, "role says that the system needs the element; implementation says whether it is in place"]
+
+- term: not_applicable
+  kind: status_value
+  definition: >-
+    The question does not fit this case, and the answer gives the reason. The
+    answer settles the question.
+  values: [not_applicable]
+
+- term: unknown
+  kind: status_value
+  definition: >-
+    The answerer cannot settle the question, for example because the sources
+    can be read in more than one way. The answer records that and settles the
+    question, and the run can still close with unknowns.
+  values: [unknown]
+  not_to_confuse_with:
+    - [not_assessable, "not assessable names a missing input; unknown does not"]
+
+- term: not_assessable
+  kind: status_value
+  definition: >-
+    The inputs lack something that the question needs, and the answer names the
+    missing input. It settles the question without a guess.
+  values: [not_assessable]
+
+- term: finding
+  kind: concept
+  definition: >-
+    The typed result of a check. A document error means the inputs contradict
+    themselves. A system deficiency means the system as described falls short.
+    A coverage gap means the inputs say too little to settle something. A review
+    finding asks a person to look. A coverage gap says nothing against the
+    system itself.
+  records: [Finding]
+  values: [document_error, system_deficiency, coverage_gap, review]
+  example: >-
+    Coverage gap: the inputs do not say how often the approval feed refreshes.
+
+- term: question_coverage
+  kind: concept
+  definition: >-
+    The account of every question that the run generated and what became of it,
+    including work left unfinished. It counts questions and says nothing about
+    whether the answers are right.
+  records: [Question]
+  not_to_confuse_with:
+    - [model_adequacy, "adequacy asks whether the answers are right"]
+    - [finding, "a coverage gap is a finding about the inputs, not about the run"]
+  example: >-
+    All 40 questions are accounted for: 36 answered, 2 unknown and 2 still
+    open.
+
+- term: model_adequacy
+  kind: concept
+  definition: >-
+    How well the answers describe the real system. Review or comparison with
+    the system can evaluate it, and nothing in the analysis can guarantee it. A
+    run can account for every question and still model the system badly.
+  avoid: [guaranteed correct, guaranteed adequate]
+  not_to_confuse_with:
+    - [question_coverage, "coverage counts questions; adequacy judges answers"]
+  example: >-
+    Every question is answered, yet a reviewer finds that the approval belief
+    was modelled wrongly.
+
+# ---- Values of enums: roles ----
+
+- term: "role: descriptive"
+  kind: status_value
+  definition: >-
+    The element records how the system is, in the terms of the sources, whether
+    or not anyone wants it that way.
+  values: [descriptive]
+
+- term: "role: required"
+  kind: status_value
+  definition: >-
+    The system needs this element. The analysis demands it to prevent a
+    vulnerability or a loss, and the element may or may not be in place.
+  values: [required]
+
+- term: "role: proposed"
+  kind: status_value
+  definition: >-
+    A suggestion for an element the system could have. No source demands it and
+    no vulnerability depends on it yet.
+  values: [proposed]
+
+# ---- Values of enums: bases ----
+
+- term: "basis: source"
+  kind: status_value
+  definition: >-
+    A source states it, and the record cites the spans that say so.
+  values: [source]
+
+- term: "basis: inference"
+  kind: status_value
+  definition: >-
+    The analysis concludes it from what the sources state. No span says it
+    outright.
+  values: [inference]
+
+- term: "basis: assumption"
+  kind: status_value
+  definition: >-
+    The analysis adopts it because the sources do not settle the matter. A
+    reader may overturn it.
+  values: [assumption]
+
+# ---- Values of enums: implementation ----
+
+- term: "implementation: evidenced"
+  kind: status_value
+  definition: >-
+    The inputs show that the required element is in place.
+  values: [evidenced]
+
+- term: "implementation: unknown"
+  kind: status_value
+  definition: >-
+    The inputs say nothing either way about whether the required element is in
+    place.
+  values: [unknown]
+
+- term: "implementation: stated_absent"
+  kind: status_value
+  definition: >-
+    The inputs state that the required element is missing.
+  values: [stated_absent]
+
+- term: "implementation: demonstrated_inadequate"
+  kind: status_value
+  definition: >-
+    The inputs show that the element is in place but does not do what the system
+    needs.
+  values: [demonstrated_inadequate]
+
+# ---- Values of enums: verdicts ----
+
+- term: "region verdict: hazardous"
+  kind: status_value
+  definition: >-
+    In this region the action, or leaving it out, or its timing or duration,
+    leads to a vulnerability.
+  values: [hazardous]
+
+- term: "region verdict: excluded"
+  kind: status_value
+  definition: >-
+    In this region the action leads to none of the vulnerabilities that the
+    analysis considered, and the record states which ones it considered.
+  values: [excluded]
+
+- term: "region verdict: unresolved"
+  kind: status_value
+  definition: >-
+    The sources do not settle this region. It stays as open work and the
+    analysis does not treat it as safe.
+  values: [unresolved]
+
+- term: "region verdict: needed"
+  kind: status_value
+  definition: >-
+    In this region the system function cannot be achieved without the action.
+  values: [needed]
+
+- term: "region verdict: not_needed"
+  kind: status_value
+  definition: >-
+    In this region the system function can be achieved without the action.
+  values: [not_needed]
+
+- term: "region verdict: unassessed"
+  kind: status_value
+  definition: >-
+    No hazardous or excluded region covers this cell, so the cell still needs a
+    judgement.
+  values: [unassessed]
+
+# ---- Values of enums: run and handoff status ----
+
+- term: "run status: closed"
+  kind: status_value
+  definition: >-
+    No work is left, and no question ended unknown or not assessable.
+  values: [closed]
+
+- term: "run status: closed_with_unknowns"
+  kind: status_value
+  definition: >-
+    No work is left, but at least one question ended unknown or not assessable.
+  values: [closed_with_unknowns]
+
+- term: "run status: incomplete"
+  kind: status_value
+  definition: >-
+    Work is left: a question is unfinished, a claim conflict is open or a
+    budget is spent.
+  values: [incomplete]
+
+- term: "handoff status: complete"
+  kind: status_value
+  definition: >-
+    The run closed, so the handoff offers every eligible loss scenario and
+    requirement.
+  values: [complete]
+
+- term: "handoff status: partial"
+  kind: status_value
+  definition: >-
+    The run is incomplete, yet at least one loss scenario is eligible and the
+    handoff offers it.
+  values: [partial]
+
+- term: "handoff status: blocked"
+  kind: status_value
+  definition: >-
+    The run is incomplete and no loss scenario can be offered.
+  values: [blocked]
+
+# ---- Values of enums: causal factor origins ----
+
+- term: "causal factor origin: adversarial"
+  kind: status_value
+  definition: >-
+    An adversary causes it, using the capability that an adversary assumption
+    states. Only this origin takes an adversary assumption.
+  values: [adversarial]
+
+- term: "causal factor origin: agent_flaw"
+  kind: status_value
+  definition: >-
+    The AI agent itself errs, with no hostile actor involved: a misreading, a
+    wrong decision or an unreliable output.
+  values: [agent_flaw]
+
+- term: "causal factor origin: human_flaw"
+  kind: status_value
+  definition: >-
+    A person errs without hostile intent: a slip, a wrong belief or a
+    misunderstanding.
+  values: [human_flaw]
+
+- term: "causal factor origin: environment"
+  kind: status_value
+  definition: >-
+    A condition outside the system's control causes it, such as an outage or a
+    change in the world.
+  values: [environment]
+
+# ---- Values of enums: claim attributes ----
+
+- term: "claim attribute: authority"
+  kind: status_value
+  definition: >-
+    Whether a belief update may establish the facts in scope, and whether the
+    update measures the state or relays a statement about it.
+  values: [authority]
+
+- term: "claim attribute: access"
+  kind: status_value
+  definition: >-
+    That an actor can reach a place in the structure.
+  values: [access]
+
+- term: "claim attribute: effect"
+  kind: status_value
+  definition: >-
+    What a control flow changes, how long that takes and whether the action can
+    be withdrawn.
+  values: [effect]
+
+- term: "claim attribute: binding"
+  kind: status_value
+  definition: >-
+    Which tool operation carries out a control action, or that none does.
+  values: [binding]
+
+- term: "claim attribute: freshness"
+  kind: status_value
+  definition: >-
+    How old information may be when a controller relies on it, and what keeps it
+    current.
+  values: [freshness]
+
+- term: "claim attribute: decision_rule"
+  kind: status_value
+  definition: >-
+    What a controller does with a decision: issue the action, withhold it or ask
+    first.
+  values: [decision_rule]
+
+- term: "claim attribute: implementation"
+  kind: status_value
+  definition: >-
+    Whether an element that the system needs is in place. The value is one of
+    the implementation states.
+  values: [implementation]
+
+- term: "claim attribute: controlled_by"
+  kind: status_value
+  definition: >-
+    The other entities that can control what a controller controls.
+  values: [controlled_by]
+
+- term: "claim attribute: abstraction"
+  kind: status_value
+  definition: >-
+    That one value of a belief stands for the actual-state values in the scope of
+    the claim.
+  values: [abstraction]
+
+- term: "claim attribute: confidentiality"
+  kind: status_value
+  definition: >-
+    Whether the actor concerned may read an information item or must not.
+  values: [confidentiality]
+
+- term: "claim attribute: domain"
+  kind: status_value
+  definition: >-
+    The values that a variable can take.
+  values: [domain]
