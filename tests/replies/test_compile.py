@@ -9,6 +9,8 @@ import pickle
 import pytest
 from contract.builders import payments_complete
 from core_helpers import (
+    FIRST_RISK,
+    SECOND_RISK,
     access_claim,
     asked,
     attack_reply,
@@ -20,9 +22,12 @@ from core_helpers import (
     gap_replies,
     reprepared,
     rewrite_reply,
+    spec_of,
+    subject_of,
     submission,
     submission_raw,
     three_replies,
+    use_spec,
 )
 from pydantic import BaseModel, ValidationError
 from reply_helpers import (
@@ -53,9 +58,11 @@ from asago_stpa.core import (
     MISSING_CONTEXT,
     CheckReport,
     ChildOutcome,
+    PreparedRequest,
     Round,
     _asked_for_context,
     _canonical_choices,
+    _children,
     _handles_of,
     _maker,
     _map_at,
@@ -63,6 +70,7 @@ from asago_stpa.core import (
     _same_gap,
     add_outputs,
     allocate_handles,
+    apply,
     check,
     child_outcome,
     compile_submission,
@@ -87,7 +95,7 @@ from asago_stpa.model.ledger import (
     RequestRecord,
 )
 from asago_stpa.model.purpose import Loss
-from asago_stpa.model.snapshot import with_added
+from asago_stpa.model.snapshot import TABLES, with_added
 from asago_stpa.replies.compile import (
     DecodeFailure,
     RestrictionError,
@@ -789,7 +797,25 @@ def _invalid(prepared):
     return flat_of(prepared.children[1], kind="answer")
 
 
-def test_partial_batch_applies_valid_children_only(three_children):
+def test_partial_batch_applies_valid_children_only(prepared_three_children, snap):
+    # The questions are real ones, so the subjects are the risks and the value
+    # that the three children ask about.
+    replies = three_replies(prepared_three_children)
+    sent = submission(
+        prepared_three_children, c1=replies["c1"], c3={"kind": "answer", "bogus": 1}
+    )
+    delta = compile_submission(snap, prepared_three_children, sent)
+    assert len(delta.answers) == 1
+    opened = {u.key.subject for u in delta.question_updates if u.status == "open"}
+    assert opened == {SECOND_RISK, "VAL-1"}
+    assert all(u.correction for u in delta.question_updates if u.status == "open")
+    assert [a.question.subject for a in delta.answers] == [FIRST_RISK]
+    assert delta.request.outcome == "partial"
+
+
+def test_a_failed_child_leaves_its_question_open_and_the_others_answered(
+    three_children,
+):
     prepared = three_children.prepared
     delta = _compile(
         three_children, {**three_replies(prepared), "c2": _invalid(prepared)}
@@ -807,11 +833,22 @@ def test_partial_batch_applies_valid_children_only(three_children):
     ]
 
 
-def test_extra_child_touches_no_question(three_children):
+def test_extra_child_touches_no_question(prepared_three_children, snap):
+    replies = three_replies(prepared_three_children)
+    sent = submission(prepared_three_children, **replies, c9={})
+    delta = compile_submission(snap, prepared_three_children, sent)
+    assert delta.request.unknown_children == ("c9",) and len(delta.answers) == 3
+    assert delta.request.outcome == "applied"
+    assert {u.key for u in delta.question_updates} == set(
+        prepared_three_children.children
+    )
+
+
+def test_a_child_the_request_did_not_ask_for_is_named_in_the_record(three_children):
     prepared = three_children.prepared
     replies = {**three_replies(prepared), "c9": {"kind": "unknown", "note": "x"}}
     delta = _compile(three_children, replies)
-    keys = {c.info.key for c in prepared.children}
+    keys = set(prepared.children)
     assert delta.request.unknown_children == ("c9",)
     assert delta.request.outcome == "applied"
     assert len(delta.answers) == 3
@@ -837,7 +874,7 @@ def test_the_request_record_holds_the_submission(three_children):
         7,
     )
     assert record.transport_retries == sent.transport_retries == 1
-    assert record.children == tuple(c.info.key for c in prepared.children)
+    assert record.children == prepared.children
 
 
 @pytest.mark.parametrize("raw", ["not json {", "[1, 2]", '{"answers": {}}'])
@@ -848,7 +885,35 @@ def test_a_reply_without_children_is_a_decode_failure(three_children, raw):
     assert failure.request_id == "req-1" and failure.problems
 
 
-def test_invalid_json_then_identical_failure(three_children):
+def test_invalid_json_then_identical_failure(prepared_three_children, snap):
+    prepared = prepared_three_children
+    sub = submission_raw(prepared, "not json {")
+    out = compile_submission(snap, prepared, sub)
+    assert isinstance(out, DecodeFailure)
+    once = apply(snap, failure_delta(snap, prepared, out, sub))
+    assert {q.attempts for q in once.questions if q.key in prepared.children} == {1}
+    retry = reprepared(once, prepared)
+    resub = submission_raw(retry, "not json {")
+    again = failure_delta(once, retry, out, resub)
+    assert {u.status for u in again.question_updates} == {"unknown"}
+    assert {u.reason for u in again.question_updates} == {"identical_failure"}
+    assert once.losses == snap.losses  # nothing else changed
+    for name, _ in TABLES:
+        assert getattr(once, name) == getattr(snap, name)
+    assert once.findings == snap.findings
+    asked_now = [q for q in once.questions if q.key in prepared.children]
+    assert all(
+        q.status == "open"
+        and q.correction.startswith("the reply was not valid JSON for the schema")
+        for q in asked_now
+    )
+    assert [r.outcome for r in once.requests] == ["decode_failed"]
+    assert again.request.outcome == "identical_failure"
+
+
+def test_a_failed_decode_reopens_every_child_then_the_same_one_ends_them_unknown(
+    three_children,
+):
     snap, prepared = three_children
     sent = submission_raw(prepared, "not json {")
     failure = compile_submission(snap, prepared, sent)
@@ -914,10 +979,36 @@ def test_a_partial_reply_that_comes_again_ends_the_failed_children_unknown(
     assert second.request.outcome == "partial"
 
 
+def test_corrections_are_bounded(prepared_one_child, snap_child_attempted_twice):
+    bogus = {"kind": "answer", "bogus": 1}
+    sent = submission(prepared_one_child, c1=bogus)
+    delta = compile_submission(
+        snap_child_attempted_twice, prepared_one_child, sent, max_corrections=2
+    )
+    assert delta.question_updates[0].status == "unknown"
+    assert delta.question_updates[0].reason.startswith("invalid_after_corrections")
+
+
+@pytest.mark.parametrize("attempts", [0, 1])
+def test_a_correction_below_the_bound_reopens_and_counts_one_attempt(
+    prepared_one_child, snap, attempts
+):
+    held = asked(snap, prepared_one_child, attempts=attempts)
+    sent = submission(prepared_one_child, c1={"kind": "answer", "bogus": 1})
+    delta = compile_submission(held, prepared_one_child, sent, max_corrections=2)
+    (update,) = delta.question_updates
+    assert update.status == "open" and update.correction
+    after = apply(held, delta)
+    (question,) = (q for q in after.questions if q.key == update.key)
+    assert question.attempts == attempts + 1
+
+
 @pytest.mark.parametrize(
     ("attempts", "status"), [(0, "open"), (1, "open"), (2, "unknown"), (3, "unknown")]
 )
-def test_corrections_are_bounded(three_children, attempts, status):
+def test_the_correction_bound_decides_between_open_and_unknown(
+    three_children, attempts, status
+):
     prepared = three_children.prepared
     snap = asked(three_children.snap, prepared, attempts=attempts)
     replies = {**three_replies(prepared), "c2": _invalid(prepared)}
@@ -947,14 +1038,24 @@ def test_the_correction_bound_is_a_parameter(three_children):
 
 def _only(case, **fields):
     """The delta of the one child of `case`, which replies with `fields`."""
-    child = case.prepared.children[0]
-    reply = flat_of(child, **fields)
+    key = case.prepared.children[0]
+    reply = flat_of(key, **fields)
     return compile_submission(
         case.snap, case.prepared, submission(case.prepared, c1=reply)
     )
 
 
-def test_wrong_namespace_alias_reopens_with_reason(risk_child):
+def test_wrong_namespace_alias_reopens_with_reason(prepared_risk_child, snap):
+    (key,) = prepared_risk_child.children
+    reply = flat_of(key, kind="answer", risk="S1", summary="see R1")
+    sent = submission(prepared_risk_child, c1=reply)
+    delta = compile_submission(snap, prepared_risk_child, sent)
+    correction = delta.question_updates[0].correction
+    assert "S1" in correction and "risk" in correction
+    assert delta.question_updates[0].status == "open"
+
+
+def test_a_span_alias_in_a_risk_field_reopens_the_question(risk_child):
     delta = _only(risk_child, kind="answer", risk="S1", summary="see R1")
     (update,) = delta.question_updates
     assert update.status == "open" and update.answer is None
@@ -965,7 +1066,7 @@ def test_wrong_namespace_alias_reopens_with_reason(risk_child):
 
 def test_a_wrong_namespace_alias_names_the_namespace_it_belongs_to(risk_child):
     snap, prepared = risk_child
-    answer = prepared.children[0].spec.answer
+    answer = spec_of(prepared.children[0]).answer
     wrong = restore_branch(
         flat_of(prepared.children[0], kind="answer", risk="S1"), answer
     )
@@ -975,14 +1076,34 @@ def test_a_wrong_namespace_alias_names_the_namespace_it_belongs_to(risk_child):
 
 def test_free_text_that_looks_like_an_alias_is_left_alone(risk_child):
     snap, prepared = risk_child
-    child = prepared.children[0]
-    reply = flat_of(child, kind="answer", risk="R1", summary="R1 and S1")
-    payload = restore_branch(reply, child.spec.answer)
-    content = resolve_child(child.spec.answer, payload, prepared.aliases)
+    key = prepared.children[0]
+    answer = spec_of(key).answer
+    reply = flat_of(key, kind="answer", risk="R1", summary="R1 and S1")
+    payload = restore_branch(reply, answer)
+    content = resolve_child(answer, payload, prepared.aliases)
     assert content.summary == "R1 and S1"
+    assert content.risk == FIRST_RISK
 
 
-def test_missing_context_widens_once_then_unknown(judge_child):
+def test_missing_context_widens_once_then_unknown(prepared_judge_child, snap):
+    (key,) = prepared_judge_child.children
+    ask = flat_of(key, kind="missing_context", needs="tool_schema")
+    reply = submission(prepared_judge_child, c1=ask)
+    first = compile_submission(snap, prepared_judge_child, reply)
+    assert (first.question_updates[0].status, first.question_updates[0].reason) == (
+        "open",
+        "missing_context:tool_schema",
+    )
+    widened = apply(snap, first)
+    retry = reprepared(widened, prepared_judge_child)
+    again = compile_submission(widened, retry, submission(retry, c1=ask))
+    assert again.question_updates[0].status == "unknown"
+    assert (
+        again.question_updates[0].reason == "missing_context:tool_schema (asked twice)"
+    )
+
+
+def test_a_question_that_asked_for_context_ends_unknown_when_it_asks_again(judge_child):
     snap, prepared = judge_child
     child = prepared.children[0]
     ask = {"c1": flat_of(child, kind="missing_context", needs="tool_schema")}
@@ -1021,7 +1142,7 @@ def test_context_the_request_does_not_offer_is_corrected(judge_child):
 
 def test_context_is_none_when_the_request_offers_none(judge_child):
     snap, prepared = judge_child
-    bare = prepared.model_copy(update={"extensions": ()})
+    bare = prepared.model_copy(update={"extensions": frozenset()})
     child = bare.children[0]
     reply = flat_of(child, kind="missing_context", needs="tool_schema")
     delta = compile_submission(snap, bare, submission(bare, c1=reply))
@@ -1029,10 +1150,9 @@ def test_context_is_none_when_the_request_offers_none(judge_child):
 
 
 def _binding_child(case, allowed):
-    child = case.prepared.children[0]
-    info = child.info.model_copy(update={"restrictions": (("binding", allowed),)})
-    changed = child.model_copy(update={"info": info})
-    return case.prepared.model_copy(update={"children": (changed,)})
+    (info,) = case.prepared.child_info
+    narrowed = info.model_copy(update={"restrictions": (("binding", allowed),)})
+    return case.prepared.model_copy(update={"child_info": (narrowed,)})
 
 
 def test_out_of_set_value_is_corrected(tools_child):
@@ -1090,17 +1210,13 @@ def test_a_value_the_consequence_refuses_reopens_the_question(tools_child):
 # Children that are no answer.
 
 
-def _without_consequence(prepared):
-    """The request whose actions fail the test when their consequence runs."""
+def _without_consequence(monkeypatch, name):
+    """Make the action fail the test when its consequence runs."""
 
     def refuse(snap, subject, content):
         raise AssertionError("a consequence ran")
 
-    children = tuple(
-        c.model_copy(update={"spec": c.spec.model_copy(update={"consequence": refuse})})
-        for c in prepared.children
-    )
-    return prepared.model_copy(update={"children": children})
+    use_spec(monkeypatch, name, consequence=refuse)
 
 
 @pytest.mark.parametrize(
@@ -1112,18 +1228,19 @@ def _without_consequence(prepared):
     ],
 )
 def test_a_non_answer_is_recorded_on_the_question_without_a_consequence(
-    three_children, kind, field
+    three_children, monkeypatch, kind, field
 ):
-    prepared = _without_consequence(three_children.prepared)
-    child = prepared.children[0]
-    reply = flat_of(child, kind=kind, **{field: "The sources are silent."})
+    _without_consequence(monkeypatch, "relate_risks_to_losses")
+    prepared = three_children.prepared
+    key = prepared.children[0]
+    reply = flat_of(key, kind=kind, **{field: "The sources are silent."})
     sent = submission(prepared, c1=reply)
     delta = compile_submission(three_children.snap, prepared, sent)
     update = delta.question_updates[0]
     assert (update.status, update.reason) == (kind, "The sources are silent.")
     assert update.answer == "n1" and update.correction is None
     (answer,) = delta.answers
-    assert answer.id == "n1" and answer.question == child.info.key
+    assert answer.id == "n1" and answer.question == key
     assert json.loads(answer.payload_json)[field] == "The sources are silent."
     assert (delta.new, delta.claims, delta.edits, delta.findings) == ((), (), (), ())
 
@@ -1171,7 +1288,7 @@ def test_the_answer_keeps_what_the_reply_said(three_children):
     digest = hashlib.sha256(answer.payload_json.encode()).hexdigest()
     assert answer.content_digest == digest
     assert answer.request_id == "req-1"
-    assert answer.question == prepared.children[0].info.key
+    assert answer.question == prepared.children[0]
     said = json.loads(answer.payload_json)["new_losses"][0]["statement"]
     assert said == "A first loss."
 
@@ -1216,20 +1333,18 @@ def test_a_child_names_the_field_that_is_wrong(three_children):
     assert "status" in delta.question_updates[1].correction
 
 
-def test_a_consequence_that_refuses_reopens_the_question(three_children):
-    def refuse(snap, subject, content):
-        raise ValueError("no such loss as L-9")
+def test_a_consequence_that_refuses_reopens_the_question(three_children, monkeypatch):
+    held = by_name("relate_risks_to_losses").consequence
 
+    def refuse(snap, subject, content):
+        if subject.key == SECOND_RISK:
+            raise ValueError("no such loss as L-9")
+        return held(snap, subject, content)
+
+    use_spec(monkeypatch, "relate_risks_to_losses", consequence=refuse)
     prepared = three_children.prepared
-    spec = prepared.children[1].spec.model_copy(update={"consequence": refuse})
-    children = (
-        prepared.children[0],
-        prepared.children[1].model_copy(update={"spec": spec}),
-        prepared.children[2],
-    )
-    other = prepared.model_copy(update={"children": children})
     delta = compile_submission(
-        three_children.snap, other, submission(other, **three_replies(other))
+        three_children.snap, prepared, submission(prepared, **three_replies(prepared))
     )
     assert delta.question_updates[1].correction == "no such loss as L-9"
     assert [a.id for a in delta.answers] == ["n3", "n5"]
@@ -1246,6 +1361,160 @@ def test_a_reply_to_another_request_is_refused(three_children):
         failure_delta(
             snap, prepared, DecodeFailure(request_id="req-1", problems=("x",)), sent
         )
+
+
+# The children of a request, as the snapshot has them.
+
+
+def _without_risk(snap, risk_id):
+    cards = tuple(c for c in snap.input.risks if c.risk_id != risk_id)
+    return snap.model_copy(
+        update={"input": snap.input.model_copy(update={"risks": cards})}
+    )
+
+
+def test_a_child_holds_the_spec_and_the_subject_of_its_question(three_children):
+    snap, prepared = three_children
+    children = _children(snap, prepared)
+    assert [c.info for c in children] == list(prepared.child_info)
+    assert [c.spec for c in children] == [by_name(k.action) for k in prepared.children]
+    assert [c.subject for c in children] == [
+        subject_of(snap, key) for key in prepared.children
+    ]
+    assert [c.subject.key for c in children] == [FIRST_RISK, SECOND_RISK, "VAL-1"]
+
+
+def test_a_child_whose_subject_the_snapshot_no_longer_enumerates_has_none(
+    three_children,
+):
+    snap, prepared = three_children
+    children = _children(_without_risk(snap, SECOND_RISK), prepared)
+    assert [c.subject is None for c in children] == [False, True, False]
+    assert children[1].spec is by_name("relate_risks_to_losses")
+
+
+def test_a_subject_that_is_no_longer_asked_reopens_its_question(
+    prepared_three_children, snap
+):
+    prepared = prepared_three_children
+    gone = _without_risk(snap, SECOND_RISK)
+    sent = submission(prepared, **three_replies(prepared))
+    delta = compile_submission(gone, prepared, sent)
+    assert [u.status for u in delta.question_updates] == [
+        "answered",
+        "open",
+        "answered",
+    ]
+    assert delta.question_updates[1].correction == (
+        f"relate_risks_to_losses no longer asks about {SECOND_RISK!r} (scope 'risks')"
+    )
+    assert [a.question.subject for a in delta.answers] == [FIRST_RISK, "VAL-1"]
+    assert delta.request.outcome == "partial"
+
+
+@pytest.mark.parametrize("kind", ["answer", "unknown", "absent"])
+def test_a_subject_that_is_no_longer_asked_is_invalid_whatever_the_reply_holds(
+    prepared_three_children, snap, kind
+):
+    prepared = prepared_three_children
+    replies = three_replies(prepared)
+    if kind == "absent":
+        del replies["c2"]
+    elif kind == "unknown":
+        replies["c2"] = flat_of(prepared.children[1], kind="unknown", note="No idea.")
+    delta = compile_submission(
+        _without_risk(snap, SECOND_RISK), prepared, submission(prepared, **replies)
+    )
+    assert delta.question_updates[1].status == "open"
+    assert (
+        f"no longer asks about {SECOND_RISK!r}" in delta.question_updates[1].correction
+    )
+
+
+def test_the_correction_bound_holds_for_a_subject_that_is_no_longer_asked(
+    prepared_three_children, snap
+):
+    prepared = prepared_three_children
+    held = _without_risk(asked(snap, prepared, attempts=2), SECOND_RISK)
+    sent = submission(prepared, **three_replies(prepared))
+    delta = compile_submission(held, prepared, sent)
+    update = delta.question_updates[1]
+    assert update.status == "unknown" and update.correction is None
+    assert update.reason == (
+        "invalid_after_corrections: relate_risks_to_losses no longer asks about "
+        f"{SECOND_RISK!r} (scope 'risks')"
+    )
+
+
+def test_the_correction_of_a_subject_names_its_scope(three_children):
+    snap, prepared = three_children
+    key = prepared.children[0]
+    scoped = prepared.model_copy(
+        update={"children": (key.model_copy(update={"scope": "gone"}),)}
+    )
+    info = prepared.child_info[0]
+    wide = info.model_copy(update={"key": scoped.children[0]})
+    scoped = scoped.model_copy(update={"child_info": (wide,)})
+    sent = submission(scoped, c1=three_replies(prepared)["c1"])
+    delta = compile_submission(snap, scoped, sent)
+    assert delta.question_updates[0].correction.endswith(
+        f"about {FIRST_RISK!r} (scope 'gone')"
+    )
+
+
+def _mismatch(prepared, how):
+    """Fields that make the children of `prepared` and its child info disagree."""
+    one, two, three = prepared.children
+    one_info, two_info, three_info = prepared.child_info
+    other = three.model_copy(update={"scope": "elsewhere"})
+    return {
+        "no_info": {"child_info": ()},
+        "no_children": {"children": ()},
+        "dropped_child": {"children": (one, two)},
+        "swapped_children": {"children": (two, one, three)},
+        "swapped_info": {"child_info": (two_info, one_info, three_info)},
+        "another_key": {"children": (one, two, other)},
+    }[how]
+
+
+@pytest.mark.parametrize(
+    "how",
+    [
+        "no_info",
+        "no_children",
+        "dropped_child",
+        "swapped_children",
+        "swapped_info",
+        "another_key",
+    ],
+)
+@pytest.mark.parametrize("through", ["compile", "failure", "children"])
+def test_the_children_and_their_info_must_name_the_same_questions(
+    prepared_three_children, snap, how, through
+):
+    broken = prepared_three_children.model_copy(
+        update=_mismatch(prepared_three_children, how)
+    )
+    sent = submission_raw(broken, "{}")
+    failure = DecodeFailure(request_id="req-1", problems=("x",))
+    calls = {
+        "compile": lambda: compile_submission(snap, broken, sent),
+        "failure": lambda: failure_delta(snap, broken, failure, sent),
+        "children": lambda: _children(snap, broken),
+    }
+    with pytest.raises(ValueError) as caught:
+        calls[through]()
+    assert str(caught.value) == (
+        f"the children and the child_info of {broken.request_id} "
+        "name different questions"
+    )
+
+
+def test_a_request_whose_children_and_info_agree_is_read(prepared_three_children, snap):
+    sent = submission(prepared_three_children)
+    delta = compile_submission(snap, prepared_three_children, sent)
+    assert delta.request.outcome == "partial"
+    assert [u.status for u in delta.question_updates] == ["open"] * 3
 
 
 # An edit, and the actors that attacks name.
@@ -1307,7 +1576,7 @@ def test_children_that_lack_the_same_input_are_answered_once(open_path):
     prepared = open_path.prepared
     replies = gap_replies(prepared, "the hops of CF-1")
     delta = _compile(open_path, replies)
-    first = prepared.children[0].info.key
+    first = prepared.children[0]
     kept, *rest = delta.question_updates
     assert (kept.status, kept.answer, kept.reason) == (
         "not_assessable",
@@ -1315,8 +1584,8 @@ def test_children_that_lack_the_same_input_are_answered_once(open_path):
         "the hops of CF-1",
     )
     assert len(rest) == 7
-    for update, child in zip(rest, prepared.children[1:], strict=True):
-        assert update.key == child.info.key
+    for update, key in zip(rest, prepared.children[1:], strict=True):
+        assert update.key == key
         assert (update.status, update.answer) == ("answered", None)
         assert update.discharged_by == first.text()
         assert update.reason is None and update.correction is None
@@ -1364,8 +1633,8 @@ def test_a_seed_with_one_part_open_is_collapsed():
     assert len(delta.answers) == 1
 
 
-def test_children_of_a_subject_that_is_no_seed_are_not_collapsed(three_children):
-    snap = three_children.snap
+def test_children_of_a_subject_that_is_no_seed_are_not_collapsed():
+    snap = payments_complete().snapshot
     spec = by_name("review_vulnerability_wording")
     scopes = [s.scope for s in spec.enumerate(snap) if s.key == "V-1"][:2]
     children = tuple(
@@ -1390,7 +1659,7 @@ def test_each_seed_keeps_its_own_first_question(open_path):
     )
     case = case_of(snap, children)
     delta = _compile(case, gap_replies(case.prepared, "the hops of CF-1"))
-    keys = [c.info.key for c in children]
+    keys = [c.key for c in children]
     assert [u.discharged_by for u in delta.question_updates] == [
         None,
         keys[0].text(),
@@ -1405,6 +1674,12 @@ def test_each_seed_keeps_its_own_first_question(open_path):
 
 def _compiled(case):
     return _compile(case, three_replies(case.prepared))
+
+
+def _dangling_in(snap):
+    """The messages of the dangling references that `snap` holds. The questions
+    that name a document in their subjects hold two before any delta applies."""
+    return [f.message for f in check_structure(snap) if "dangling" in f.rule]
 
 
 def _dangling(delta, handle="n2"):
@@ -1479,7 +1754,7 @@ def test_a_split_delta_adds_nothing_that_dangles(three_children):
     delta = _dangling(_compiled(three_children))
     split = split_rejected(delta, check(snap, delta))
     after = add_outputs(snap, allocate_handles(snap, split))
-    assert not [f for f in check_structure(after) if "dangling" in f.rule]
+    assert _dangling_in(after) == _dangling_in(snap)
     assert check(snap, split).blocking == ()
 
 
@@ -1526,7 +1801,7 @@ def test_outcomes_of_one_child_do_not_reach_another(three_children):
     snap, prepared = three_children
     rnd = Round(prepared=prepared, max_corrections=2, repeated=False)
     replies = three_replies(prepared)
-    child = prepared.children[1]
+    child = _children(snap, prepared)[1]
     alone = child_outcome(snap, rnd, child, replies["c2"], 0)
     assert alone.handles == 3 and not alone.failed
     assert [n.handle for n in alone.delta.new] == ["n1", "n2"]
@@ -1537,7 +1812,7 @@ def test_outcomes_of_one_child_do_not_reach_another(three_children):
 def test_a_child_that_is_invalid_changes_nothing(three_children):
     snap, prepared = three_children
     rnd = Round(prepared=prepared, max_corrections=2, repeated=False)
-    child = prepared.children[1]
+    child = _children(snap, prepared)[1]
     outcome = child_outcome(snap, rnd, child, _invalid(prepared), 4)
     assert outcome.failed and outcome.handles == 0 and outcome.after is None
     assert outcome.delta == CandidateDelta()
@@ -1546,7 +1821,7 @@ def test_a_child_that_is_invalid_changes_nothing(three_children):
 
 def test_an_invalid_child_after_the_corrections_ends_unknown(three_children):
     snap, prepared = three_children
-    key = prepared.children[0].info.key
+    key = prepared.children[0]
     rnd = Round(prepared=prepared, max_corrections=2, repeated=False)
     outcome = invalid_outcome(asked(snap, prepared, attempts=2), rnd, key, "bad")
     assert outcome.update.status == "unknown"
@@ -1558,7 +1833,7 @@ def test_an_invalid_child_after_the_corrections_ends_unknown(three_children):
 
 def test_a_repeated_reply_ends_unknown_whatever_the_attempts(three_children):
     snap, prepared = three_children
-    key = prepared.children[0].info.key
+    key = prepared.children[0]
     rnd = Round(prepared=prepared, max_corrections=2, repeated=True)
     outcome = invalid_outcome(snap, rnd, key, "bad")
     assert outcome == identical_failure(key)
@@ -1567,7 +1842,7 @@ def test_a_repeated_reply_ends_unknown_whatever_the_attempts(three_children):
 
 def test_a_question_the_snapshot_lacks_starts_at_no_attempts(three_children):
     snap, prepared = three_children
-    key = prepared.children[0].info.key
+    key = prepared.children[0]
     rnd = Round(prepared=prepared, max_corrections=0, repeated=False)
     bare = snap.model_copy(update={"questions": ()})
     assert invalid_outcome(bare, rnd, key, "bad").update.status == "unknown"
@@ -1582,7 +1857,7 @@ def test_missing_context_that_is_not_offered_raises(judge_child):
         missing_context_outcome(
             snap,
             rnd,
-            prepared.children[0],
+            _children(snap, prepared)[0],
             MissingContext(kind="missing_context", needs="spans"),
         )
 
@@ -1593,7 +1868,7 @@ def test_outcomes_delta_orders_the_updates_by_child(three_children):
     replies = three_replies(prepared)
     outcomes = tuple(
         child_outcome(snap, rnd, child, replies[child.info.child], 0)
-        for child in prepared.children
+        for child in _children(snap, prepared)
     )
     record = RequestRecord(
         request_id="req-1",
@@ -1687,8 +1962,8 @@ def _plain_loss(handle):
     return Loss(id=handle, statement="A loss.", from_values=(), from_risks=())
 
 
-def test_a_prepared_request_renders_what_an_acquirer_carries(risk_child):
-    prepared = risk_child.prepared.model_copy(
+def test_a_prepared_request_renders_what_an_acquirer_carries(prepared_risk_child):
+    prepared = prepared_risk_child.model_copy(
         update={
             "request_id": "req-9",
             "family": "fam-beta",
@@ -1698,27 +1973,87 @@ def test_a_prepared_request_renders_what_an_acquirer_carries(risk_child):
             "user": "user!",
             "reply_schema": {"type": "array"},
             "prompt_hash": "p-hash",
-            "schema_hash": "s-hash",
         }
     )
     sent = prepared.rendered()
-    (child,) = prepared.children
+    (key,) = prepared.children
+    (info,) = prepared.child_info
     assert sent == RenderedRequest(
         request_id="req-9",
         family="fam-beta",
-        children=(child.info.key.text(),),
-        child_info=(child.info,),
+        children=(key.text(),),
+        child_info=(info,),
         alias_labels=tuple((e.alias, e.label) for e in prepared.aliases.entries),
         system="system!",
         user="user!",
         reply_schema={"type": "array"},
         prompt_hash="p-hash",
-        schema_hash="s-hash",
+        schema_hash=hashlib.sha256(b'{"type":"array"}').hexdigest(),
         alias_hash=table_digest(prepared.aliases),
         base_rev=4,
         attempt=3,
     )
     assert [alias for alias, _ in sent.alias_labels] == ["R1", "S1"]
+
+
+def test_prepared_risk_child_schema_uses_aliases(prepared_risk_child):
+    text = json.dumps(prepared_risk_child.reply_schema)
+    assert "R1" in text and "credo-risk-026" not in text
+
+
+def test_a_prepared_request_holds_the_planned_fields(prepared_three_children):
+    assert list(PreparedRequest.model_fields) == [
+        "request_id",
+        "family",
+        "children",
+        "child_info",
+        "extensions",
+        "system",
+        "user",
+        "reply_schema",
+        "aliases",
+        "base_rev",
+        "prompt_hash",
+        "attempt",
+    ]
+    prepared = prepared_three_children
+    assert all(isinstance(key, QuestionKey) for key in prepared.children)
+    assert prepared.children == tuple(info.key for info in prepared.child_info)
+    assert prepared.extensions == frozenset()
+
+
+def test_the_extensions_of_a_request_are_a_set_that_serialises_sorted(
+    prepared_judge_child,
+):
+    assert prepared_judge_child.extensions == frozenset(
+        {"tool_schema", "loss_statements"}
+    )
+    dumped = json.loads(prepared_judge_child.model_dump_json())
+    assert dumped["extensions"] == ["loss_statements", "tool_schema"]
+
+
+def test_the_schema_hash_is_the_digest_of_the_schema_in_canonical_form(
+    prepared_three_children,
+):
+    one = prepared_three_children.model_copy(
+        update={"reply_schema": {"b": [1, {"d": 1, "c": 2}], "a": None}}
+    )
+    two = prepared_three_children.model_copy(
+        update={"reply_schema": {"a": None, "b": [1, {"c": 2, "d": 1}]}}
+    )
+    text = '{"a":null,"b":[1,{"c":2,"d":1}]}'
+    assert one.rendered().schema_hash == hashlib.sha256(text.encode()).hexdigest()
+    assert two.rendered().schema_hash == one.rendered().schema_hash
+    other = prepared_three_children.model_copy(update={"reply_schema": {"a": 1}})
+    assert other.rendered().schema_hash != one.rendered().schema_hash
+
+
+def test_rendering_needs_no_child_info_to_hash_the_request(prepared_three_children):
+    bare = prepared_three_children.model_copy(update={"child_info": ()})
+    sent, full = bare.rendered(), prepared_three_children.rendered()
+    assert sent.child_info == () and full.child_info
+    assert (sent.prompt_hash, sent.schema_hash) == (full.prompt_hash, full.schema_hash)
+    assert sent.children == full.children
 
 
 def test_a_validation_error_becomes_one_line_of_fields_and_messages():
@@ -1736,7 +2071,9 @@ def test_any_other_error_keeps_its_own_text():
 
 def test_a_child_of_a_deterministic_action_takes_no_reply(three_children):
     snap, prepared = three_children
-    child = prepared.children[0].model_copy(update={"spec": by_name("seed_scenarios")})
+    child = _children(snap, prepared)[0].model_copy(
+        update={"spec": by_name("seed_scenarios")}
+    )
     rnd = Round(prepared=prepared, max_corrections=2, repeated=False)
     outcome = child_outcome(snap, rnd, child, {"kind": "answer"}, 0)
     assert outcome.failed
@@ -1846,7 +2183,7 @@ def test_children_lack_the_same_input_when_every_one_is_not_assessable_alike():
 
 def test_outcomes_delta_joins_the_runs_and_the_changes(three_children):
     snap, prepared = three_children
-    one, two, _ = (child.info.key for child in prepared.children)
+    one, two, _ = prepared.children
 
     def run(handle):
         return DeterministicRun(
@@ -1967,7 +2304,7 @@ def test_split_rejected_drops_the_runs_of_the_child(three_children):
 
 def test_a_question_asked_for_context_when_its_reason_starts_so(three_children):
     snap, prepared = three_children
-    key = prepared.children[0].info.key
+    key = prepared.children[0]
     question = next(q for q in snap.questions if q.key == key)
     assert not _asked_for_context(None)
     assert question.reason is None and not _asked_for_context(question)

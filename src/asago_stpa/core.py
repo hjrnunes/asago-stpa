@@ -52,6 +52,7 @@ from asago_stpa.model.base import (
     ProvenanceRef,
     QuestionDeps,
     Record,
+    SortedSet,
     reference_fields,
     references,
 )
@@ -103,45 +104,52 @@ class StaleBase(ValueError):
 
 
 class PreparedChild(Frozen):
-    """One question of a request: what the harness knows about it, the action
-    that asks it and the subject it was asked about."""
+    """One question of a request, read on a snapshot: what the harness knows
+    about it, the action that asks it and the subject the snapshot enumerates
+    for it. `subject` is None when the snapshot no longer enumerates one."""
 
     info: ChildInfo
     spec: ActionSpec
-    subject: Subject
+    subject: Subject | None
 
 
 class PreparedRequest(Frozen):
     """A request as the engine prepared it, with what the engine needs to read
-    the reply: the children, the aliases and the extensions the reply may ask
-    for. `rendered` is the part an acquirer sees."""
+    the reply: the questions it asks (`children`, with `child_info` holding what
+    the harness knows of each, in the same order), the aliases, and the
+    extensions the reply may ask for. `rendered` is the part an acquirer sees.
+
+    The action and the subject of a question follow from its key, so the request
+    holds neither.
+    """
 
     request_id: str
     family: str
-    base_rev: int
-    attempt: int
-    children: tuple[PreparedChild, ...]
-    aliases: AliasTable
-    extensions: tuple[str, ...]
+    children: tuple[QuestionKey, ...]
+    child_info: tuple[ChildInfo, ...]
+    extensions: SortedSet
     system: str
     user: str
     reply_schema: dict[str, Any]
+    aliases: AliasTable
+    base_rev: int
     prompt_hash: str
-    schema_hash: str
+    attempt: int
 
     def rendered(self) -> RenderedRequest:
-        """The request an acquirer carries to a model."""
+        """The request an acquirer carries to a model. Its schema hash is the
+        digest of the reply schema in canonical form."""
         return RenderedRequest(
             request_id=self.request_id,
             family=self.family,
-            children=tuple(child.info.key.text() for child in self.children),
-            child_info=tuple(child.info for child in self.children),
+            children=tuple(key.text() for key in self.children),
+            child_info=self.child_info,
             alias_labels=tuple((e.alias, e.label) for e in self.aliases.entries),
             system=self.system,
             user=self.user,
             reply_schema=self.reply_schema,
             prompt_hash=self.prompt_hash,
-            schema_hash=self.schema_hash,
+            schema_hash=_digest(canonical(self.reply_schema)),
             alias_hash=table_digest(self.aliases),
             base_rev=self.base_rev,
             attempt=self.attempt,
@@ -607,11 +615,40 @@ def _problem(error: ValueError) -> str:
     )
 
 
+def _check_info(prepared: PreparedRequest) -> None:
+    """Raises `ValueError` unless the children of the request and their info
+    name the same questions in the same order."""
+    if tuple(info.key for info in prepared.child_info) != prepared.children:
+        raise ValueError(
+            f"the children and the child_info of {prepared.request_id} "
+            "name different questions"
+        )
+
+
+def _children(snap: Snapshot, prepared: PreparedRequest) -> tuple[PreparedChild, ...]:
+    """The children of the request as `snap` has them: each with its action and
+    the subject that action enumerates for the question.
+
+    A child whose question `snap` no longer asks has no subject. Raises
+    `ValueError` when the children and their info disagree, and `KeyError` for
+    an action no method defines.
+    """
+    _check_info(prepared)
+    found = _enumerated(snap, prepared.children)
+    return tuple(
+        PreparedChild(
+            info=info, spec=by_name(info.key.action), subject=found.get(info.key)
+        )
+        for info in prepared.child_info
+    )
+
+
 def _repeats(snap: Snapshot, prepared: PreparedRequest, digest: str) -> bool:
     """Whether the reply is the one that the last request for these children got,
     and that request did not settle them."""
-    keys = tuple(child.info.key for child in prepared.children)
-    previous = next((r for r in reversed(snap.requests) if r.children == keys), None)
+    previous = next(
+        (r for r in reversed(snap.requests) if r.children == prepared.children), None
+    )
     return (
         previous is not None
         and previous.reply_digest == digest
@@ -661,7 +698,7 @@ def missing_context_outcome(
     """
     key, needs = child.info.key, content.needs
     if needs not in rnd.prepared.extensions:
-        offered = ", ".join(rnd.prepared.extensions) or "none"
+        offered = ", ".join(sorted(rnd.prepared.extensions)) or "none"
         raise ValueError(f"needs {needs!r} is not offered; the options are: {offered}")
     if _asked_for_context(_question_of(snap, key)):
         reason = f"{MISSING_CONTEXT}{needs} (asked twice)"
@@ -794,16 +831,23 @@ def _outcome_of(
     return non_answer_outcome(rnd, child, content, used)
 
 
+def _no_longer_asked(key: QuestionKey) -> str:
+    return f"{key.action} no longer asks about {key.subject!r} (scope {key.scope!r})"
+
+
 def child_outcome(
     snap: Snapshot, rnd: Round, child: PreparedChild, payload: Any, used: int
 ) -> ChildOutcome:
     """The outcome of one child of the reply, whatever it holds.
 
     `payload` is the child as the reply has it, or an absent value. A child that
-    cannot be read or whose consequence raises a `ValueError` is invalid and
-    reopens its question; nothing the child does reaches the others.
+    cannot be read, whose consequence raises a `ValueError` or whose subject
+    `snap` no longer enumerates is invalid and reopens its question; nothing the
+    child does reaches the others.
     """
     try:
+        if child.subject is None:
+            raise ValueError(_no_longer_asked(child.info.key))
         content = _content_of(rnd, child, payload)
         return _outcome_of(snap, rnd, child, content, used)
     except ValueError as error:
@@ -816,7 +860,7 @@ def _outcomes(
     """The outcome of each child in request order. Each child's consequence runs
     on the snapshot with the output of the children before it."""
     trial, used, found = snap, 0, []
-    for child in rnd.prepared.children:
+    for child in _children(snap, rnd.prepared):
         payload = children.get(child.info.child, _ABSENT)
         outcome = child_outcome(trial, rnd, child, payload, used)
         trial = trial if outcome.after is None else outcome.after
@@ -930,7 +974,7 @@ def _record(
     return RequestRecord(
         request_id=prepared.request_id,
         family=prepared.family,
-        children=tuple(child.info.key for child in prepared.children),
+        children=prepared.children,
         attempt=prepared.attempt,
         acquirer=submission.acquirer,
         model_profile=submission.model_profile,
@@ -949,6 +993,7 @@ def _round(
     submission: Submission,
     max_corrections: int,
 ) -> Round:
+    _check_info(prepared)
     if submission.request_id != prepared.request_id:
         raise ValueError(
             f"the submission answers {submission.request_id}, not {prepared.request_id}"
@@ -976,7 +1021,7 @@ def compile_submission(
     Raises `ValueError` when the submission answers another request.
     """
     rnd = _round(snap, prepared, submission, max_corrections)
-    names = tuple(child.info.child for child in prepared.children)
+    names = tuple(info.child for info in prepared.child_info)
     reply = decode(submission.content, names, prepared.request_id)
     if isinstance(reply, DecodeFailure):
         return reply
@@ -1003,8 +1048,7 @@ def failure_delta(
         f"the reply was not valid JSON for the schema: {'; '.join(failure.problems)}"
     )
     outcomes = tuple(
-        invalid_outcome(snap, rnd, child.info.key, problem)
-        for child in prepared.children
+        invalid_outcome(snap, rnd, key, problem) for key in prepared.children
     )
     verdict = "identical_failure" if rnd.repeated else "decode_failed"
     return outcomes_delta(prepared, outcomes, _record(prepared, submission, verdict))

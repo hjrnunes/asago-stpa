@@ -3,7 +3,9 @@
 import pytest
 from contract.builders import payments_complete
 from core_helpers import (
+    RISK_SPEC,
     Case,
+    asked,
     case_attacks,
     case_judge,
     case_monthly,
@@ -14,8 +16,12 @@ from core_helpers import (
     case_tools,
     case_vuln,
     delta_of,
+    planned,
+    relate_reply,
     rewrite_reply,
     three_replies,
+    use_spec,
+    with_vulnerability,
 )
 from hypothesis import settings
 from method.structure_inputs import catalog_of
@@ -139,8 +145,10 @@ def three_children() -> Case:
 
 
 @pytest.fixture
-def risk_child() -> Case:
-    """One question whose answer names a risk, with one risk and one span alias."""
+def risk_child(monkeypatch: pytest.MonkeyPatch) -> Case:
+    """One question whose answer names a risk, with one risk and one span alias.
+    The engine reads that answer in place of the scope question's, for the test."""
+    use_spec(monkeypatch, "define_scope", **RISK_SPEC)
     return case_risk()
 
 
@@ -183,9 +191,20 @@ def monthly_claim() -> tuple[Snapshot, CandidateDelta]:
 
 
 @pytest.fixture
-def snap_three_children(three_children: Case) -> Snapshot:
-    """The snapshot that holds the three questions of `prepared_three_children`."""
-    return three_children.snap
+def snap() -> Snapshot:
+    """The payments analysis before its first loss, with an open question for each
+    child of `prepared_three_children`, `prepared_one_child`,
+    `prepared_risk_child` and `prepared_judge_child`, which are all prepared on it.
+    It holds no loss, so the first loss a delta adds becomes `L-1`."""
+    return planned()[0]
+
+
+@pytest.fixture
+def snap_child_attempted_twice(
+    snap: Snapshot, prepared_one_child: PreparedRequest
+) -> Snapshot:
+    """`snap` where the question of `prepared_one_child` has had two corrections."""
+    return asked(snap, prepared_one_child, attempts=2)
 
 
 @pytest.fixture
@@ -214,7 +233,21 @@ def prepared_judge_child(judge_child: Case) -> PreparedRequest:
 
 
 @pytest.fixture
-def delta_with_handles(three_children: Case) -> CandidateDelta:
+def some_delta(one_child: Case) -> CandidateDelta:
+    """The delta of one valid answer, prepared on `snap`: a loss, the disposition
+    of the risk and the answer, under handles."""
+    (key,) = one_child.prepared.children
+    return delta_of(one_child, {"c1": relate_reply(key, "A first loss.")})
+
+
+@pytest.fixture
+def delta_with_handles(some_delta: CandidateDelta) -> CandidateDelta:
+    """`some_delta` and a vulnerability that cites its new loss by the handle."""
+    return with_vulnerability(some_delta)
+
+
+@pytest.fixture
+def delta_three_answers(three_children: Case) -> CandidateDelta:
     """The delta of three valid answers: new elements under the handles
     `n1` ... `n8`, each citing its answer as a handle."""
     return delta_of(three_children, three_replies(three_children.prepared))
@@ -229,8 +262,8 @@ def snap_vuln_review(vuln_review: Case) -> Snapshot:
 @pytest.fixture
 def delta_rewrite_vuln(vuln_review: Case) -> CandidateDelta:
     """The delta of a review that rewrites `V-1`."""
-    child = vuln_review.prepared.children[0]
-    return delta_of(vuln_review, {"c1": rewrite_reply(child)})
+    (key,) = vuln_review.prepared.children
+    return delta_of(vuln_review, {"c1": rewrite_reply(key)})
 
 
 @pytest.fixture
