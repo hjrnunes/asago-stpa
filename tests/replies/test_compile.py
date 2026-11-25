@@ -1140,12 +1140,12 @@ def test_context_the_request_does_not_offer_is_corrected(judge_child):
     assert delta.request.outcome == "partial"
 
 
-def test_context_is_none_when_the_request_offers_none(judge_child):
+def test_context_is_none_when_the_action_offers_none(judge_child, monkeypatch):
+    use_spec(monkeypatch, "select_context_variables", allowed_extensions=())
     snap, prepared = judge_child
-    bare = prepared.model_copy(update={"extensions": frozenset()})
-    child = bare.children[0]
+    child = prepared.children[0]
     reply = flat_of(child, kind="missing_context", needs="tool_schema")
-    delta = compile_submission(snap, bare, submission(bare, c1=reply))
+    delta = compile_submission(snap, prepared, submission(prepared, c1=reply))
     assert delta.question_updates[0].correction.endswith("the options are: none")
 
 

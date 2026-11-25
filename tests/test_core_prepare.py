@@ -34,6 +34,7 @@ from asago_stpa.core import (
     MISSING_CONTEXT,
     PreparedRequest,
     WorkItem,
+    apply,
     compile_submission,
     pending_work,
     prepare,
@@ -654,6 +655,152 @@ def test_the_hook_of_the_action_gets_the_subject_of_the_question(
     p = prepare(snap, judgement(PATHS, PATH_KEY))
     assert p.child_info[0].restrictions == (("binding", ("CA-1",)),)
     assert wire(p, 1)["properties"]["binding"]["enum"] == ["CA-1", None]
+
+
+# A reply that asks for context is read against what its action offers.
+
+OFFERED = {"loss_statements", "tool_schema"}
+NOT_OFFERED = (
+    "needs 'spans' is not offered; the options are: loss_statements, tool_schema"
+)
+
+
+def ask_for(p: PreparedRequest, needs: str) -> dict:
+    """The reply of the one child of `p` that asks for the context `needs`."""
+    return flat_of(p.children[0], kind="missing_context", needs=needs)
+
+
+def update_of(snap: Snapshot, p: PreparedRequest, needs: str):
+    """The update that the question of the one child of `p` gets when its reply
+    asks for `needs`."""
+    delta = compile_submission(snap, p, submission(p, c1=ask_for(p, needs)))
+    (update,) = delta.question_updates
+    return update
+
+
+@pytest.mark.parametrize("kind", sorted(OFFERED))
+def test_a_fresh_request_accepts_each_kind_its_action_offers(
+    kind, pay_snap_missing_tool_schema
+):
+    snap = changed(pay_snap_missing_tool_schema, CONTEXT_KEY, reason=None)
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
+    assert p.extensions == frozenset()
+    assert set(offered_extensions(JUDGE, by_name(CONTEXT_KEY.action))) == OFFERED
+    update = update_of(snap, p, kind)
+    assert (update.status, update.reason, update.correction) == (
+        "open",
+        f"missing_context:{kind}",
+        None,
+    )
+
+
+def test_the_kinds_a_reply_may_ask_for_are_those_of_the_wire_enum(
+    pay_snap_missing_tool_schema,
+):
+    snap = changed(pay_snap_missing_tool_schema, CONTEXT_KEY, reason=None)
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
+    kinds = [kind for kind in wire(p, 1)["properties"]["needs"]["enum"] if kind]
+    assert set(kinds) == OFFERED
+    assert {update_of(snap, p, kind).status for kind in kinds} == {"open"}
+
+
+def test_a_widened_request_accepts_another_kind_its_action_offers(
+    pay_snap_missing_tool_schema,
+):
+    snap = pay_snap_missing_tool_schema
+    p = prepare(snap, first_judgement(snap))
+    assert p.extensions == frozenset({"tool_schema"})
+    other = update_of(snap, p, "loss_statements")
+    assert (other.status, other.reason, other.correction) == (
+        "unknown",
+        "missing_context:loss_statements (asked twice)",
+        None,
+    )
+    same = update_of(snap, p, "tool_schema")
+    assert (same.status, same.reason) == (
+        "unknown",
+        "missing_context:tool_schema (asked twice)",
+    )
+
+
+@pytest.mark.parametrize("widened", [False, True], ids=["fresh", "widened"])
+def test_a_kind_its_action_does_not_offer_is_corrected_on_any_request(
+    widened, pay_snap_missing_tool_schema
+):
+    snap = pay_snap_missing_tool_schema
+    if not widened:
+        snap = changed(snap, CONTEXT_KEY, reason=None)
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
+    assert bool(p.extensions) == widened
+    update = update_of(snap, p, "spans")
+    assert (update.status, update.reason) == ("open", None)
+    assert update.correction == NOT_OFFERED
+
+
+def test_a_request_that_offers_nothing_lists_no_option(pay_snap_structure):
+    snap = pay_snap_structure
+    key = pending_work(snap, BUDGETS)[-1].children[0]
+    assert key.action == "classify_source_spans"
+    p = prepare(snap, judgement("read_sources", key))
+    assert offered_extensions("read_sources", by_name(key.action)) == ()
+    assert "missing_context" not in wire(p, 1)["properties"]["kind"]["enum"]
+    update = update_of(snap, p, "tool_schema")
+    assert (update.status, update.reason) == ("open", None)
+    assert update.correction == (
+        "needs 'tool_schema' is not offered; the options are: none"
+    )
+
+
+def test_a_missing_context_ask_widens_the_next_request(pay_snap_missing_tool_schema):
+    snap = changed(pay_snap_missing_tool_schema, CONTEXT_KEY, reason=None)
+    work = judgement(JUDGE, CONTEXT_KEY)
+    first = prepare(snap, work)
+    assert first.extensions == frozenset() and TOOL_SCHEMA not in first.user
+    delta = compile_submission(
+        snap, first, submission(first, c1=ask_for(first, "tool_schema"))
+    )
+    after = apply(snap, delta)
+    second = prepare(after, work)
+    assert second.extensions == frozenset({"tool_schema"})
+    assert TOOL_SCHEMA in second.user
+    assert second.request_id != first.request_id
+    again = update_of(after, second, "loss_statements")
+    assert (again.status, again.reason) == (
+        "unknown",
+        "missing_context:loss_statements (asked twice)",
+    )
+
+
+# A tool that a choices hook names has an alias, or the request is refused.
+
+
+def test_a_tool_the_alias_table_lacks_is_refused_not_passed_on(
+    monkeypatch, pay_snap_tools
+):
+    def names_a_missing_tool(snap, subject):
+        return (("binding", ("TL-9", "unknown")),)
+
+    use_spec(monkeypatch, "trace_control_paths", choices=names_a_missing_tool)
+    snap = holding(pay_snap_tools, PATH_KEY)
+    with pytest.raises(
+        ValueError,
+        match=r"^the choices of 'binding' name the tool TL-9, which has no alias$",
+    ):
+        prepare(snap, judgement(PATHS, PATH_KEY))
+
+
+def test_a_value_that_is_no_tool_id_passes_through_the_alias_table(
+    monkeypatch, pay_snap_tools
+):
+    allowed = ("T1", "TLX-1", "TL", "TA-3", "none_bound", "not_assessable")
+
+    def names_other_values(snap, subject):
+        return (("binding", allowed),)
+
+    use_spec(monkeypatch, "trace_control_paths", choices=names_other_values)
+    snap = holding(pay_snap_tools, PATH_KEY)
+    p = prepare(snap, judgement(PATHS, PATH_KEY))
+    assert p.child_info[0].restrictions == (("binding", allowed),)
 
 
 # The hand-built requests of the engine tests stand for prepared ones.

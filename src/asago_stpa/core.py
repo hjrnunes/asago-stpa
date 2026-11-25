@@ -53,7 +53,7 @@ from asago_stpa.aliasing import (
     table_digest,
 )
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
-from asago_stpa.ids import next_ids, prefix_of
+from asago_stpa.ids import id_prefix, next_ids, prefix_of
 from asago_stpa.ledger.generate import (
     completed_actions,
     due_deterministic,
@@ -152,7 +152,9 @@ class PreparedRequest(Frozen):
     """A request as the engine prepared it, with what the engine needs to read
     the reply: the questions it asks (`children`, with `child_info` holding what
     the harness knows of each, in the same order), the aliases, and the
-    extensions the reply may ask for. `rendered` is the part an acquirer sees.
+    extensions its views were widened with. The kinds of context a reply may ask
+    for are those that the action of each child offers. `rendered` is the part an
+    acquirer sees.
 
     The action and the subject of a question follow from its key, so the request
     holds neither.
@@ -729,12 +731,14 @@ def missing_context_outcome(
 
     The first ask reopens the question, which the next request answers with the
     context. A question that asked before ends unknown. Raises `ValueError` for
-    context the request does not offer.
+    context the action of the child does not offer: the kinds are those of its
+    reply schema, whatever the request was widened with.
     """
     key, needs = child.info.key, content.needs
-    if needs not in rnd.prepared.extensions:
-        offered = ", ".join(sorted(rnd.prepared.extensions)) or "none"
-        raise ValueError(f"needs {needs!r} is not offered; the options are: {offered}")
+    offered = offered_extensions(rnd.prepared.family, child.spec)
+    if needs not in offered:
+        options = ", ".join(sorted(offered)) or "none"
+        raise ValueError(f"needs {needs!r} is not offered; the options are: {options}")
     if _asked_for_context(_question_of(snap, key)):
         reason = f"{MISSING_CONTEXT}{needs} (asked twice)"
         update = QuestionUpdate(key=key, status="unknown", reason=reason)
@@ -1663,6 +1667,8 @@ def pending_work(snap: Snapshot, budgets: Budgets) -> tuple[WorkItem, ...]:
 Restrictions = tuple[tuple[str, tuple[str, ...]], ...]
 # The hex digits of a request id.
 _ID_DIGITS = 16
+# The id prefix of a tool.
+_TOOL_PREFIX = prefix_of("ToolElement")
 # The kind of context a missing-context reason names.
 _CONTEXT_KIND = re.compile(r"[a-z_]+")
 
@@ -1751,12 +1757,24 @@ def _view_refs(snap: Snapshot, family: str, asked: Sequence[_Asked]) -> ViewRefs
     return _merged(view_ids(snap, family, c.question.key, c.widened) for c in asked)
 
 
+def _aliased(field: str, value: str, alias: Mapping[str, str]) -> str:
+    """The alias of the tool `value`, or `value` when it is no tool id. Raises
+    `ValueError` for a tool with no alias, so that no tool id reaches a request."""
+    if value in alias:
+        return alias[value]
+    if id_prefix(value) == _TOOL_PREFIX:
+        raise ValueError(
+            f"the choices of {field!r} name the tool {value}, which has no alias"
+        )
+    return value
+
+
 def _in_aliases(pairs: Restrictions, aliases: AliasTable) -> Restrictions:
     """`pairs` with each tool id replaced by its alias. Another value, such as
-    `none_bound`, stays as it is."""
+    `none_bound`, stays as it is. Raises `ValueError` for a tool the table lacks."""
     alias = {e.target: e.alias for e in aliases.entries if e.namespace == "tool"}
     return tuple(
-        (field, tuple(alias.get(value, value) for value in values))
+        (field, tuple(_aliased(field, value, alias) for value in values))
         for field, values in pairs
     )
 
