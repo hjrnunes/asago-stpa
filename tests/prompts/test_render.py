@@ -41,7 +41,9 @@ from asago_stpa.method.structure_sources import (
     PROFILE_ROWS,
     ROW_PREFIX,
 )
+from asago_stpa.model.base import Placeholder
 from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.model.snapshot import get
 from asago_stpa.prompts import render
 from asago_stpa.prompts.render import (
     context_text,
@@ -476,6 +478,17 @@ def test_only_a_seed_whose_flows_are_open_shows_a_gap(family_request):
     assert any(gaps) and not all(gaps)
     flows = [bool(v.flows) for _, _, v in request[1]]
     assert flows == [not gap for gap in gaps]
+
+
+def test_only_a_seed_whose_path_is_open_shows_a_gap(family_request, pay_snap_prompts):
+    request = family_request("explain_path_and_process_causes", True)
+    held = sections(render_request(*request)[1])
+    gaps = []
+    for number, (key, _, _) in enumerate(request[1], 1):
+        open_path = isinstance(get(pay_snap_prompts, key.subject).path, Placeholder)
+        assert ("Not yet known" in held[f"c{number}"]) == open_path, key
+        gaps.append(open_path)
+    assert any(gaps) and not all(gaps)
 
 
 @pytest.mark.parametrize("family", FAMILY_NAMES)

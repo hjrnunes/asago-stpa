@@ -17,9 +17,10 @@ from asago_stpa.contract import namespace_pools
 from asago_stpa.method.common import documents
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.registry import ACTION_SPECS
-from asago_stpa.model.base import reference_fields, references
+from asago_stpa.model.base import Placeholder, reference_fields, references
 from asago_stpa.model.claims import BindingValue, ClaimResolution
 from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.model.scenarios import ScenarioSeed
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
 from asago_stpa.views.project import EXTENSIONS, VIEWS, project, view_ids
 
@@ -1075,9 +1076,111 @@ def test_the_path_view_holds_the_inverted_seeds_and_their_paths(
     )
     assert [s.ref for s in wide.seeds] == ["SD-3", "SD-4"]
     assert [e.ref for e in wide.path] == ["E-4", "E-2"]
-    assert wide.missing == "the path the action took"
+    assert wide.missing is None
     assert [e.ref for e in wide.effects] == ["CL-6"]
     assert [t.name for t in wide.tool_schema] == ["pay_invoice"]
+
+
+OPEN_PATH = "the path the action took"
+OPEN_FLOWS = "the flows that report the status to the assistant"
+PATH_FAMILY = "explain_path_and_process_causes"
+
+
+def seed_like(ident: str, scenario_class: int, **fields: object) -> ScenarioSeed:
+    """A seed of `UCA-1` of the given class. The sources leave its flows and its
+    path open unless `fields` gives them."""
+    return ScenarioSeed(
+        id=ident,
+        derived_from_uca="UCA-1",
+        uca_type="provided",
+        scenario_class=scenario_class,
+        uca_occurs=scenario_class in (1, 2),
+        skeleton="A seed that the test adds.",
+        timing=None,
+        duration=None,
+        **(
+            {
+                "flows": Placeholder(missing=OPEN_FLOWS),
+                "path": Placeholder(missing=OPEN_PATH),
+            }
+            | fields
+        ),
+    )
+
+
+def path_gap(snap: Snapshot, aliases: AliasTable, action: str, subject: str):
+    """What the path view says is missing for the question `action` on `subject`."""
+    key = QuestionKey(action=action, subject=subject)
+    return project(snap, PATH_FAMILY, key, aliases).missing
+
+
+def test_a_class_three_seed_with_a_known_path_shows_no_gap(
+    pay_snap_requirements, pay_aliases
+):
+    assert get(pay_snap_requirements, "SD-3").path == ("E-4", "E-2")
+    gap = path_gap(pay_snap_requirements, pay_aliases, "explain_control_path", "SD-3")
+    assert gap is None
+
+
+def test_a_class_four_seed_shows_the_gap_of_its_path(
+    pay_snap_requirements, pay_aliases
+):
+    assert get(pay_snap_requirements, "SD-4").path == Placeholder(missing=OPEN_PATH)
+    gap = path_gap(
+        pay_snap_requirements, pay_aliases, "explain_process_behaviour", "SD-4"
+    )
+    assert gap == OPEN_PATH
+
+
+def test_a_class_three_seed_with_an_open_path_shows_its_gap(
+    pay_snap_requirements, pay_aliases
+):
+    open_path = get(pay_snap_requirements, "SD-3").model_copy(
+        update={"rev": 2, "path": Placeholder(missing="the hops of the approval reply")}
+    )
+    snap = with_replaced(pay_snap_requirements, open_path)
+    gap = path_gap(snap, pay_aliases, "explain_control_path", "SD-3")
+    assert gap == "the hops of the approval reply"
+
+
+@pytest.mark.parametrize(
+    ("action", "subject", "gap"),
+    [
+        ("explain_control_path", "SD-3", None),
+        ("explain_process_behaviour", "SD-4", OPEN_PATH),
+        ("explain_control_path", "SD-5", None),
+    ],
+)
+def test_each_question_of_a_uca_with_known_and_open_paths_gets_its_own_answer(
+    action, subject, gap, pay_snap_requirements, pay_aliases
+):
+    known = seed_like("SD-5", 3, path=("E-1", "E-2"))
+    snap = with_added(pay_snap_requirements, known)
+    key = QuestionKey(action=action, subject=subject)
+    view = project(snap, PATH_FAMILY, key, pay_aliases)
+    assert [s.ref for s in view.seeds] == ["SD-3", "SD-4", "SD-5"]
+    assert view.missing == gap
+
+
+@pytest.mark.parametrize("subject", ["UCA-1", "SD-1", "SD-99", ""])
+def test_a_key_that_names_no_inverted_seed_shows_no_path_gap(
+    subject, pay_snap_requirements, pay_aliases
+):
+    assert get(pay_snap_requirements, "SD-4").path == Placeholder(missing=OPEN_PATH)
+    gap = path_gap(pay_snap_requirements, pay_aliases, "explain_control_path", subject)
+    assert gap is None
+
+
+@pytest.mark.parametrize(
+    ("subject", "gap"), [("SD-2", None), ("SD-5", OPEN_FLOWS), ("UCA-1", None)]
+)
+def test_the_information_gap_is_the_one_of_the_seed_the_question_names(
+    subject, gap, pay_snap_requirements, pay_aliases
+):
+    snap = with_added(pay_snap_requirements, seed_like("SD-5", 2))
+    key = QuestionKey(action="explain_misleading_information", subject=subject)
+    view = project(snap, "explain_information_causes", key, pay_aliases)
+    assert view.missing == gap
 
 
 def test_the_assembly_view_holds_the_seeds_and_factors_of_the_uca(

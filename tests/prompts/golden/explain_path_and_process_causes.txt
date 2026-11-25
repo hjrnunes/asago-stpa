@@ -87,8 +87,6 @@ Elements of the control path:
 - ref: E-4; kind: Entity; detail: external_service; text: mail system
 - ref: E-2; kind: Entity; detail: llm_agent; text: assistant
 
-Not yet known: the path the action took
-
 Claims about what the control action does:
 - ref: CL-6; subject: CF-1; attribute: effect; polarity: asserts; status: known; items: X-4; value: {"result": "The payment process transfers the invoice amount."}
 

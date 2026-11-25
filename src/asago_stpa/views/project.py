@@ -1391,11 +1391,19 @@ def _path_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
         uca=_one(ctx, uca),
         seeds=_items(ctx, seeds),
         path=_items(ctx, path),
-        missing=next(filter(None, (_gap(s.path) for s in seeds)), None),
+        missing=_path_gap(key, seeds),
         effects=_claim_lines(ctx, effects),
         spans=_when(ext, "spans", lambda: _cited(ctx, (*path, *effects))),
         tool_schema=_when(ext, "tool_schema", lambda: _tool_schemas(ctx, (tool,))),
     )
+
+
+def _path_gap(key: QuestionKey, seeds: Iterable[ScenarioSeed]) -> str | None:
+    """What the path of the seed that the key names leaves open. A key that names
+    no seed of `seeds` has none, and neither has a seed whose path is known: the
+    other seeds of the UCA do not speak for it."""
+    named = _part(key, 0)
+    return next((_gap(s.path) for s in seeds if s.id == named), None)
 
 
 def _inverted(ctx: _Ctx, uca: UCA | None) -> tuple[ScenarioSeed, ...]:
