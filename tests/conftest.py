@@ -30,6 +30,7 @@ from hypothesis import settings
 from ledger import ledger_helpers
 from method.structure_inputs import catalog_of
 from prompts.prompt_helpers import with_open_flows
+from resolve_helpers import blocked_snapshot, claim_revised
 from runner_helpers import payments_run_input
 from views import view_helpers
 
@@ -469,3 +470,20 @@ def snap_with_blocked_and_scheduled() -> Snapshot:
 def blocked_or_scheduled_keys() -> Callable[[Snapshot], frozenset[QuestionKey]]:
     """The keys of a snapshot's blocked, scheduled and deferred questions."""
     return ledger_helpers.blocked_or_scheduled_keys
+
+
+@pytest.fixture
+def blocked_snap() -> Snapshot:
+    """The payments snapshot with `CCF-1` open on the freshness of `IF-1`.
+
+    `assess_context_knowledge` on `UCA-1|X-1` is blocked by it and
+    `assess_authority` on `IF-1` holds an answer that read the same claims.
+    """
+    return blocked_snapshot()
+
+
+@pytest.fixture
+def blocked_snap_claim_revised(blocked_snap: Snapshot) -> Snapshot:
+    """`blocked_snap` after `CL-1` moved to revision 1, which `CCF-1` still
+    records at revision 0."""
+    return claim_revised(blocked_snap)
