@@ -11,6 +11,7 @@ from contract.builders import payments_complete
 from manifest import cases_for
 from method_helpers import (
     consequence_of,
+    rule_claim,
     settle,
     settle_deterministic_for_tests,
 )
@@ -31,7 +32,6 @@ from asago_stpa.model.claims import (
     AccessValue,
     Claim,
     ClaimScope,
-    DecisionRuleValue,
     DomainValue,
     FreshnessValue,
 )
@@ -961,21 +961,6 @@ def _freshness_claim(claim_id: str, subject: str, guarantee: str) -> Claim:
     )
 
 
-def _rule_claim(claim_id: str, subject: str, outcome: str) -> Claim:
-    """The claim that the decision on the flow `subject` is `outcome`."""
-    return Claim(
-        id=claim_id,
-        subject=subject,
-        attribute="decision_rule",
-        scope=ClaimScope(items=frozenset({subject})),
-        polarity="asserts",
-        value=DecisionRuleValue(kind="decision_rule", outcome=outcome),
-        basis="assumption",
-        evidence=(),
-        rationale="Judged for the test.",
-    )
-
-
 @pytest.fixture
 def pay_snapshot_clashing(pay_snapshot_causes: Snapshot) -> Snapshot:
     """Two claims on each of two pairs cannot hold together: `CL-5` and `CL-6` on
@@ -984,7 +969,7 @@ def pay_snapshot_clashing(pay_snapshot_causes: Snapshot) -> Snapshot:
     held = (
         _freshness_claim("CL-5", "BU-1", "on_change"),
         _freshness_claim("CL-6", "BU-1", "polled"),
-        _rule_claim("CL-7", "CF-1", "issue"),
-        _rule_claim("CL-8", "CF-1", "withhold"),
+        rule_claim("CL-7", "CF-1", "issue"),
+        rule_claim("CL-8", "CF-1", "withhold"),
     )
     return with_added(pay_snapshot_causes, *held)

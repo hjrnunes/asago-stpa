@@ -17,6 +17,7 @@ from manifest import ACTION_MANIFEST, cases_for
 from method_helpers import (
     apply_one,
     consequence_of,
+    rule_claim,
     settle,
     settle_deterministic_for_tests,
 )
@@ -967,11 +968,9 @@ def test_a_pair_without_a_conflict_adds_nothing(pay_snapshot_clashing):
 def test_the_finding_count_follows_the_conflict_count_when_a_pair_clashes_twice(
     pay_snapshot_clashing,
 ):
-    from conftest import _rule_claim
-
     snap = with_added(
         pay_snapshot_clashing,
-        _rule_claim("CL-9", "CF-1", "ask"),
+        rule_claim("CL-9", "CF-1", "ask"),
     )
     subject = subject_of(CONFLICTS, snap, RULE)
     delta = run(CONFLICTS, snap, subject=subject)

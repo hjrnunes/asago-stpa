@@ -1,4 +1,5 @@
-"""Helpers for the method tests: run one consequence and settle its handles.
+"""Helpers for the method tests: run one consequence and settle its handles, and
+build the claims that fixtures and tests add to a snapshot.
 
 Nothing here uses the engine. `settle` stands in for the part of `apply` that
 gives new records canonical ids, so a test can add a delta to a snapshot and read
@@ -18,6 +19,7 @@ from asago_stpa.method.registry import by_name
 from asago_stpa.method.replies import Handle
 from asago_stpa.method.spec import ActionSpec, Subject
 from asago_stpa.model.base import Record, deps_digest
+from asago_stpa.model.claims import Claim, ClaimScope, DecisionRuleValue
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.ledger import DeterministicRun
 from asago_stpa.model.snapshot import (
@@ -44,6 +46,21 @@ class Applied(NamedTuple):
     after: Snapshot
     records: tuple[Record, ...]
     created: dict[str, int]
+
+
+def rule_claim(claim_id: str, subject: str, outcome: str) -> Claim:
+    """The claim that the decision on the flow `subject` is `outcome`."""
+    return Claim(
+        id=claim_id,
+        subject=subject,
+        attribute="decision_rule",
+        scope=ClaimScope(items=frozenset({subject})),
+        polarity="asserts",
+        value=DecisionRuleValue(kind="decision_rule", outcome=outcome),
+        basis="assumption",
+        evidence=(),
+        rationale="Judged for the test.",
+    )
 
 
 def consequence_of(
