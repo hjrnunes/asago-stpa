@@ -206,6 +206,12 @@ class RequirementLine(Frozen):
 
 
 class DefinePurposeView(Frozen):
+    """What the purpose questions read.
+
+    `spans` holds the sentences of the use case. The extension
+    `supporting_sources` adds the sentences of the supporting documents.
+    """
+
     subject: Item | None
     scope: Item | None
     stakeholders: tuple[Item, ...]

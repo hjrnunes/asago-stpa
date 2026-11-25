@@ -256,24 +256,40 @@ def test_observability_view_holds_the_requirement(pay_snap_requirements, pay_ali
     assert v.requirement.statement and v.requirement.covers == "issue_to_effect"
 
 
-def test_view_ids_cover_every_namespace(pay_snap_aliased):
-    """The aliased snapshot extends `pay_snap_tools` with spans. `pay_snap_tools`
-    holds no span, so no view of it can show one."""
+def test_view_ids_cover_every_namespace(pay_snap_tools):
     refs = view_ids(
-        pay_snap_aliased,
+        pay_snap_tools,
         "identify_beliefs_and_updates",
         QuestionKey(action="trace_control_paths", subject="CA-1"),
         frozenset({"spans", "tool_schema"}),
     )
     assert refs.spans and refs.tools and refs.tool_args and refs.elements
-    table = build_alias_table(pay_snap_aliased, refs)
+    table = build_alias_table(pay_snap_tools, refs)
     for e in table.entries:
         assert table.resolve(e.alias, e.namespace) == e.target
 
 
+def test_the_view_on_the_tools_snapshot_holds_no_input_id(pay_snap_tools):
+    risks = {card.risk_id for card in pay_snap_tools.input.risks}
+    assert risks, "a snapshot without an input risk proves nothing about risk ids"
+    key = QuestionKey(action="trace_control_paths", subject="CA-1")
+    exts = frozenset({"spans", "tool_schema"})
+    table = table_for(pay_snap_tools, "identify_beliefs_and_updates", key, exts)
+    view = project(pay_snap_tools, "identify_beliefs_and_updates", key, table, exts)
+    assert view.spans and view.tool_schema
+    assert {s.span for s in view.spans} <= set(table.enum("span"))
+    dumped = view.model_dump_json()
+    for risk in risks:
+        assert risk not in dumped
+    assert not set(leaves(json.loads(dumped))) & input_ids(pay_snap_tools)
+    assert not ID_SHAPE.search(dumped)
+
+
 def test_view_ids_of_a_snapshot_without_spans_have_the_other_namespaces(pay_snap_tools):
+    assert pay_snap_tools.spans, "the variant below must drop something"
+    spanless = pay_snap_tools.model_copy(update={"spans": ()})
     refs = view_ids(
-        pay_snap_tools,
+        spanless,
         "identify_beliefs_and_updates",
         QuestionKey(action="trace_control_paths", subject="CA-1"),
         frozenset({"spans", "tool_schema"}),

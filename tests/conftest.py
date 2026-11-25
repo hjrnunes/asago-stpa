@@ -76,17 +76,21 @@ def payments_input() -> AnalysisInput:
 @pytest.fixture
 def pay_snap_tools() -> Snapshot:
     """The payments snapshot whose input holds a complete catalog of three tools,
-    with the tool elements of that catalog.
+    with the tool elements of that catalog and the sentence spans of its use case.
 
     `read_inbox` is `TL-1` and takes no argument. `send_email` is `TL-2` with
     `TA-1` and `TA-2`. `pay_invoice` is `TL-3` with `TA-3` to `TA-6`, so the last
-    tool owns the argument `TA-4`.
+    tool owns the argument `TA-4`. The use case has the spans `SP-1` to `SP-5`; the
+    records of the bundle cite them, so a view that shows cited sentences has some.
     """
     base = payments_complete().snapshot
     catalog = catalog_of("read_inbox", "send_email", "pay_invoice")
     source = base.input.model_copy(update={"tools": catalog})
-    return base.model_copy(
-        update={"input": source, "tool_elements": tool_elements(catalog)}
+    return with_added(
+        base.model_copy(
+            update={"input": source, "tool_elements": tool_elements(catalog)}
+        ),
+        *segment(source.use_case, 1),
     )
 
 
@@ -103,19 +107,16 @@ def _risk_card(risk_id: str, name: str) -> RiskInput:
 
 @pytest.fixture
 def pay_snap_aliased(pay_snap_tools: Snapshot) -> Snapshot:
-    """The payments snapshot with three tools, two risk cards whose ids differ
-    from their aliases, and the sentence spans of its use case and its first
-    supporting source."""
+    """`pay_snap_tools` with two risk cards whose ids differ from their aliases
+    and the sentence spans of its first supporting source, which follow the spans
+    of the use case."""
     cards = (
         _risk_card("credo-risk-026", "Unapproved payment"),
         _risk_card("atlas-hallucination", "Misleading completion"),
     )
     source = pay_snap_tools.input.model_copy(update={"risks": cards})
-    use_case = segment(source.use_case, 1)
-    note = segment(source.supporting_sources[0], len(use_case) + 1)
-    return with_added(
-        pay_snap_tools.model_copy(update={"input": source}), *use_case, *note
-    )
+    note = segment(source.supporting_sources[0], len(pay_snap_tools.spans) + 1)
+    return with_added(pay_snap_tools.model_copy(update={"input": source}), *note)
 
 
 @pytest.fixture

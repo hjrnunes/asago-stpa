@@ -8,6 +8,7 @@ import pytest
 from method_helpers import binding_choices, binding_property
 
 # What each inventory lets a path question answer for the binding of an action.
+# The first case needs tool elements and `CA-1`, which `pay_snapshot_tools` lacks.
 CASES = (
     ("pay_snapshot_tool_actions", {"T1", "T2", "T3", "none_bound", "unknown"}),
     ("pay_snapshot_empty_catalog", {"none_bound", "unknown"}),
@@ -17,7 +18,7 @@ CASES = (
 
 
 @pytest.mark.parametrize(("fixture", "allowed"), CASES)
-def test_the_binding_enum_follows_the_inventory(request, fixture, allowed):
+def test_binding_choices_follow_the_inventory(request, fixture, allowed):
     snap = request.getfixturevalue(fixture)
     choices = binding_choices(snap, "CA-1")
     assert set(choices) == allowed
