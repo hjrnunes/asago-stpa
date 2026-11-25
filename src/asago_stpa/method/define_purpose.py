@@ -421,13 +421,16 @@ def decomposition_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
 
 def hierarchy_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject over every variable and domain claim; it runs again when
-    either changes."""
+    """One subject over every variable, domain claim and claim resolution; it
+    runs again when any changes. A resolution moves the domain without a new
+    claim, because it settles which claims stand."""
     domains = collection(
         "domain_claims", (claim for claim in snap.claims if claim.attribute == "domain")
     )
+    resolutions = collection("claim_resolutions", snap.claim_resolutions)
     reads = QuestionDeps(
-        records=tuple((v.id, v.rev) for v in snap.variables), collections=(domains,)
+        records=tuple((v.id, v.rev) for v in snap.variables),
+        collections=(domains, resolutions),
     )
     subjects = tuple(v.id for v in snap.variables)
     return (Subject(key=HIERARCHY_KEY, subjects=subjects, deps=reads),)

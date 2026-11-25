@@ -899,15 +899,17 @@ def _needs_on(
 def _over_judgements(
     snap: Snapshot,
     *,
-    vulnerabilities: bool,
+    tables: tuple[str, ...] = (),
     functions: bool = False,
     unjudged: bool = False,
 ) -> tuple[Subject, ...]:
     """One subject per confirmed action and its latest table, in snapshot order.
     It reads the action, the table and the region judgements of the table, and
-    optionally the vulnerabilities a cell may name and the function judgements.
+    optionally the function judgements of the table and the whole `tables` named,
+    in that order: the vulnerabilities a cell may name, and the judgements of every
+    table that a finding reads to see a record added later.
     A table no region judges is left out unless `unjudged`."""
-    reads = (collection("vulnerabilities", snap.vulnerabilities),)
+    reads = tuple(collection(name, getattr(snap, name)) for name in tables)
     subjects = []
     for action, table in _tabled(snap):
         held = _judgements_on(snap, table)
@@ -920,7 +922,7 @@ def _over_judgements(
                 deps=deps(
                     snap,
                     (action, table, *held, *_needs_on(snap, table, functions)),
-                    reads if vulnerabilities else (),
+                    reads,
                 ),
             )
         )
@@ -930,23 +932,32 @@ def _over_judgements(
 def cell_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per confirmed action whose latest table has region judgements.
     It reads the vulnerabilities, because a cell is made for each of them."""
-    return _over_judgements(snap, vulnerabilities=True)
+    return _over_judgements(snap, tables=("vulnerabilities",))
 
 
 def contradiction_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """As the cells, without the vulnerabilities: a contradiction lies between
     judgements that name them already."""
-    return _over_judgements(snap, vulnerabilities=False)
+    return _over_judgements(snap)
 
 
 def conflict_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """As the cells, and the function judgements of the table."""
-    return _over_judgements(snap, vulnerabilities=True, functions=True)
+    """As the cells, and the function judgements of the table. It also reads the
+    region and function judgements of every table, because a judgement added for
+    another table stales the conflicts that read it."""
+    return _over_judgements(
+        snap,
+        tables=("vulnerabilities", "region_judgements", "function_judgements"),
+        functions=True,
+    )
 
 
 def unassessed_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per confirmed action that has a table, judged or not."""
-    return _over_judgements(snap, vulnerabilities=True, unjudged=True)
+    """One subject per confirmed action that has a table, judged or not. It also
+    reads the region judgements of every table."""
+    return _over_judgements(
+        snap, tables=("vulnerabilities", "region_judgements"), unjudged=True
+    )
 
 
 def _controller(
@@ -994,17 +1005,30 @@ def render_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     )
 
 
+def _claims_read(snap: Snapshot, pairs: frozenset[str]) -> tuple[tuple[str, str], ...]:
+    """The claims on the `pairs` and the resolutions that settle which of them
+    stand, each as one collection. A claim added to a pair, or a resolution of its
+    conflict, changes what the chain finds, though the pairs stay the same."""
+    on_pairs = (c for c in snap.claims if f"{c.subject}|{c.attribute}" in pairs)
+    return (
+        collection("chain_claims", on_pairs),
+        collection("claim_resolutions", snap.claim_resolutions),
+    )
+
+
 def _chain_deps(
     snap: Snapshot, uca_id: str, variable: str, reads_assessments: bool
 ) -> QuestionDeps:
     """What the chain from the unsafe control action to the claims about the
     variable reads, and the variable. The assessments of the pair are part of the
-    chain; only the check reads them."""
+    chain; only the check reads them, and it also reads the claims themselves,
+    where a question is stale as soon as a claim names one of its pairs."""
     read = chain_facts(snap, uca_id, variable).dependencies
     skipped = set() if reads_assessments else {a.id for a in snap.context_knowledge}
     records = {(item, rev) for item, rev in read.records if item not in skipped}
     records.add((variable, get(snap, variable).rev))
-    return deps(snap, ()).model_copy(
+    claims = _claims_read(snap, read.claims) if reads_assessments else ()
+    return deps(snap, (), claims).model_copy(
         update={"claims": read.claims, "records": tuple(sorted(records))}
     )
 
@@ -1186,24 +1210,16 @@ def _conflict_finding(
     return _finding(handle, rule, subjects, message, reads)
 
 
-def _also_reading(subject: Subject, *tables: tuple[str, str]) -> QuestionDeps:
-    """What `subject` reads, and the `tables` besides. A record added to one of
-    them can settle the finding, though no record of the subject names it."""
-    held = subject.deps.collections
-    return subject.deps.model_copy(update={"collections": (*held, *tables)})
-
-
-def _conflict_reads(
-    snap: Snapshot, subject: Subject, conflict: ControlConflict
-) -> QuestionDeps:
-    """What a conflict read. A region judgement added later can make a hazardous
-    cell unresolved; a function judgement can make a function not needed, which
-    only settles the conflict between a function and a vulnerability."""
-    regions = collection("region_judgements", snap.region_judgements)
-    if conflict.kind == "act_and_inaction":
-        return _also_reading(subject, regions)
-    needs = collection("function_judgements", snap.function_judgements)
-    return _also_reading(subject, regions, needs)
+def _conflict_reads(subject: Subject, conflict: ControlConflict) -> QuestionDeps:
+    """What a conflict read: what its subject reads, which holds the tables that a
+    record added later can settle it through. A region judgement added later can
+    make a hazardous cell unresolved; a function judgement can make a function not
+    needed, which only settles the conflict between a function and a
+    vulnerability, so the other conflict reads no function judgement."""
+    if conflict.kind != "act_and_inaction":
+        return subject.deps
+    held = tuple(c for c in subject.deps.collections if c[0] != "function_judgements")
+    return subject.deps.model_copy(update={"collections": held})
 
 
 def conflict_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
@@ -1214,9 +1230,7 @@ def conflict_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     conflicts = control_conflicts(table, cells, needs)
     labels = _labels(snap)
     findings = tuple(
-        _conflict_finding(
-            f"n{n}", conflict, labels, _conflict_reads(snap, subject, conflict)
-        )
+        _conflict_finding(f"n{n}", conflict, labels, _conflict_reads(subject, conflict))
         for n, conflict in enumerate(conflicts, len(conflicts) + 1)
     )
     return CandidateDelta(new=_by_the_run(conflicts), findings=findings)
@@ -1255,11 +1269,10 @@ def unassessed_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     action = get(snap, subject.subjects[0])
     table, _, cells = _expanded(snap, subject)
     notes = (_unassessed_note(table, t, cells) for t in _types_of(action))
-    reads = _also_reading(
-        subject, collection("region_judgements", snap.region_judgements)
-    )
     findings = tuple(
-        _finding(f"n{n}", "uca.unassessed_cells", (action.id, table.id), note, reads)
+        _finding(
+            f"n{n}", "uca.unassessed_cells", (action.id, table.id), note, subject.deps
+        )
         for n, note in enumerate(filter(None, notes), 1)
     )
     return CandidateDelta(findings=findings)

@@ -58,6 +58,26 @@ def deps(
     )
 
 
+def also_reading(base: QuestionDeps, *reads: QuestionDeps) -> QuestionDeps:
+    """`base` and what `reads` hold besides: the claim pairs, records and
+    collections not in `base`, after what `base` holds, in sorted order.
+
+    The subject of a check reads what its findings read: a change stales a finding
+    only when it names what the finding read, and only a new run can report a
+    cause that stays, so the digest of the subject must move with every one of
+    those reads.
+    """
+    records = {pair for read in reads for pair in read.records} - set(base.records)
+    held = {pair for read in reads for pair in read.collections} - set(base.collections)
+    return base.model_copy(
+        update={
+            "claims": base.claims.union(*(read.claims for read in reads)),
+            "records": (*base.records, *sorted(records)),
+            "collections": (*base.collections, *sorted(held)),
+        }
+    )
+
+
 def per_record(snap: Snapshot, records: Iterable[Record]) -> tuple[Subject, ...]:
     """One subject for each record, keyed by its id."""
     return tuple(

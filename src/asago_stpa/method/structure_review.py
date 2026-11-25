@@ -35,6 +35,7 @@ from asago_stpa.logic.ledger_state import Change
 from asago_stpa.method.common import (
     RUN_REF,
     added,
+    also_reading,
     cited_by_run,
     collection,
     deps,
@@ -59,7 +60,7 @@ from asago_stpa.model.base import (
 )
 from asago_stpa.model.findings import RULES, Finding
 from asago_stpa.model.ledger import Answer, DeterministicRun
-from asago_stpa.model.snapshot import Snapshot, find, get
+from asago_stpa.model.snapshot import TABLES, Snapshot, find, get
 from asago_stpa.model.structure import (
     ConstraintActionAssessment,
     ControlAction,
@@ -249,26 +250,40 @@ def _structure_records(snap: Snapshot) -> tuple[Record, ...]:
     )
 
 
+# The tables a run writes to. A check that read them would run again after every
+# run, so the check of the structure leaves them out.
+_WRITTEN_BY_RUNS = frozenset({"findings", "answers", "deterministic_runs"})
+
+
 def _structure_reads(snap: Snapshot) -> tuple[tuple[str, str], ...]:
-    """The tables of the structure and the assessments of it, each as one
-    collection."""
-    tables = (
-        ("entities", snap.entities),
-        ("responsibilities", snap.responsibilities),
-        ("allocations", snap.allocations),
-        ("responsibility_constraints", snap.responsibility_constraints),
-        ("variables", snap.variables),
-        ("beliefs", snap.beliefs),
-        ("control_actions", snap.control_actions),
-        ("control_flows", snap.control_flows),
-        ("information_items", snap.information_items),
-        ("information_flows", snap.information_flows),
-        ("belief_updates", snap.belief_updates),
-        ("loop_assessments", snap.loop_assessments),
-        ("constraint_assessments", snap.constraint_assessments),
-        ("coordination_assessments", snap.coordination_assessments),
+    """The tables of the structure and the assessments of it, then every other
+    table a run does not write, each as one collection. A reference that dangles
+    sits in a record of any of them and may name an id of any of them, and a
+    finding of the check goes stale when a record of one of them changes."""
+    structure = (
+        "entities",
+        "responsibilities",
+        "allocations",
+        "responsibility_constraints",
+        "variables",
+        "beliefs",
+        "control_actions",
+        "control_flows",
+        "information_items",
+        "information_flows",
+        "belief_updates",
+        "loop_assessments",
+        "constraint_assessments",
+        "coordination_assessments",
     )
-    return tuple(collection(name, items) for name, items in tables)
+    others = (
+        name
+        for name, _ in TABLES
+        if name not in structure and name not in _WRITTEN_BY_RUNS
+    )
+    return tuple(
+        collection(name, getattr(snap, name)) for name in (*structure, *others)
+    )
 
 
 def _vulnerability_variables(snap: Snapshot) -> tuple[Record, ...]:
@@ -356,7 +371,8 @@ def coordination_questions(snap: Snapshot) -> tuple[Subject, ...]:
 
 
 def check_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject that reads the whole structure and its assessments."""
+    """One subject that reads the whole structure and its assessments, and the
+    other tables a reference can sit in or name."""
     return (
         Subject(
             key=STRUCTURE_KEY,
@@ -385,14 +401,17 @@ def _latest_review(snap: Snapshot) -> tuple[Answer, ...]:
 
 
 def revision_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject that reads the latest review answer and the records the
-    review may revise, at their revisions."""
+    """One subject that reads the latest review answer, the records the review
+    may revise, at their revisions, and what each edit it asks for would read if
+    it were blocked: an element outside those records, or a table that would hold
+    an element the snapshot lacks."""
     reads = (collection("review_answer", _latest_review(snap)),)
+    asked = (_blocked_reads(snap, pending.edit.element) for pending in _pending(snap))
     return (
         Subject(
             key=REVISIONS_KEY,
             subjects=(),
-            deps=deps(snap, _structure_records(snap), reads),
+            deps=also_reading(deps(snap, _structure_records(snap), reads), *asked),
         ),
     )
 

@@ -587,7 +587,10 @@ def test_the_check_enumerates_one_subject_over_the_variables(pay_snapshot_domain
     assert (subject.key, subject.scope) == (HIERARCHY_KEY, "")
     assert subject.subjects == ("X-1", "X-2", "X-3", "X-4")
     assert subject.deps.records == tuple((f"X-{n}", 0) for n in range(1, 5))
-    assert [name for name, _ in subject.deps.collections] == ["domain_claims"]
+    assert [name for name, _ in subject.deps.collections] == [
+        "domain_claims",
+        "claim_resolutions",
+    ]
     assert subject.deps.sources == ()
 
 

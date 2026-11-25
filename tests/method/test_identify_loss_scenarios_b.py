@@ -1305,7 +1305,7 @@ def test_the_check_runs_again_when_a_factor_or_what_grounds_it_changes(
     snap = pay_snapshot_ungrounded
     for item_id in ("FAC-1", "ADV-1", "CL-4"):
         assert reopened(GROUNDING, snap, bump(snap, item_id)) == [True], item_id
-    assert reopened(GROUNDING, snap, bump(snap, "E-4")) == [False]
+    assert reopened(GROUNDING, snap, bump(snap, "E-4")) == [True]
     assert reopened(GROUNDING, snap, bump(snap, "SD-1")) == [False]
 
 

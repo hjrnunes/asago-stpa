@@ -36,6 +36,7 @@ from asago_stpa.logic.seeds import seed_scenarios
 from asago_stpa.method.common import (
     RUN_REF,
     added,
+    also_reading,
     cited_by_run,
     collection,
     deps,
@@ -951,18 +952,18 @@ def _loci(snap: Snapshot) -> tuple[str, ...]:
 
 def grounding_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject that reads every factor and assumption at its revision, the
-    claims, and which ids a locus may name."""
+    claims and the resolutions that settle which stand, which ids a locus may
+    name, and what each finding of the check reads. A locus that no record holds
+    reads the table that would hold it, which an edit of another record of the
+    table changes while the ids stay."""
     reads = (
         collection("claims", snap.claims),
+        collection("claim_resolutions", snap.claim_resolutions),
         ("locus_ids", sha256_json(_loci(snap))),
     )
-    return (
-        Subject(
-            key=GROUNDING_KEY,
-            subjects=(),
-            deps=deps(snap, (*snap.causal_factors, *snap.adversary_assumptions), reads),
-        ),
-    )
+    held = deps(snap, (*snap.causal_factors, *snap.adversary_assumptions), reads)
+    found = (finding.dependencies for finding in check_scenario_grounding(snap))
+    return (Subject(key=GROUNDING_KEY, subjects=(), deps=also_reading(held, *found)),)
 
 
 def _handed_to(record: Record) -> str | None:

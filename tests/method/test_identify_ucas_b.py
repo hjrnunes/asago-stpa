@@ -692,10 +692,18 @@ def test_a_record_the_question_does_not_read_leaves_it(name, pay_snapshot_judged
     assert reopened(name, pay_snapshot_judged, after) == [False]
 
 
-@pytest.mark.parametrize("name", [*JUDGED, UNASSESSED])
+@pytest.mark.parametrize("name", [EXPAND, CONTRADICTORY, DERIVE])
 def test_the_judgements_of_another_action_leave_the_question(name, pay_snapshot_judged):
     snap = second_judgement(pay_snapshot_judged)
     assert reopened(name, snap, bump(snap, "RJ-9")) == [False, True]
+
+
+@pytest.mark.parametrize("name", [CONFLICTS, UNASSESSED])
+def test_the_judgements_of_another_action_reopen_what_reads_them_all(
+    name, pay_snapshot_judged
+):
+    snap = second_judgement(pay_snapshot_judged)
+    assert reopened(name, snap, bump(snap, "RJ-9")) == [True, True]
 
 
 @pytest.mark.parametrize(
