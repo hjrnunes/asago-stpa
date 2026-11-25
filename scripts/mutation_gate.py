@@ -39,6 +39,7 @@ CRITICAL_MODULES: tuple[str, ...] = (
     "asago_stpa.runner",
     "asago_stpa.resolve",
     "asago_stpa.acquire.approval",
+    "asago_stpa.logic.current",
 )
 
 DETECTED = frozenset({"killed", "timeout", "caught by type check"})

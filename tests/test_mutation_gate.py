@@ -106,11 +106,31 @@ def test_report_without_timeouts_has_no_timeout_list():
     assert report(((S, "killed"),), CUBES) == "killed: 1"
 
 
-def test_critical_modules_are_the_nineteen_reviewed_ones():
-    assert len(CRITICAL_MODULES) == 19
-    assert len(set(CRITICAL_MODULES)) == 19
-    assert CRITICAL_MODULES[0] == "asago_stpa.logic.compatibility"
-    assert CRITICAL_MODULES[-1] == "asago_stpa.acquire.approval"
+def test_critical_modules_are_the_twenty_reviewed_ones():
+    assert len(CRITICAL_MODULES) == 20
+    assert len(set(CRITICAL_MODULES)) == 20
+    assert CRITICAL_MODULES == (
+        "asago_stpa.logic.compatibility",
+        "asago_stpa.logic.graph",
+        "asago_stpa.logic.claim_state",
+        "asago_stpa.logic.availability",
+        "asago_stpa.logic.eligibility",
+        "asago_stpa.logic.ledger_state",
+        "asago_stpa.contract",
+        "asago_stpa.logic.cubes",
+        "asago_stpa.logic.context_table",
+        "asago_stpa.logic.judgements",
+        "asago_stpa.logic.seeds",
+        "asago_stpa.logic.freshness",
+        "asago_stpa.aliasing",
+        "asago_stpa.replies.compile",
+        "asago_stpa.core",
+        "asago_stpa.ledger.generate",
+        "asago_stpa.runner",
+        "asago_stpa.resolve",
+        "asago_stpa.acquire.approval",
+        "asago_stpa.logic.current",
+    )
 
 
 def test_module_path_maps_dots_to_directories():

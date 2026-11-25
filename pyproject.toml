@@ -72,6 +72,7 @@ only_mutate = [
     "src/asago_stpa/runner.py",
     "src/asago_stpa/resolve.py",
     "src/asago_stpa/acquire/approval.py",
+    "src/asago_stpa/logic/current.py",
 ]
 also_copy = ["schema", "scripts", "mutation"]
 pytest_add_cli_args = ["-q", "-p", "no:cacheprovider"]
