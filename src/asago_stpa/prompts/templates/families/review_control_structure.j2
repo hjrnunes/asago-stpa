@@ -1,0 +1,5 @@
+{% from "section.j2" import field, frame %}
+{% for child in children %}
+{{ frame(child) }}
+{{ field("Control structure", child.view.structure) -}}
+{% endfor %}

@@ -1,0 +1,10 @@
+{% from "section.j2" import field, frame %}
+{% for child in children %}
+{{ frame(child) }}
+{{ field("Subject record", child.view.subject) -}}
+{{ field("Vulnerability", child.view.vulnerability) -}}
+{{ field("Variables", child.view.variables) -}}
+{{ field("Control actions that act on the variables", child.view.actions) -}}
+{{ field("Flows of the loop", child.view.flows) -}}
+{{ field("Sentences that the variables and actions cite", child.view.spans) -}}
+{% endfor %}

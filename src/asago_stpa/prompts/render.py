@@ -1,0 +1,224 @@
+"""Rendering of one model request into a system prompt and a user prompt.
+
+The system prompt holds the role and the rules, then one section for each term
+that the questions use. The user prompt holds one section for each question: the
+text of its question template, its procedure, its sources, its stop condition,
+a correction when one exists and the view the question reads.
+
+A template shows an alias for every risk, sentence and tool, never the id the
+input gave it. The views already hold aliases; the renderer aliases the subject
+and the scope of each key, which are the only ids it writes itself.
+"""
+
+import hashlib
+import re
+from collections.abc import Mapping, Sequence
+from typing import NamedTuple
+
+import jinja2
+from pydantic import BaseModel
+
+from asago_stpa.aliasing import AliasTable
+from asago_stpa.method.families import Family
+from asago_stpa.method.spec import ActionSpec
+from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.vocabulary.load import Term, term
+
+# Where the templates sit, relative to the package. An `ActionSpec` names its
+# question template by a path that starts here.
+TEMPLATE_DIR = "prompts/templates"
+
+# One id or word of a subject or a scope. `+`, `=`, `:` and `,` separate them.
+_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+# The ids of spans and tools that a request must show under an alias.
+_UNALIASED = re.compile(r"\b(?:SP|TL|TA)-[0-9]+\b")
+
+
+class Section(NamedTuple):
+    """One question of a request, as the templates read it.
+
+    `label` is the key the reply answers the question under: `c1` for the first
+    question, `c2` for the second.
+    """
+
+    label: str
+    key: QuestionKey
+    spec: ActionSpec
+    view: BaseModel
+    subject: str
+    scope: str
+    correction: str | None
+    template: str
+
+
+def _loader() -> jinja2.PackageLoader:
+    return jinja2.PackageLoader("asago_stpa.prompts", "templates")
+
+
+def environment() -> jinja2.Environment:
+    """The Jinja2 environment of the packaged templates.
+
+    A name that a template uses and the caller leaves out raises an error.
+    """
+    env = jinja2.Environment(
+        loader=_loader(),
+        undefined=jinja2.StrictUndefined,
+        autoescape=False,
+        keep_trailing_newline=True,
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    env.filters["context_text"] = context_text
+    return env
+
+
+# The text of a value.
+
+
+def _is_group(value: object) -> bool:
+    return isinstance(value, tuple | list)
+
+
+def _blank(value: object) -> bool:
+    return value is None or (isinstance(value, str | tuple | list) and not value)
+
+
+def _nested(value: object) -> str:
+    """A value inside a model: a group on one line, a model in parentheses."""
+    if _is_group(value):
+        return ", ".join(_nested(member) for member in value)  # type: ignore[attr-defined]
+    if isinstance(value, BaseModel):
+        return f"({_inline(value)})"
+    return _inline(value)
+
+
+def _inline(value: object) -> str:
+    """A model as `name: value` pairs without the blank ones; any other value
+    as `str` gives it. A string passes as given."""
+    if isinstance(value, BaseModel):
+        pairs = ((name, getattr(value, name)) for name in type(value).model_fields)
+        return "; ".join(f"{n}: {_nested(v)}" for n, v in pairs if not _blank(v))
+    return "" if value is None else str(value)
+
+
+def context_text(value: object) -> str:
+    """The text a template shows for a view field.
+
+    None and an empty group give nothing. A group gives one bullet for each
+    member, a model its filled fields as `name: value` pairs and a nested model
+    its pairs in parentheses. A string, such as the JSON of a claim, passes as
+    given. The same function serves the templates and the tests, so a field that
+    a template prints is a field the tests find.
+    """
+    if _is_group(value):
+        return "\n".join(f"- {_inline(member)}" for member in value)  # type: ignore[attr-defined]
+    return _inline(value)
+
+
+# The sections.
+
+
+def _targets(aliases: AliasTable) -> dict[str, str]:
+    """The alias of each target. When two namespaces hold one target, the
+    earlier entry wins."""
+    return {e.target: e.alias for e in reversed(aliases.entries)}
+
+
+def _aliased(text: str, targets: Mapping[str, str]) -> str:
+    """`text` with each id that has an alias replaced by it.
+
+    Raises `ValueError` when a span or tool id is left, because the request would
+    show an id that the input gave.
+    """
+    shown = _TOKEN.sub(lambda m: targets.get(m.group(), m.group()), text)
+    left = _UNALIASED.search(shown)
+    if left:
+        raise ValueError(f"{left.group()} has no alias in this request")
+    return shown
+
+
+def _question_template(spec: ActionSpec) -> str:
+    if spec.question is None:
+        raise ValueError(f"{spec.name} has no question to render")
+    return spec.question.removeprefix(f"{TEMPLATE_DIR}/")
+
+
+def _section(
+    number: int,
+    child: tuple[QuestionKey, ActionSpec, BaseModel],
+    targets: Mapping[str, str],
+    corrections: Mapping[QuestionKey, str],
+) -> Section:
+    key, spec, view = child
+    return Section(
+        label=f"c{number}",
+        key=key,
+        spec=spec,
+        view=view,
+        subject=_aliased(key.subject, targets),
+        scope=_aliased(key.scope, targets),
+        correction=corrections.get(key),
+        template=_question_template(spec),
+    )
+
+
+def _entries(specs: Sequence[ActionSpec]) -> tuple[Term, ...]:
+    """The vocabulary entry of each concept the specs name, once, in the order of
+    first use."""
+    return tuple(
+        term(name) for name in dict.fromkeys(c for s in specs for c in s.concepts)
+    )
+
+
+def _extensions(specs: Sequence[ActionSpec]) -> tuple[str, ...]:
+    """The kinds of context that some question may ask for, once each."""
+    return tuple(dict.fromkeys(e for s in specs for e in s.allowed_extensions))
+
+
+def render_request(
+    family: Family,
+    children: Sequence[tuple[QuestionKey, ActionSpec, BaseModel]],
+    aliases: AliasTable,
+    corrections: Mapping[QuestionKey, str] | None = None,
+) -> tuple[str, str]:
+    """The system prompt and the user prompt of one request.
+
+    The questions are numbered `c1`, `c2`, ... in the order of `children`, the
+    keys that the reply schema uses. `corrections` maps a question key to the
+    correction its question carries; a key that no child has is ignored.
+
+    Raises `ValueError` for an id of the input that `aliases` lacks and for an
+    action without a question, and `jinja2.TemplateNotFound` for a family
+    without a template.
+    """
+    env = environment()
+    targets, fixes = _targets(aliases), corrections or {}
+    sections = [_section(n, c, targets, fixes) for n, c in enumerate(children, 1)]
+    specs = [spec for _, spec, _ in children]
+    system = env.get_template("base.j2").render(
+        entries=_entries(specs), extensions=_extensions(specs)
+    )
+    user = env.get_template(f"families/{family.name}.j2").render(
+        family=family, children=sections
+    )
+    return system, user
+
+
+def template_hashes() -> tuple[tuple[str, str], ...]:
+    """The path and the sha256 of every template file, sorted by path.
+
+    A path reads as an `ActionSpec.question` does: relative to the package. A
+    hash covers the bytes of the file.
+    """
+    env, loader = environment(), _loader()
+    names = (n for n in loader.list_templates() if n.endswith(".j2"))
+    return tuple(
+        sorted(
+            (
+                f"{TEMPLATE_DIR}/{name}",
+                hashlib.sha256(loader.get_source(env, name)[0].encode()).hexdigest(),
+            )
+            for name in names
+        )
+    )

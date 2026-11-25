@@ -1,0 +1,8 @@
+### {{ entry.term }}
+{{ entry.definition }}
+{% if entry.example %}
+Example: {{ entry.example }}
+{% endif %}
+{% for other, difference in entry.not_to_confuse_with %}
+Not the same as {{ other }}: {{ difference }}
+{% endfor %}

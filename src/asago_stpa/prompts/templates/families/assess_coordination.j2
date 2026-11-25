@@ -1,0 +1,7 @@
+{% from "section.j2" import field, frame %}
+{% for child in children %}
+{{ frame(child) }}
+{{ field("Subjects", child.view.subjects) -}}
+{{ field("Records that name the subjects", child.view.records) -}}
+{{ field("Other controllers", child.view.other_controllers) -}}
+{% endfor %}

@@ -1,0 +1,14 @@
+{% from "section.j2" import field, frame %}
+{% for child in children %}
+{{ frame(child) }}
+{{ field("Subject record", child.view.subject) -}}
+{{ field("Responsibility", child.view.responsibility) -}}
+{{ field("Holder", child.view.holder) -}}
+{{ field("Control actions of the responsibility", child.view.actions) -}}
+{{ field("Beliefs of the responsibility", child.view.beliefs) -}}
+{{ field("Variables", child.view.variables) -}}
+{{ field("Information flows into the holder", child.view.flows) -}}
+{{ field("Tools", child.view.tools) -}}
+{{ field("Sentences that the responsibility, its actions and its beliefs cite", child.view.spans) -}}
+{{ field("Tool schemas", child.view.tool_schema) -}}
+{% endfor %}

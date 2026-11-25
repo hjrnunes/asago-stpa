@@ -1,0 +1,7 @@
+The subject is one system constraint, shown as the subject record. Say whether some control action of the analysis enforces it. The view lists the control actions, the control flows and the responsibilities that trace to the constraint.
+
+Reply fields:
+- `status`: `enforced` when a control action enforces the constraint, `no_action` when the analysis shows that none can, `not_assessable` when the inputs do not let you decide.
+- `actions`: the ids of the control actions that enforce the constraint. Name them only for an `enforced` constraint.
+- `reason`: one sentence that gives the reason for the status.
+- `spans`: the aliases of the sentences that support the status. A `no_action` status without a sentence counts only as undocumented.

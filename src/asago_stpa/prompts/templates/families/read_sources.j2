@@ -1,0 +1,7 @@
+{% from "section.j2" import field, frame %}
+{% for child in children %}
+{{ frame(child) }}
+{{ field("Sentence", child.view.span) -}}
+{{ field("Kind of document", child.view.document_kind) -}}
+{{ field("Scope record", child.view.scope) -}}
+{% endfor %}

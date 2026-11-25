@@ -1,0 +1,11 @@
+{% from "section.j2" import field, frame %}
+{% for child in children %}
+{{ frame(child) }}
+{{ field("Subject record", child.view.subject) -}}
+{{ field("System constraints", child.view.constraints) -}}
+{{ field("System functions", child.view.functions) -}}
+{{ field("Entities", child.view.entities) -}}
+{{ field("Responsibilities", child.view.responsibilities) -}}
+{{ field("Tool seeds", child.view.tool_seeds) -}}
+{{ field("Sentences that the entities and responsibilities cite", child.view.spans) -}}
+{% endfor %}

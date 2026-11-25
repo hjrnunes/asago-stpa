@@ -1,0 +1,16 @@
+The subject is one system constraint, shown as the subject record. Name the controllers that must act for the system to enforce it, and state what each one is responsible for.
+
+Reply fields:
+- `responsibilities`: one entry for each responsibility.
+  - `handle`: a handle such as n1.
+  - `statement`: what the controller is responsible for, in one sentence.
+  - `traces_to`: the ids of the system constraints that the responsibility enforces.
+  - `serves`: the ids of the system functions that the responsibility serves.
+  - `holders`: who holds the responsibility.
+    - `entity`: the id of a listed entity, or the handle of an entity you declare under `entities`.
+    - `share`: `sole` for a holder who holds it alone, `shared` for one of several holders, `backup` for one who stands in.
+- `entities`: the entities you add because no listed entity can hold a responsibility.
+  - `handle`: a handle such as n1.
+  - `name`: the entity, in the words of the sources.
+  - `kind`: `human`, `llm_agent`, `software`, `external_service`, `data_store` or `organization`.
+  - `in_boundary`: true when the entity lies inside the system boundary.

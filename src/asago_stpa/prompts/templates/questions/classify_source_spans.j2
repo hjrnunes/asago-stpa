@@ -1,0 +1,14 @@
+The subject is the sentence shown in the view. Find the component of the system that the sentence is about and say what role that component plays in the control structure.
+
+A controller decides and issues control actions. An actuator carries a control action out on the process. A controlled process is what the controller influences. A sensor reports the state of the process back.
+
+Reply fields:
+- `tags`: one entry for each role that the sentence gives to a component. Leave it empty when the sentence names no component.
+  - `entity`: the handle of the component, declared under `entities`.
+  - `role`: `controller`, `actuator`, `controlled_process` or `sensor`.
+  - `behaviour`: what the sentence says the component does in this role.
+  - `justification`: why the sentence supports this role.
+- `entities`: the components you name, each declared once.
+  - `handle`: a handle such as n1 that `entity` uses again for a second tag.
+  - `name`: the component, in the words of the sentence.
+  - `kind`: `human`, `llm_agent`, `software`, `external_service`, `data_store` or `organization`.

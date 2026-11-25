@@ -1,0 +1,619 @@
+"""Tests of the prompt renderer and the first question templates.
+
+Every test is offline. A request is built the way `prepare` builds one: the keys
+come from the enumerators of the registered actions, one alias table covers the
+ids of every view, and each view is projected through that table.
+"""
+
+import hashlib
+import re
+from pathlib import Path
+from typing import get_args
+
+import jinja2
+import pytest
+from pydantic import BaseModel
+
+import asago_stpa
+from asago_stpa.aliasing import AliasTable
+from asago_stpa.logic.coordination import Kind
+from asago_stpa.method.define_purpose import (
+    CONSTRAINT_FORMS,
+    GOAL_SCOPE,
+    WORDING_CRITERIA,
+)
+from asago_stpa.method.families import FAMILIES, Family
+from asago_stpa.method.registry import ACTION_SPECS, by_name
+from asago_stpa.method.spec import ActionSpec, template_file, template_part
+from asago_stpa.method.structure_sources import (
+    BELIEF_CATEGORIES,
+    CATEGORY_PREFIX,
+    PROFILE_ROWS,
+    ROW_PREFIX,
+)
+from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.prompts.render import (
+    context_text,
+    environment,
+    render_request,
+    template_hashes,
+)
+from asago_stpa.views.project import (
+    ActionLine,
+    ClaimLine,
+    Item,
+    ParamLine,
+    ReadSourcesView,
+)
+from asago_stpa.vocabulary.load import Term, lint_text, term
+from prompts.prompt_helpers import Request, extensions_of
+
+FIRST_HALF = ("define_purpose", "model_control_structure")
+SPECS = tuple(s for s in ACTION_SPECS if s.kind == "judgement" and s.step in FIRST_HALF)
+ACTIONS = tuple(s.name for s in SPECS)
+FAMILY_NAMES = tuple(f.name for f in FAMILIES if f.name in {s.family for s in SPECS})
+WIDENED_FAMILIES = tuple(f for f in FAMILY_NAMES if extensions_of(f))
+TEMPLATES = Path(asago_stpa.__file__).parent / "prompts" / "templates"
+INPUT_RISKS = ("credo-risk-026", "atlas-hallucination")
+UNALIASED = re.compile(r"\b(SP|TL|TA)-[0-9]+\b")
+
+ITEM = Item(
+    ref="L-1",
+    kind="Loss",
+    detail="",
+    text="Money leaves the account.",
+    links=("V-1",),
+    risks=("R1",),
+)
+
+
+def alias_of(aliases: AliasTable, target: str) -> str:
+    """The alias that the table gives to `target`."""
+    return next(e.alias for e in aliases.entries if e.target == target)
+
+
+def sections(user: str) -> dict[str, str]:
+    """The text of each question section of a user prompt, by its key."""
+    parts = re.split(r"^## Question (c[0-9]+): .*$", user, flags=re.MULTILINE)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def section_of(request: Request, action: str) -> str:
+    """The section of the first question of `action` in the user prompt."""
+    number = next(n for n, (k, _, _) in enumerate(request[1], 1) if k.action == action)
+    return sections(render_request(*request)[1])[f"c{number}"]
+
+
+def question_text(section: str) -> str:
+    """What the question template says: the section before its procedure, without
+    the lines that name the subject and the scope."""
+    head = section.split("Procedure:")[0]
+    lines = (
+        line
+        for line in head.splitlines()
+        if not line.startswith(("Subject:", "Scope:"))
+    )
+    return "\n".join(lines).strip()
+
+
+def reply_fields(content: type[BaseModel]) -> set[str]:
+    """The names of the fields of an answer model and of the models it holds,
+    without the `kind` that tells an answer from a non-answer."""
+    schema = content.model_json_schema()
+    nested = (
+        n for node in schema.get("$defs", {}).values() for n in node["properties"]
+    )
+    return (set(schema["properties"]) - {"kind"}) | set(nested)
+
+
+def choices(node: object) -> set[str]:
+    """Every string that an `enum` holds anywhere below a schema node."""
+    if isinstance(node, dict):
+        own = {v for v in node.get("enum", ()) if isinstance(v, str)}
+        return own.union(*(choices(v) for v in node.values()))
+    if isinstance(node, list):
+        return set().union(*(choices(v) for v in node))
+    return set()
+
+
+def reply_choices(content: type[BaseModel]) -> set[str]:
+    """The values that a reply field may take, without those of `kind`."""
+    schema = content.model_json_schema()
+    fields = {n: v for n, v in schema["properties"].items() if n != "kind"}
+    return choices(fields) | choices(schema.get("$defs", {}))
+
+
+# The environment.
+
+
+def test_strict_undefined():
+    with pytest.raises(jinja2.UndefinedError):
+        environment().from_string("{{ missing }}").render()
+
+
+def test_environment_keeps_markup_and_the_trailing_newline():
+    rendered = environment().from_string("{{ text }}\n").render(text="<a & b>")
+    assert rendered == "<a & b>\n"
+
+
+def test_context_text_is_a_template_filter():
+    shown = environment().from_string("{{ view | context_text }}").render(view=ITEM)
+    assert shown == context_text(ITEM)
+    nothing = environment().from_string("[{{ view | context_text }}]").render(view=None)
+    assert nothing == "[]"
+
+
+# Input ids never reach a prompt.
+
+
+def test_prompts_never_contain_original_risk_ids(fixture_define_purpose):
+    system, user = render_request(*fixture_define_purpose)
+    assert "credo-risk-026" not in user and "R1" in user
+
+
+def test_the_define_purpose_fixture_asks_about_the_risk_it_hides(
+    fixture_define_purpose, pay_snap_aliased
+):
+    _, children, aliases = fixture_define_purpose
+    asked = {(k.action, k.subject, k.scope) for k, _, _ in children}
+    assert ("relate_risks_to_losses", "credo-risk-026", "risks") in asked
+    assert {c.risk_id for c in pay_snap_aliased.input.risks} == set(INPUT_RISKS)
+    assert re.fullmatch("R[0-9]+", alias_of(aliases, "credo-risk-026"))
+
+
+@pytest.mark.parametrize("family", FAMILY_NAMES)
+def test_no_input_id_reaches_a_prompt(family, family_request, pay_snap_structure):
+    snap = pay_snap_structure
+    held = {
+        *(c.risk_id for c in snap.input.risks),
+        *(s.id for s in snap.spans),
+        *(e.id for e in snap.tool_elements),
+    }
+    assert len(held) > 10
+    for extended in (False, True):
+        system, user = render_request(*family_request(family, extended))
+        for text in (system, user):
+            assert not UNALIASED.search(text)
+            assert [i for i in held if re.search(rf"\b{re.escape(i)}\b", text)] == []
+
+
+@pytest.mark.parametrize(
+    ("family", "alias"),
+    [
+        ("define_purpose", "R1"),
+        ("define_purpose", "S1"),
+        ("identify_vulnerabilities", "R1"),
+        ("read_sources", "S1"),
+        ("assign_responsibilities", "T1"),
+        ("identify_beliefs_and_updates", "T1"),
+    ],
+)
+def test_the_prompt_shows_the_alias_of_an_input_id(family, alias, family_request):
+    _, user = render_request(*family_request(family, True))
+    assert re.search(rf"\b{alias}\b", user)
+
+
+def test_the_subject_of_a_risk_question_shows_its_alias(fixture_define_purpose):
+    alias = alias_of(fixture_define_purpose[2], "credo-risk-026")
+    section = section_of(fixture_define_purpose, "relate_risks_to_losses")
+    assert f"Subject: {alias}\n" in section and "Scope: risks\n" in section
+    assert "credo-risk-026" not in section
+
+
+def test_the_subject_of_a_span_question_shows_its_alias(family_request):
+    request = family_request("read_sources")
+    assert request[1][0][0].subject == "SP-1"
+    section = section_of(request, "classify_source_spans")
+    assert "Subject: S1\n" in section and "SP-1" not in section
+
+
+def test_subject_and_scope_are_aliased_token_by_token(
+    fixture_define_purpose, pay_aliases
+):
+    family, ((key, spec, view), *_), _ = fixture_define_purpose
+    odd = key.model_copy(
+        update={
+            "subject": "credo-risk-026+SP-2+X-1",
+            "scope": "flow=atlas-hallucination:row=3",
+        }
+    )
+    _, user = render_request(family, [(odd, spec, view)], pay_aliases)
+    risk, other = (alias_of(pay_aliases, i) for i in INPUT_RISKS)
+    assert f"Subject: {risk}+S2+X-1\n" in user
+    assert f"Scope: flow={other}:row=3\n" in user
+
+
+def test_a_subject_with_an_unaliased_span_is_refused(fixture_define_purpose):
+    family, ((key, spec, view), *_), _ = fixture_define_purpose
+    bare = key.model_copy(update={"subject": "SP-1"})
+    with pytest.raises(ValueError, match="SP-1"):
+        render_request(family, [(bare, spec, view)], AliasTable(entries=()))
+
+
+# The system prompt.
+
+
+def test_system_prompt_states_the_role_and_the_rules(fixture_define_purpose):
+    system, _ = render_request(*fixture_define_purpose)
+    assert system.startswith("You are ")
+    assert "Answer only from the view" in system
+    assert "Cite a sentence by its alias" in system
+    assert "Never copy an identifier" in system
+    for non_answer in ("not_applicable", "unknown", "not_assessable"):
+        assert non_answer in system
+
+
+def test_system_prompt_has_one_section_per_distinct_concept_in_order(
+    fixture_define_purpose,
+):
+    _, children, _ = fixture_define_purpose
+    named = [c for _, spec, _ in children for c in spec.concepts]
+    expected = list(dict.fromkeys(named))
+    assert len(expected) < len(named)
+    system, _ = render_request(*fixture_define_purpose)
+    assert re.findall(r"^### (.+)$", system, flags=re.MULTILINE) == expected
+
+
+def test_concept_sections_come_from_the_vocabulary(fixture_define_purpose):
+    system, _ = render_request(*fixture_define_purpose)
+    boundary = term("system_boundary")
+    assert boundary.definition in system
+    assert dict(boundary.not_to_confuse_with)["environment"] in system
+    assert term("purpose").example in system
+
+
+def test_concept_template_renders_one_term():
+    bare = Term(term="widget", kind="concept", definition="A part that turns.")
+    full = bare.model_copy(
+        update={
+            "example": "A widget in a clock.",
+            "not_to_confuse_with": (("gizmo", "a gizmo does not turn"),),
+        }
+    )
+    template = environment().get_template("concept.j2")
+    assert template.render(entry=bare).strip() == "### widget\nA part that turns."
+    shown = template.render(entry=full)
+    assert "Example: A widget in a clock." in shown
+    assert "Not the same as gizmo: a gizmo does not turn" in shown
+
+
+def test_system_prompt_offers_missing_context_only_where_a_question_allows_it(
+    family_request,
+):
+    wide, _ = render_request(*family_request("define_purpose"))
+    narrow, _ = render_request(*family_request("read_sources"))
+    assert "missing_context" in wide and "supporting_sources" in wide
+    assert "missing_context" not in narrow
+
+
+# The user prompt.
+
+
+def test_user_prompt_has_one_section_per_child_in_order(fixture_define_purpose):
+    family, children, aliases = fixture_define_purpose
+    _, user = render_request(family, children, aliases)
+    expected = [(f"c{n}", spec.title) for n, (_, spec, _) in enumerate(children, 1)]
+    assert re.findall(r"^## Question (c[0-9]+): (.+)$", user, re.MULTILINE) == expected
+    _, backwards = render_request(family, children[::-1], aliases)
+    titles = re.findall(r"^## Question c[0-9]+: (.+)$", backwards, re.MULTILINE)
+    assert titles == [title for _, title in expected][::-1]
+
+
+def test_a_section_runs_from_the_question_to_the_view(fixture_define_purpose):
+    section = section_of(fixture_define_purpose, "define_scope")
+    marks = ["Reply fields:", "Procedure:", "Sources:", "Stop condition:", "View:"]
+    places = [section.index(m) for m in marks]
+    assert places == sorted(places)
+
+
+def test_the_procedure_is_a_numbered_list(fixture_define_purpose):
+    section = section_of(fixture_define_purpose, "define_scope")
+    steps = "".join(
+        f"{n}. {step}\n" for n, step in enumerate(by_name("define_scope").procedure, 1)
+    )
+    assert len(by_name("define_scope").procedure) > 3
+    assert f"Procedure:\n{steps}\n" in section
+
+
+def test_the_sources_follow_the_procedure(fixture_define_purpose):
+    section = section_of(fixture_define_purpose, "define_scope")
+    spec = by_name("define_scope")
+    listed = "".join(f"- {c.source}, {c.locator}\n" for c in spec.sources)
+    assert spec.sources and f"Sources:\n{listed}\n" in section
+
+
+def test_a_question_without_sources_has_no_sources_heading(fixture_define_purpose):
+    section = section_of(fixture_define_purpose, "relate_risks_to_losses")
+    assert by_name("relate_risks_to_losses").sources == ()
+    assert "Sources:" not in section
+
+
+def test_the_stop_condition_follows_the_sources(fixture_define_purpose):
+    section = section_of(fixture_define_purpose, "define_scope")
+    stop = f"Stop condition: {by_name('define_scope').stop_when}\n"
+    assert stop in section
+    assert section.index("Sources:") < section.index(stop)
+
+
+def test_a_correction_shows_only_in_the_question_that_has_one(fixture_define_purpose):
+    family, children, aliases = fixture_define_purpose
+    key = children[1][0]
+    note = "The reply cited a sentence the view does not show."
+    system, plain = render_request(family, children, aliases)
+    corrected_system, corrected = render_request(
+        family, children, aliases, corrections={key: note}
+    )
+    assert "Correction" not in plain and corrected_system == system
+    held = sections(corrected)
+    assert [n for n, text in held.items() if "Correction" in text] == ["c2"]
+    text = held["c2"]
+    assert f"Correction: {note}\n" in text
+    assert (
+        text.index("Stop condition:") < text.index("Correction:") < text.index("View:")
+    )
+
+
+def test_a_correction_for_a_question_that_is_not_asked_is_ignored(
+    fixture_define_purpose,
+):
+    family, children, aliases = fixture_define_purpose
+    stray = QuestionKey(action="define_scope", subject="another-document")
+    _, user = render_request(family, children, aliases, corrections={stray: "Fix it."})
+    assert "Correction" not in user
+
+
+def test_render_is_deterministic(fixture_define_purpose):
+    assert render_request(*fixture_define_purpose) == render_request(
+        *fixture_define_purpose
+    )
+
+
+def test_a_view_of_another_family_is_refused(fixture_define_purpose):
+    family, ((key, spec, _), *_), aliases = fixture_define_purpose
+    stranger = ReadSourcesView(span=None, document_kind=None, scope=None)
+    with pytest.raises(jinja2.UndefinedError):
+        render_request(family, [(key, spec, stranger)], aliases)
+
+
+def test_a_family_without_a_template_is_refused(fixture_define_purpose):
+    _, children, aliases = fixture_define_purpose
+    unknown = Family(name="fam-alpha", fan_out="one", actions=())
+    with pytest.raises(jinja2.TemplateNotFound):
+        render_request(unknown, children, aliases)
+
+
+def test_an_action_without_a_question_is_refused(fixture_define_purpose):
+    family, ((key, _, view), *_), aliases = fixture_define_purpose
+    deterministic = by_name("check_risk_loss_tracing")
+    assert deterministic.question is None
+    with pytest.raises(ValueError, match="check_risk_loss_tracing"):
+        render_request(family, [(key, deterministic, view)], aliases)
+
+
+# The view.
+
+
+@pytest.mark.parametrize("family", FAMILY_NAMES)
+@pytest.mark.parametrize("extended", [False, True], ids=["minimal", "extended"])
+def test_every_view_field_reaches_the_user_prompt(family, extended, family_request):
+    request = family_request(family, extended)
+    _, user = render_request(*request)
+    for _, _, view in request[1]:
+        for name, value in view:
+            assert context_text(value) in user, f"{family}: view field {name} unused"
+    assert not re.search(r"\bNone\b|\(\)", user)
+
+
+@pytest.mark.parametrize("family", FAMILY_NAMES)
+def test_the_fixture_fills_every_field_it_can(family, family_request):
+    request = family_request(family, True)
+    fields = list(type(request[1][0][2]).model_fields)
+    empty = [
+        n
+        for n in fields
+        if all(not context_text(getattr(v, n)) for _, _, v in request[1])
+    ]
+    assert empty == []
+
+
+@pytest.mark.parametrize("family", WIDENED_FAMILIES)
+def test_a_field_group_shows_only_when_the_request_asks_for_it(family, family_request):
+    minimal, extended = family_request(family), family_request(family, True)
+    _, plain = render_request(*minimal)
+    _, wide = render_request(*extended)
+    for name in extensions_of(family):
+        assert all(getattr(v, name) is None for _, _, v in minimal[1])
+        shown = {context_text(getattr(v, name)) for _, _, v in extended[1]} - {""}
+        assert shown
+        assert all(text in wide and text not in plain for text in shown)
+
+
+# The questions.
+
+
+@pytest.mark.parametrize("spec", SPECS, ids=lambda s: s.name)
+def test_the_question_template_exists(spec: ActionSpec):
+    assert spec.question == f"prompts/templates/questions/{spec.name}.j2"
+    assert template_file(spec.question) is not None
+
+
+def test_the_first_half_has_25_judgement_actions_in_10_families():
+    assert len(SPECS) == 25
+    assert len(FAMILY_NAMES) == 10
+
+
+def test_no_question_template_lacks_an_action():
+    judged = {s.name for s in ACTION_SPECS if s.kind == "judgement"}
+    held = {p.stem for p in (TEMPLATES / "questions").glob("*.j2")}
+    assert held <= judged
+    assert set(ACTIONS) <= held
+
+
+@pytest.mark.parametrize("action", ACTIONS)
+def test_every_question_template_renders(action, action_request):
+    request = action_request(action)
+    system, user = render_request(*request)
+    spec = by_name(action)
+    section = sections(user)["c1"]
+    assert f"## Question c1: {spec.title}\n" in user
+    assert section.index("Reply fields:") < section.index("Procedure:")
+    assert "View:" in section and system
+
+
+@pytest.mark.parametrize("action", ACTIONS)
+def test_every_reply_field_is_explained(action):
+    spec = by_name(action)
+    assert spec.answer is not None
+    text = (TEMPLATES / "questions" / f"{action}.j2").read_text(encoding="utf-8")
+    unexplained = {f for f in reply_fields(spec.answer.content) if f"`{f}`" not in text}
+    assert unexplained == set()
+
+
+@pytest.mark.parametrize("action", ACTIONS)
+def test_every_reply_choice_is_named(action):
+    spec = by_name(action)
+    assert spec.answer is not None
+    text = (TEMPLATES / "questions" / f"{action}.j2").read_text(encoding="utf-8")
+    named = set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*", text))
+    assert reply_choices(spec.answer.content) - named == set()
+
+
+def test_the_choice_check_has_choices_to_check():
+    update = reply_choices(by_name("identify_belief_updates").answer.content)
+    assert {"evidenced", "stated_absent", "not_assessable"} <= update
+    assert sum(len(reply_choices(by_name(a).answer.content)) for a in ACTIONS) > 80
+
+
+SCOPED = {
+    "review_vulnerability_wording": ("V-1", list(WORDING_CRITERIA)),
+    "derive_system_constraints": ("V-1", list(CONSTRAINT_FORMS)),
+    "identify_beliefs": ("R-1", [f"{CATEGORY_PREFIX}{c}" for c in BELIEF_CATEGORIES]),
+    "profile_controllers": (
+        "E-1",
+        [f"{ROW_PREFIX}{n}" for n in range(1, PROFILE_ROWS + 1)],
+    ),
+    "assess_coordination": ("E-2", list(get_args(Kind))),
+    "identify_system_functions": ("SCO-1", ["", GOAL_SCOPE]),
+}
+
+
+@pytest.mark.parametrize("action", sorted(SCOPED))
+def test_the_question_changes_with_the_scope(action, action_request):
+    subject, scopes = SCOPED[action]
+    texts = []
+    for scope in scopes:
+        key = QuestionKey(action=action, subject=subject, scope=scope)
+        texts.append(question_text(section_of(action_request(action, key), action)))
+    assert len(scopes) > 1 and all(texts)
+    assert len(set(texts)) == len(texts)
+
+
+@pytest.mark.parametrize("path", sorted(TEMPLATES.rglob("*.j2")), ids=lambda p: p.stem)
+def test_templates_avoid_the_words_the_vocabulary_rules_out(path: Path):
+    assert lint_text(path.read_text(encoding="utf-8")) == ()
+
+
+# context_text.
+
+
+def test_context_text_renders_none_as_nothing():
+    assert context_text(None) == ""
+
+
+def test_context_text_renders_an_empty_group_as_nothing():
+    assert context_text(()) == "" and context_text([]) == ""
+
+
+def test_context_text_passes_a_string_through_as_given():
+    raw = '{"type": "object", "properties": {"to": {"type": "string"}}}'
+    assert context_text(raw) == raw
+    assert context_text("<a & b>") == "<a & b>"
+
+
+def test_context_text_renders_a_model_as_its_filled_fields():
+    assert context_text(ITEM) == (
+        "ref: L-1; kind: Loss; text: Money leaves the account.; links: V-1; risks: R1"
+    )
+
+
+def test_context_text_renders_a_group_as_one_bullet_per_member():
+    other = ITEM.model_copy(update={"ref": "L-2", "links": (), "risks": ()})
+    assert context_text((ITEM, other)) == (
+        f"- {context_text(ITEM)}\n- {context_text(other)}"
+    )
+    assert context_text(["a", "b"]) == "- a\n- b"
+
+
+def test_context_text_renders_nested_models_in_parentheses():
+    action = ActionLine(
+        ref="CA-1",
+        label="pay_invoice",
+        issuer="R-2",
+        controller="E-2",
+        params=(ParamLine(name="payee", arg="T1.a1"), ParamLine(name="note", arg=None)),
+        tool="T1",
+    )
+    assert context_text(action) == (
+        "ref: CA-1; label: pay_invoice; issuer: R-2; controller: E-2; "
+        "params: (name: payee; arg: T1.a1), (name: note); tool: T1"
+    )
+
+
+def test_context_text_keeps_a_json_field_as_given():
+    line = ClaimLine(
+        ref="CL-1",
+        subject="CA-1",
+        attribute="effect",
+        polarity="asserts",
+        status="known",
+        items=("X-4", "X-5"),
+        value='{"result": "a < b"}',
+        bound=None,
+    )
+    assert context_text(line) == (
+        "ref: CL-1; subject: CA-1; attribute: effect; polarity: asserts; "
+        'status: known; items: X-4, X-5; value: {"result": "a < b"}'
+    )
+
+
+def test_context_text_renders_other_values_with_str():
+    assert context_text(3) == "3" and context_text(True) == "True"
+
+
+# template_hashes.
+
+
+def on_disk() -> tuple[tuple[str, str], ...]:
+    root = Path(asago_stpa.__file__).parent
+    return tuple(
+        sorted(
+            (p.relative_to(root).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest())
+            for p in (root / "prompts" / "templates").rglob("*.j2")
+        )
+    )
+
+
+def test_template_hashes_cover_every_template_file_by_its_bytes():
+    assert template_hashes() == on_disk()
+
+
+def test_template_hashes_are_sorted_and_deterministic():
+    held = template_hashes()
+    assert list(held) == sorted(held)
+    assert held == template_hashes()
+    assert all(re.fullmatch("[0-9a-f]{64}", digest) for _, digest in held)
+
+
+def test_template_hashes_name_the_base_concept_family_and_question_templates():
+    paths = {path for path, _ in template_hashes()}
+    base = "prompts/templates"
+    assert {f"{base}/base.j2", f"{base}/concept.j2"} <= paths
+    assert {f"{base}/questions/{a}.j2" for a in ACTIONS} <= paths
+    assert {f"{base}/families/{f}.j2" for f in FAMILY_NAMES} <= paths
+
+
+def test_template_hashes_agree_with_the_spec_digest():
+    held = dict(template_hashes())
+    for spec in SPECS:
+        part = template_part(spec.question)
+        assert part == {"bytes": held[str(spec.question)]}

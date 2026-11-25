@@ -1,0 +1,13 @@
+The subject is one variable that a vulnerability is about, shown as the subject record. Assess the four conditions that a complete control loop meets for this variable.
+
+- goal: some responsibility requires its holder to keep the variable within safe values.
+- action: some control action can change the variable.
+- model: some belief represents the variable.
+- observability: some information flow updates that belief.
+
+Reply fields:
+- `conditions`: one entry for each condition you assess, each at most once.
+  - `condition`: `goal`, `action`, `model` or `observability`.
+  - `status`: `satisfied` when the analysis holds elements that meet the condition, `not_satisfied` when it holds none, `not_assessable` when the inputs do not let you decide.
+  - `satisfied_by`: the ids of the elements that meet the condition. Name them only for a `satisfied` condition.
+  - `spans`: the aliases of the sentences that support the reading. Leave it empty only for a reading you infer.

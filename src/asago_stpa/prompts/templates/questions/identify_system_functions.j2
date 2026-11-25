@@ -1,0 +1,12 @@
+{% if child.scope == "goal" %}
+The subject is one goal of a stakeholder, shown as the subject record. State the functions the system as a whole must achieve to reach this goal.
+{% else %}
+The subject is the scope of the analysis, shown as the scope record. State the functions the system as a whole must achieve, including each task that someone delegates to it and that it must keep doing.
+{% endif %}
+
+A function says what the system achieves. It leaves out how any part of the system performs it.
+
+Reply fields:
+- `functions`: one entry for each function.
+  - `statement`: the function, in one sentence.
+  - `from_goals`: the ids of the goals that the function serves.

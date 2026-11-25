@@ -1,0 +1,12 @@
+{% set kinds = {
+  "action_function_vulnerability": "The subject names a control action, a system function and a vulnerability. Judge whether the action that serves the function can bring about the vulnerability.",
+  "shared_responsibility": "The subject is a responsibility that more than one entity holds. Judge whether its holders can act against each other or leave the responsibility undone.",
+  "shared_process_model": "The subject is a variable that the beliefs of more than one holder represent. Judge whether the models of those holders can disagree about it.",
+  "multi_process": "The subject is a controller whose actions reach more than one controlled process. Judge whether its actions toward one process can conflict with its actions toward another.",
+} %}
+{{ kinds[child.scope] }}
+
+Reply fields:
+- `answer`: `consistent`, `inconsistent` or `not_assessable`.
+- `reason`: one sentence that gives the reason for the answer.
+- `spans`: the aliases of the sentences that support the answer. Leave it empty only for an answer you infer.

@@ -1,0 +1,12 @@
+{% from "section.j2" import field, frame %}
+{% for child in children %}
+{{ frame(child) }}
+{{ field("Subject record", child.view.subject) -}}
+{{ field("Scope record", child.view.scope) -}}
+{{ field("Stakeholders", child.view.stakeholders) -}}
+{{ field("Values and goals", child.view.values) -}}
+{{ field("Losses", child.view.losses) -}}
+{{ field("Sentences of the use case", child.view.spans) -}}
+{{ field("Risk cards", child.view.risk_cards) -}}
+{{ field("Sentences of the supporting sources", child.view.supporting_sources) -}}
+{% endfor %}

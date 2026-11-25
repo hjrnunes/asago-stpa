@@ -1,0 +1,17 @@
+Review the whole control structure shown in the view against five tips, one at a time.
+
+- functional_labels: the labels describe the information that is sent, not a physical implementation.
+- no_vague_labels: no label is as vague as command or feedback where the type of information is known.
+- every_process_controlled: every controlled process has at least one controller.
+- no_conflicts_or_gaps: the responsibilities hold no conflict and no gap.
+- needed_actions_and_feedback: the control actions and the feedback that the responsibilities need are present.
+
+Reply fields:
+- `tips`: one entry for each tip you review, each at most once.
+  - `tip`: the name of the tip.
+  - `ok`: true when the structure meets the tip.
+  - `edits`: for a tip that the structure fails, each edit that mends it. Edit an element once. Leave it empty for an `ok` tip.
+    - `element`: the id of the element to edit.
+    - `field`: `name`, `statement`, `share`, `label` or `recipient`.
+    - `value`: the new value of the field.
+  - `note`: what is wrong, when no edit mends it.

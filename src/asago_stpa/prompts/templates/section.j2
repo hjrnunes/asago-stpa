@@ -1,0 +1,38 @@
+{% macro frame(child) %}
+## Question {{ child.label }}: {{ child.spec.title }}
+
+Subject: {{ child.subject }}
+{% if child.scope %}
+Scope: {{ child.scope }}
+{% endif %}
+
+{% include child.template %}
+
+Procedure:
+{% for step in child.spec.procedure %}
+{{ loop.index }}. {{ step }}
+{% endfor %}
+
+{% if child.spec.sources %}
+Sources:
+{% for citation in child.spec.sources %}
+- {{ citation.source }}, {{ citation.locator }}
+{% endfor %}
+
+{% endif %}
+Stop condition: {{ child.spec.stop_when }}
+
+{% if child.correction %}
+Correction: {{ child.correction }}
+
+{% endif %}
+View:
+{% endmacro %}
+
+{% macro field(label, value) %}
+{% if value is not none %}
+{{ label }}:
+{{ value | context_text or "none" }}
+
+{% endif %}
+{% endmacro %}
