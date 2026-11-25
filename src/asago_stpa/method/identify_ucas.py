@@ -30,6 +30,13 @@ judgement covers as a finding of its own, besides the cells no region decides.
 Each judgement action is gated by the checks that read its judgements: a
 revised answer reopens them, and the contradiction check reopens the judging
 action it blames.
+
+A finding reads what the subject that produced it read, so it goes stale when
+the question or the check does. The findings of a check also read the tables
+whose new records could settle them: a region judgement added later can cover
+cells no region decided or turn a hazardous cell unresolved. Each reads only ids
+that the snapshot holds, because `apply` renames the handle of a finding but no
+id inside its dependencies.
 """
 
 import re
@@ -151,6 +158,9 @@ JUDGE_OF = {
 ROWS_SHOWN = 5
 # Joins the ids of one question; no id holds it.
 KEY_JOINER = "+"
+# The domain claims a question reads. No snapshot table has this name, so no
+# change ever names it: a finding reads the claim pairs instead.
+DOMAIN_CLAIMS = "domain_claims"
 
 _HANDLE = re.compile(r"n[1-9][0-9]*")
 
@@ -438,7 +448,7 @@ def _domain_reads(
     held = set(variables)
     domains = (c for c in snap.claims if c.attribute == "domain" and c.subject in held)
     return (
-        collection("domain_claims", domains),
+        collection(DOMAIN_CLAIMS, domains),
         collection("claim_resolutions", snap.claim_resolutions),
     )
 
@@ -656,9 +666,14 @@ def _columns_and_gaps(
 
 
 def _finding(
-    handle: str, rule: str, subjects: tuple[str, ...], message: str
+    handle: str,
+    rule: str,
+    subjects: tuple[str, ...],
+    message: str,
+    reads: QuestionDeps,
 ) -> Finding:
-    """An open finding of `rule` under `handle`, citing the run."""
+    """An open finding of `rule` under `handle`, citing the run, that decided on
+    `reads`."""
     kind = next(spec.kind for spec in RULES if spec.name == rule)
     return Finding(
         id=handle,
@@ -666,6 +681,7 @@ def _finding(
         kind=kind,
         severity=dict(SEVERITIES)[kind],
         subjects=subjects,
+        dependencies=reads,
         status="open",
         message=message,
         derived_from=(RUN_REF,),
@@ -696,19 +712,33 @@ def _table_notes(
     return (*omitted, covering)
 
 
+def _table_reads(subject: Subject, selection: ContextSelection) -> QuestionDeps:
+    """What the table was built from: what its subject reads, with the domain
+    claims of the selected variables as the claim pairs a change carries. A
+    note on the table reads all of them, because a domain that moves rebuilds the
+    whole table and every note on it."""
+    held = tuple(c for c in subject.deps.collections if c[0] != DOMAIN_CLAIMS)
+    pairs = frozenset(f"{variable}|domain" for variable in selection.variables)
+    return subject.deps.model_copy(update={"collections": held, "claims": pairs})
+
+
 def table_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     """The table under `n1`, and a finding for each note on it under the handles
     after. The columns follow the selection; a variable with no usable domain is
-    left out of them and named in `omitted`."""
+    left out of them and named in `omitted`. A note reads the selection, its
+    variables and their domain claims, never the table, which has no id yet."""
     action_id, selection_id = subject.subjects
     selection = next(s for s in snap.context_selections if s.id == selection_id)
     columns, gaps = _columns_and_gaps(snap, selection.variables)
     built = build_table("n1", action_id, columns, tuple(g.variable for g in gaps))
     table = built.table.model_copy(update={"derived_from": (RUN_REF,)})
     notes = _table_notes(action_id, gaps, built)
+    reads = _table_reads(subject, selection)
     return CandidateDelta(
         new=added((table,)),
-        findings=tuple(_finding(f"n{n}", *note) for n, note in enumerate(notes, 2)),
+        findings=tuple(
+            _finding(f"n{n}", *note, reads) for n, note in enumerate(notes, 2)
+        ),
     )
 
 
@@ -1118,6 +1148,7 @@ def contradiction_consequence(snap: Snapshot, subject: Subject) -> CandidateDelt
             f"the {d.type} judgements of {table.id} disagree on {d.vulnerability}: "
             f"a region judges it hazardous and another excludes it, in "
             f"{_count(len(d.rows), 'row')}",
+            subject.deps,
         )
         for n, d in enumerate(disputes, 1)
     )
@@ -1132,7 +1163,10 @@ def _labels(snap: Snapshot) -> tuple[tuple[str, str], ...]:
 
 
 def _conflict_finding(
-    handle: str, conflict: ControlConflict, labels: tuple[tuple[str, str], ...]
+    handle: str,
+    conflict: ControlConflict,
+    labels: tuple[tuple[str, str], ...],
+    reads: QuestionDeps,
 ) -> Finding:
     """The finding of one conflict, naming its context and what conflicts."""
     where = render_context(conflict.context, labels) or "every row"
@@ -1149,18 +1183,40 @@ def _conflict_finding(
             f"needed for {', '.join(conflict.functions)}"
         )
     message = f"{conflict.action} meets conflicting requirements where {where}: {what}"
-    return _finding(handle, rule, subjects, message)
+    return _finding(handle, rule, subjects, message, reads)
+
+
+def _also_reading(subject: Subject, *tables: tuple[str, str]) -> QuestionDeps:
+    """What `subject` reads, and the `tables` besides. A record added to one of
+    them can settle the finding, though no record of the subject names it."""
+    held = subject.deps.collections
+    return subject.deps.model_copy(update={"collections": (*held, *tables)})
+
+
+def _conflict_reads(
+    snap: Snapshot, subject: Subject, conflict: ControlConflict
+) -> QuestionDeps:
+    """What a conflict read. A region judgement added later can make a hazardous
+    cell unresolved; a function judgement can make a function not needed, which
+    only settles the conflict between a function and a vulnerability."""
+    regions = collection("region_judgements", snap.region_judgements)
+    if conflict.kind == "act_and_inaction":
+        return _also_reading(subject, regions)
+    needs = collection("function_judgements", snap.function_judgements)
+    return _also_reading(subject, regions, needs)
 
 
 def conflict_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     """The conflicts of the cells as records, then one finding for each under the
-    handles after them."""
+    handles after them. A finding reads no conflict, which has no id yet."""
     table, _, cells = _expanded(snap, subject)
     needs = tuple(f for f in snap.function_judgements if f.table == table.id)
     conflicts = control_conflicts(table, cells, needs)
     labels = _labels(snap)
     findings = tuple(
-        _conflict_finding(f"n{n}", conflict, labels)
+        _conflict_finding(
+            f"n{n}", conflict, labels, _conflict_reads(snap, subject, conflict)
+        )
         for n, conflict in enumerate(conflicts, len(conflicts) + 1)
     )
     return CandidateDelta(new=_by_the_run(conflicts), findings=findings)
@@ -1199,8 +1255,11 @@ def unassessed_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     action = get(snap, subject.subjects[0])
     table, _, cells = _expanded(snap, subject)
     notes = (_unassessed_note(table, t, cells) for t in _types_of(action))
+    reads = _also_reading(
+        subject, collection("region_judgements", snap.region_judgements)
+    )
     findings = tuple(
-        _finding(f"n{n}", "uca.unassessed_cells", (action.id, table.id), note)
+        _finding(f"n{n}", "uca.unassessed_cells", (action.id, table.id), note, reads)
         for n, note in enumerate(filter(None, notes), 1)
     )
     return CandidateDelta(findings=findings)
@@ -1350,7 +1409,9 @@ def explanation_consequence(
     if answer.disposition != "gap":
         return CandidateDelta()
     message = f"no unsafe control action cites {subject.key}: {answer.reason}"
-    finding = _finding("n1", "uca.vulnerability_uncited", (subject.key,), message)
+    finding = _finding(
+        "n1", "uca.vulnerability_uncited", (subject.key,), message, subject.deps
+    )
     return CandidateDelta(
         findings=(
             finding.model_copy(update={"derived_from": provenance(snap, subject)}),
