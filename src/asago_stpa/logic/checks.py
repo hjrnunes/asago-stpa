@@ -88,7 +88,7 @@ _TABLE_OF_PREFIX = {
 }
 
 
-def _table_read(snap: Snapshot, target: str) -> tuple[tuple[str, str], ...]:
+def table_read(snap: Snapshot, target: str) -> tuple[tuple[str, str], ...]:
     """The table that would hold `target`, as a collection a check read, so a
     record added there makes the finding stale. An id of a shape no table holds
     reads none."""
@@ -102,7 +102,7 @@ def _vacancy_reads(snap: Snapshot, target: str) -> QuestionDeps:
     only an edit of the element that names it can mend the finding."""
     if find(snap, target) is not None:
         return NO_READS
-    return QuestionDeps(collections=_table_read(snap, target))
+    return QuestionDeps(collections=table_read(snap, target))
 
 
 # Risks and losses.
@@ -275,7 +275,7 @@ def _dangling_reads(snap: Snapshot, holder: object, target: str) -> QuestionDeps
     """
     return QuestionDeps(
         records=_at(holder) if isinstance(holder, Record) else (),
-        collections=_table_read(snap, target),
+        collections=table_read(snap, target),
     )
 
 

@@ -15,6 +15,11 @@ findings. `apply_structure_revisions` reads the latest review answer and turns
 each edit into a new revision of the record, at the revision the review read.
 An edit already in effect changes nothing. A record that moved on since the
 review, or no longer exists, blocks the edit with a finding.
+
+A finding that a reply raises reads what its question read, so it goes stale when
+the question does. The finding of a blocked edit reads the record the edit names,
+or the table that would hold it. Each reads only ids that the snapshot holds,
+because `apply` renames the handle of a finding but no id inside its dependencies.
 """
 
 import json
@@ -24,7 +29,7 @@ from typing import Literal, NamedTuple, Self
 from pydantic import ValidationError, model_validator
 
 from asago_stpa.delta import CandidateDelta, Edit
-from asago_stpa.logic.checks import SEVERITIES, check_structure
+from asago_stpa.logic.checks import SEVERITIES, check_structure, table_read
 from asago_stpa.logic.coordination import CoordinationSubject, coordination_subjects
 from asago_stpa.logic.ledger_state import Change
 from asago_stpa.method.common import (
@@ -47,6 +52,7 @@ from asago_stpa.model.base import (
     ElementRef,
     Frozen,
     ProvenanceRef,
+    QuestionDeps,
     Record,
     SpanId,
     deps_digest,
@@ -400,8 +406,9 @@ def _finding(
     subjects: tuple[str, ...],
     message: str,
     origin: tuple[ProvenanceRef, ...],
+    reads: QuestionDeps,
 ) -> Finding:
-    """An open finding of `rule` under `handle`."""
+    """An open finding of `rule` under `handle` that decided on `reads`."""
     kind = next(spec.kind for spec in RULES if spec.name == rule)
     return Finding(
         id=handle,
@@ -409,6 +416,7 @@ def _finding(
         kind=kind,
         severity=dict(SEVERITIES)[kind],
         subjects=subjects,
+        dependencies=reads,
         status="open",
         message=message,
         derived_from=origin,
@@ -455,7 +463,7 @@ def _unenforced(
             f"the sources do not say how constraint {subject.key} is enforced: "
             f"{answer.reason}"
         )
-    return (_finding("n2", rule, (subject.key,), message, origin),)
+    return (_finding("n2", rule, (subject.key,), message, origin, subject.deps),)
 
 
 def enforcement_consequence(
@@ -519,6 +527,7 @@ def coordination_consequence(
             subject.subjects,
             f"{subject.scope} {subject.key} is inconsistent: {answer.reason}",
             origin,
+            subject.deps,
         ),
     )
     return CandidateDelta(
@@ -573,6 +582,7 @@ def review_consequence(
                 (),
                 f"{tip.tip}: {tip.note.strip()}",
                 origin,
+                subject.deps,
             )
             for number, tip in enumerate(notes, 1)
         )
@@ -621,13 +631,28 @@ def _problem(snap: Snapshot, pending: _Pending) -> str | None:
     return None
 
 
-def _blocked(handle: str, item: StructureEdit, why: str) -> Finding:
+def _blocked_reads(snap: Snapshot, element: str) -> QuestionDeps:
+    """What a blocked edit read of its element: the record at the revision it
+    holds, so a later edit of the record makes the finding stale, or, when no
+    record holds the id, the table that would hold it.
+
+    The review answer that asked for the edit is no read: a delta that adds an
+    answer changes no record or table, so no change could name it.
+    """
+    record = find(snap, element)
+    if record is None:
+        return QuestionDeps(collections=table_read(snap, element))
+    return QuestionDeps(records=((record.id, record.rev),))
+
+
+def _blocked(snap: Snapshot, handle: str, item: StructureEdit, why: str) -> Finding:
     return _finding(
         handle,
         "structure.dangling_reference",
         (item.element,),
         f"the review edit of {item.element}.{item.field} cannot apply: {why}",
         (RUN_REF,),
+        _blocked_reads(snap, item.element),
     )
 
 
@@ -650,7 +675,7 @@ def revisions_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     return CandidateDelta(
         edits=edits,
         findings=tuple(
-            _blocked(f"n{number}", item, why)
+            _blocked(snap, f"n{number}", item, why)
             for number, (item, why) in enumerate(blocked, 1)
         ),
         change=Change(records=frozenset(edit.id for edit in edits)),
