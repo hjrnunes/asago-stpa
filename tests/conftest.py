@@ -28,6 +28,7 @@ from core_helpers import (
 from hypothesis import settings
 from ledger import ledger_helpers
 from method.structure_inputs import catalog_of
+from views import view_helpers
 
 from asago_stpa.aliasing import AliasTable, ViewRefs, build_alias_table
 from asago_stpa.core import PreparedRequest
@@ -140,6 +141,26 @@ def pay_aliases(pay_snap_aliased: Snapshot) -> AliasTable:
             tool_args={e.id for e in snap.tool_elements if e.kind == "tool_arg"},
         ),
     )
+
+
+@pytest.fixture
+def pay_snap_structure(pay_snap_aliased: Snapshot) -> Snapshot:
+    """The aliased payments snapshot with a second controller.
+
+    The owner `E-1` holds `R-1`, which issues `CA-2`. The assistant `E-2` holds
+    `R-2`, which issues `CA-1` (bound to the tool `TL-3`) and `CA-3`. The two
+    controllers' actions share the variables `X-1` and `X-2`. Every variable
+    has a domain, and the selection `CSN-1` names three variables of `CA-1`.
+    """
+    return view_helpers.structure(pay_snap_aliased)
+
+
+@pytest.fixture
+def pay_snap_requirements(pay_snap_structure: Snapshot) -> Snapshot:
+    """`pay_snap_structure` with the chain from `CA-1` to its requirements filled
+    in: seeds that name their flows and path, and the claims and the constraint
+    that the views of the cause and requirement families read."""
+    return view_helpers.requirements(pay_snap_structure)
 
 
 @pytest.fixture

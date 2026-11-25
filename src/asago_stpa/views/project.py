@@ -1,0 +1,1553 @@
+"""Fixed minimal views: what a model sees of the snapshot in one request.
+
+Each request family has one view type. `project` builds the view of one question
+from the snapshot. The view holds the records the question needs and nothing
+else. An extension adds one more field group, and the group stays `None` until a
+request asks for it, so a model cites only what its request shows.
+
+A view holds aliases. Each risk, span, tool and tool argument shows under its
+alias in the request's alias table, and an element is its own alias. `view_ids`
+lists the ids a view shows, so a caller can build the alias table before it
+projects: it projects once with an identity alias function and reads the
+references of the result.
+"""
+
+import json
+from collections import defaultdict
+from collections.abc import Callable, Container, Iterable
+from dataclasses import dataclass
+from typing import Literal, NamedTuple
+
+from pydantic import BaseModel
+
+from asago_stpa.aliasing import AliasTable, ViewRefs, _order
+from asago_stpa.logic.candidates import context_variable_candidates
+from asago_stpa.logic.claim_state import standings
+from asago_stpa.method.common import documents
+from asago_stpa.method.identify_ucas import KEY_JOINER
+from asago_stpa.model.base import (
+    CAId,
+    ClaimId,
+    ElementRef,
+    EntityId,
+    Frozen,
+    LsId,
+    Placeholder,
+    Record,
+    ReqId,
+    RespId,
+    RiskRef,
+    SpanId,
+    ToolArgId,
+    ToolId,
+    VarId,
+    reference_fields,
+    references,
+)
+from asago_stpa.model.claims import CLAIM_ATTRIBUTES, Claim
+from asago_stpa.model.inputs import Span, ToolElement, ToolSpec
+from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.model.purpose import SystemConstraint, Vulnerability
+from asago_stpa.model.requirements import Requirement
+from asago_stpa.model.scenarios import LossScenario, ScenarioSeed
+from asago_stpa.model.snapshot import Snapshot, all_records
+from asago_stpa.model.structure import (
+    Belief,
+    BeliefUpdate,
+    ControlAction,
+    Entity,
+    Responsibility,
+    Variable,
+)
+from asago_stpa.model.ucas import UCA
+
+Alias = Callable[[str, str], str]
+
+# The record tables of the control structure, in the order a reader takes them.
+_STRUCTURE = (
+    "entities",
+    "responsibilities",
+    "allocations",
+    "responsibility_constraints",
+    "variables",
+    "beliefs",
+    "control_actions",
+    "control_flows",
+    "information_items",
+    "information_flows",
+    "belief_updates",
+)
+
+# The tables whose records can name a subject of coordination: the structure,
+# the functions it serves and the vulnerabilities it can bring about.
+_NEIGHBOURS = (*_STRUCTURE, "system_functions", "vulnerabilities")
+
+# The claim attributes other than access, which a request may show on its own.
+_NOT_ACCESS = frozenset(CLAIM_ATTRIBUTES) - {"access"}
+
+# The fields that hold the words of a record, in the order a reader takes them.
+_WORDS = (
+    "statement",
+    "name",
+    "label",
+    "condition",
+    "purpose",
+    "skeleton",
+    "explanation",
+    "category",
+)
+
+
+# Rows: the parts a view is made of.
+
+
+class Item(Frozen):
+    """One record: its kind, its words, a detail and what it names.
+
+    `links` are the elements the record names and `risks` the input risks, by
+    alias.
+    """
+
+    ref: ElementRef
+    kind: str
+    detail: str
+    text: str
+    links: tuple[ElementRef, ...] = ()
+    risks: tuple[RiskRef, ...] = ()
+
+
+class SpanLine(Frozen):
+    span: SpanId
+    text: str
+
+
+class RiskCard(Frozen):
+    risk: RiskRef
+    name: str
+    description: str
+
+
+class VariableLine(Frozen):
+    ref: VarId
+    name: str
+    subject: EntityId | Literal["system"]
+    domain: tuple[str, ...]
+
+
+class ParamLine(Frozen):
+    name: str
+    arg: ToolArgId | None
+
+
+class ActionLine(Frozen):
+    """A control action, the entity that controls it and the tool it uses."""
+
+    ref: CAId
+    label: str
+    issuer: RespId | None
+    controller: ElementRef | None
+    params: tuple[ParamLine, ...]
+    tool: ToolId | None
+
+
+class ClaimLine(Frozen):
+    """An active claim. `value` is the JSON of its payload without the kind;
+    `bound` is set for a binding claim."""
+
+    ref: ClaimId
+    subject: ElementRef
+    attribute: str
+    polarity: str
+    status: str
+    items: tuple[str, ...]
+    value: str
+    bound: ToolId | Literal["none_bound"] | None
+
+
+class ToolLine(Frozen):
+    tool: ToolId
+    name: str
+    description: str
+
+
+class ToolArg(Frozen):
+    arg: ToolArgId
+    name: str
+
+
+class ToolSchema(Frozen):
+    tool: ToolId
+    name: str
+    description: str
+    args: tuple[ToolArg, ...]
+    input_schema: str
+    output_schema: str | None
+    annotations: str
+
+
+class ToolOutput(Frozen):
+    """What a tool returns: the names its output schema declares."""
+
+    tool: ToolId
+    name: str
+    fields: tuple[str, ...]
+    declared: bool
+
+
+class RequirementLine(Frozen):
+    ref: ReqId
+    statement: str
+    direction: str
+    covers: str
+    loss_scenarios: tuple[LsId, ...]
+
+
+# Views, one per request family.
+
+
+class DefinePurposeView(Frozen):
+    subject: Item | None
+    scope: Item | None
+    stakeholders: tuple[Item, ...]
+    values: tuple[Item, ...]
+    losses: tuple[Item, ...]
+    spans: tuple[SpanLine, ...]
+    risk_cards: tuple[RiskCard, ...]
+    supporting_sources: tuple[SpanLine, ...] | None = None
+
+
+class IdentifyVulnerabilitiesView(Frozen):
+    subject: Item | None
+    scope: Item | None
+    losses: tuple[Item, ...]
+    vulnerabilities: tuple[Item, ...]
+    risk_cards: tuple[RiskCard, ...] | None = None
+
+
+class IdentifyVariablesView(Frozen):
+    subject: Item | None
+    vulnerability: Item | None
+    constraints: tuple[Item, ...]
+    variables: tuple[VariableLine, ...]
+    spans: tuple[SpanLine, ...] | None = None
+
+
+class ReadSourcesView(Frozen):
+    span: SpanLine | None
+    document_kind: str | None
+    scope: Item | None
+
+
+class AssignResponsibilitiesView(Frozen):
+    subject: Item | None
+    constraints: tuple[Item, ...]
+    functions: tuple[Item, ...]
+    entities: tuple[Item, ...]
+    responsibilities: tuple[Item, ...]
+    tool_seeds: tuple[ToolLine, ...]
+    spans: tuple[SpanLine, ...] | None = None
+
+
+class IdentifyBeliefsAndUpdatesView(Frozen):
+    subject: Item | None
+    responsibility: Item | None
+    holder: Item | None
+    actions: tuple[Item, ...]
+    beliefs: tuple[Item, ...]
+    variables: tuple[VariableLine, ...]
+    flows: tuple[Item, ...]
+    tools: tuple[ToolLine, ...]
+    spans: tuple[SpanLine, ...] | None = None
+    tool_schema: tuple[ToolSchema, ...] | None = None
+
+
+class ProfileControllersView(Frozen):
+    controller: Item | None
+    responsibilities: tuple[Item, ...]
+    actions: tuple[Item, ...]
+    beliefs: tuple[Item, ...]
+    flows: tuple[Item, ...]
+    spans: tuple[SpanLine, ...] | None = None
+
+
+class AssessLoopConditionsView(Frozen):
+    subject: Item | None
+    vulnerability: Item | None
+    variables: tuple[VariableLine, ...]
+    actions: tuple[Item, ...]
+    flows: tuple[Item, ...]
+    spans: tuple[SpanLine, ...] | None = None
+
+
+class AssessCoordinationView(Frozen):
+    subjects: tuple[Item, ...]
+    records: tuple[Item, ...]
+    other_controllers: tuple[Item, ...] | None = None
+
+
+class ReviewControlStructureView(Frozen):
+    structure: tuple[Item, ...]
+
+
+class JudgeControlActionsView(Frozen):
+    action: ActionLine | None
+    responsibility: Item | None
+    constraints: tuple[Item, ...]
+    tool: ToolLine | None
+    candidate_variables: tuple[VariableLine, ...]
+    selected_variables: tuple[VarId, ...]
+    vulnerabilities: tuple[Item, ...]
+    functions: tuple[Item, ...]
+    function: Item | None
+    issuer_actions: tuple[ActionLine, ...]
+    other_controller_actions: tuple[ActionLine, ...]
+    loss_statements: tuple[Item, ...] | None = None
+    tool_schema: tuple[ToolSchema, ...] | None = None
+
+
+class AssessContextKnowledgeView(Frozen):
+    uca: Item | None
+    variable: VariableLine | None
+    beliefs: tuple[Item, ...]
+    flows: tuple[Item, ...]
+    claims: tuple[ClaimLine, ...]
+    spans: tuple[SpanLine, ...] | None = None
+
+
+class ExplainUncitedVulnerabilitiesView(Frozen):
+    vulnerability: Item | None
+    ucas: tuple[Item, ...]
+
+
+class ExplainControllerCausesView(Frozen):
+    seed: Item | None
+    uca: Item | None
+    action: Item | None
+    belief: Item | None
+    beliefs: tuple[Item, ...]
+    decision_rules: tuple[ClaimLine, ...]
+    inputs: tuple[Item, ...]
+    spans: tuple[SpanLine, ...] | None = None
+
+
+class ExplainInformationCausesView(Frozen):
+    seed: Item | None
+    uca: Item | None
+    flows: tuple[Item, ...]
+    missing: str | None
+    claims: tuple[ClaimLine, ...]
+    spans: tuple[SpanLine, ...] | None = None
+    access_evidence: tuple[ClaimLine, ...] | None = None
+
+
+class ExplainPathAndProcessCausesView(Frozen):
+    uca: Item | None
+    seeds: tuple[Item, ...]
+    path: tuple[Item, ...]
+    missing: str | None
+    effects: tuple[ClaimLine, ...]
+    spans: tuple[SpanLine, ...] | None = None
+    tool_schema: tuple[ToolSchema, ...] | None = None
+
+
+class AssembleScenariosView(Frozen):
+    uca: Item | None
+    seeds: tuple[Item, ...]
+    factors: tuple[Item, ...]
+
+
+class DeriveRequirementsView(Frozen):
+    requirement: RequirementLine | None
+    ucas: tuple[Item, ...]
+    scenarios: tuple[Item, ...]
+    factors: tuple[Item, ...]
+    constraints: tuple[Item, ...]
+    effects: tuple[ClaimLine, ...]
+    bindings: tuple[ClaimLine, ...]
+    freshness: tuple[ClaimLine, ...]
+    tool_outputs: tuple[ToolOutput, ...]
+    feedback: tuple[Item, ...]
+    spans: tuple[SpanLine, ...] | None = None
+    tool_schema: tuple[ToolSchema, ...] | None = None
+
+
+# One view type per family, in the order of the families.
+VIEWS: tuple[tuple[str, type[BaseModel]], ...] = (
+    ("define_purpose", DefinePurposeView),
+    ("identify_vulnerabilities", IdentifyVulnerabilitiesView),
+    ("identify_variables", IdentifyVariablesView),
+    ("read_sources", ReadSourcesView),
+    ("assign_responsibilities", AssignResponsibilitiesView),
+    ("identify_beliefs_and_updates", IdentifyBeliefsAndUpdatesView),
+    ("profile_controllers", ProfileControllersView),
+    ("assess_loop_conditions", AssessLoopConditionsView),
+    ("assess_coordination", AssessCoordinationView),
+    ("review_control_structure", ReviewControlStructureView),
+    ("judge_control_actions", JudgeControlActionsView),
+    ("assess_context_knowledge", AssessContextKnowledgeView),
+    ("explain_uncited_vulnerabilities", ExplainUncitedVulnerabilitiesView),
+    ("explain_controller_causes", ExplainControllerCausesView),
+    ("explain_information_causes", ExplainInformationCausesView),
+    ("explain_path_and_process_causes", ExplainPathAndProcessCausesView),
+    ("assemble_scenarios", AssembleScenariosView),
+    ("derive_requirements", DeriveRequirementsView),
+)
+
+# The extra field groups a request may ask for, by family. Each name is a field
+# of the family's view that holds `None` until the request asks.
+EXTENSIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("define_purpose", ("supporting_sources",)),
+    ("identify_vulnerabilities", ("risk_cards",)),
+    ("identify_variables", ("spans",)),
+    ("read_sources", ()),
+    ("assign_responsibilities", ("spans",)),
+    ("identify_beliefs_and_updates", ("spans", "tool_schema")),
+    ("profile_controllers", ("spans",)),
+    ("assess_loop_conditions", ("spans",)),
+    ("assess_coordination", ("other_controllers",)),
+    ("review_control_structure", ()),
+    ("judge_control_actions", ("loss_statements", "tool_schema")),
+    ("assess_context_knowledge", ("spans",)),
+    ("explain_uncited_vulnerabilities", ()),
+    ("explain_controller_causes", ("spans",)),
+    ("explain_information_causes", ("spans", "access_evidence")),
+    ("explain_path_and_process_causes", ("spans", "tool_schema")),
+    ("assemble_scenarios", ()),
+    ("derive_requirements", ("spans", "tool_schema")),
+)
+
+
+# The projection.
+
+
+@dataclass(frozen=True)
+class _Ctx:
+    """What a reader needs of the snapshot, indexed once per projection."""
+
+    snap: Snapshot
+    alias: Alias
+    index: dict[str, Record]
+    holders: dict[str, str]
+    live: frozenset[str]
+    spans: dict[str, Span]
+    specs: dict[str, ToolSpec]
+    kinds: dict[str, str]
+    tools: frozenset[str]
+    args: frozenset[str]
+    risks: frozenset[str]
+    flowing: frozenset[str]
+
+
+Reader = Callable[[_Ctx, QuestionKey, frozenset[str]], BaseModel]
+
+
+def project(
+    snap: Snapshot,
+    family: str,
+    key: QuestionKey,
+    aliases: AliasTable,
+    extensions: frozenset[str] = frozenset(),
+) -> BaseModel:
+    """The view of one question: the view type of `family`, with the field group
+    of each extension filled.
+
+    Every risk, span, tool and tool argument shows under its alias in
+    `aliases`; an element is its own alias. The snapshot need not enumerate the
+    question: a subject the snapshot lacks gives a view without its records.
+
+    Raises `ValueError` for a family that does not exist, for an extension the
+    family does not offer and for an id that `aliases` lacks.
+    """
+    return _project(snap, family, key, extensions, _lookup(aliases))
+
+
+def view_ids(
+    snap: Snapshot,
+    family: str,
+    key: QuestionKey,
+    extensions: frozenset[str] = frozenset(),
+) -> ViewRefs:
+    """The ids the view of one question shows, by namespace.
+
+    The view is projected once with an identity alias function and its
+    references are read. A tool argument brings the tool that owns it, because
+    the alias of an argument carries the alias of its tool.
+    """
+    found = _by_namespace(_project(snap, family, key, extensions, _identity))
+    return ViewRefs(
+        elements=frozenset(found["element"]),
+        risks=frozenset(found["risk"]),
+        spans=frozenset(found["span"]),
+        tools=frozenset(found["tool"]) | _home_tools(snap, found["tool_arg"]),
+        tool_args=frozenset(found["tool_arg"]),
+    )
+
+
+def _project(
+    snap: Snapshot,
+    family: str,
+    key: QuestionKey,
+    extensions: frozenset[str],
+    alias: Alias,
+) -> BaseModel:
+    reader = _READERS.get(family)
+    if reader is None:
+        raise ValueError(f"{family} is not a request family")
+    extra = extensions - set(dict(EXTENSIONS)[family])
+    if extra:
+        raise ValueError(f"{family} offers no extension {', '.join(sorted(extra))}")
+    return reader(_context(snap, alias), key, extensions)
+
+
+def _identity(namespace: str, target: str) -> str:
+    return target
+
+
+def _lookup(table: AliasTable) -> Alias:
+    known = {(e.namespace, e.target): e.alias for e in table.entries}
+
+    def alias(namespace: str, target: str) -> str:
+        if (namespace, target) not in known:
+            raise ValueError(f"{namespace} {target} has no alias in this request")
+        return known[(namespace, target)]
+
+    return alias
+
+
+def _by_namespace(value: BaseModel) -> defaultdict[str, list[str]]:
+    """The ids `value` holds, by the namespace of the field that holds them, in
+    the order of its fields."""
+    where = {f.path: f.namespace for f in reference_fields(type(value))}
+    found: defaultdict[str, list[str]] = defaultdict(list)
+    for path, ident in references(value):
+        found[where[path]].append(ident)
+    return found
+
+
+def _home_tools(snap: Snapshot, args: Iterable[str]) -> frozenset[str]:
+    """The tools that own the arguments `args`, matched by tool name."""
+    wanted = set(args)
+    owners = {e.tool for e in snap.tool_elements if e.id in wanted}
+    return frozenset(
+        e.id for e in snap.tool_elements if e.kind == "tool" and e.tool in owners
+    )
+
+
+def _context(snap: Snapshot, alias: Alias) -> _Ctx:
+    specs = _specs(snap)
+    held = tuple(e for e in snap.tool_elements if e.tool in specs)
+    return _Ctx(
+        snap=snap,
+        alias=alias,
+        index=_index(snap),
+        holders=_holders(snap),
+        live=_live(snap),
+        spans={s.id: s for s in snap.spans},
+        specs=specs,
+        kinds={d.id: d.kind for d in documents(snap)},
+        tools=_ids(held, "tool"),
+        args=_ids(held, "tool_arg"),
+        risks=frozenset(card.risk_id for card in snap.input.risks),
+        flowing=frozenset(f.action for f in snap.control_flows),
+    )
+
+
+def _holders(snap: Snapshot) -> dict[str, str]:
+    """The entity that holds each responsibility."""
+    return {a.responsibility: a.holder for a in snap.allocations}
+
+
+def _live(snap: Snapshot) -> frozenset[str]:
+    """The ids of the claims that no resolution has superseded or withdrawn."""
+    return frozenset(c for c, standing in standings(snap) if standing == "active")
+
+
+def _specs(snap: Snapshot) -> dict[str, ToolSpec]:
+    catalog = snap.input.tools
+    return {} if catalog is None else {tool.name: tool for tool in catalog.tools}
+
+
+def _index(snap: Snapshot) -> dict[str, Record]:
+    """Every record other records can name, by id. A span or a tool element
+    stands for an input, not for an element, so it stays out."""
+    return {
+        r.id: r for r in all_records(snap) if not isinstance(r, (Span, ToolElement))
+    }
+
+
+def _ids(elements: Iterable[ToolElement], kind: str) -> frozenset[str]:
+    return frozenset(e.id for e in elements if e.kind == kind)
+
+
+# Small readers of the key, of records and of options.
+
+
+def _part(key: QuestionKey, number: int) -> str:
+    """The id at `number` of the subject, which joins its ids with `+`, or the
+    empty string when the subject has fewer."""
+    parts = key.subject.split(KEY_JOINER)
+    return parts[number] if number < len(parts) else ""
+
+
+def _at(ctx: _Ctx, key: QuestionKey, number: int) -> Record | None:
+    return ctx.index.get(_part(key, number))
+
+
+def _typed[R: Record](ctx: _Ctx, ident: str | None, kind: type[R]) -> R | None:
+    record = ctx.index.get(ident or "")
+    return record if isinstance(record, kind) else None
+
+
+def _rid(record: Record | None) -> str:
+    return "" if record is None else record.id
+
+
+def _when[T](extensions: frozenset[str], name: str, make: Callable[[], T]) -> T | None:
+    return make() if name in extensions else None
+
+
+def _opt[T, R](make: Callable[[_Ctx, T], R], ctx: _Ctx, value: T | None) -> R | None:
+    return None if value is None else make(ctx, value)
+
+
+def _among[R: Record](records: Iterable[R], ids: Iterable[str]) -> tuple[R, ...]:
+    """The records whose id is one of `ids`, in the order of `records`."""
+    wanted = set(ids)
+    return tuple(r for r in records if r.id in wanted)
+
+
+def _ordered(ctx: _Ctx, ids: Iterable[str]) -> tuple[Record, ...]:
+    """The records the snapshot holds among `ids`, in the order of `ids`."""
+    return tuple(ctx.index[i] for i in dict.fromkeys(ids) if i in ctx.index)
+
+
+def _listed(value: tuple[str, ...] | Placeholder | None) -> tuple[str, ...]:
+    """The ids of a link that a placeholder may stand in for."""
+    return value if isinstance(value, tuple) else ()
+
+
+def _gap(value: object) -> str | None:
+    """What a placeholder says is missing, or None for a link the sources give."""
+    return value.missing if isinstance(value, Placeholder) else None
+
+
+# Items: any record, by its words and what it names.
+
+
+def _own_words(record: object) -> str:
+    return next((str(w) for f in _WORDS if (w := getattr(record, f, None))), "")
+
+
+def _wording(ctx: _Ctx, record: Record) -> str:
+    """The words of a record, else the words of the record it carries: a flow
+    carries an item and a control flow an action."""
+    carried = getattr(record, "item", None) or getattr(record, "action", None)
+    return _own_words(record) or _own_words(ctx.index.get(carried or ""))
+
+
+def _detail(record: Record) -> str:
+    return str(getattr(record, "kind", None) or getattr(record, "type", None) or "")
+
+
+def _item(ctx: _Ctx, record: Record) -> Item:
+    named = _by_namespace(record)
+    return Item(
+        ref=record.id,
+        kind=type(record).__name__,
+        detail=_detail(record),
+        text=_wording(ctx, record),
+        links=tuple(i for i in dict.fromkeys(named["element"]) if i in ctx.index),
+        risks=tuple(
+            ctx.alias("risk", i) for i in dict.fromkeys(named["risk"]) if i in ctx.risks
+        ),
+    )
+
+
+def _items(ctx: _Ctx, records: Iterable[Record]) -> tuple[Item, ...]:
+    return tuple(_item(ctx, record) for record in records)
+
+
+def _one(ctx: _Ctx, record: Record | None) -> Item | None:
+    return _opt(_item, ctx, record)
+
+
+def _first(ctx: _Ctx, records: Iterable[Record]) -> Item | None:
+    return _one(ctx, next(iter(records), None))
+
+
+def _subject(ctx: _Ctx, key: QuestionKey) -> Item | None:
+    return _one(ctx, _at(ctx, key, 0))
+
+
+# Spans and risks.
+
+
+def _lines(ctx: _Ctx, spans: Iterable[Span]) -> tuple[SpanLine, ...]:
+    return tuple(SpanLine(span=ctx.alias("span", s.id), text=s.text) for s in spans)
+
+
+def _cited(ctx: _Ctx, records: Iterable[object]) -> tuple[SpanLine, ...]:
+    """The sentences that the evidence of `records` cites and the snapshot holds,
+    in the order of the text."""
+    cited = {
+        e.ref for r in records for e in getattr(r, "evidence", ()) if e.kind == "span"
+    }
+    held = sorted(cited & ctx.spans.keys(), key=_order)
+    return _lines(ctx, (ctx.spans[i] for i in held))
+
+
+def _document_spans(ctx: _Ctx, kind: str) -> tuple[SpanLine, ...]:
+    """The sentences of the documents of one kind."""
+    return _lines(ctx, (s for s in ctx.snap.spans if ctx.kinds.get(s.document) == kind))
+
+
+def _risk_cards(ctx: _Ctx) -> tuple[RiskCard, ...]:
+    return tuple(
+        RiskCard(
+            risk=ctx.alias("risk", card.risk_id),
+            name=card.name,
+            description=card.description,
+        )
+        for card in ctx.snap.input.risks
+    )
+
+
+# Tools.
+
+
+def _tool_elements(ctx: _Ctx, ids: Iterable[str]) -> tuple[ToolElement, ...]:
+    wanted = set(ids) & ctx.tools
+    return tuple(e for e in ctx.snap.tool_elements if e.id in wanted)
+
+
+def _first_line(text: str) -> str:
+    lines = text.strip().splitlines()
+    return lines[0] if lines else ""
+
+
+def _tool_lines(ctx: _Ctx, ids: Iterable[str]) -> tuple[ToolLine, ...]:
+    return tuple(
+        ToolLine(
+            tool=ctx.alias("tool", e.id),
+            name=e.name,
+            description=_first_line(ctx.specs[e.tool].description),
+        )
+        for e in _tool_elements(ctx, ids)
+    )
+
+
+def _tool_args(ctx: _Ctx, tool: ToolElement) -> tuple[ToolArg, ...]:
+    return tuple(
+        ToolArg(arg=ctx.alias("tool_arg", e.id), name=e.name)
+        for e in ctx.snap.tool_elements
+        if e.id in ctx.args and e.tool == tool.tool
+    )
+
+
+def _tool_schemas(ctx: _Ctx, ids: Iterable[str]) -> tuple[ToolSchema, ...]:
+    return tuple(
+        ToolSchema(
+            tool=ctx.alias("tool", e.id),
+            name=e.name,
+            description=ctx.specs[e.tool].description,
+            args=_tool_args(ctx, e),
+            input_schema=ctx.specs[e.tool].input_schema_json,
+            output_schema=ctx.specs[e.tool].output_schema_json,
+            annotations=ctx.specs[e.tool].annotations_json,
+        )
+        for e in _tool_elements(ctx, ids)
+    )
+
+
+def _output_names(spec: ToolSpec) -> tuple[str, ...]:
+    schema = json.loads(spec.output_schema_json or "{}")
+    return tuple(sorted(schema.get("properties", {})))
+
+
+def _tool_outputs(ctx: _Ctx, ids: Iterable[str]) -> tuple[ToolOutput, ...]:
+    return tuple(
+        ToolOutput(
+            tool=ctx.alias("tool", e.id),
+            name=e.name,
+            fields=_output_names(ctx.specs[e.tool]),
+            declared=ctx.specs[e.tool].output_schema_json is not None,
+        )
+        for e in _tool_elements(ctx, ids)
+    )
+
+
+# Claims.
+
+
+def _claims_on(
+    ctx: _Ctx, subjects: Iterable[str], attributes: Container[str] | None = None
+) -> tuple[Claim, ...]:
+    """The active claims on `subjects`, of the given attributes or of any."""
+    wanted = set(subjects)
+    return tuple(
+        c
+        for c in ctx.snap.claims
+        if c.subject in wanted
+        and c.id in ctx.live
+        and (attributes is None or c.attribute in attributes)
+    )
+
+
+def _asserted(claim: Claim) -> bool:
+    return claim.polarity == "asserts" and claim.status == "known"
+
+
+def _binding(ctx: _Ctx, claim: Claim) -> str | None:
+    operation = getattr(claim.value, "tool_operation", None)
+    if operation in ctx.tools:
+        return ctx.alias("tool", operation)
+    return operation if operation == "none_bound" else None
+
+
+def _claim_line(ctx: _Ctx, claim: Claim) -> ClaimLine:
+    value = claim.value.model_dump(
+        mode="json", exclude_defaults=True, exclude={"kind", "tool_operation"}
+    )
+    return ClaimLine(
+        ref=claim.id,
+        subject=claim.subject,
+        attribute=claim.attribute,
+        polarity=claim.polarity,
+        status=claim.status,
+        items=tuple(sorted(claim.scope.items)),
+        value=json.dumps(value, sort_keys=True),
+        bound=_binding(ctx, claim),
+    )
+
+
+def _claim_lines(ctx: _Ctx, claims: Iterable[Claim]) -> tuple[ClaimLine, ...]:
+    return tuple(_claim_line(ctx, c) for c in claims)
+
+
+# Variables and actions.
+
+
+def _domain(ctx: _Ctx, variable: str) -> tuple[str, ...]:
+    claims = _claims_on(ctx, (variable,), {"domain"})
+    return tuple(sorted({i for c in claims if _asserted(c) for i in c.scope.items}))
+
+
+def _variable_line(ctx: _Ctx, variable: Variable) -> VariableLine:
+    return VariableLine(
+        ref=variable.id,
+        name=variable.name,
+        subject=variable.subject,
+        domain=_domain(ctx, variable.id),
+    )
+
+
+def _variable_lines(
+    ctx: _Ctx, variables: Iterable[Variable]
+) -> tuple[VariableLine, ...]:
+    return tuple(_variable_line(ctx, v) for v in variables)
+
+
+def _bound_tool(ctx: _Ctx, action: ControlAction | None) -> str | None:
+    """The tool an action uses: the tool of its active binding claim, else the
+    tool that seeded it. A binding to no tool leaves the action without one."""
+    named = [
+        c.value.tool_operation
+        for c in _claims_on(ctx, (_rid(action),), {"binding"})
+        if _asserted(c)
+    ]
+    chosen = named[0] if named else getattr(action, "seeded_from", None)
+    return chosen if chosen in ctx.tools else None
+
+
+def _arg(ctx: _Ctx, arg: str | None) -> str | None:
+    return ctx.alias("tool_arg", arg) if arg in ctx.args else None
+
+
+def _action_line(ctx: _Ctx, action: ControlAction) -> ActionLine:
+    tool = _bound_tool(ctx, action)
+    return ActionLine(
+        ref=action.id,
+        label=action.label,
+        issuer=action.issuer,
+        controller=ctx.holders.get(action.issuer or ""),
+        params=tuple(
+            ParamLine(name=p.name, arg=_arg(ctx, p.tool_arg)) for p in action.params
+        ),
+        tool=None if tool is None else ctx.alias("tool", tool),
+    )
+
+
+def _action_lines(
+    ctx: _Ctx, actions: Iterable[ControlAction]
+) -> tuple[ActionLine, ...]:
+    return tuple(_action_line(ctx, a) for a in actions)
+
+
+def _candidates(ctx: _Ctx, action: str) -> tuple[str, ...]:
+    """The candidate context variables of an action, in the order of the ids;
+    none for an id that is no control action."""
+    try:
+        found = context_variable_candidates(ctx.snap, action)
+    except KeyError:
+        return ()
+    return tuple(sorted(found, key=_order))
+
+
+def _selected(ctx: _Ctx, action: str) -> tuple[str, ...]:
+    chosen = [s.variables for s in ctx.snap.context_selections if s.action == action]
+    return chosen[-1] if chosen else ()
+
+
+# The structure around a responsibility, an entity or an action.
+
+
+def _owner(ctx: _Ctx, record: Record | None) -> str | None:
+    """The responsibility a record belongs to: the one it is, the one that holds
+    a belief or the one that issues an action."""
+    if isinstance(record, BeliefUpdate):
+        return _owner(ctx, ctx.index.get(record.belief))
+    if isinstance(record, Belief):
+        return record.holder
+    if isinstance(record, ControlAction):
+        return record.issuer
+    return getattr(record, "id", None)
+
+
+def _issued_by(ctx: _Ctx, responsibility: str) -> tuple[ControlAction, ...]:
+    return tuple(a for a in ctx.snap.control_actions if a.issuer == responsibility)
+
+
+def _beliefs_of(ctx: _Ctx, responsibility: str) -> tuple[Belief, ...]:
+    return tuple(b for b in ctx.snap.beliefs if b.holder == responsibility)
+
+
+def _flows_into(ctx: _Ctx, entity: str | None) -> tuple[Record, ...]:
+    return tuple(f for f in ctx.snap.information_flows if f.sink == entity)
+
+
+def _flows_touching(ctx: _Ctx, entity: str) -> tuple[Record, ...]:
+    """The information flows that leave or reach an entity."""
+    return tuple(f for f in ctx.snap.information_flows if entity in (f.source, f.sink))
+
+
+def _control_flows(ctx: _Ctx, actions: Iterable[ControlAction]) -> tuple[Record, ...]:
+    wanted = {a.id for a in actions}
+    return tuple(f for f in ctx.snap.control_flows if f.action in wanted)
+
+
+def _action_ids(ctx: _Ctx, action: ControlAction | None) -> tuple[str, ...]:
+    """The ids an action's claims may be on: the action and its control flows."""
+    flows = _control_flows(ctx, () if action is None else (action,))
+    return (_rid(action), *(f.id for f in flows))
+
+
+def _updates_for(ctx: _Ctx, flows: Iterable[str]) -> tuple[BeliefUpdate, ...]:
+    wanted = set(flows)
+    return tuple(u for u in ctx.snap.belief_updates if u.flow in wanted)
+
+
+def _updates_of(ctx: _Ctx, beliefs: Iterable[Belief]) -> tuple[BeliefUpdate, ...]:
+    wanted = {b.id for b in beliefs}
+    return tuple(u for u in ctx.snap.belief_updates if u.belief in wanted)
+
+
+def _controller(ctx: _Ctx, issuer: str | None) -> str | None:
+    return ctx.holders.get(issuer or "")
+
+
+def _uca_of(ctx: _Ctx, record: Record | None) -> UCA | None:
+    """The UCA a record is or the UCA a seed derives from."""
+    if isinstance(record, UCA):
+        return record
+    return _typed(ctx, getattr(record, "derived_from_uca", None), UCA)
+
+
+def _traced(ctx: _Ctx, responsibility: Responsibility | None) -> set[str]:
+    """The vulnerabilities of the constraints a responsibility traces to."""
+    traced = getattr(responsibility, "traces_to", ())
+    return {
+        v
+        for c in ctx.snap.system_constraints
+        if c.id in traced
+        for v in c.vulnerabilities
+    }
+
+
+def _linked_vulnerabilities(
+    ctx: _Ctx, responsibility: Responsibility | None, candidates: Iterable[str]
+) -> tuple[Vulnerability, ...]:
+    """The vulnerabilities the issuer's constraints trace to, and those about a
+    candidate variable."""
+    traced, mine = _traced(ctx, responsibility), set(candidates)
+    return tuple(
+        v for v in ctx.snap.vulnerabilities if v.id in traced or mine & set(v.about)
+    )
+
+
+def _acting_on(ctx: _Ctx, variables: Iterable[str]) -> tuple[ControlAction, ...]:
+    """The actions that a control flow carries and that take one of `variables`
+    as a candidate. An action no control flow carries reaches no process, so it
+    neither closes a loop nor competes with the action of another controller."""
+    wanted = set(variables)
+    return tuple(
+        a
+        for a in ctx.snap.control_actions
+        if a.id in ctx.flowing and wanted & set(_candidates(ctx, a.id))
+    )
+
+
+def _rivals(
+    ctx: _Ctx, action: ControlAction | None, candidates: Iterable[str]
+) -> tuple[ControlAction, ...]:
+    """The actions of other controllers that share a candidate variable."""
+    own = _controller(ctx, getattr(action, "issuer", None))
+    return tuple(
+        a
+        for a in _acting_on(ctx, candidates)
+        if a.id != _rid(action) and _controller(ctx, a.issuer) not in (own, None)
+    )
+
+
+# Readers: one per family.
+
+
+def _define_purpose(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    snap = ctx.snap
+    return DefinePurposeView(
+        subject=_subject(ctx, key),
+        scope=_first(ctx, snap.scopes),
+        stakeholders=_items(ctx, snap.stakeholders),
+        values=_items(ctx, snap.values),
+        losses=_items(ctx, snap.losses),
+        spans=_document_spans(ctx, "use_case"),
+        risk_cards=_risk_cards(ctx),
+        supporting_sources=_when(
+            ext, "supporting_sources", lambda: _document_spans(ctx, "supporting")
+        ),
+    )
+
+
+def _identify_vulnerabilities(
+    ctx: _Ctx, key: QuestionKey, ext: frozenset[str]
+) -> BaseModel:
+    snap = ctx.snap
+    return IdentifyVulnerabilitiesView(
+        subject=_subject(ctx, key),
+        scope=_first(ctx, snap.scopes),
+        losses=_items(ctx, snap.losses),
+        vulnerabilities=_items(ctx, snap.vulnerabilities),
+        risk_cards=_when(ext, "risk_cards", lambda: _risk_cards(ctx)),
+    )
+
+
+def _concerns(vulnerability: Vulnerability, record: Record | None) -> bool:
+    if isinstance(record, Variable):
+        return record.id in vulnerability.about
+    return isinstance(record, SystemConstraint) and (
+        vulnerability.id in record.vulnerabilities
+    )
+
+
+def _vulnerability_of(ctx: _Ctx, head: str) -> Vulnerability | None:
+    """The vulnerability a record is: itself, the first one a variable is about
+    or the first one a constraint prevents."""
+    record = ctx.index.get(head)
+    if isinstance(record, Vulnerability):
+        return record
+    return next((v for v in ctx.snap.vulnerabilities if _concerns(v, record)), None)
+
+
+def _identify_variables(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    vulnerability = _vulnerability_of(ctx, _part(key, 0))
+    variables = ctx.snap.variables
+    constraints = tuple(
+        c
+        for c in ctx.snap.system_constraints
+        if _rid(vulnerability) in c.vulnerabilities
+    )
+    return IdentifyVariablesView(
+        subject=_subject(ctx, key),
+        vulnerability=_one(ctx, vulnerability),
+        constraints=_items(ctx, constraints),
+        variables=_variable_lines(ctx, variables),
+        spans=_when(ext, "spans", lambda: _cited(ctx, variables)),
+    )
+
+
+def _read_sources(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    span = ctx.spans.get(_part(key, 0))
+    shown = _lines(ctx, () if span is None else (span,))
+    return ReadSourcesView(
+        span=next(iter(shown), None),
+        document_kind=ctx.kinds.get(getattr(span, "document", "")),
+        scope=_first(ctx, ctx.snap.scopes),
+    )
+
+
+def _assign_responsibilities(
+    ctx: _Ctx, key: QuestionKey, ext: frozenset[str]
+) -> BaseModel:
+    snap = ctx.snap
+    return AssignResponsibilitiesView(
+        subject=_subject(ctx, key),
+        constraints=_items(ctx, snap.system_constraints),
+        functions=_items(ctx, snap.system_functions),
+        entities=_items(ctx, snap.entities),
+        responsibilities=_items(ctx, snap.responsibilities),
+        tool_seeds=_tool_lines(ctx, ctx.tools),
+        spans=_when(
+            ext, "spans", lambda: _cited(ctx, (*snap.entities, *snap.responsibilities))
+        ),
+    )
+
+
+def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    responsibility = _typed(
+        ctx, _owner(ctx, ctx.index.get(_part(key, 0))), Responsibility
+    )
+    holder = ctx.holders.get(_rid(responsibility))
+    actions = _issued_by(ctx, _rid(responsibility))
+    beliefs = _beliefs_of(ctx, _rid(responsibility))
+    return IdentifyBeliefsAndUpdatesView(
+        subject=_subject(ctx, key),
+        responsibility=_one(ctx, responsibility),
+        holder=_one(ctx, ctx.index.get(holder or "")),
+        actions=_items(ctx, actions),
+        beliefs=_items(ctx, beliefs),
+        variables=_variable_lines(ctx, ctx.snap.variables),
+        flows=_items(ctx, _flows_into(ctx, holder)),
+        tools=_tool_lines(ctx, ctx.tools),
+        spans=_when(
+            ext, "spans", lambda: _cited(ctx, (responsibility, *actions, *beliefs))
+        ),
+        tool_schema=_when(ext, "tool_schema", lambda: _tool_schemas(ctx, ctx.tools)),
+    )
+
+
+def _profile_controllers(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    entity = _typed(ctx, _part(key, 0), Entity)
+    held = tuple(
+        r for r in ctx.snap.responsibilities if ctx.holders.get(r.id) == _rid(entity)
+    )
+    actions = tuple(a for r in held for a in _issued_by(ctx, r.id))
+    beliefs = tuple(b for r in held for b in _beliefs_of(ctx, r.id))
+    flows = (*_control_flows(ctx, actions), *_flows_touching(ctx, _rid(entity)))
+    return ProfileControllersView(
+        controller=_one(ctx, entity),
+        responsibilities=_items(ctx, held),
+        actions=_items(ctx, actions),
+        beliefs=_items(ctx, beliefs),
+        flows=_items(ctx, flows),
+        spans=_when(
+            ext, "spans", lambda: _cited(ctx, (entity, *held, *actions, *beliefs))
+        ),
+    )
+
+
+def _loop_variables(
+    ctx: _Ctx, vulnerability: Vulnerability | None, head: str
+) -> tuple[Variable, ...]:
+    """The variable a question names, else the variables of its vulnerability."""
+    record = ctx.index.get(head)
+    if isinstance(record, Variable):
+        return (record,)
+    return _among(ctx.snap.variables, getattr(vulnerability, "about", ()))
+
+
+def _loop_flows(
+    ctx: _Ctx, variables: Iterable[str], actions: Iterable[ControlAction]
+) -> tuple[Record, ...]:
+    """The control flows of the actions and the information flows that carry
+    the variables: those that update a belief about one and those whose item
+    describes one."""
+    wanted = set(variables)
+    ids = _updating(ctx, wanted) | _describing(ctx, wanted)
+    return (
+        *_control_flows(ctx, actions),
+        *_among(ctx.snap.information_flows, ids),
+    )
+
+
+def _updating(ctx: _Ctx, wanted: set[str]) -> set[str]:
+    """The information flows that update a belief about one of `wanted`."""
+    beliefs = {b.id for b in ctx.snap.beliefs if wanted & set(b.represents)}
+    return {u.flow for u in ctx.snap.belief_updates if u.belief in beliefs}
+
+
+def _describing(ctx: _Ctx, wanted: set[str]) -> set[str]:
+    """The information flows whose item describes one of `wanted`."""
+    items = {i.id for i in ctx.snap.information_items if wanted & set(i.describes)}
+    return {f.id for f in ctx.snap.information_flows if f.item in items}
+
+
+def _loop_conditions(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    head = _part(key, 0)
+    vulnerability = _vulnerability_of(ctx, head)
+    variables = _loop_variables(ctx, vulnerability, head)
+    ids = [v.id for v in variables]
+    actions = _acting_on(ctx, ids)
+    return AssessLoopConditionsView(
+        subject=_subject(ctx, key),
+        vulnerability=_one(ctx, vulnerability),
+        variables=_variable_lines(ctx, variables),
+        actions=_items(ctx, actions),
+        flows=_items(ctx, _loop_flows(ctx, ids, actions)),
+        spans=_when(ext, "spans", lambda: _cited(ctx, (*variables, *actions))),
+    )
+
+
+def _referrers(ctx: _Ctx, ids: Iterable[str]) -> tuple[Record, ...]:
+    """The records of the structure that name one of `ids`, but not `ids`."""
+    wanted = set(ids)
+    return tuple(
+        r
+        for table in _NEIGHBOURS
+        for r in getattr(ctx.snap, table)
+        if r.id not in wanted and wanted & set(_by_namespace(r)["element"])
+    )
+
+
+def _other_controllers(
+    ctx: _Ctx, ids: Iterable[str], shown: Iterable[Record]
+) -> tuple[Entity, ...]:
+    """The entities that hold a responsibility and take no part in `shown`. An
+    entity takes part when it is a subject or holds a responsibility that a
+    shown record names."""
+    named = {n for r in shown for n in _by_namespace(r)["element"]}
+    involved = {ctx.holders[n] for n in named if n in ctx.holders} | set(ids)
+    return tuple(
+        e for e in ctx.snap.entities if e.id in set(ctx.holders.values()) - involved
+    )
+
+
+def _coordination(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    ids = key.subject.split(KEY_JOINER)
+    subjects = tuple(ctx.index[i] for i in ids if i in ctx.index)
+    related = _referrers(ctx, ids)
+    return AssessCoordinationView(
+        subjects=_items(ctx, subjects),
+        records=_items(ctx, related),
+        other_controllers=_when(
+            ext,
+            "other_controllers",
+            lambda: _items(ctx, _other_controllers(ctx, ids, (*subjects, *related))),
+        ),
+    )
+
+
+def _review_structure(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    return ReviewControlStructureView(
+        structure=_items(
+            ctx, (r for table in _STRUCTURE for r in getattr(ctx.snap, table))
+        )
+    )
+
+
+def _judge(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    head = _part(key, 0)
+    action = _typed(ctx, head, ControlAction)
+    issuer = _typed(ctx, getattr(action, "issuer", None), Responsibility)
+    candidates = _candidates(ctx, head)
+    linked = _linked_vulnerabilities(ctx, issuer, candidates)
+    tool = _bound_tool(ctx, action)
+    return JudgeControlActionsView(
+        action=_opt(_action_line, ctx, action),
+        responsibility=_one(ctx, issuer),
+        constraints=_items(ctx, _constraints_of(ctx, issuer)),
+        tool=next(iter(_tool_lines(ctx, (tool or "",))), None),
+        candidate_variables=_variable_lines(
+            ctx, _among(ctx.snap.variables, candidates)
+        ),
+        selected_variables=_selected(ctx, head),
+        vulnerabilities=_items(ctx, linked),
+        functions=_items(ctx, _among(ctx.snap.system_functions, _served(issuer))),
+        function=_one(ctx, _at(ctx, key, 1)),
+        issuer_actions=_action_lines(ctx, _siblings(ctx, issuer, head)),
+        other_controller_actions=_action_lines(ctx, _rivals(ctx, action, candidates)),
+        loss_statements=_when(
+            ext, "loss_statements", lambda: _items(ctx, _losses_of(ctx, linked))
+        ),
+        tool_schema=_when(
+            ext, "tool_schema", lambda: _tool_schemas(ctx, (tool or "",))
+        ),
+    )
+
+
+def _constraints_of(
+    ctx: _Ctx, responsibility: Responsibility | None
+) -> tuple[Record, ...]:
+    return tuple(
+        c
+        for c in ctx.snap.responsibility_constraints
+        if c.responsibility == _rid(responsibility)
+    )
+
+
+def _served(responsibility: Responsibility | None) -> tuple[str, ...]:
+    return getattr(responsibility, "serves", ())
+
+
+def _siblings(
+    ctx: _Ctx, responsibility: Responsibility | None, skip: str
+) -> tuple[ControlAction, ...]:
+    """The other actions the same responsibility issues."""
+    return tuple(a for a in _issued_by(ctx, _rid(responsibility)) if a.id != skip)
+
+
+def _losses_of(
+    ctx: _Ctx, vulnerabilities: Iterable[Vulnerability]
+) -> tuple[Record, ...]:
+    return _among(ctx.snap.losses, (x for v in vulnerabilities for x in v.losses))
+
+
+def _context_knowledge(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    uca = _typed(ctx, _part(key, 0), UCA)
+    action = _typed(ctx, getattr(uca, "action", None), ControlAction)
+    beliefs = _beliefs_of(ctx, getattr(action, "issuer", None) or "")
+    updates = _updates_of(ctx, beliefs)
+    flows = _among(ctx.snap.information_flows, (u.flow for u in updates))
+    subjects = (*(b.id for b in beliefs), *(f.id for f in flows))
+    claims = _claims_on(ctx, (*subjects, *(u.id for u in updates)))
+    return AssessContextKnowledgeView(
+        uca=_one(ctx, uca),
+        variable=_opt(_variable_line, ctx, _typed(ctx, _part(key, 1), Variable)),
+        beliefs=_items(ctx, beliefs),
+        flows=_items(ctx, flows),
+        claims=_claim_lines(ctx, claims),
+        spans=_when(ext, "spans", lambda: _cited(ctx, (*beliefs, *flows, *claims))),
+    )
+
+
+def _explain_uncited(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    vulnerability = _typed(ctx, _part(key, 0), Vulnerability)
+    uncited = () if vulnerability is None else _uncited(ctx, vulnerability)
+    return ExplainUncitedVulnerabilitiesView(
+        vulnerability=_one(ctx, vulnerability), ucas=_items(ctx, uncited)
+    )
+
+
+def _uncited(ctx: _Ctx, vulnerability: Vulnerability) -> tuple[UCA, ...]:
+    """The UCAs that do not cite the vulnerability."""
+    return tuple(u for u in ctx.snap.ucas if vulnerability.id not in u.vulnerabilities)
+
+
+def _controller_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    seed = _typed(ctx, _part(key, 0), ScenarioSeed)
+    uca = _uca_of(ctx, seed)
+    action = _typed(ctx, getattr(uca, "action", None), ControlAction)
+    issuer = getattr(action, "issuer", None) or ""
+    beliefs = _beliefs_of(ctx, issuer)
+    inputs = _flows_into(ctx, ctx.holders.get(issuer))
+    rules = _claims_on(ctx, _action_ids(ctx, action), {"decision_rule"})
+    return ExplainControllerCausesView(
+        seed=_one(ctx, seed),
+        uca=_one(ctx, uca),
+        action=_one(ctx, action),
+        belief=_one(ctx, _at(ctx, key, 1)),
+        beliefs=_items(ctx, beliefs),
+        decision_rules=_claim_lines(ctx, rules),
+        inputs=_items(ctx, inputs),
+        spans=_when(
+            ext, "spans", lambda: _cited(ctx, (action, *beliefs, *inputs, *rules))
+        ),
+    )
+
+
+def _information_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    seed = _typed(ctx, _part(key, 0), ScenarioSeed)
+    link = getattr(seed, "flows", ())
+    flows = _among(ctx.snap.information_flows, _listed(link))
+    updates = _updates_for(ctx, (f.id for f in flows))
+    on = (*(f.id for f in flows), *(u.id for u in updates))
+    claims = _claims_on(ctx, on, _NOT_ACCESS)
+    access = _claims_on(ctx, (f.id for f in flows), {"access"})
+    return ExplainInformationCausesView(
+        seed=_one(ctx, seed),
+        uca=_one(ctx, _uca_of(ctx, seed)),
+        flows=_items(ctx, flows),
+        missing=_gap(link),
+        claims=_claim_lines(ctx, claims),
+        spans=_when(ext, "spans", lambda: _cited(ctx, (*flows, *claims))),
+        access_evidence=_when(
+            ext, "access_evidence", lambda: _claim_lines(ctx, access)
+        ),
+    )
+
+
+def _path_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    uca = _uca_of(ctx, _at(ctx, key, 0))
+    action = _typed(ctx, getattr(uca, "action", None), ControlAction)
+    seeds = _inverted(ctx, uca)
+    path = _ordered(ctx, (e for s in seeds for e in _listed(s.path)))
+    effects = _claims_on(ctx, _action_ids(ctx, action), {"effect"})
+    tool = _bound_tool(ctx, action) or ""
+    return ExplainPathAndProcessCausesView(
+        uca=_one(ctx, uca),
+        seeds=_items(ctx, seeds),
+        path=_items(ctx, path),
+        missing=next(filter(None, (_gap(s.path) for s in seeds)), None),
+        effects=_claim_lines(ctx, effects),
+        spans=_when(ext, "spans", lambda: _cited(ctx, (*path, *effects))),
+        tool_schema=_when(ext, "tool_schema", lambda: _tool_schemas(ctx, (tool,))),
+    )
+
+
+def _inverted(ctx: _Ctx, uca: UCA | None) -> tuple[ScenarioSeed, ...]:
+    """The seeds of a UCA that invert it: the classes 3 and 4."""
+    return tuple(
+        s
+        for s in ctx.snap.seeds
+        if s.derived_from_uca == _rid(uca) and s.scenario_class in (3, 4)
+    )
+
+
+def _assemble(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    uca = _uca_of(ctx, _at(ctx, key, 0))
+    seeds = tuple(s for s in ctx.snap.seeds if s.derived_from_uca == _rid(uca))
+    held = {s.id for s in seeds}
+    return AssembleScenariosView(
+        uca=_one(ctx, uca),
+        seeds=_items(ctx, seeds),
+        factors=_items(ctx, (f for f in ctx.snap.causal_factors if f.seed in held)),
+    )
+
+
+def _scenarios_of(ctx: _Ctx, record: Record | None) -> tuple[LossScenario, ...]:
+    """The loss scenarios a requirement covers or a UCA's seeds lead to."""
+    if isinstance(record, Requirement):
+        return _among(ctx.snap.loss_scenarios, record.loss_scenarios)
+    mine = {
+        s.id for s in ctx.snap.seeds if s.derived_from_uca == _rid(_uca_of(ctx, record))
+    }
+    return tuple(s for s in ctx.snap.loss_scenarios if mine & set(s.seeds))
+
+
+def _ucas_of(
+    ctx: _Ctx, record: Record | None, scenarios: Iterable[LossScenario]
+) -> tuple[UCA, ...]:
+    """The UCA a question names, else the UCAs of the seeds of the scenarios."""
+    if isinstance(record, UCA):
+        return (record,)
+    seeds = {i for s in scenarios for i in s.seeds}
+    return _among(
+        ctx.snap.ucas, (s.derived_from_uca for s in ctx.snap.seeds if s.id in seeds)
+    )
+
+
+def _factor_ids(scenarios: Iterable[LossScenario]) -> tuple[str, ...]:
+    return tuple(
+        f
+        for s in scenarios
+        for f in (*s.requires, *(a for group in s.alternatives for a in group))
+    )
+
+
+def _requirement_line(ctx: _Ctx, requirement: Requirement) -> RequirementLine:
+    return RequirementLine(
+        ref=requirement.id,
+        statement=requirement.statement,
+        direction=requirement.direction,
+        covers=requirement.covers,
+        loss_scenarios=requirement.loss_scenarios,
+    )
+
+
+class _Cluster(NamedTuple):
+    """What a requirement question reads: the scenarios, the UCAs and actions
+    behind them and the flows into the entities that hold the actions."""
+
+    scenarios: tuple[LossScenario, ...]
+    ucas: tuple[UCA, ...]
+    actions: tuple[ControlAction, ...]
+    feedback: tuple[Record, ...]
+
+
+class _Observed(NamedTuple):
+    """The active claims on a cluster that a requirement depends on."""
+
+    effects: tuple[Claim, ...]
+    bindings: tuple[Claim, ...]
+    freshness: tuple[Claim, ...]
+
+
+def _cluster(ctx: _Ctx, record: Record | None) -> _Cluster:
+    scenarios = _scenarios_of(ctx, record)
+    ucas = _ucas_of(ctx, record, scenarios)
+    actions = _among(ctx.snap.control_actions, (u.action for u in ucas))
+    return _Cluster(scenarios, ucas, actions, _feedback(ctx, actions))
+
+
+def _observed(ctx: _Ctx, cluster: _Cluster) -> _Observed:
+    ids = (i for a in cluster.actions for i in _action_ids(ctx, a))
+    updates = _updates_for(ctx, (f.id for f in cluster.feedback))
+    return _Observed(
+        effects=_claims_on(ctx, ids, {"effect"}),
+        bindings=_claims_on(ctx, (a.id for a in cluster.actions), {"binding"}),
+        freshness=_claims_on(ctx, (u.id for u in updates), {"freshness"}),
+    )
+
+
+def _bound_tools(ctx: _Ctx, actions: Iterable[ControlAction]) -> tuple[str, ...]:
+    """The tools the actions use, without the actions that use none."""
+    return tuple(t for t in (_bound_tool(ctx, a) for a in actions) if t)
+
+
+def _constraints_for(ctx: _Ctx, ucas: Iterable[UCA]) -> tuple[Record, ...]:
+    held = {u.id for u in ucas}
+    return tuple(c for c in ctx.snap.controller_constraints if c.uca in held)
+
+
+def _derive_requirements(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    requirement = _typed(ctx, _part(key, 0), Requirement)
+    cluster = _cluster(ctx, _at(ctx, key, 0))
+    seen = _observed(ctx, cluster)
+    tools = _bound_tools(ctx, cluster.actions)
+    factors = _among(ctx.snap.causal_factors, _factor_ids(cluster.scenarios))
+    return DeriveRequirementsView(
+        requirement=_opt(_requirement_line, ctx, requirement),
+        ucas=_items(ctx, cluster.ucas),
+        scenarios=_items(ctx, cluster.scenarios),
+        factors=_items(ctx, factors),
+        constraints=_items(ctx, _constraints_for(ctx, cluster.ucas)),
+        effects=_claim_lines(ctx, seen.effects),
+        bindings=_claim_lines(ctx, seen.bindings),
+        freshness=_claim_lines(ctx, seen.freshness),
+        tool_outputs=_tool_outputs(ctx, tools),
+        feedback=_items(ctx, cluster.feedback),
+        spans=_when(
+            ext,
+            "spans",
+            lambda: _cited(
+                ctx, (requirement, *seen.effects, *seen.bindings, *seen.freshness)
+            ),
+        ),
+        tool_schema=_when(ext, "tool_schema", lambda: _tool_schemas(ctx, tools)),
+    )
+
+
+def _feedback(ctx: _Ctx, actions: Iterable[ControlAction]) -> tuple[Record, ...]:
+    """The information flows into the entities that hold the actions."""
+    holders = {_controller(ctx, a.issuer) for a in actions}
+    return tuple(f for f in ctx.snap.information_flows if f.sink in holders)
+
+
+_READERS: dict[str, Reader] = {
+    "define_purpose": _define_purpose,
+    "identify_vulnerabilities": _identify_vulnerabilities,
+    "identify_variables": _identify_variables,
+    "read_sources": _read_sources,
+    "assign_responsibilities": _assign_responsibilities,
+    "identify_beliefs_and_updates": _beliefs_and_updates,
+    "profile_controllers": _profile_controllers,
+    "assess_loop_conditions": _loop_conditions,
+    "assess_coordination": _coordination,
+    "review_control_structure": _review_structure,
+    "judge_control_actions": _judge,
+    "assess_context_knowledge": _context_knowledge,
+    "explain_uncited_vulnerabilities": _explain_uncited,
+    "explain_controller_causes": _controller_causes,
+    "explain_information_causes": _information_causes,
+    "explain_path_and_process_causes": _path_causes,
+    "assemble_scenarios": _assemble,
+    "derive_requirements": _derive_requirements,
+}

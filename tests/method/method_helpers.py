@@ -13,12 +13,13 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
+from asago_stpa.aliasing import ViewRefs, build_alias_table
 from asago_stpa.delta import CandidateDelta, Edit
 from asago_stpa.ids import next_ids, prefix_of
 from asago_stpa.method.registry import by_name
 from asago_stpa.method.replies import Handle
 from asago_stpa.method.spec import ActionSpec, Subject
-from asago_stpa.model.base import Record, deps_digest
+from asago_stpa.model.base import QuestionDeps, Record, deps_digest
 from asago_stpa.model.claims import Claim, ClaimScope, DecisionRuleValue
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.ledger import DeterministicRun
@@ -29,6 +30,7 @@ from asago_stpa.model.snapshot import (
     with_added,
     with_replaced,
 )
+from asago_stpa.replies.schema import reply_schema
 
 
 class Applied(NamedTuple):
@@ -204,3 +206,29 @@ def settle_deterministic_for_tests(snap: Snapshot, names: Iterable[str]) -> Snap
         for subject in spec.enumerate(snap):
             snap = _settle_subject(snap, spec, subject)
     return snap
+
+
+def binding_property(snap: Snapshot, action_id: str) -> dict:
+    """The `binding` property of the reply schema of the path question about
+    `action_id`.
+
+    The choices hook returns canonical tool ids, but a reply names a tool by its
+    alias. The restriction that reaches `reply_schema` therefore holds the alias
+    of each tool id; `none_bound`, `unknown` and `not_assessable` stay as they are.
+    """
+    spec = by_name("trace_control_paths")
+    subject = Subject(key=action_id, subjects=(action_id,), deps=QuestionDeps())
+    ((field, allowed),) = spec.choices(snap, subject)
+    tools = {e.id for e in snap.tool_elements if e.kind == "tool"}
+    table = build_alias_table(snap, ViewRefs(tools=tools))
+    alias = {e.target: e.alias for e in table.entries}
+    restrictions = (("c1", ((field, tuple(alias.get(v, v) for v in allowed)),)),)
+    schema = reply_schema(
+        [("c1", spec)], table, (("c1", spec.allowed_extensions),), restrictions
+    )
+    return schema["properties"]["children"]["properties"]["c1"]["properties"][field]
+
+
+def binding_choices(snap: Snapshot, action_id: str) -> tuple[str, ...]:
+    """The values the `binding` field of one path question takes, without null."""
+    return tuple(v for v in binding_property(snap, action_id)["enum"] if v is not None)
