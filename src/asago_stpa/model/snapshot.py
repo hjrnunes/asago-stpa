@@ -167,6 +167,9 @@ class Snapshot(Frozen):
     requests: tuple[RequestRecord, ...] = ()
     applied_submissions: SortedSet = frozenset()
     budget_exhausted: bool = False
+    # True from the sync that opens a pass until its work is done, so a run that
+    # stopped inside a pass resumes that pass instead of opening another.
+    pass_open: bool = False
 
 
 def all_records(snap: Snapshot) -> Iterator[Record]:

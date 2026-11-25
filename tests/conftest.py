@@ -30,6 +30,7 @@ from hypothesis import settings
 from ledger import ledger_helpers
 from method.structure_inputs import catalog_of
 from prompts.prompt_helpers import with_open_flows
+from runner_helpers import payments_run_input
 from views import view_helpers
 
 from asago_stpa.acquire.approval import ENV_VAR
@@ -85,6 +86,14 @@ def payments_input() -> AnalysisInput:
             ),
         ),
     )
+
+
+@pytest.fixture
+def pay_input() -> AnalysisInput:
+    """The payments input of a whole run: the use case and the procedures note, a
+    complete catalog of three tools and four risk cards whose ids differ from
+    their aliases."""
+    return payments_run_input()
 
 
 @pytest.fixture

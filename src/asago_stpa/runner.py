@@ -1,0 +1,230 @@
+"""The budgeted, resumable runner.
+
+A run opens passes. A pass starts with `sync_ledger`, then settles the
+deterministic work that is due and asks the pending questions one request at a
+time until nothing is pending. The run ends when a new pass would add no
+question and leave nothing to ask. Each budget stops the run incomplete, with
+`budget_exhausted` set, and a stopped run resumes where it stopped: a snapshot
+that holds an open pass skips the sync that opened it.
+
+The runner writes nothing. It holds no state of its own either: every function
+takes a snapshot and returns the next one.
+"""
+
+from asago_stpa.acquire.protocol import Acquirer, Submission, TransportError
+from asago_stpa.acquire.replay import ReplayMiss
+from asago_stpa.core import (
+    PreparedRequest,
+    WorkItem,
+    apply,
+    check,
+    compile_submission,
+    deterministic_items,
+    failure_delta,
+    pending_work,
+    prepare,
+    run_deterministic,
+    split_rejected,
+)
+from asago_stpa.invariants import InvariantError
+from asago_stpa.ledger.generate import completed_steps, sync_ledger
+from asago_stpa.logic.ledger_state import discharge_scheduled
+from asago_stpa.method.registry import ACTION_SPECS
+from asago_stpa.model.base import Frozen
+from asago_stpa.model.inputs import AnalysisInput
+from asago_stpa.model.ledger import Budgets
+from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.replies.compile import DecodeFailure
+
+
+class RunAborted(RuntimeError):
+    """The acquirer failed: a transport error, or a replay with no reply.
+
+    `snapshot` is the last state the run reached before the failing request.
+    """
+
+    def __init__(self, message: str, snapshot: Snapshot) -> None:
+        super().__init__(message)
+        self.snapshot = snapshot
+
+
+class RunResult(Frozen):
+    """The snapshot a run ended with. Questions and model calls are counted
+    apart: a call covers a batch of questions."""
+
+    snapshot: Snapshot
+
+    @property
+    def requests(self) -> int:
+        """The number of model calls the run made."""
+        return len(self.snapshot.requests)
+
+    @property
+    def questions(self) -> int:
+        """The number of questions the ledger holds."""
+        return len(self.snapshot.questions)
+
+
+def initial_snapshot(inp: AnalysisInput) -> Snapshot:
+    """The snapshot of a run before any work: the input and nothing else. The
+    spans, tool elements and seeds come from the deterministic actions."""
+    return Snapshot(input=inp)
+
+
+def over_budget(snap: Snapshot, budgets: Budgets) -> bool:
+    """Whether the next model call would pass a cap: the calls made reach
+    `max_requests`, or the input and output tokens the calls reported reach
+    `max_tokens`. A call that reported no usage adds no tokens, and the request
+    cap still bounds the run. Transport retries are no requests."""
+    tokens = sum(r.input_tokens + r.output_tokens for r in snap.requests)
+    return len(snap.requests) >= budgets.max_requests or tokens >= budgets.max_tokens
+
+
+def mark_exhausted(snap: Snapshot) -> Snapshot:
+    """The snapshot of a run that a budget stopped, with work left."""
+    return snap.model_copy(update={"budget_exhausted": True})
+
+
+def settle_bound() -> int:
+    """The steps that settle every deterministic action: their `requires` form
+    a DAG, so settling takes at most one round per deterministic action, and a
+    round runs each due action at most once."""
+    count = sum(spec.kind == "deterministic" for spec in ACTION_SPECS)
+    return count**2
+
+
+def settle_deterministic(snap: Snapshot, bound: int) -> Snapshot:
+    """The snapshot with every due deterministic item run, in method order.
+
+    Raises `InvariantError` when an item is still due after `bound` steps.
+    """
+    for _ in range(bound):
+        items = deterministic_items(snap)
+        if not items:
+            return snap
+        snap = apply(snap, run_deterministic(snap, items[0]))
+    items = deterministic_items(snap)
+    if items:
+        raise InvariantError(
+            f"deterministic work did not settle after {bound} steps: {items[0].action}"
+        )
+    return snap
+
+
+def settle(
+    snap: Snapshot,
+    prepared: PreparedRequest,
+    submission: Submission,
+    budgets: Budgets,
+) -> Snapshot:
+    """The snapshot with a reply applied. A reply that holds no children reopens
+    every question of the request. Any other reply is checked, the children
+    whose output a blocking finding names are split off, and the rest apply.
+    A check with no blocking finding splits off nothing."""
+    compiled = compile_submission(snap, prepared, submission, budgets.max_corrections)
+    if isinstance(compiled, DecodeFailure):
+        failure = failure_delta(
+            snap, prepared, compiled, submission, budgets.max_corrections
+        )
+        return apply(snap, failure)
+    report = check(snap, compiled)
+    return apply(snap, split_rejected(compiled, report))
+
+
+async def ask(
+    snap: Snapshot, item: WorkItem, acquirer: Acquirer, budgets: Budgets
+) -> Snapshot:
+    """The snapshot after one model call that asks the questions of `item`.
+
+    Every call adds exactly one request record. Raises `RunAborted` when the
+    acquirer fails.
+    """
+    prepared = prepare(snap, item)
+    try:
+        submission = await acquirer.acquire(prepared.rendered())
+    except (TransportError, ReplayMiss) as error:
+        raise RunAborted(str(error), snap) from error
+    return settle(snap, prepared, submission, budgets)
+
+
+def pass_bound(snap: Snapshot, budgets: Budgets) -> int:
+    """The steps a correct pass takes at most: one for each request the budget
+    leaves, and the step that finds the budget spent. A snapshot that already
+    holds more requests than the budget allows leaves none."""
+    return max(budgets.max_requests - len(snap.requests), 0) + 1
+
+
+async def run_pass(
+    snap: Snapshot, acquirer: Acquirer, budgets: Budgets, bound: int | None = None
+) -> Snapshot:
+    """The snapshot at the end of one pass, or stopped by a budget.
+
+    Each step settles the deterministic work, then ends the pass when no
+    question is pending, stops the run when the next call would pass a budget,
+    and else asks the first pending item. A call adds one request, so the
+    request budget ends a correct pass before `bound` steps (see `pass_bound`).
+    Raises `InvariantError` when a question is still pending after `bound` asks.
+    """
+    steps = pass_bound(snap, budgets) if bound is None else bound
+    for _ in range(steps):
+        snap = settle_deterministic(snap, settle_bound())
+        items = pending_work(snap, budgets)
+        if not items:
+            return snap.model_copy(update={"pass_open": False})
+        if over_budget(snap, budgets):
+            return mark_exhausted(snap)
+        snap = await ask(snap, items[0], acquirer, budgets)
+    snap = settle_deterministic(snap, settle_bound())
+    if pending_work(snap, budgets):
+        raise InvariantError(f"pass did not end after {steps} asks")
+    return snap.model_copy(update={"pass_open": False})
+
+
+def next_pass(snap: Snapshot, budgets: Budgets) -> Snapshot | None:
+    """The snapshot that opens the next pass, or None when that pass would add
+    no question and leave nothing pending."""
+    opened = sync_ledger(snap, budgets)
+    if len(opened.questions) == len(snap.questions) and not pending_work(
+        opened, budgets
+    ):
+        return None
+    return opened.model_copy(update={"pass_open": True})
+
+
+def finish(snap: Snapshot) -> Snapshot:
+    """The snapshot of a run that ended on its own: each scheduled question
+    whose destination is done is discharged. A run a budget stopped is not,
+    because a discharge reads the state at the end and a resumed run must reach
+    the same one as an uninterrupted run."""
+    return discharge_scheduled(snap, completed_steps(snap))
+
+
+def out_of_passes(snap: Snapshot, budgets: Budgets) -> Snapshot:
+    """The snapshot of a run that used every pass it may: stopped as a budget
+    does when work is left, else ended."""
+    if snap.pass_open or next_pass(snap, budgets) is not None:
+        return mark_exhausted(snap)
+    return finish(snap)
+
+
+async def resume(snap: Snapshot, acquirer: Acquirer, budgets: Budgets) -> RunResult:
+    """Continue a run from `snap` until it ends or a budget stops it.
+
+    A snapshot with an open pass continues that pass without a new sync, and
+    that pass does not count against `max_passes` a second time. At most
+    `max_passes` passes run in all; reaching that with work left stops the run as
+    a budget does.
+    """
+    for _ in range(budgets.max_passes - snap.pass_index + snap.pass_open):
+        if snap.budget_exhausted:
+            return RunResult(snapshot=snap)
+        opened = snap if snap.pass_open else next_pass(snap, budgets)
+        if opened is None:
+            return RunResult(snapshot=finish(snap))
+        snap = await run_pass(opened, acquirer, budgets)
+    return RunResult(snapshot=out_of_passes(snap, budgets))
+
+
+async def run(inp: AnalysisInput, acquirer: Acquirer, budgets: Budgets) -> RunResult:
+    """A whole run over `inp`, from the initial snapshot."""
+    return await resume(initial_snapshot(inp), acquirer, budgets)

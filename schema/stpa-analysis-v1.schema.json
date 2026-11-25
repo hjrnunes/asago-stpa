@@ -4955,6 +4955,11 @@
           "title": "Pass Index",
           "type": "integer"
         },
+        "pass_open": {
+          "default": false,
+          "title": "Pass Open",
+          "type": "boolean"
+        },
         "questions": {
           "default": [],
           "items": {

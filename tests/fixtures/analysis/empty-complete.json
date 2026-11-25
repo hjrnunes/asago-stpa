@@ -739,7 +739,8 @@
     "deterministic_runs": [],
     "requests": [],
     "applied_submissions": [],
-    "budget_exhausted": false
+    "budget_exhausted": false,
+    "pass_open": false
   },
   "unavailable": [],
   "handoff": {
