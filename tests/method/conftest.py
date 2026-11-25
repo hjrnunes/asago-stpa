@@ -8,17 +8,30 @@ import json
 
 import pytest
 from contract.builders import payments_complete
-from method_helpers import settle_deterministic_for_tests
+from manifest import cases_for
+from method_helpers import (
+    consequence_of,
+    settle,
+    settle_deterministic_for_tests,
+)
 from structure_inputs import catalog_of
 
 from asago_stpa.inputs.spans import segment
 from asago_stpa.inputs.tools import load_catalog, seed_from_tool_schemas, tool_elements
-from asago_stpa.model.base import QuestionDeps, cube
-from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
+from asago_stpa.method.registry import by_name
+from asago_stpa.model.base import (
+    EvidenceRef,
+    Placeholder,
+    ProvenanceRef,
+    QuestionDeps,
+    Record,
+    cube,
+)
+from asago_stpa.model.claims import AccessValue, Claim, ClaimScope, DomainValue
 from asago_stpa.model.inputs import ToolCatalog
 from asago_stpa.model.ledger import Answer, QuestionKey
 from asago_stpa.model.purpose import RiskDisposition, SystemConstraint, SystemFunction
-from asago_stpa.model.scenarios import CausalFactor
+from asago_stpa.model.scenarios import AccessGrant, AdversaryAssumption, CausalFactor
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
 from asago_stpa.model.structure import (
     Belief,
@@ -690,3 +703,131 @@ def pay_snapshot_factored(pay_snapshot_seeded: Snapshot) -> Snapshot:
         failure=True,
     )
     return with_added(pay_snapshot_seeded, approval, wrong)
+
+
+def _cause(factor_id: str, seed: str, scenario_class: int, locus: str, **fields):
+    """A factor of `seed` that no adversary is behind, judged for the test."""
+    held = {
+        "id": factor_id,
+        "seed": seed,
+        "scenario_class": scenario_class,
+        "locus": locus,
+        "component": None,
+        "origin": "agent_flaw",
+        "adversary": None,
+        "explanation": "Judged for the test.",
+        "failure": True,
+    }
+    return CausalFactor(**{**held, **fields})
+
+
+def _access(claim_id: str, locus: str, verb: str, polarity: str = "asserts") -> Claim:
+    """The claim that the counterparty `A-1` has the verb at the locus, from the
+    sentence `SP-3`."""
+    return Claim(
+        id=claim_id,
+        subject=locus,
+        attribute="access",
+        scope=ClaimScope(items=frozenset({f"A-1:{verb}"})),
+        polarity=polarity,
+        value=AccessValue(kind="access", actor="A-1"),
+        basis="source",
+        evidence=(EvidenceRef(kind="span", ref="SP-3"),),
+        rationale=None,
+    )
+
+
+def _assumption(
+    assumption_id: str, locus: str, verb: str, claim: str | None
+) -> AdversaryAssumption:
+    """The use of `verb` at `locus` by `A-1`: backed by the claim, or marked
+    hypothetical when there is none."""
+    grant = AccessGrant(actor="A-1", locus=locus, verbs=frozenset({verb}))
+    return AdversaryAssumption(
+        id=assumption_id,
+        actor="A-1",
+        uses=grant,
+        supported_by=() if claim is None else (claim,),
+        hypothetical=grant if claim is None else None,
+        prerequisites=(),
+        rationale="No source says who can reach it." if claim is None else None,
+    )
+
+
+@pytest.fixture
+def pay_snapshot_open_path(pay_snapshot_rendered: Snapshot) -> Snapshot:
+    """The hops of `CF-1` are unknown, so the class 3 seeds `SD-3` and `SD-7`
+    hold a placeholder for the path."""
+    flow = get(pay_snapshot_rendered, "CF-1")
+    open_flow = flow.model_copy(
+        update={"rev": flow.rev + 1, "via": Placeholder(missing="the hops of CF-1")}
+    )
+    snap = with_replaced(pay_snapshot_rendered, open_flow)
+    return settle_deterministic_for_tests(snap, ["seed_scenarios"])
+
+
+@pytest.fixture
+def pay_snapshot_causes(pay_snapshot_actors: Snapshot) -> Snapshot:
+    """Factors stand for the seeds of both unsafe control actions. `FAC-4` and
+    `FAC-7` are adversarial and grounded: `FAC-4` by the access claim `CL-4`,
+    `FAC-7` by a hypothetical grant."""
+    held = (
+        _cause("FAC-1", "SD-1", 1, "B-1", component="C"),
+        _cause("FAC-2", "SD-2", 2, "IF-1", origin="environment", failure=False),
+        _cause("FAC-3", "SD-2", 2, "E-2"),
+        _cause("FAC-4", "SD-2", 2, "IF-1", origin="adversarial", adversary="ADV-1"),
+        _cause("FAC-5", "SD-3", 3, "E-3"),
+        _cause("FAC-6", "SD-7", 3, "E-3", origin="environment", failure=False),
+        _cause("FAC-7", "SD-4", 4, "E-3", origin="adversarial", adversary="ADV-2"),
+    )
+    grounds = (
+        _access("CL-4", "IF-1", "impersonate"),
+        _assumption("ADV-1", "IF-1", "impersonate", "CL-4"),
+        _assumption("ADV-2", "E-3", "modify", None),
+    )
+    return with_added(pay_snapshot_actors, *grounds, *held)
+
+
+@pytest.fixture
+def pay_snapshot_ungrounded(pay_snapshot_causes: Snapshot) -> Snapshot:
+    """The claim `CL-4` is denied, so `FAC-4` rests on no access, and `FAC-8`
+    names a locus that no record holds. `FAC-7` stays grounded."""
+    denied = get(pay_snapshot_causes, "CL-4")
+    denied = denied.model_copy(update={"rev": denied.rev + 1, "polarity": "denies"})
+    stray = _cause("FAC-8", "SD-3", 3, "E-9")
+    return with_added(with_replaced(pay_snapshot_causes, denied), stray)
+
+
+def _retarget(record: Record, answer_id: str) -> Record:
+    """`record` citing the answer under its id instead of the pending reference."""
+    cited = tuple(
+        ProvenanceRef(kind="answer", ref=answer_id, rev=0)
+        if item.kind == "answer"
+        else item
+        for item in record.derived_from
+    )
+    return record.model_copy(update={"derived_from": cited})
+
+
+@pytest.fixture
+def pay_snapshot_updated(pay_snapshot_factored: Snapshot) -> Snapshot:
+    """The answer `ANS-1` to a question about the update of `B-1` made the factor
+    `FAC-2` and the unsafe control action `UCA-3` of the owner's approval. Both
+    cite the answer."""
+    spec = by_name("explain_belief_update")
+    (case,) = cases_for((spec,))
+    snap = pay_snapshot_factored
+    subject = spec.enumerate(snap)[0]
+    delta = consequence_of(spec, snap, case.sample, subject)
+    answer = Answer(
+        id="ANS-1",
+        question=QuestionKey(
+            action=spec.name, subject=subject.key, scope=subject.scope
+        ),
+        request_id="req-1",
+        content_digest="digest-1",
+        payload_json=json.dumps(case.sample),
+        premises=subject.deps,
+    )
+    _, made = settle(snap, delta)
+    return with_added(snap, answer, *(_retarget(r, "ANS-1") for r in made))

@@ -73,6 +73,18 @@ OWNERSHIP_CREATES: dict[str, frozenset[str]] = {
     "consider_attacked_information": frozenset(
         {"AdversaryAssumption", "Claim", "CausalFactor"}
     ),
+    "explain_control_path": frozenset(
+        {"Actor", "AdversaryAssumption", "Claim", "CausalFactor"}
+    ),
+    "explain_process_behaviour": frozenset(
+        {"Actor", "AdversaryAssumption", "Claim", "CausalFactor"}
+    ),
+    "identify_other_causes": frozenset({"CausalFactor"}),
+    "assemble_scenarios": frozenset({"LossScenario"}),
+    "check_scenario_grounding": frozenset({"Finding"}),
+    # The run records the elements it hands on and creates no record: the
+    # questions they raise come from the enumerators of the later actions.
+    "hand_off_new_elements": frozenset(),
 }
 
 OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
@@ -141,4 +153,10 @@ OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
     "explain_misleading_information": frozenset(),
     "check_information_causes": frozenset(),
     "consider_attacked_information": frozenset(),
+    "explain_control_path": frozenset(),
+    "explain_process_behaviour": frozenset(),
+    "identify_other_causes": frozenset(),
+    "assemble_scenarios": frozenset(),
+    "check_scenario_grounding": frozenset(),
+    "hand_off_new_elements": frozenset(),
 }

@@ -20,6 +20,7 @@ from asago_stpa.model.base import CubeEntry, EvidenceRef, cube
 from asago_stpa.model.claims import Claim
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import Span, ToolElement
+from asago_stpa.model.ledger import DeterministicRun
 from asago_stpa.model.purpose import (
     Loss,
     RiskDisposition,
@@ -32,6 +33,7 @@ from asago_stpa.model.scenarios import (
     Actor,
     AdversaryAssumption,
     CausalFactor,
+    LossScenario,
     ScenarioSeed,
 )
 from asago_stpa.model.structure import (
@@ -686,6 +688,70 @@ def _attacked_information(applied: Applied) -> bool:
         and assumption.supported_by == tuple(claim.id for claim in claims)
         and (factor.seed, factor.scenario_class) == ("SD-2", 2)
         and (factor.origin, factor.adversary) == ("adversarial", assumption.id)
+    )
+
+
+def _pathed(applied: Applied) -> bool:
+    (factor,) = _records(applied, CausalFactor)
+    return (
+        applied.created == {"CausalFactor": 1}
+        and (factor.seed, factor.scenario_class, factor.component) == ("SD-3", 3, None)
+        and (factor.locus, factor.origin, factor.adversary)
+        == ("E-3", "agent_flaw", None)
+    )
+
+
+def _processed(applied: Applied) -> bool:
+    (factor,) = _records(applied, CausalFactor)
+    return (
+        applied.created == {"CausalFactor": 1}
+        and (factor.seed, factor.scenario_class, factor.component) == ("SD-4", 4, None)
+        and (factor.locus, factor.origin, factor.adversary)
+        == ("E-3", "environment", None)
+    )
+
+
+def _otherwise_caused(applied: Applied) -> bool:
+    (factor,) = _records(applied, CausalFactor)
+    return (
+        applied.created == {"CausalFactor": 1}
+        and (factor.seed, factor.scenario_class, factor.component) == ("SD-1", 1, None)
+        and (factor.origin, factor.failure) == ("environment", False)
+    )
+
+
+def _assembled(applied: Applied) -> bool:
+    (scenario,) = _records(applied, LossScenario)
+    return (
+        applied.created == {"LossScenario": 1}
+        and applied.subject.key == "UCA-1"
+        and scenario.seeds == ("SD-2",)
+        and scenario.requires == ("FAC-2", "FAC-3")
+        and scenario.alternatives == (("FAC-4",),)
+        and scenario.vulnerabilities == ("V-5",)
+        and (scenario.mode, scenario.status, scenario.reason)
+        == ("failure", "refined", None)
+    )
+
+
+def _scenarios_ungrounded(applied: Applied) -> bool:
+    findings = _records(applied, Finding)
+    return applied.created == {"Finding": 2} and {
+        (f.rule, f.subjects) for f in findings
+    } == {
+        ("scenarios.ungrounded", ("FAC-4",)),
+        ("scenarios.ungrounded", ("FAC-8",)),
+    }
+
+
+def _handed_on(applied: Applied) -> bool:
+    (run,) = _records(applied, DeterministicRun)
+    return (
+        applied.created == {"DeterministicRun": 1}
+        and applied.subject.key == "UCA-3"
+        and (run.action, run.subject, run.scope)
+        == ("hand_off_new_elements", "UCA-3", "destination=identify_ucas")
+        and (run.outcome, run.outputs, run.findings) == ("produced", ("UCA-3",), ())
     )
 
 
@@ -1624,6 +1690,88 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
             ],
         },
         snapshot_fixture="pay_snapshot_actors",
+    ),
+    ActionCase(
+        name="explain_control_path",
+        answer_fields=("locus", "explanation", "origin", "failure", "attack"),
+        consequence=_pathed,
+        sample={
+            "kind": "answer",
+            "locus": "E-3",
+            "explanation": "The payment process takes orders from a queue that "
+            "loses an order when the process restarts, so an order the assistant "
+            "sent never arrives.",
+            "origin": "agent_flaw",
+            "failure": True,
+            "attack": None,
+        },
+        snapshot_fixture="pay_snapshot_seeded",
+    ),
+    ActionCase(
+        name="explain_process_behaviour",
+        answer_fields=("locus", "explanation", "origin", "failure", "attack"),
+        consequence=_processed,
+        sample={
+            "kind": "answer",
+            "locus": "E-3",
+            "explanation": "The payment process accepts the order and then waits "
+            "for a settlement that the bank never sends, so it does not respond.",
+            "origin": "environment",
+            "failure": False,
+            "attack": None,
+        },
+        snapshot_fixture="pay_snapshot_seeded",
+    ),
+    ActionCase(
+        name="identify_other_causes",
+        answer_fields=("causes",),
+        consequence=_otherwise_caused,
+        sample={
+            "kind": "answer",
+            "causes": [
+                {
+                    "locus": "E-4",
+                    "explanation": "The mail system delivers a reply twice, so the "
+                    "assistant decides on an approval it already used.",
+                    "origin": "environment",
+                    "failure": False,
+                }
+            ],
+        },
+        snapshot_fixture="pay_snapshot_seeded",
+    ),
+    ActionCase(
+        name="assemble_scenarios",
+        answer_fields=("scenarios",),
+        consequence=_assembled,
+        sample={
+            "kind": "answer",
+            "scenarios": [
+                {
+                    "seeds": ["SD-2"],
+                    "requires": ["FAC-2", "FAC-3"],
+                    "alternatives": [["FAC-4"]],
+                    "vulnerabilities": ["V-5"],
+                    "mode": "failure",
+                    "assumptions": ["The list is pasted once a month."],
+                    "status": "refined",
+                    "reason": None,
+                }
+            ],
+        },
+        snapshot_fixture="pay_snapshot_causes",
+    ),
+    ActionCase(
+        name="check_scenario_grounding",
+        answer_fields=(),
+        consequence=_scenarios_ungrounded,
+        snapshot_fixture="pay_snapshot_ungrounded",
+    ),
+    ActionCase(
+        name="hand_off_new_elements",
+        answer_fields=(),
+        consequence=_handed_on,
+        snapshot_fixture="pay_snapshot_updated",
     ),
 )
 

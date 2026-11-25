@@ -1,8 +1,11 @@
-"""The first seven actions of the loss-scenario step: the four seeds of each
-unsafe control action, the causes of the controller's decision (its components,
-the update of a belief, an attacked algorithm) and the causes of the information
-it holds (information that misleads, the faults of information, attacked
-information).
+"""The actions of the loss-scenario step: the four seeds of each unsafe control
+action, the causes of the controller's decision (its components, the update of a
+belief, an attacked algorithm), the causes of the information it holds
+(information that misleads, the faults of information, attacked information),
+the causes in the control path and in the controlled process, the causes no
+other question asks for, the assembly of the loss scenarios, the check that the
+sources ground each cause, and the hand-off of the elements an answer added to
+the structure.
 
 Each action is one `ActionSpec`, built as in the identify_ucas module. A
 consequence numbers the records it creates `n1`, `n2`, ... and cites the answer
@@ -11,10 +14,11 @@ canonical ids. Two kinds of record keep their canonical id, because a claim name
 it inside a scope item that `apply` does not rewrite: a seed (numbered after the
 seeds the snapshot holds) and a new actor (numbered after the actors it holds).
 
-A question about the decision of the controller is asked for each class 1 seed
-and a question about its information for each class 2 seed. Every such question
-names its seed first among its subjects, so the runner can group the questions
-by seed.
+A question about the decision of the controller is asked for each class 1 seed,
+a question about its information for each class 2 seed, a question about the
+control path for each class 3 seed and a question about the controlled process
+for each class 4 seed. Every such question names its seed first among its
+subjects, so the runner can group the questions by seed.
 """
 
 from collections.abc import Iterable
@@ -24,11 +28,13 @@ from pydantic import AfterValidator, Field, model_validator
 
 from asago_stpa.delta import CandidateDelta, NewRecord
 from asago_stpa.ids import next_ids, prefix_of
+from asago_stpa.logic.checks import check_scenario_grounding
 from asago_stpa.logic.render import Names, render_context
 from asago_stpa.logic.seeds import seed_scenarios
 from asago_stpa.method.common import (
     RUN_REF,
     added,
+    cited_by_run,
     collection,
     deps,
     evidence,
@@ -38,9 +44,11 @@ from asago_stpa.method.common import (
     template_path,
 )
 from asago_stpa.method.define_purpose import SOURCE, THESIS
+from asago_stpa.method.identify_ucas import STEP as UCA_STEP
 from asago_stpa.method.identify_ucas import render_subjects
 from asago_stpa.method.replies import AnswerSchema
-from asago_stpa.method.spec import ActionSpec, Citation, Subject
+from asago_stpa.method.spec import ActionSpec, Citation, Subject, sha256_json
+from asago_stpa.method.structure_sources import STEP as STRUCTURE_STEP
 from asago_stpa.method.structure_sources import (
     Text,
     belief_subjects,
@@ -52,24 +60,31 @@ from asago_stpa.model.base import (
     Cube,
     ElementRef,
     EntityId,
+    FactorId,
     Frozen,
     InfoFlowId,
     Placeholder,
     ProvenanceRef,
     QuestionDeps,
     Record,
+    SeedId,
     SpanId,
+    VulnId,
+    deps_digest,
 )
 from asago_stpa.model.claims import AccessValue, Claim, ClaimScope
+from asago_stpa.model.findings import Finding
+from asago_stpa.model.ledger import Answer, DeterministicRun
 from asago_stpa.model.scenarios import (
     AccessGrant,
     Actor,
     AdversaryAssumption,
     CausalFactor,
+    LossScenario,
     ScenarioSeed,
     Verb,
 )
-from asago_stpa.model.snapshot import Snapshot, find, get
+from asago_stpa.model.snapshot import Snapshot, all_records, find, get
 from asago_stpa.model.structure import (
     Belief,
     BeliefUpdate,
@@ -93,6 +108,14 @@ MISLEADING_ACTION = "explain_misleading_information"
 INFORMATION_ACTION = "check_information_causes"
 ATTACKED_INFORMATION_ACTION = "consider_attacked_information"
 RENDER_ACTION = "render_ucas_and_constraints"
+PATH_FAMILY = "explain_path_and_process_causes"
+ASSEMBLY_FAMILY = "assemble_scenarios"
+PATH_ACTION = "explain_control_path"
+PROCESS_ACTION = "explain_process_behaviour"
+OTHER_CAUSES_ACTION = "identify_other_causes"
+ASSEMBLE_ACTION = "assemble_scenarios"
+GROUNDING_ACTION = "check_scenario_grounding"
+HAND_OFF_ACTION = "hand_off_new_elements"
 
 # Joins the ids of one question; no id holds it.
 KEY_JOINER = "+"
@@ -118,6 +141,48 @@ INFORMATION_FAULTS = (
     "too_early_or_too_late",
     "unusable_form",
     "overloaded",
+)
+# The cases of a flawed control path, in the order of the Handbook: the controller
+# sends the action and the actuator does not receive it; the actuator receives it
+# and does not respond; the actuator responds and the action is not applied to
+# the controlled process or not received by it; the actuator receives it
+# improperly; it receives it correctly and responds inadequately; it responds
+# adequately and the action is applied to the process improperly; the controller
+# sends no action and the actuator or another element responds as if it had.
+CONTROL_PATH_CASES = (
+    "sent_not_received",
+    "received_no_response",
+    "responded_not_applied",
+    "received_improperly",
+    "responded_inadequately",
+    "applied_improperly",
+    "executed_without_command",
+)
+# The cases of a flawed controlled process: it does not respond to the action, it
+# responds inadequately, or other inputs change its behaviour, such as the actions
+# of other controllers, a missing or wrong process input, or a disturbance.
+PROCESS_CASES = (
+    "does_not_respond",
+    "responds_inadequately",
+    "changed_by_other_inputs",
+)
+CASE = "case="
+SECURITY_CASE = f"{CASE}security"
+# The key of the one question that checks every factor.
+GROUNDING_KEY = "loss_scenarios"
+# The tables of the structure whose elements an answer may add.
+STRUCTURE_TABLES = (
+    "entities",
+    "responsibilities",
+    "allocations",
+    "responsibility_constraints",
+    "control_actions",
+    "control_flows",
+    "variables",
+    "beliefs",
+    "information_items",
+    "information_flows",
+    "belief_updates",
 )
 FLOW_NONE = "none"
 SCHEDULED = "scheduled="
@@ -322,6 +387,86 @@ class AttackAssumption(Frozen):
 class ConsiderAttackedInformationAnswer(Frozen):
     kind: Literal["answer"]
     assumptions: tuple[AttackAssumption, ...]
+
+
+class PathAttack(Frozen):
+    """How an adversary brings about a cause: the actor, the verbs, and the
+    sentences that ground the capability or its hypothesis. The locus and the
+    explanation are those of the answer."""
+
+    actor: AttackerKind
+    verbs: tuple[Verb, ...] = Field(min_length=1)
+    spans: tuple[SpanId, ...]
+    hypothetical: bool
+    rationale: str | None
+
+    @model_validator(mode="after")
+    def _capability_is_grounded(self) -> Self:
+        _capability(self.verbs, self.spans, self.hypothetical, self.rationale)
+        return self
+
+
+class CauseWithAttack(Frozen):
+    """One cause at one locus. Only an adversarial cause names its attack, and an
+    attack is a failure."""
+
+    kind: Literal["answer"]
+    locus: ElementRef
+    explanation: Text
+    origin: Literal["agent_flaw", "human_flaw", "environment", "adversarial"]
+    failure: bool
+    attack: PathAttack | None
+
+    @model_validator(mode="after")
+    def _attack_follows_origin(self) -> Self:
+        if self.origin != "adversarial":
+            if self.attack is not None:
+                raise ValueError("a cause that is no attack names none")
+            return self
+        if self.attack is None:
+            raise ValueError("an adversarial cause names its attack")
+        if not self.failure:
+            raise ValueError("an attack is a failure")
+        return self
+
+
+class ExplainControlPathAnswer(CauseWithAttack):
+    """One cause in the control path, or the attack the security question asks
+    for."""
+
+
+class ExplainProcessBehaviourAnswer(CauseWithAttack):
+    """One cause in the controlled process, or the attack the security question
+    asks for."""
+
+
+class OtherCause(InformationCause):
+    """One cause that no other question of the seed asked for."""
+
+
+class IdentifyOtherCausesAnswer(Frozen):
+    kind: Literal["answer"]
+    causes: tuple[OtherCause, ...]
+
+
+class ScenarioItem(Frozen):
+    """One loss scenario: the seeds it belongs to, the factors that must all hold,
+    the groups of factors of which one suffices, and the vulnerabilities it
+    shows."""
+
+    seeds: tuple[SeedId, ...] = Field(min_length=1)
+    requires: tuple[FactorId, ...]
+    alternatives: tuple[tuple[FactorId, ...], ...]
+    vulnerabilities: tuple[VulnId, ...]
+    mode: Literal["failure", "as_specified", "mixed"]
+    assumptions: tuple[Text, ...]
+    status: Literal["open", "refined", "not_applicable"]
+    reason: Text | None
+
+
+class AssembleScenariosAnswer(Frozen):
+    kind: Literal["answer"]
+    scenarios: tuple[ScenarioItem, ...]
 
 
 # What the snapshot says of a locus.
@@ -645,22 +790,27 @@ def flow_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     )
 
 
-def _scheduled(snap: Snapshot) -> tuple[Subject, ...]:
-    """The questions of the structure steps that mark an element for this action:
-    the sensors of a responsibility and the sensor row of a controller."""
+def _scheduled(snap: Snapshot, destination: str) -> tuple[Subject, ...]:
+    """The questions of the structure steps that mark an element for the action
+    `destination`: the sensors or the actuators of a responsibility and the
+    sensor or actuator row of a controller."""
     marked = (*belief_subjects(snap), *profile_subjects(snap))
-    return tuple(s for s in marked if s.scheduled_into == INFORMATION_ACTION)
+    return tuple(s for s in marked if s.scheduled_into == destination)
 
 
-def _sensor_questions(
-    snap: Snapshot, seed: ScenarioSeed, scheduled: tuple[Subject, ...]
+def _marked_questions(
+    snap: Snapshot,
+    seed: ScenarioSeed,
+    scheduled: tuple[Subject, ...],
+    nearby: Iterable[str] = (),
 ) -> tuple[Subject, ...]:
-    """The marked questions about the controller of the seed, asked for the seed.
-    Each names the elements of the marked question after the seed, so the ledger
-    ties it to the question it discharges."""
+    """The marked questions about the controller of the seed, and about the
+    elements of `nearby`, asked for the seed. Each names the elements of the
+    marked question after the seed, so the ledger ties it to the question it
+    discharges."""
     action = get(snap, _uca_of(snap, seed).action)
     controller = _controller_of(snap, action)
-    related = {action.issuer, None if controller is None else controller.id}
+    related = {action.issuer, None if controller is None else controller.id, *nearby}
     return tuple(
         Subject(
             key=seed.id,
@@ -676,7 +826,7 @@ def _sensor_questions(
 def information_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """For each class 2 seed one subject per cause of faulty information, then
     the marked sensor questions of its controller."""
-    scheduled = _scheduled(snap)
+    scheduled = _scheduled(snap, INFORMATION_ACTION)
     subjects = []
     for seed in _class_of(snap, 2):
         reads = deps(snap, (seed,))
@@ -689,8 +839,165 @@ def information_subjects(snap: Snapshot) -> tuple[Subject, ...]:
             )
             for fault in INFORMATION_FAULTS
         )
-        subjects.extend(_sensor_questions(snap, seed, scheduled))
+        subjects.extend(_marked_questions(snap, seed, scheduled))
     return tuple(subjects)
+
+
+def _path_elements(seed: ScenarioSeed) -> tuple[str, ...]:
+    """The entities a class 3 seed names; none when it holds a placeholder."""
+    return () if isinstance(seed.path, Placeholder) else seed.path
+
+
+def _path_question(
+    snap: Snapshot, seed: ScenarioSeed, element: str | None, scope: str
+) -> Subject:
+    """One question of the seed about the element, or about the open place when
+    the path names none. It reads the seed and the element."""
+    read = (seed,) if element is None else (seed, get(snap, element))
+    key = seed.id if element is None else f"{seed.id}{KEY_JOINER}{element}"
+    return Subject(
+        key=key,
+        scope=scope,
+        subjects=tuple(r.id for r in read),
+        deps=deps(snap, read),
+    )
+
+
+def _path_questions(snap: Snapshot, seed: ScenarioSeed) -> tuple[Subject, ...]:
+    """Each case of a flawed control path and the security question, for each
+    element of the path, or once for the open place."""
+    scopes = (*(f"{CASE}{slug}" for slug in CONTROL_PATH_CASES), SECURITY_CASE)
+    return tuple(
+        _path_question(snap, seed, element, scope)
+        for element in _path_elements(seed) or (None,)
+        for scope in scopes
+    )
+
+
+def path_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """For each class 3 seed the questions about each element of its path, then
+    the marked actuator questions of its controller and of the entities on the
+    path."""
+    scheduled = _scheduled(snap, PATH_ACTION)
+    subjects = []
+    for seed in _class_of(snap, 3):
+        subjects.extend(_path_questions(snap, seed))
+        subjects.extend(_marked_questions(snap, seed, scheduled, _path_elements(seed)))
+    return tuple(subjects)
+
+
+def process_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """For each class 4 seed one subject per case of a flawed controlled process,
+    then the security question. It reads the seed."""
+    scopes = (*(f"{CASE}{slug}" for slug in PROCESS_CASES), SECURITY_CASE)
+    return tuple(
+        Subject(
+            key=seed.id,
+            scope=scope,
+            subjects=(seed.id,),
+            deps=deps(snap, (seed,)),
+        )
+        for seed in _class_of(snap, 4)
+        for scope in scopes
+    )
+
+
+def other_cause_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per seed, whatever its class. It reads the seed."""
+    return tuple(
+        Subject(key=seed.id, subjects=(seed.id,), deps=deps(snap, (seed,)))
+        for seed in snap.seeds
+    )
+
+
+def _assembly_question(
+    snap: Snapshot, uca: UCA, seeds: tuple[ScenarioSeed, ...]
+) -> Subject:
+    """The unsafe control action, its seeds and their factors."""
+    named = {seed.id for seed in seeds}
+    factors = tuple(f for f in snap.causal_factors if f.seed in named)
+    return Subject(
+        key=uca.id,
+        subjects=(uca.id, *(seed.id for seed in seeds)),
+        deps=deps(snap, (uca, *seeds, *factors)),
+    )
+
+
+def assembly_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per unsafe control action that has seeds. It reads the action,
+    its seeds and the factors of those seeds, so a new factor asks it again and a
+    scenario does not."""
+    return tuple(
+        _assembly_question(snap, uca, seeds)
+        for uca in snap.ucas
+        if (seeds := _seeds_of(snap, uca.id))
+    )
+
+
+def _loci(snap: Snapshot) -> tuple[str, ...]:
+    """The ids of the records a locus may name: every record but the findings, the
+    answers and the runs, which the grounding check and the ledger add."""
+    outputs = (Finding, Answer, DeterministicRun)
+    return tuple(sorted(r.id for r in all_records(snap) if not isinstance(r, outputs)))
+
+
+def grounding_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject that reads every factor and assumption at its revision, the
+    claims, and which ids a locus may name."""
+    reads = (
+        collection("claims", snap.claims),
+        ("locus_ids", sha256_json(_loci(snap))),
+    )
+    return (
+        Subject(
+            key=GROUNDING_KEY,
+            subjects=(),
+            deps=deps(snap, (*snap.causal_factors, *snap.adversary_assumptions), reads),
+        ),
+    )
+
+
+def _handed_to(record: Record) -> str | None:
+    """The step an element of the structure or an unsafe control action goes
+    to."""
+    if isinstance(record, UCA):
+        return UCA_STEP
+    return STRUCTURE_STEP
+
+
+def _step_outputs(snap: Snapshot) -> dict[str, frozenset[str]]:
+    """The ids of the answers and of the runs of the actions of this step, under
+    the kind of reference that cites them."""
+    actions = {spec.name for spec in LOSS_SCENARIO_SPECS}
+    return {
+        "answer": frozenset(a.id for a in snap.answers if a.question.action in actions),
+        "deterministic": frozenset(
+            r.id for r in snap.deterministic_runs if r.action in actions
+        ),
+    }
+
+
+def _made_by(outputs: dict[str, frozenset[str]], record: Record) -> bool:
+    """Whether the record cites an answer or a run among `outputs`."""
+    return any(p.ref in outputs.get(p.kind, ()) for p in record.derived_from)
+
+
+def hand_off_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """One subject per element of the structure and per unsafe control action
+    that an answer or a run of this step made, the elements first. It reads the
+    element."""
+    outputs = _step_outputs(snap)
+    elements = (r for table in STRUCTURE_TABLES for r in getattr(snap, table))
+    handed = tuple(r for r in (*elements, *snap.ucas) if _made_by(outputs, r))
+    return tuple(
+        Subject(
+            key=record.id,
+            scope=f"destination={_handed_to(record)}",
+            subjects=(record.id,),
+            deps=deps(snap, (record,)),
+        )
+        for record in handed
+    )
 
 
 # Consequences.
@@ -891,6 +1198,11 @@ def _access_claim(
     )
 
 
+def _seed_of(snap: Snapshot, subject: Subject) -> ScenarioSeed:
+    """The seed the question names first."""
+    return get(snap, subject.subjects[0])
+
+
 class _Attack(NamedTuple):
     new: tuple[NewRecord, ...]
     claims: tuple[Claim, ...]
@@ -924,7 +1236,7 @@ def _attack_records(
         derived_from=cited,
     )
     cause = _cause(
-        get(snap, subject.key),
+        _seed_of(snap, subject),
         cause_id,
         cited,
         locus=attack.locus,
@@ -1034,6 +1346,157 @@ def attacked_information_consequence(
     )
 
 
+def _check_attack_asked(subject: Subject, answer: CauseWithAttack) -> None:
+    """Raise unless the answer names an attack exactly when the security question
+    is the one asked."""
+    asks = subject.scope == SECURITY_CASE
+    if asks and answer.attack is None:
+        raise ValueError("the security question needs an attack")
+    if not asks and answer.attack is not None:
+        raise ValueError("only the security question takes an attack")
+
+
+def _plain_cause(
+    snap: Snapshot, subject: Subject, answer: CauseWithAttack
+) -> CandidateDelta:
+    """The one factor of the seed for a cause that is no attack."""
+    cause = _cause(
+        _seed_of(snap, subject),
+        "n1",
+        provenance(snap, subject),
+        locus=_known(snap, answer.locus),
+        component=None,
+        origin=answer.origin,
+        adversary=None,
+        explanation=answer.explanation,
+        failure=answer.failure,
+    )
+    return CandidateDelta(new=added((cause,)))
+
+
+def _attack_cause(
+    snap: Snapshot, subject: Subject, answer: CauseWithAttack, attack: PathAttack
+) -> CandidateDelta:
+    """The actor, the assumption, the access claim and the factor of the attack."""
+    actor_id, actor = _attacker(snap, attack.actor, provenance(snap, subject))
+    held = AttackAssumption(
+        actor=actor_id,
+        verbs=attack.verbs,
+        locus=answer.locus,
+        spans=attack.spans,
+        hypothetical=attack.hypothetical,
+        rationale=attack.rationale,
+        explanation=answer.explanation,
+    )
+    made = _attack_records(snap, subject, held, None, 1)
+    return CandidateDelta(new=(*actor, *made.new), claims=made.claims)
+
+
+def way_consequence(
+    snap: Snapshot, subject: Subject, answer: CauseWithAttack
+) -> CandidateDelta:
+    """The factor of the seed for the cause the answer names, or the actor, the
+    assumption, the access claim and the factor of its attack. The security
+    question takes an attack and no other question does."""
+    _check_attack_asked(subject, answer)
+    if answer.attack is None:
+        return _plain_cause(snap, subject, answer)
+    return _attack_cause(snap, subject, answer, answer.attack)
+
+
+def other_causes_consequence(
+    snap: Snapshot, subject: Subject, answer: IdentifyOtherCausesAnswer
+) -> CandidateDelta:
+    """One factor of the seed for each cause the answer names, with no component
+    whatever the class of the seed."""
+    factors = tuple(
+        _flaw(snap, subject, f"n{number}", cause, cause.explanation)
+        for number, cause in enumerate(answer.causes, 1)
+    )
+    return CandidateDelta(new=added(factors))
+
+
+def _check_among(held: Iterable[str], items: Iterable[str], what: str) -> None:
+    """Raise unless every item is among `held`; `what` says what it should be."""
+    allowed = set(held)
+    for item in items:
+        if item not in allowed:
+            raise ValueError(f"{item} is not {what}")
+
+
+def _check_members(snap: Snapshot, subject: Subject, item: ScenarioItem) -> None:
+    """Raise unless the scenario joins seeds of the unsafe control action, factors
+    of those seeds and vulnerabilities of the action."""
+    uca = get(snap, subject.key)
+    factors = (f.id for f in snap.causal_factors if f.seed in item.seeds)
+    used = (*item.requires, *(f for group in item.alternatives for f in group))
+    _check_among(subject.subjects[1:], item.seeds, f"a seed of {uca.id}")
+    _check_among(factors, used, f"a factor of {', '.join(item.seeds)}")
+    _check_among(
+        uca.vulnerabilities, item.vulnerabilities, f"a vulnerability of {uca.id}"
+    )
+
+
+def _scenario(
+    snap: Snapshot,
+    subject: Subject,
+    item: ScenarioItem,
+    handle: str,
+    cited: tuple[ProvenanceRef, ...],
+) -> LossScenario:
+    _check_members(snap, subject, item)
+    return LossScenario(
+        id=handle,
+        seeds=item.seeds,
+        vulnerabilities=item.vulnerabilities,
+        requires=item.requires,
+        alternatives=item.alternatives,
+        timing=None,
+        assumptions=item.assumptions,
+        mode=item.mode,
+        status=item.status,
+        reason=item.reason,
+        derived_from=cited,
+    )
+
+
+def assembly_consequence(
+    snap: Snapshot, subject: Subject, answer: AssembleScenariosAnswer
+) -> CandidateDelta:
+    """One loss scenario for each the answer names, citing the unsafe control
+    action and its seeds."""
+    cited = provenance(snap, subject)
+    scenarios = tuple(
+        _scenario(snap, subject, item, f"n{number}", cited)
+        for number, item in enumerate(answer.scenarios, 1)
+    )
+    return CandidateDelta(new=added(scenarios))
+
+
+def grounding_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """The findings of `check_scenario_grounding`, each citing the run."""
+    return CandidateDelta(findings=cited_by_run(check_scenario_grounding(snap)))
+
+
+def hand_off_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
+    """The run under `n1`, with the element it hands on as its output. It makes no
+    record: the questions the element raises come from the enumerators of the
+    actions it goes to."""
+    outputs = (subject.key,) if find(snap, subject.key) is not None else ()
+    run = DeterministicRun(
+        id="n1",
+        action=HAND_OFF_ACTION,
+        subject=subject.key,
+        scope=subject.scope,
+        deps=subject.deps,
+        input_digest=deps_digest(subject.deps),
+        outcome="produced" if outputs else "no_output",
+        outputs=outputs,
+        findings=(),
+    )
+    return CandidateDelta(runs=(run,))
+
+
 # The specs.
 
 SEED_SCENARIOS = ActionSpec(
@@ -1116,7 +1579,7 @@ EXPLAIN_CONTROLLER_DECISION = ActionSpec(
     creates=("CausalFactor",),
     revises=(),
     requires=(SEED_ACTION,),
-    gates=(),
+    gates=(HAND_OFF_ACTION,),
     stop_when="The enumerator yields no new subject: every component of every "
     "class 1 seed has its causes recorded or none named.",
 )
@@ -1157,7 +1620,7 @@ EXPLAIN_BELIEF_UPDATE = ActionSpec(
     creates=("CausalFactor", "UCA"),
     revises=(),
     requires=(DECISION_ACTION,),
-    gates=(),
+    gates=(HAND_OFF_ACTION,),
     stop_when="The enumerator yields no new subject: every belief that a cause "
     "puts in question has each way of going wrong judged.",
 )
@@ -1200,7 +1663,7 @@ CONSIDER_ATTACKED_ALGORITHM = ActionSpec(
     creates=("Actor", "AdversaryAssumption", "Claim", "CausalFactor"),
     revises=(),
     requires=(SEED_ACTION,),
-    gates=(),
+    gates=(HAND_OFF_ACTION,),
     stop_when="The enumerator yields no new subject: every class 1 seed has been "
     "asked whether its algorithm can be attacked.",
 )
@@ -1245,7 +1708,7 @@ EXPLAIN_MISLEADING_INFORMATION = ActionSpec(
     creates=("CausalFactor",),
     revises=(),
     requires=(SEED_ACTION,),
-    gates=(),
+    gates=(HAND_OFF_ACTION,),
     stop_when="The enumerator yields no new subject: every flow of every class 2 "
     "seed has its misleading conditions and their causes recorded.",
 )
@@ -1290,7 +1753,7 @@ CHECK_INFORMATION_CAUSES = ActionSpec(
     creates=("CausalFactor",),
     revises=(),
     requires=(SEED_ACTION,),
-    gates=(),
+    gates=(HAND_OFF_ACTION,),
     stop_when="The enumerator yields no new subject: every class 2 seed has each "
     "cause of faulty information, and each marked sensor question, judged.",
 )
@@ -1333,9 +1796,304 @@ CONSIDER_ATTACKED_INFORMATION = ActionSpec(
     creates=("AdversaryAssumption", "Claim", "CausalFactor"),
     revises=(),
     requires=(SEED_ACTION,),
-    gates=(),
+    gates=(HAND_OFF_ACTION,),
     stop_when="The enumerator yields no new subject: every flow of every class 2 "
     "seed has been asked whether an adversary can attack it.",
+)
+
+# The actions whose factors the assembly joins.
+FACTOR_ACTIONS = (
+    DECISION_ACTION,
+    BELIEF_UPDATE_ACTION,
+    ALGORITHM_ACTION,
+    MISLEADING_ACTION,
+    INFORMATION_ACTION,
+    ATTACKED_INFORMATION_ACTION,
+    PATH_ACTION,
+    PROCESS_ACTION,
+    OTHER_CAUSES_ACTION,
+)
+# The actions of the decision and of the information, which the hand-off waits
+# for. The path, process and residual questions come after it and add only
+# factors.
+HAND_OFF_SOURCES = FACTOR_ACTIONS[:6]
+
+SECURITY_STEPS = (
+    "For the security question, ask whether an adversary could bring about a "
+    "cause. Answer not applicable when none could.",
+    "Otherwise answer with the origin adversarial, the element the attack "
+    "applies to and one sentence that explains it, and name the actor by role "
+    "and, when the sources name one, the entity behind it, and the verbs the "
+    "actor needs.",
+    "Cite the sentences of the sources that give the actor that access. When no "
+    "sentence does, mark the capability hypothetical, cite no sentence and give "
+    "the rationale for assuming it.",
+)
+
+EXPLAIN_CONTROL_PATH = ActionSpec(
+    name=PATH_ACTION,
+    title="Explain the causes in the control path",
+    renamed_from=("S8",),
+    step=STEP,
+    family=PATH_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(
+            source=SOURCE,
+            locator="ch. 2, identifying loss scenarios, pp. 49 to 50, the cases of "
+            "a flawed control path and the security question on the control action",
+        ),
+        Citation(
+            source=SOURCE, locator="ch. 2, p. 31, the sensor and actuator questions"
+        ),
+        Citation(
+            source=SLIDES,
+            locator="slides 109 to 110, the examples of class 3 scenarios",
+        ),
+    ),
+    substitutions=(
+        "The slides give examples of class 3 causes and mark them as not a "
+        "checklist. This action asks the cases of the Handbook for each element "
+        "of the path, so that every case is asked once and none is left to the "
+        "examples.",
+    ),
+    procedure=(
+        "Read the class 3 seed, the element of the control path asked about, or "
+        "the open place where the path is missing, and the case asked: the "
+        "controller sends the control action and the actuator does not receive "
+        "it; the actuator receives it and does not respond; the actuator "
+        "responds and the action is not applied to or not received by the "
+        "controlled process; the actuator receives it improperly; it receives it "
+        "correctly and responds inadequately; it responds adequately and the "
+        "action is applied to the process improperly; or the controller sends no "
+        "control action and the actuator or another element responds as if it "
+        "had. A question about the actuators that the structure steps marked for "
+        "this action asks the same of the actuators of the controller and of the "
+        "path.",
+        "Name the place in the structure where the cause sits, explain it in one "
+        "sentence, give its origin and mark whether it is a failure.",
+        "Answer not applicable when the case cannot happen at this element.",
+        *SECURITY_STEPS,
+    ),
+    enumerate=path_subjects,
+    view=PATH_FAMILY,
+    concepts=("loss_scenario", "control_path", "actuator", "access", "locus"),
+    allowed_extensions=("spans", "access_evidence"),
+    question=template_path(PATH_ACTION),
+    answer=AnswerSchema(content=ExplainControlPathAnswer),
+    consequence=way_consequence,
+    creates=("Actor", "AdversaryAssumption", "Claim", "CausalFactor"),
+    revises=(),
+    requires=(SEED_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every element of the path of "
+    "every class 3 seed has each case, and the security question, judged.",
+)
+
+EXPLAIN_PROCESS_BEHAVIOUR = ActionSpec(
+    name=PROCESS_ACTION,
+    title="Explain the behaviour of the controlled process",
+    renamed_from=("S9",),
+    step=STEP,
+    family=PATH_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(
+            source=SOURCE,
+            locator="ch. 2, identifying loss scenarios, p. 51, the cases of a "
+            "flawed controlled process and the security question on the process",
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Read the class 4 seed and the case asked: the controlled process does "
+        "not respond to the control action, it responds inadequately, or other "
+        "inputs change how it behaves, such as the actions of other controllers, "
+        "a missing or wrong process input, or a disturbance.",
+        "Name the place in the structure where the cause sits, explain it in one "
+        "sentence, give its origin and mark whether it is a failure.",
+        "Answer not applicable when the case cannot happen to this process.",
+        *SECURITY_STEPS,
+    ),
+    enumerate=process_subjects,
+    view=PATH_FAMILY,
+    concepts=("loss_scenario", "controlled_process", "access", "locus"),
+    allowed_extensions=("spans", "access_evidence"),
+    question=template_path(PROCESS_ACTION),
+    answer=AnswerSchema(content=ExplainProcessBehaviourAnswer),
+    consequence=way_consequence,
+    creates=("Actor", "AdversaryAssumption", "Claim", "CausalFactor"),
+    revises=(),
+    requires=(SEED_ACTION,),
+    gates=(),
+    stop_when="The enumerator yields no new subject: every class 4 seed has each "
+    "case, and the security question, judged.",
+)
+
+IDENTIFY_OTHER_CAUSES = ActionSpec(
+    name=OTHER_CAUSES_ACTION,
+    title="Identify the causes no other question asks for",
+    renamed_from=("S10",),
+    step=STEP,
+    family=ASSEMBLY_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(
+            source=SLIDES,
+            locator="slide 109, the lists of causes that are not a checklist",
+        ),
+        Citation(
+            source=SOURCE,
+            locator="ch. 2, identifying loss scenarios, pp. 49 to 51, the causes "
+            "the cases do not limit",
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Read the seed, of any class, and ask whether a cause of its loss "
+        "scenario remains that the other questions of the seed did not ask for.",
+        "Name each such cause at a place in the structure, with an origin that is "
+        "no adversary, one sentence of explanation, and whether it is a failure.",
+        "Name no cause when none remains.",
+    ),
+    enumerate=other_cause_subjects,
+    view=ASSEMBLY_FAMILY,
+    concepts=("loss_scenario", "locus"),
+    allowed_extensions=("spans",),
+    question=template_path(OTHER_CAUSES_ACTION),
+    answer=AnswerSchema(content=IdentifyOtherCausesAnswer),
+    consequence=other_causes_consequence,
+    creates=("CausalFactor",),
+    revises=(),
+    requires=(SEED_ACTION,),
+    gates=(GROUNDING_ACTION,),
+    stop_when="The enumerator yields no new subject: every seed has been asked for "
+    "the causes no other question asks for.",
+)
+
+ASSEMBLE_SCENARIOS = ActionSpec(
+    name=ASSEMBLE_ACTION,
+    title="Assemble the loss scenarios of each unsafe control action",
+    renamed_from=("S11",),
+    step=STEP,
+    family=ASSEMBLY_FAMILY,
+    kind="judgement",
+    label="operationalisation",
+    sources=(
+        Citation(
+            source=SLIDES,
+            locator="slides 39 and 122, the causes that hold together and the "
+            "failure and non-failure scenarios",
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Read the unsafe control action, its seeds and the causal factors "
+        "recorded for them.",
+        "Join the factors that hold together into one loss scenario: name the "
+        "seeds it belongs to, the factors that are all required, and the groups "
+        "of factors of which one suffices.",
+        "Name the vulnerabilities of the unsafe control action that the scenario "
+        "shows and the assumptions it rests on.",
+        "Mark whether the causes are failures, the process operating as "
+        "specified, or a mix of both.",
+        "Record how far the scenario is refined, and give a reason when it is "
+        "open or does not apply.",
+    ),
+    enumerate=assembly_subjects,
+    view=ASSEMBLY_FAMILY,
+    concepts=("loss_scenario", "causal_factor", "vulnerability"),
+    allowed_extensions=(),
+    question=template_path(ASSEMBLE_ACTION),
+    answer=AnswerSchema(content=AssembleScenariosAnswer),
+    consequence=assembly_consequence,
+    creates=("LossScenario",),
+    revises=(),
+    requires=FACTOR_ACTIONS,
+    gates=(GROUNDING_ACTION,),
+    stop_when="The enumerator yields no new subject: every unsafe control action "
+    "that has seeds has its loss scenarios assembled or none named.",
+)
+
+CHECK_SCENARIO_GROUNDING = ActionSpec(
+    name=GROUNDING_ACTION,
+    title="Check that the sources ground each cause",
+    renamed_from=("S14",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="operationalisation",
+    sources=(
+        Citation(
+            source=SOURCE,
+            locator="ch. 2, identifying loss scenarios, pp. 46 to 51, the security "
+            "questions on what an adversary can reach",
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Take every causal factor.",
+        "Raise a document error for each factor whose locus the analysis does "
+        "not hold.",
+        "Raise a document error for each adversarial factor whose assumption the "
+        "access claims it cites and its hypothetical grant do not cover, verb by "
+        "verb.",
+    ),
+    enumerate=grounding_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=grounding_consequence,
+    creates=("Finding",),
+    revises=(),
+    requires=(OTHER_CAUSES_ACTION, ASSEMBLE_ACTION),
+    gates=(),
+    stop_when="The enumerator yields no new subject: the factors, the assumptions "
+    "and the claims are those the check last read.",
+)
+
+HAND_OFF_NEW_ELEMENTS = ActionSpec(
+    name=HAND_OFF_ACTION,
+    title="Hand the new elements to the steps they belong to",
+    renamed_from=("S15",),
+    step=STEP,
+    family=None,
+    kind="deterministic",
+    label="transcription",
+    sources=(
+        Citation(
+            source=SLIDES,
+            locator="slides 47 and 55, the elements a cause adds to the structure "
+            "and to the unsafe control actions",
+        ),
+    ),
+    substitutions=(),
+    procedure=(
+        "Take each element of the structure and each unsafe control action that "
+        "an answer or a run of this step created.",
+        "Hand an element of the structure to the structure step and an unsafe "
+        "control action to the unsafe control action step, so that the questions "
+        "of those steps cover it.",
+        "Record the run with the element as its output, and create no record.",
+    ),
+    enumerate=hand_off_subjects,
+    view=None,
+    concepts=(),
+    allowed_extensions=(),
+    question=None,
+    answer=None,
+    consequence=hand_off_consequence,
+    creates=(),
+    revises=(),
+    requires=HAND_OFF_SOURCES,
+    gates=(),
+    stop_when="The enumerator yields no new subject: every element the step added "
+    "has been handed on.",
 )
 
 LOSS_SCENARIO_SPECS: tuple[ActionSpec, ...] = (
@@ -1346,4 +2104,10 @@ LOSS_SCENARIO_SPECS: tuple[ActionSpec, ...] = (
     EXPLAIN_MISLEADING_INFORMATION,
     CHECK_INFORMATION_CAUSES,
     CONSIDER_ATTACKED_INFORMATION,
+    EXPLAIN_CONTROL_PATH,
+    EXPLAIN_PROCESS_BEHAVIOUR,
+    IDENTIFY_OTHER_CAUSES,
+    ASSEMBLE_SCENARIOS,
+    CHECK_SCENARIO_GROUNDING,
+    HAND_OFF_NEW_ELEMENTS,
 )
