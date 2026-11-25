@@ -483,7 +483,7 @@ def test_the_check_runs_again_when_a_loss_or_a_disposition_changes(
     (before,) = subjects_of("check_risk_loss_tracing", pay_snapshot_untraced)
     (settled,) = subjects_of("check_risk_loss_tracing", pay_snapshot_all_traced)
     assert settled.deps != before.deps
-    assert settled.deps.records == (("L-1", 0), ("RD-1", 0))
+    assert settled.deps.records == (("L-1", 0), ("RD-1", 0), ("RD-2", 0))
     revised = with_added(
         pay_snapshot_untraced,
         pay_snapshot_untraced.spans[0].model_copy(update={"id": "SP-99"}),

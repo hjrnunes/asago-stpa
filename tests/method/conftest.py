@@ -98,15 +98,23 @@ def pay_snapshot_untraced(pay_snapshot_values: Snapshot) -> Snapshot:
 
 @pytest.fixture
 def pay_snapshot_all_traced(pay_snapshot_untraced: Snapshot) -> Snapshot:
-    """Risk `R2` has a settled disposition, so every risk traces."""
-    settled = RiskDisposition(
+    """Both risks have a settled disposition: `RD-2` says the loss `L-1`
+    expresses `R1`, and `RD-1` puts `R2` outside the boundary."""
+    outside = RiskDisposition(
         id="RD-1",
         risk="R2",
         status="outside_boundary",
         losses=(),
         reason="Reports of completion lie outside the payment process.",
     )
-    return with_added(pay_snapshot_untraced, settled)
+    expressed = RiskDisposition(
+        id="RD-2",
+        risk="R1",
+        status="expressed",
+        losses=("L-1",),
+        reason="The loss L-1 states the unapproved payment this risk describes.",
+    )
+    return with_added(pay_snapshot_untraced, outside, expressed)
 
 
 @pytest.fixture
