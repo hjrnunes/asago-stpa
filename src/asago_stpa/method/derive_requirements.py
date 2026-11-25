@@ -26,6 +26,7 @@ from pydantic import Field, field_validator, model_validator
 from asago_stpa.delta import CandidateDelta
 from asago_stpa.logic.checks import SEVERITIES
 from asago_stpa.logic.claim_state import find_conflicts, standings
+from asago_stpa.logic.current import current_conflicts, current_ucas
 from asago_stpa.logic.trace import trace_requirements
 from asago_stpa.method.common import (
     RUN_REF,
@@ -183,7 +184,7 @@ def _ucas_of(snap: Snapshot, scenarios: Iterable[LossScenario]) -> tuple[UCA, ..
     """The unsafe control actions the seeds of the scenarios derive from."""
     seeds = {seed for scenario in scenarios for seed in scenario.seeds}
     derived = merged(s.derived_from_uca for s in snap.seeds if s.id in seeds)
-    return tuple(u for u in snap.ucas if u.id in derived)
+    return tuple(u for u in current_ucas(snap) if u.id in derived)
 
 
 def _issued_updates(snap: Snapshot, action: ControlAction) -> tuple[BeliefUpdate, ...]:
@@ -238,7 +239,7 @@ def derive_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     controller constraints of the action and the claims on its effect."""
     return tuple(
         _derive_question(snap, uca, cluster)
-        for uca in snap.ucas
+        for uca in current_ucas(snap)
         if (cluster := _cluster(snap, uca))
     )
 
@@ -276,9 +277,10 @@ def observability_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 def trace_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject that reads every requirement and the chain behind it, and the
     conflicts it can touch."""
-    chain = (*snap.requirements, *snap.loss_scenarios, *snap.seeds, *snap.ucas)
+    ucas = current_ucas(snap)
+    chain = (*snap.requirements, *snap.loss_scenarios, *snap.seeds, *ucas)
     reads = (
-        collection("control_conflicts", snap.control_conflicts),
+        collection("control_conflicts", current_conflicts(snap)),
         collection("claim_conflicts", snap.claim_conflicts),
     )
     return (Subject(key=TRACE_KEY, subjects=(), deps=deps(snap, chain, reads)),)

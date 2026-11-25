@@ -1,0 +1,178 @@
+"""Tests for what stands in a snapshot when a context table replaces another.
+
+The records are written by hand: a table of each action, the judgements on them,
+the unsafe control actions the judgements gave and the runs that read them. The
+older table of an action and what rests on it are history.
+"""
+
+from logic_helpers import (
+    conflict_citing,
+    conflict_run,
+    needs,
+    plain_table,
+    region,
+    snap_with,
+    uca,
+)
+
+from asago_stpa.logic.current import (
+    current_conflicts,
+    current_function_judgements,
+    current_region_judgements,
+    current_table,
+    current_ucas,
+    judgements_on,
+    latest,
+    needs_on,
+)
+from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.model.ucas import RegionJudgement
+
+
+def _on(judgement: RegionJudgement, table: str) -> RegionJudgement:
+    """The judgement as one of `table`."""
+    return judgement.model_copy(update={"table": table})
+
+
+def _ids(records) -> list[str]:
+    return [record.id for record in records]
+
+
+def _judged(payments_input) -> Snapshot:
+    """`CA-1` has the tables `CT-1` and `CT-3`, and `CA-2` the table `CT-2`. Each
+    table has a region judgement and a function judgement."""
+    tables = (plain_table("CT-1"), plain_table("CT-2", "CA-2"), plain_table("CT-3"))
+    regions = (
+        _on(region("hazardous", {"X-1": ["no"]}, ("V-1",), rid="RJ-1"), "CT-1"),
+        _on(region("hazardous", {"X-1": ["no"]}, ("V-1",), rid="RJ-2"), "CT-2"),
+        _on(region("excluded", {"X-1": ["yes"]}, ("V-1",), rid="RJ-3"), "CT-3"),
+    )
+    functions = tuple(
+        needs({"X-1": ["no"]}, fid=f"FJ-{n}").model_copy(update={"table": table})
+        for n, table in enumerate(("CT-1", "CT-2", "CT-3"), 1)
+    )
+    return snap_with(payments_input, *tables, *regions, *functions)
+
+
+# The latest record of an action.
+
+
+def test_the_latest_record_of_an_action_is_the_last_one_held():
+    tables = (plain_table("CT-5"), plain_table("CT-1", "CA-2"), plain_table("CT-3"))
+    assert latest(tables, "CA-1").id == "CT-3"
+    assert latest(tables, "CA-2").id == "CT-1"
+    assert latest(tables, "CA-9") is None
+
+
+def test_the_current_table_of_an_action_is_its_latest(payments_input):
+    snap = _judged(payments_input)
+    assert current_table(snap, "CA-1").id == "CT-3"
+    assert current_table(snap, "CA-2").id == "CT-2"
+    assert current_table(snap, "CA-9") is None
+
+
+# The judgements that stand.
+
+
+def test_a_judgement_stands_when_its_table_is_the_latest_of_its_action(payments_input):
+    snap = _judged(payments_input)
+    assert _ids(current_region_judgements(snap)) == ["RJ-2", "RJ-3"]
+    assert _ids(current_function_judgements(snap)) == ["FJ-2", "FJ-3"]
+
+
+def test_the_judgements_of_a_table_that_stands_are_those_that_name_it(payments_input):
+    snap = _judged(payments_input)
+    assert _ids(judgements_on(snap, snap.context_tables[2])) == ["RJ-3"]
+    assert _ids(needs_on(snap, snap.context_tables[2])) == ["FJ-3"]
+    assert _ids(judgements_on(snap, snap.context_tables[1])) == ["RJ-2"]
+
+
+def test_a_table_before_has_no_judgement_that_stands(payments_input):
+    snap = _judged(payments_input)
+    assert judgements_on(snap, snap.context_tables[0]) == ()
+    assert needs_on(snap, snap.context_tables[0]) == ()
+
+
+def test_a_judgement_of_a_table_the_snapshot_lacks_stands(payments_input):
+    held = _on(region("hazardous", {"X-1": ["no"]}, ("V-1",), rid="RJ-9"), "CT-9")
+    snap = snap_with(payments_input, plain_table("CT-1"), held)
+    assert _ids(current_region_judgements(snap)) == ["RJ-9"]
+
+
+# The unsafe control actions and conflicts that stand.
+
+
+def test_an_unsafe_control_action_stands_when_the_judgements_it_cites_stand(
+    payments_input,
+):
+    snap = _judged(payments_input)
+    snap = snap.model_copy(
+        update={
+            "ucas": (
+                uca("provided", id="UCA-1", from_judgements=("RJ-1",)),
+                uca("provided", id="UCA-2", from_judgements=("RJ-3",)),
+                uca("provided", id="UCA-3", from_judgements=("RJ-2",)),
+            )
+        }
+    )
+    assert _ids(current_ucas(snap)) == ["UCA-2", "UCA-3"]
+
+
+def test_an_unsafe_control_action_that_cites_a_judgement_before_does_not_stand(
+    payments_input,
+):
+    snap = _judged(payments_input)
+    mixed = uca("provided", id="UCA-1", from_judgements=("RJ-3", "RJ-1"))
+    held = snap.model_copy(update={"ucas": (mixed,)})
+    assert current_ucas(held) == ()
+
+
+def test_an_unsafe_control_action_that_cites_no_judgement_stands(payments_input):
+    snap = _judged(payments_input)
+    free = uca("provided", id="UCA-1", from_judgements=())
+    named = uca("provided", id="UCA-2", from_judgements=("RJ-9",))
+    held = snap.model_copy(update={"ucas": (free, named)})
+    assert _ids(current_ucas(held)) == ["UCA-1", "UCA-2"]
+
+
+def _with_conflicts(snap: Snapshot) -> Snapshot:
+    """`snap` with seven conflicts, each by the run it cites. `DR-1` read what
+    stands, `DR-2` a judgement before, `DR-3` the table before and `DR-4` two
+    judgements, one of them from before. `CTC-4` cites no run, `CTC-5` a run
+    the snapshot lacks and `CTC-7` cites a record that bears the id of `DR-2`
+    without being a run."""
+    runs = (
+        conflict_run("DR-1", "RJ-3", "CT-3", "V-1"),
+        conflict_run("DR-2", "RJ-1", "V-1"),
+        conflict_run("DR-3", "CT-1", "V-1"),
+        conflict_run("DR-4", "RJ-3", "RJ-1"),
+    )
+    held = (
+        conflict_citing("CTC-1", ("deterministic", "DR-1")),
+        conflict_citing("CTC-2", ("deterministic", "DR-2")),
+        conflict_citing("CTC-3", ("deterministic", "DR-3")),
+        conflict_citing("CTC-4", ("record", "RJ-1")),
+        conflict_citing("CTC-5", ("deterministic", "DR-9")),
+        conflict_citing("CTC-6", ("deterministic", "DR-4")),
+        conflict_citing("CTC-7", ("record", "DR-2")),
+    )
+    return snap.model_copy(
+        update={"deterministic_runs": runs, "control_conflicts": held}
+    )
+
+
+def test_a_conflict_stands_when_its_run_read_what_stands(payments_input):
+    snap = _with_conflicts(_judged(payments_input))
+    assert "CTC-1" in _ids(current_conflicts(snap))
+
+
+def test_a_conflict_whose_run_read_a_judgement_or_table_before_does_not_stand(
+    payments_input,
+):
+    snap = _with_conflicts(_judged(payments_input))
+    assert {"CTC-2", "CTC-3", "CTC-6"}.isdisjoint(_ids(current_conflicts(snap)))
+
+
+def test_a_conflict_that_cites_no_run_the_snapshot_holds_stands(payments_input):
+    snap = _with_conflicts(_judged(payments_input))
+    assert _ids(current_conflicts(snap)) == ["CTC-1", "CTC-4", "CTC-5", "CTC-7"]

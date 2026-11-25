@@ -52,6 +52,7 @@ from asago_stpa.model.ucas import (
     UCA,
     CellAssessment,
     ContextTable,
+    ControlConflict,
     DurationSpec,
     FunctionJudgement,
     RegionJudgement,
@@ -705,3 +706,44 @@ def defaults_for(uca_type: str) -> dict[str, TimingSpec | DurationSpec]:
             )
         },
     }.get(uca_type, {})
+
+
+# Context tables, the runs that read them and the conflicts the runs found.
+
+
+def plain_table(table_id: str, action: str = "CA-1") -> ContextTable:
+    """A table of `action` with one variable of two values."""
+    return ContextTable(
+        id=table_id,
+        action=action,
+        columns=(("X-1", ("yes", "no")),),
+        rows=(("yes",), ("no",)),
+        coverage="exhaustive",
+    )
+
+
+def conflict_run(run_id: str, *read: str) -> DeterministicRun:
+    """A run of the conflict check that read the records `read`, at revision 0."""
+    return DeterministicRun(
+        id=run_id,
+        action="check_control_conflicts",
+        subject="CA-1",
+        deps=QuestionDeps(records=tuple((item, 0) for item in read)),
+        input_digest="digest",
+        outcome="produced",
+        outputs=(),
+        findings=(),
+    )
+
+
+def conflict_citing(conflict_id: str, *cited: tuple[str, str]) -> ControlConflict:
+    """A conflict of `CA-1` that cites each pair as (kind of reference, target)."""
+    return ControlConflict(
+        id=conflict_id,
+        derived_from=tuple(ref(kind, target) for kind, target in cited),
+        kind="act_and_inaction",
+        action="CA-1",
+        context=cube({"X-1": ["no"]}),
+        vulnerabilities=("V-1",),
+        functions=(),
+    )

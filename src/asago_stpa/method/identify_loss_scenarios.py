@@ -31,6 +31,7 @@ from pydantic import AfterValidator, Field, model_validator
 from asago_stpa.delta import CandidateDelta, NewRecord
 from asago_stpa.ids import next_ids, prefix_of
 from asago_stpa.logic.checks import check_scenario_grounding
+from asago_stpa.logic.current import current_ucas
 from asago_stpa.logic.render import Names, render_context
 from asago_stpa.logic.seeds import seed_scenarios
 from asago_stpa.method.common import (
@@ -938,7 +939,7 @@ def assembly_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     scenario does not."""
     return tuple(
         _assembly_question(snap, uca, seeds)
-        for uca in snap.ucas
+        for uca in current_ucas(snap)
         if (seeds := _seeds_of(snap, uca.id))
     )
 

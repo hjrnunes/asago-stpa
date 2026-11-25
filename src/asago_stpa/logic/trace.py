@@ -20,6 +20,7 @@ from operator import attrgetter
 
 from asago_stpa.logic.availability import unavailable_ids
 from asago_stpa.logic.cubes import intersects
+from asago_stpa.logic.current import current_conflicts, current_ucas
 from asago_stpa.model.base import Record
 from asago_stpa.model.bundle import RiskBranch
 from asago_stpa.model.snapshot import Snapshot
@@ -75,7 +76,7 @@ def _edges(snap: Snapshot) -> Iterator[tuple[Node, Node]]:
             snap.system_constraints,
             attrgetter("vulnerabilities"),
         ),
-        _fan("vulnerability", "uca", snap.ucas, attrgetter("vulnerabilities")),
+        _fan("vulnerability", "uca", current_ucas(snap), attrgetter("vulnerabilities")),
         _fan("uca", "seed", snap.seeds, lambda seed: (seed.derived_from_uca,)),
         _fan("seed", "loss_scenario", snap.loss_scenarios, attrgetter("seeds")),
         _fan(
@@ -190,7 +191,7 @@ def _requirement_ucas(snap: Snapshot, loss_scenarios: tuple[str, ...]) -> list[U
         s for ls in snap.loss_scenarios if ls.id in loss_scenarios for s in ls.seeds
     }
     ucas = {seed.derived_from_uca for seed in snap.seeds if seed.id in seeds}
-    return [u for u in snap.ucas if u.id in ucas]
+    return [u for u in current_ucas(snap) if u.id in ucas]
 
 
 def _touches(uca: UCA, conflict) -> bool:
@@ -217,7 +218,7 @@ def trace_requirements(snap: Snapshot) -> tuple[tuple[str, tuple[str, ...]], ...
             tuple(
                 sorted(
                     c.id
-                    for c in snap.control_conflicts
+                    for c in current_conflicts(snap)
                     if any(
                         _touches(u, c)
                         for u in _requirement_ucas(snap, requirement.loss_scenarios)

@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from asago_stpa.aliasing import AliasTable, ViewRefs, _order
 from asago_stpa.logic.candidates import context_variable_candidates
 from asago_stpa.logic.claim_state import standings
+from asago_stpa.logic.current import current_ucas
 from asago_stpa.method.common import documents
 from asago_stpa.method.identify_ucas import KEY_JOINER
 from asago_stpa.model.base import (
@@ -1334,7 +1335,9 @@ def _explain_uncited(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseMo
 
 def _uncited(ctx: _Ctx, vulnerability: Vulnerability) -> tuple[UCA, ...]:
     """The UCAs that do not cite the vulnerability."""
-    return tuple(u for u in ctx.snap.ucas if vulnerability.id not in u.vulnerabilities)
+    return tuple(
+        u for u in current_ucas(ctx.snap) if vulnerability.id not in u.vulnerabilities
+    )
 
 
 def _controller_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
@@ -1444,7 +1447,8 @@ def _ucas_of(
         return (record,)
     seeds = {i for s in scenarios for i in s.seeds}
     return _among(
-        ctx.snap.ucas, (s.derived_from_uca for s in ctx.snap.seeds if s.id in seeds)
+        current_ucas(ctx.snap),
+        (s.derived_from_uca for s in ctx.snap.seeds if s.id in seeds),
     )
 
 

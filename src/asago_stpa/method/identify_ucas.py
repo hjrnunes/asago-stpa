@@ -15,14 +15,17 @@ canonical ids.
 The questions come from the snapshot, never from a recorded run. The proposal
 and the selection ask once for each confirmed control action. The table is built
 for each action that has a selection, and each judgement asks for each action
-that has a table; the latest selection and the latest table stand. A question
-about several elements joins their ids with `+`, which no id holds.
+that has a table. The latest selection and the latest table of an action stand:
+a table that replaces another is the current one, and the older table, its
+judgements and what rests on them stay as history that no question, check,
+derivation or view reads (see `logic.current`). A question about several
+elements joins their ids with `+`, which no id holds.
 
 A region is a cube over the columns of the table. The consequence of a
 judgement refuses a region that names a variable the table lacks or a value the
 column does not hold, so every judgement it records lies inside its table.
 
-The cells are a function of the judgements of the latest table and of the
+The cells are a function of the judgements of the current table and of the
 vulnerabilities of the analysis, so each check and the derivation expand them
 again instead of reading the records an earlier run made. A cell exists only for
 a type some judgement names, so the check of unassessed cells reports a type no
@@ -56,6 +59,13 @@ from asago_stpa.logic.context_table import (
     TableBuild,
     build_table,
 )
+from asago_stpa.logic.current import (
+    current_table,
+    current_ucas,
+    judgements_on,
+    latest,
+    needs_on,
+)
 from asago_stpa.logic.judgements import (
     contradictions,
     control_conflicts,
@@ -63,6 +73,7 @@ from asago_stpa.logic.judgements import (
     expand_cells,
     unassessed,
 )
+from asago_stpa.logic.ledger_state import Change
 from asago_stpa.logic.render import (
     Names,
     render_constraint,
@@ -472,20 +483,12 @@ def selection_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     return tuple(subjects)
 
 
-def _latest[R: ContextSelection | ContextTable](
-    records: Iterable[R], action_id: str
-) -> R | None:
-    """The newest record of the action, or None."""
-    held = [record for record in records if record.action == action_id]
-    return held[-1] if held else None
-
-
 def table_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per confirmed action that has a selection: the action and its
     latest selection. It reads the selected variables and their domain claims."""
     subjects = []
     for action in _confirmed(snap):
-        selection = _latest(snap.context_selections, action.id)
+        selection = latest(snap.context_selections, action.id)
         if selection is None:
             continue
         chosen = tuple(v for v in snap.variables if v.id in selection.variables)
@@ -504,8 +507,8 @@ def table_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
 
 def _tabled(snap: Snapshot) -> tuple[tuple[ControlAction, ContextTable], ...]:
-    """Each confirmed action that has a table, with its latest table."""
-    pairs = ((a, _latest(snap.context_tables, a.id)) for a in _confirmed(snap))
+    """Each confirmed action that has a table, with its current table."""
+    pairs = ((a, current_table(snap, a.id)) for a in _confirmed(snap))
     return tuple((action, table) for action, table in pairs if table is not None)
 
 
@@ -605,7 +608,8 @@ def selection_consequence(
 ) -> CandidateDelta:
     """The new variables under their handles, then the selection under the next
     handle, and a domain claim for each new variable under the handles after
-    those."""
+    those. The selection replaces the ones before it, so what read them goes
+    stale."""
     _check_candidates(answer.selected, context_variable_candidates(snap, subject.key))
     origin = provenance(snap, subject)
     declared = [item.handle for item in answer.new]
@@ -619,6 +623,11 @@ def selection_consequence(
         claims=tuple(
             domain_claim(h, item.handle, item.domain, item.spans, origin)
             for h, item in zip(claim_handles, answer.new, strict=True)
+        ),
+        change=Change(
+            records=frozenset(
+                s.id for s in snap.context_selections if s.action == subject.key
+            )
         ),
     )
 
@@ -726,7 +735,8 @@ def table_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     """The table under `n1`, and a finding for each note on it under the handles
     after. The columns follow the selection; a variable with no usable domain is
     left out of them and named in `omitted`. A note reads the selection, its
-    variables and their domain claims, never the table, which has no id yet."""
+    variables and their domain claims, never the table, which has no id yet. The
+    table replaces the ones before it, so what read them goes stale."""
     action_id, selection_id = subject.subjects
     selection = next(s for s in snap.context_selections if s.id == selection_id)
     columns, gaps = _columns_and_gaps(snap, selection.variables)
@@ -738,6 +748,11 @@ def table_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
         new=added((table,)),
         findings=tuple(
             _finding(f"n{n}", *note, reads) for n, note in enumerate(notes, 2)
+        ),
+        change=Change(
+            records=frozenset(
+                t.id for t in snap.context_tables if t.action == action_id
+            )
         ),
     )
 
@@ -882,20 +897,6 @@ def need_consequence(
 # The cells, the unsafe control actions and what the controller knows.
 
 
-def _judgements_on(snap: Snapshot, table: ContextTable) -> tuple[RegionJudgement, ...]:
-    """The region judgements of the table."""
-    return tuple(j for j in snap.region_judgements if j.table == table.id)
-
-
-def _needs_on(
-    snap: Snapshot, table: ContextTable, wanted: bool
-) -> tuple[FunctionJudgement, ...]:
-    """The function judgements of the table, when `wanted`."""
-    if not wanted:
-        return ()
-    return tuple(f for f in snap.function_judgements if f.table == table.id)
-
-
 def _over_judgements(
     snap: Snapshot,
     *,
@@ -903,7 +904,7 @@ def _over_judgements(
     functions: bool = False,
     unjudged: bool = False,
 ) -> tuple[Subject, ...]:
-    """One subject per confirmed action and its latest table, in snapshot order.
+    """One subject per confirmed action and its current table, in snapshot order.
     It reads the action, the table and the region judgements of the table, and
     optionally the function judgements of the table and the whole `tables` named,
     in that order: the vulnerabilities a cell may name, and the judgements of every
@@ -912,16 +913,17 @@ def _over_judgements(
     reads = tuple(collection(name, getattr(snap, name)) for name in tables)
     subjects = []
     for action, table in _tabled(snap):
-        held = _judgements_on(snap, table)
+        held = judgements_on(snap, table)
         if not held and not unjudged:
             continue
+        needed = needs_on(snap, table) if functions else ()
         subjects.append(
             Subject(
                 key=action.id,
                 subjects=(action.id, table.id),
                 deps=deps(
                     snap,
-                    (action, table, *held, *_needs_on(snap, table, functions)),
+                    (action, table, *held, *needed),
                     reads,
                 ),
             )
@@ -930,7 +932,7 @@ def _over_judgements(
 
 
 def cell_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per confirmed action whose latest table has region judgements.
+    """One subject per confirmed action whose current table has region judgements.
     It reads the vulnerabilities, because a cell is made for each of them."""
     return _over_judgements(snap, tables=("vulnerabilities",))
 
@@ -1001,7 +1003,7 @@ def render_subjects(snap: Snapshot) -> tuple[Subject, ...]:
             subjects=(uca.id, uca.action),
             deps=deps(snap, _words_read(snap, uca)),
         )
-        for uca in snap.ucas
+        for uca in current_ucas(snap)
     )
 
 
@@ -1046,7 +1048,7 @@ def _chain_subjects(snap: Snapshot, reads_assessments: bool) -> tuple[Subject, .
             subjects=(uca.id, entry.var),
             deps=_chain_deps(snap, uca.id, entry.var, reads_assessments),
         )
-        for uca in snap.ucas
+        for uca in current_ucas(snap)
         for entry in uca.context
     )
 
@@ -1064,10 +1066,11 @@ def knowledge_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
 
 def explanation_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per vulnerability that no unsafe control action cites. It reads
-    the vulnerability and the unsafe control actions."""
-    cited = {v for uca in snap.ucas for v in uca.vulnerabilities}
-    reads = (collection("ucas", snap.ucas),)
+    """One subject per vulnerability that no unsafe control action that stands
+    cites. It reads the vulnerability and those unsafe control actions."""
+    held = current_ucas(snap)
+    cited = {v for uca in held for v in uca.vulnerabilities}
+    reads = (collection("ucas", held),)
     return tuple(
         Subject(key=v.id, subjects=(v.id,), deps=deps(snap, (v,), reads))
         for v in snap.vulnerabilities
@@ -1095,7 +1098,7 @@ def _expanded(snap: Snapshot, subject: Subject) -> _Expanded:
     """The table the subject names, its region judgements and the cells they
     expand into, with a cell for each vulnerability of the analysis."""
     table = _table_of(snap, subject)
-    held = _judgements_on(snap, table)
+    held = judgements_on(snap, table)
     vulnerabilities = tuple(v.id for v in snap.vulnerabilities)
     return _Expanded(table, held, expand_cells(table, held, vulnerabilities))
 
@@ -1167,7 +1170,7 @@ def contradiction_consequence(snap: Snapshot, subject: Subject) -> CandidateDelt
     """One finding for each type and vulnerability that regions judge both
     hazardous and excluded, and the reopened questions of the judging actions."""
     table = _table_of(snap, subject)
-    disputes = _contradicted(contradictions(table, _judgements_on(snap, table)))
+    disputes = _contradicted(contradictions(table, judgements_on(snap, table)))
     findings = tuple(
         _finding(
             f"n{n}",
@@ -1230,8 +1233,7 @@ def conflict_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     """The conflicts of the cells as records, then one finding for each under the
     handles after them. A finding reads no conflict, which has no id yet."""
     table, _, cells = _expanded(snap, subject)
-    needs = tuple(f for f in snap.function_judgements if f.table == table.id)
-    conflicts = control_conflicts(table, cells, needs)
+    conflicts = control_conflicts(table, cells, needs_on(snap, table))
     labels = _labels(snap)
     findings = tuple(
         _conflict_finding(f"n{n}", conflict, labels, _conflict_reads(subject, conflict))
@@ -1419,7 +1421,7 @@ def explanation_consequence(
     snap: Snapshot, subject: Subject, answer: ExplainUncitedVulnerabilityAnswer
 ) -> CandidateDelta:
     """A finding for a gap, and nothing for a vulnerability that is explained."""
-    held = {uca.id for uca in snap.ucas}
+    held = {uca.id for uca in current_ucas(snap)}
     for uca in answer.ucas:
         if uca not in held:
             raise ValueError(f"{uca} is not an unsafe control action")
