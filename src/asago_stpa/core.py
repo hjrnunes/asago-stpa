@@ -14,6 +14,11 @@ the answer that made them as `n0`. Two children of one request both start at
 use and replaces its `n0` with the handle of its own answer. `allocate_handles`
 then gives every handle a canonical id.
 
+`apply` is the only way a delta reaches a snapshot. It takes the steps one by one,
+each a function of its own: allocate the ids, work out what changed, mark what
+read it stale, add the output, bind the answers to their questions, record the
+claim conflicts the new claims make, and move to the next revision.
+
 The consequences of the children run in order, each on the snapshot as the
 children before it left it. A consequence that takes a canonical id at once, such
 as a new actor, therefore sees the actors the children before it made and neither
@@ -33,10 +38,12 @@ from asago_stpa.acquire.protocol import ChildInfo, RenderedRequest, Submission
 from asago_stpa.aliasing import AliasTable, is_handle, table_digest
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
 from asago_stpa.ids import next_ids, prefix_of
-from asago_stpa.logic.checks import check_structure
+from asago_stpa.logic.checks import SEVERITIES, check_structure
+from asago_stpa.logic.claim_state import find_conflicts
 from asago_stpa.logic.judgements import canonical, with_handles
-from asago_stpa.logic.ledger_state import Change
+from asago_stpa.logic.ledger_state import Change, mark_stale, refresh_blocks
 from asago_stpa.method.common import PENDING
+from asago_stpa.method.registry import by_name
 from asago_stpa.method.replies import MissingContext
 from asago_stpa.method.spec import ActionSpec, Subject
 from asago_stpa.model.base import (
@@ -48,9 +55,10 @@ from asago_stpa.model.base import (
     reference_fields,
     references,
 )
-from asago_stpa.model.claims import ClaimScope
+from asago_stpa.model.claims import Claim, ClaimConflict, ClaimScope
 from asago_stpa.model.findings import RULES, Finding
 from asago_stpa.model.ledger import (
+    TERMINAL,
     Answer,
     DeterministicRun,
     Question,
@@ -59,6 +67,7 @@ from asago_stpa.model.ledger import (
 )
 from asago_stpa.model.scenarios import ScenarioSeed
 from asago_stpa.model.snapshot import (
+    TABLES,
     Snapshot,
     all_records,
     find,
@@ -85,6 +94,7 @@ _REASON_FIELD = {
     "not_assessable": "missing_input",
 }
 _BLOCKING = frozenset(rule.name for rule in RULES if rule.blocking)
+CONFLICT_RULE = "claims.conflicting"
 _STEP = re.compile(r"\[[0-9]*\]|[^.\[\]]+")
 
 
@@ -430,7 +440,7 @@ def _revised(snap: Snapshot, edit: Edit) -> Record:
         raise ValueError(f"{edit.id} is not a record of the snapshot")
     if record.rev != edit.rev:
         raise ValueError(f"{edit.id} is at revision {record.rev}, not {edit.rev}")
-    data = record.model_dump(mode="json")
+    data = json.loads(record.model_dump_json())
     data.update({name: json.loads(value) for name, value in edit.fields})
     data["rev"] = record.rev + 1
     return type(record).model_validate(data)
@@ -593,7 +603,7 @@ def _problem(error: ValueError) -> str:
         return str(error)
     return "; ".join(
         f"{'.'.join(str(step) for step in item['loc'])}: {item['msg']}"
-        for item in error.errors(include_url=False)
+        for item in error.errors()
     )
 
 
@@ -635,6 +645,11 @@ def invalid_outcome(
     return ChildOutcome(key=key, update=update, failed=True)
 
 
+def _asked_for_context(question: Question | None) -> bool:
+    reason = None if question is None else question.reason
+    return reason is not None and reason.startswith(MISSING_CONTEXT)
+
+
 def missing_context_outcome(
     snap: Snapshot, rnd: Round, child: PreparedChild, content: MissingContext
 ) -> ChildOutcome:
@@ -648,9 +663,7 @@ def missing_context_outcome(
     if needs not in rnd.prepared.extensions:
         offered = ", ".join(rnd.prepared.extensions) or "none"
         raise ValueError(f"needs {needs!r} is not offered; the options are: {offered}")
-    question = _question_of(snap, key)
-    asked = question is not None and (question.reason or "").startswith(MISSING_CONTEXT)
-    if asked:
+    if _asked_for_context(_question_of(snap, key)):
         reason = f"{MISSING_CONTEXT}{needs} (asked twice)"
         update = QuestionUpdate(key=key, status="unknown", reason=reason)
     else:
@@ -667,7 +680,7 @@ def _answer_record(
     handle: str,
     derived: tuple[ProvenanceRef, ...] = (),
 ) -> Answer:
-    payload = canonical(content.model_dump(mode="json"))
+    payload = canonical(json.loads(content.model_dump_json()))
     return Answer(
         id=handle,
         question=key,
@@ -824,7 +837,7 @@ def _open_seed(snap: Snapshot, subject: str) -> bool:
 
 def _same_gap(members: list[ChildOutcome]) -> bool:
     return (
-        all(o.update.status == "not_assessable" and not o.failed for o in members)
+        all(o.update.status == "not_assessable" for o in members)
         and len({o.update.reason for o in members}) == 1
     )
 
@@ -852,7 +865,7 @@ def _collapsed(
     kept = {
         group: members[0].key
         for group, members in groups.items()
-        if len(members) > 1 and _open_seed(snap, group[1]) and _same_gap(members)
+        if _open_seed(snap, group[1]) and _same_gap(members)
     }
 
     def collapse(outcome: ChildOutcome) -> ChildOutcome:
@@ -995,3 +1008,208 @@ def failure_delta(
     )
     verdict = "identical_failure" if rnd.repeated else "decode_failed"
     return outcomes_delta(prepared, outcomes, _record(prepared, submission, verdict))
+
+
+# Applying a delta.
+
+
+def _identity(delta: CandidateDelta) -> str | None:
+    """What marks the submission of a delta as applied, or None for a delta that
+    names no request: such a delta never counts as applied twice."""
+    if not delta.request_id:
+        return None
+    return f"{delta.request_id}|{delta.content_digest}"
+
+
+def already_applied(snap: Snapshot, delta: CandidateDelta) -> bool:
+    """Whether the snapshot holds the submission of the delta already."""
+    identity = _identity(delta)
+    return identity is not None and identity in snap.applied_submissions
+
+
+def _edited(snap: Snapshot, delta: CandidateDelta) -> tuple[Record, ...]:
+    """The records the delta edits, as the snapshot holds them."""
+    found = (find(snap, edit.id) for edit in delta.edits)
+    return tuple(record for record in found if record is not None)
+
+
+def _tables(records: Iterable[Record]) -> frozenset[str]:
+    """The names of the snapshot tables that hold `records`."""
+    return frozenset(name for r in records for name, kind in TABLES if type(r) is kind)
+
+
+def change_of(snap: Snapshot, delta: CandidateDelta) -> Change:
+    """What an allocated delta changes, in the terms a question's dependencies
+    use: the new and edited records, the subject and attribute of each new or
+    edited claim, and the tables they sit in. It adds what the delta itself
+    says it changes."""
+    made = tuple(new.record for new in delta.new)
+    edited = _edited(snap, delta)
+    claims = (*delta.claims, *(r for r in edited if isinstance(r, Claim)))
+    return _union(
+        (
+            Change(
+                records=frozenset(r.id for r in (*made, *edited)),
+                claim_pairs=frozenset(f"{c.subject}|{c.attribute}" for c in claims),
+                collections=_tables((*made, *claims, *edited)),
+            ),
+            delta.change,
+        )
+    )
+
+
+def _enumerated(
+    snap: Snapshot, keys: Iterable[QuestionKey]
+) -> dict[QuestionKey, Subject]:
+    """What each action of `keys` enumerates on `snap`, by question."""
+    found: dict[QuestionKey, Subject] = {}
+    for action in dict.fromkeys(key.action for key in keys):
+        for subject in by_name(action).enumerate(snap):
+            key = QuestionKey(action=action, subject=subject.key, scope=subject.scope)
+            found[key] = subject
+    return found
+
+
+def _rebound(
+    question: Question, update: QuestionUpdate, subject: Subject | None
+) -> Question:
+    """The question as the update leaves it.
+
+    A question that ends settled reads what its subject reads now, or goes
+    stale when no action enumerates the subject any more. A correction counts
+    as one more attempt.
+    """
+    settled = update.status in TERMINAL
+    changes: dict[str, Any] = {
+        "status": "stale" if settled and subject is None else update.status,
+        "answer": update.answer,
+        "reason": update.reason,
+        "correction": update.correction,
+        "discharged_by": update.discharged_by,
+    }
+    if settled and subject is not None:
+        changes["deps"] = subject.deps
+    if update.correction is not None:
+        changes["attempts"] = question.attempts + 1
+    return question.model_copy(update=changes)
+
+
+def _questions_after(
+    snap: Snapshot,
+    updates: Iterable[QuestionUpdate],
+    subjects: Mapping[QuestionKey, Subject],
+) -> tuple[Question, ...]:
+    held = {question.key: question for question in snap.questions}
+    for update in updates:
+        if update.key not in held:
+            raise ValueError(f"the ledger holds no question {update.key.text()}")
+        held[update.key] = _rebound(held[update.key], update, subjects.get(update.key))
+    return tuple(held.values())
+
+
+def _answers_after(
+    snap: Snapshot, answers: Iterable[Answer], subjects: Mapping[QuestionKey, Subject]
+) -> tuple[Answer, ...]:
+    premises = {
+        a.id: subjects[a.question].deps for a in answers if a.question in subjects
+    }
+    return tuple(
+        a.model_copy(update={"premises": premises[a.id]}) if a.id in premises else a
+        for a in snap.answers
+    )
+
+
+def bind_answers(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
+    """The snapshot with each question updated and each new answer bound.
+
+    `snap` already holds the output of the delta. Each action the updates name
+    enumerates its subjects on `snap`, so an answer's premises and its
+    question's dependencies are what the subject reads after the delta, and an
+    answer is no staler for its own revisions. Raises `ValueError` when an
+    update names a question the ledger does not hold.
+    """
+    subjects = _enumerated(snap, (u.key for u in delta.question_updates))
+    return snap.model_copy(
+        update={
+            "questions": _questions_after(snap, delta.question_updates, subjects),
+            "answers": _answers_after(snap, delta.answers, subjects),
+        }
+    )
+
+
+def _conflict_finding(handle: str, conflict: ClaimConflict) -> Finding:
+    kind = {rule.name: rule.kind for rule in RULES}[CONFLICT_RULE]
+    claims = ", ".join(claim_id for claim_id, _ in conflict.claims)
+    pair = f"{conflict.subject}|{conflict.attribute}"
+    return Finding(
+        id=handle,
+        rule=CONFLICT_RULE,
+        kind=kind,
+        severity=dict(SEVERITIES)[kind],  # type: ignore[arg-type]
+        subjects=(conflict.subject,),
+        dependencies=QuestionDeps(claims=frozenset({pair})),
+        status="open",
+        message=f"{conflict.id}: the claims {claims} on the {conflict.attribute} "
+        f"of {conflict.subject} cannot all hold together.",
+    )
+
+
+def record_conflicts(snap: Snapshot) -> Snapshot:
+    """The snapshot with each claim conflict that no open conflict records yet,
+    and one blocking finding for each."""
+    found = find_conflicts(snap)
+    ids = next_ids((f.id for f in snap.findings), prefix_of("Finding"), len(found))
+    findings = tuple(map(_conflict_finding, ids, found))
+    return with_added(snap, *found, *findings)
+
+
+def finish(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
+    """The snapshot at the next revision, with the submission of the delta
+    marked as applied."""
+    identity = _identity(delta)
+    applied = snap.applied_submissions
+    return snap.model_copy(
+        update={
+            "rev": snap.rev + 1,
+            "applied_submissions": applied
+            if identity is None
+            else applied | {identity},
+        }
+    )
+
+
+def _answered(delta: CandidateDelta) -> frozenset[QuestionKey]:
+    """The questions the delta answers, which its own change must not stale."""
+    return frozenset(answer.question for answer in delta.answers)
+
+
+def _applied(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
+    """The steps of `apply` after the checks, in order."""
+    allocated = allocate_handles(snap, delta)
+    marked = mark_stale(snap, change_of(snap, allocated), _answered(allocated))
+    bound = bind_answers(add_outputs(marked, allocated), allocated)
+    return finish(refresh_blocks(record_conflicts(bound)), allocated)
+
+
+def apply(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
+    """The snapshot with the delta applied.
+
+    A delta whose submission the snapshot holds changes nothing, so applying
+    one twice is safe. Otherwise the delta must be prepared on the revision of
+    `snap`, or this raises `StaleBase`: a delta from an older revision may name
+    questions and records that have moved, and one from a later revision cannot
+    belong to this snapshot. The steps then run in order: allocate the ids
+    (`allocate_handles`), mark the questions that read what the delta changes
+    stale (`change_of`), add the output (`add_outputs`), bind the answers
+    (`bind_answers`), record the new claim conflicts (`record_conflicts`),
+    block the questions that wait on a conflict and move to the next revision
+    (`finish`).
+    """
+    if already_applied(snap, delta):
+        return snap
+    if delta.base_rev != snap.rev:
+        raise StaleBase(
+            f"the delta was prepared on revision {delta.base_rev}, "
+            f"but the snapshot is at revision {snap.rev}"
+        )
+    return _applied(snap, delta)

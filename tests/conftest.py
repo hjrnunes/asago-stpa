@@ -7,16 +7,21 @@ from core_helpers import (
     case_attacks,
     case_judge,
     case_monthly,
+    case_one,
     case_open_path,
     case_risk,
     case_three,
     case_tools,
     case_vuln,
+    delta_of,
+    rewrite_reply,
+    three_replies,
 )
 from hypothesis import settings
 from method.structure_inputs import catalog_of
 
 from asago_stpa.aliasing import AliasTable, ViewRefs, build_alias_table
+from asago_stpa.core import PreparedRequest
 from asago_stpa.delta import CandidateDelta
 from asago_stpa.inputs.spans import segment
 from asago_stpa.inputs.tools import tool_elements
@@ -175,3 +180,74 @@ def monthly_claim() -> tuple[Snapshot, CandidateDelta]:
     """A snapshot with a monthly freshness claim, and a delta that adds a nightly
     one."""
     return case_monthly()
+
+
+@pytest.fixture
+def snap_three_children(three_children: Case) -> Snapshot:
+    """The snapshot that holds the three questions of `prepared_three_children`."""
+    return three_children.snap
+
+
+@pytest.fixture
+def prepared_three_children(three_children: Case) -> PreparedRequest:
+    """The request that asks three questions, whose answers each make records."""
+    return three_children.prepared
+
+
+@pytest.fixture
+def prepared_one_child(one_child: Case) -> PreparedRequest:
+    """The request that asks one question, whose answer makes one loss."""
+    return one_child.prepared
+
+
+@pytest.fixture
+def prepared_risk_child(risk_child: Case) -> PreparedRequest:
+    """The request whose one answer names a risk."""
+    return risk_child.prepared
+
+
+@pytest.fixture
+def prepared_judge_child(judge_child: Case) -> PreparedRequest:
+    """The request whose family may ask for the loss statements or the tool
+    schema."""
+    return judge_child.prepared
+
+
+@pytest.fixture
+def delta_with_handles(three_children: Case) -> CandidateDelta:
+    """The delta of three valid answers: new elements under the handles
+    `n1` ... `n8`, each citing its answer as a handle."""
+    return delta_of(three_children, three_replies(three_children.prepared))
+
+
+@pytest.fixture
+def snap_vuln_review(vuln_review: Case) -> Snapshot:
+    """The snapshot that holds the wording review of `V-1`."""
+    return vuln_review.snap
+
+
+@pytest.fixture
+def delta_rewrite_vuln(vuln_review: Case) -> CandidateDelta:
+    """The delta of a review that rewrites `V-1`."""
+    child = vuln_review.prepared.children[0]
+    return delta_of(vuln_review, {"c1": rewrite_reply(child)})
+
+
+@pytest.fixture
+def snap_with_monthly_claim(monthly_claim: tuple[Snapshot, CandidateDelta]) -> Snapshot:
+    """A snapshot with a claim that `IF-1` is refreshed monthly."""
+    return monthly_claim[0]
+
+
+@pytest.fixture
+def delta_nightly_claim(
+    monthly_claim: tuple[Snapshot, CandidateDelta],
+) -> CandidateDelta:
+    """The delta that adds a claim that `IF-1` is refreshed every night."""
+    return monthly_claim[1]
+
+
+@pytest.fixture
+def one_child() -> Case:
+    """One question whose answer makes one loss."""
+    return case_one()

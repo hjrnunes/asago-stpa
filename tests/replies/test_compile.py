@@ -24,7 +24,7 @@ from core_helpers import (
     submission_raw,
     three_replies,
 )
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from reply_helpers import (
     Binding,
     CitesRisk,
@@ -48,10 +48,19 @@ from asago_stpa.acquire.protocol import (
     TransportError,
     Usage,
 )
-from asago_stpa.aliasing import AliasError
+from asago_stpa.aliasing import AliasError, table_digest
 from asago_stpa.core import (
+    MISSING_CONTEXT,
     CheckReport,
+    ChildOutcome,
     Round,
+    _asked_for_context,
+    _canonical_choices,
+    _handles_of,
+    _maker,
+    _map_at,
+    _problem,
+    _same_gap,
     add_outputs,
     allocate_handles,
     check,
@@ -64,12 +73,20 @@ from asago_stpa.core import (
     outcomes_delta,
     split_rejected,
 )
-from asago_stpa.delta import CandidateDelta, Edit, NewRecord
+from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
 from asago_stpa.logic.checks import check_structure
+from asago_stpa.logic.ledger_state import Change
 from asago_stpa.method.registry import ACTION_SPECS, by_name
 from asago_stpa.method.replies import MissingContext, NotApplicable, Unknown
+from asago_stpa.model.base import ProvenanceRef
 from asago_stpa.model.claims import ClaimConflict, ClaimScope
-from asago_stpa.model.ledger import QuestionKey, RequestRecord
+from asago_stpa.model.ledger import (
+    DeterministicRun,
+    QuestionDeps,
+    QuestionKey,
+    RequestRecord,
+)
+from asago_stpa.model.purpose import Loss
 from asago_stpa.model.snapshot import with_added
 from asago_stpa.replies.compile import (
     DecodeFailure,
@@ -1652,3 +1669,312 @@ def test_allocation_follows_a_handle_into_a_nested_edit_value():
     done = allocate_handles(snap, delta)
     assert done.new[0].handle == "A-2"
     assert done.edits[0].fields == (("value", '{"actor":"A-2","kind":"access"}'),)
+
+
+# The reading of a reply, piece by piece.
+
+
+class _Inner(BaseModel):
+    count: int
+
+
+class _Outer(BaseModel):
+    inner: _Inner
+    names: tuple[str, ...]
+
+
+def _plain_loss(handle):
+    return Loss(id=handle, statement="A loss.", from_values=(), from_risks=())
+
+
+def test_a_prepared_request_renders_what_an_acquirer_carries(risk_child):
+    prepared = risk_child.prepared.model_copy(
+        update={
+            "request_id": "req-9",
+            "family": "fam-beta",
+            "base_rev": 4,
+            "attempt": 3,
+            "system": "system!",
+            "user": "user!",
+            "reply_schema": {"type": "array"},
+            "prompt_hash": "p-hash",
+            "schema_hash": "s-hash",
+        }
+    )
+    sent = prepared.rendered()
+    (child,) = prepared.children
+    assert sent == RenderedRequest(
+        request_id="req-9",
+        family="fam-beta",
+        children=(child.info.key.text(),),
+        child_info=(child.info,),
+        alias_labels=tuple((e.alias, e.label) for e in prepared.aliases.entries),
+        system="system!",
+        user="user!",
+        reply_schema={"type": "array"},
+        prompt_hash="p-hash",
+        schema_hash="s-hash",
+        alias_hash=table_digest(prepared.aliases),
+        base_rev=4,
+        attempt=3,
+    )
+    assert [alias for alias, _ in sent.alias_labels] == ["R1", "S1"]
+
+
+def test_a_validation_error_becomes_one_line_of_fields_and_messages():
+    with pytest.raises(ValidationError) as caught:
+        _Outer.model_validate({"inner": {"count": "x"}, "names": [1]})
+    assert _problem(caught.value) == (
+        "inner.count: Input should be a valid integer, unable to parse string as "
+        "an integer; names.0: Input should be a valid string"
+    )
+
+
+def test_any_other_error_keeps_its_own_text():
+    assert _problem(ValueError("the loss is gone")) == "the loss is gone"
+
+
+def test_a_child_of_a_deterministic_action_takes_no_reply(three_children):
+    snap, prepared = three_children
+    child = prepared.children[0].model_copy(update={"spec": by_name("seed_scenarios")})
+    rnd = Round(prepared=prepared, max_corrections=2, repeated=False)
+    outcome = child_outcome(snap, rnd, child, {"kind": "answer"}, 0)
+    assert outcome.failed
+    assert outcome.update.correction == (
+        "seed_scenarios is deterministic and takes no reply"
+    )
+
+
+def test_a_child_the_reply_leaves_out_is_named_in_the_correction(three_children):
+    replies = three_replies(three_children.prepared)
+    del replies["c2"]
+    delta = _compile(three_children, replies)
+    assert delta.question_updates[1].correction == "the reply holds no child 'c2'"
+
+
+def test_a_null_child_is_no_object(three_children):
+    replies = {**three_replies(three_children.prepared), "c2": None}
+    delta = _compile(three_children, replies)
+    assert delta.question_updates[1].correction == (
+        "the child 'c2' is not a JSON object"
+    )
+
+
+def test_handles_are_ordered_by_their_number_and_canonical_ids_are_no_handles():
+    held = ("n10", "n2", "L-4", "n9", "n1")
+    delta = CandidateDelta(
+        new=tuple(NewRecord(handle=h, record=_plain_loss(h)) for h in held)
+    )
+    assert _handles_of(delta) == ("n1", "n2", "n9", "n10")
+
+
+def test_the_maker_of_a_record_is_the_answer_it_cites_that_the_delta_holds():
+    other = ProvenanceRef(kind="answer", ref="ANS-9", rev=0)
+    mine = ProvenanceRef(kind="answer", ref="ANS-1", rev=0)
+    read = ProvenanceRef(kind="record", ref="ANS-1", rev=0)
+    loss = _plain_loss("L-1")
+    answers = frozenset({"ANS-1"})
+    assert _maker(loss, answers) is None
+    assert _maker(loss.model_copy(update={"derived_from": (read,)}), answers) is None
+    cited = loss.model_copy(update={"derived_from": (other, read, mine)})
+    assert _maker(cited, answers) == "ANS-1"
+
+
+def _upper(text):
+    return text.upper()
+
+
+def test_mapping_changes_a_text_the_steps_reach_and_nothing_else():
+    assert _map_at("a", (), _upper) == "A"
+    assert _map_at(5, (), _upper) == 5
+    assert _map_at(None, (), _upper) is None
+    assert _map_at(("a", "b"), ("[]",), _upper) == ("A", "B")
+    assert _map_at("a", ("[]",), _upper) == "a"
+
+
+def test_mapping_follows_a_position_to_one_item():
+    assert _map_at(("a", "b", "c"), ("[1]",), _upper) == ("a", "B", "c")
+    assert _map_at(("a", "b"), ("[0]",), _upper) == ("A", "b")
+    assert _map_at((("p", "q"), ("r", "s")), ("[0]", "[1]"), _upper) == (
+        ("p", "Q"),
+        ("r", "s"),
+    )
+    assert _map_at(({"a": "x"}, {"a": "y"}), ("[1]", "a"), _upper) == (
+        {"a": "x"},
+        {"a": "Y"},
+    )
+
+
+def test_mapping_leaves_a_position_the_value_lacks():
+    assert _map_at(("a", "b"), ("[2]",), _upper) == ("a", "b")
+    assert _map_at(("a", "b"), ("[7]",), _upper) == ("a", "b")
+    assert _map_at("text", ("[0]",), _upper) == "text"
+    assert _map_at(5, ("[0]",), _upper) == 5
+    assert _map_at({"a": "x"}, ("[0]",), _upper) == {"a": "x"}
+
+
+def test_mapping_follows_a_field_of_a_model_or_a_mapping():
+    assert _map_at({"a": {"b": "x"}}, ("a", "b"), _upper) == {"a": {"b": "X"}}
+    assert _map_at({"a": "x", "c": "y"}, ("a",), _upper) == {"a": "X", "c": "y"}
+    assert _map_at({"c": "y"}, ("a",), _upper) == {"c": "y"}
+    loss = _plain_loss("L-1").model_copy(update={"from_values": ("v1", "v2")})
+    assert _map_at(loss, ("from_values", "[]"), _upper).from_values == ("V1", "V2")
+    assert _map_at("text", ("a",), _upper) == "text"
+
+
+def test_a_restriction_on_a_field_the_content_lacks_changes_nothing(pay_aliases):
+    content = _Inner(count=1)
+    restrictions = (("binding", ("T1", "none_bound")),)
+    assert _canonical_choices(content, restrictions, pay_aliases) == content
+
+
+def _gap(key, status="not_assessable", reason="the hops of CF-1", failed=False):
+    update = QuestionUpdate(key=key, status=status, reason=reason)
+    return ChildOutcome(key=key, update=update, failed=failed)
+
+
+def test_children_lack_the_same_input_when_every_one_is_not_assessable_alike():
+    one = QuestionKey(action="explain_control_path", subject="SD-3", scope="a")
+    two = QuestionKey(action="explain_control_path", subject="SD-3", scope="b")
+    assert _same_gap([_gap(one), _gap(two)])
+    assert not _same_gap([_gap(one), _gap(two, reason="the owner")])
+    assert not _same_gap([_gap(one), _gap(two, status="unknown")])
+    assert not _same_gap([_gap(one), _gap(two, status="answered", reason=None)])
+    answered = [_gap(k, status="answered", reason=None) for k in (one, two)]
+    assert not _same_gap(answered)
+
+
+def test_outcomes_delta_joins_the_runs_and_the_changes(three_children):
+    snap, prepared = three_children
+    one, two, _ = (child.info.key for child in prepared.children)
+
+    def run(handle):
+        return DeterministicRun(
+            id=handle,
+            action="seed_scenarios",
+            subject="SD-1",
+            deps=QuestionDeps(),
+            input_digest="d",
+            outcome="no_output",
+            outputs=(),
+            findings=(),
+        )
+
+    first = ChildOutcome(
+        key=one,
+        update=QuestionUpdate(key=one, status="answered", answer="n1"),
+        delta=CandidateDelta(
+            runs=(run("n1"),),
+            change=Change(records=frozenset({"X-1"}), claim_pairs=frozenset({"a|b"})),
+        ),
+        handles=1,
+    )
+    second = ChildOutcome(
+        key=two,
+        update=QuestionUpdate(key=two, status="answered", answer="n2"),
+        delta=CandidateDelta(
+            runs=(run("n2"),),
+            change=Change(
+                collections=frozenset({"losses"}),
+                sources=frozenset({"doc-use-case"}),
+                spec_digests=frozenset({"d1"}),
+            ),
+        ),
+        handles=1,
+    )
+    record = RequestRecord(
+        request_id="req-1",
+        family="fam-alpha",
+        children=(),
+        attempt=0,
+        acquirer="acq-alpha",
+        model_profile="model-a",
+        input_tokens=0,
+        output_tokens=0,
+        transport_retries=0,
+        outcome="applied",
+        reply_digest="d" * 64,
+    )
+    delta = outcomes_delta(prepared, (first, second), record)
+    assert [r.id for r in delta.runs] == ["n1", "n2"]
+    assert delta.change == Change(
+        records=frozenset({"X-1"}),
+        claim_pairs=frozenset({"a|b"}),
+        collections=frozenset({"losses"}),
+        sources=frozenset({"doc-use-case"}),
+        spec_digests=frozenset({"d1"}),
+    )
+
+
+def test_the_problems_of_a_failure_are_joined(three_children):
+    snap, prepared = three_children
+    sent = submission_raw(prepared, "x")
+    failure = DecodeFailure(
+        request_id=prepared.request_id, problems=("first", "second")
+    )
+    delta = failure_delta(snap, prepared, failure, sent)
+    assert {u.correction for u in delta.question_updates} == {
+        "the reply was not valid JSON for the schema: first; second"
+    }
+
+
+def test_check_follows_a_handle_into_the_edit_of_a_record(snap_vuln_review):
+    edit = Edit(id="V-1", rev=0, fields=(("losses", '["n1"]'),))
+    delta = CandidateDelta(
+        new=(NewRecord(handle="n1", record=_plain_loss("n1")),), edits=(edit,)
+    )
+    assert check(snap_vuln_review, delta) == CheckReport(blocking=(), findings=())
+
+
+def test_check_names_the_record_whose_edit_dangles(snap_vuln_review):
+    edit = Edit(id="V-1", rev=0, fields=(("losses", '["L-999"]'),))
+    report = check(snap_vuln_review, CandidateDelta(edits=(edit,)))
+    (finding,) = report.blocking
+    assert finding.subjects == ("V-1",)
+    assert "L-999" in finding.message
+
+
+def test_split_rejected_keeps_a_delta_that_records_no_request(three_children):
+    delta = _dangling(_compiled(three_children)).model_copy(update={"request": None})
+    split = split_rejected(delta, check(three_children.snap, delta))
+    assert split.request is None
+    assert len(split.answers) == 2
+
+
+def test_split_rejected_drops_the_runs_of_the_child(three_children):
+    delta = _dangling(_compiled(three_children))
+    first, second = delta.answers[0].id, delta.answers[1].id
+
+    def run(handle, answer):
+        return DeterministicRun(
+            id=handle,
+            action="seed_scenarios",
+            subject="SD-1",
+            deps=QuestionDeps(),
+            input_digest="d",
+            outcome="no_output",
+            outputs=(),
+            findings=(),
+            derived_from=(ProvenanceRef(kind="answer", ref=answer, rev=0),),
+        )
+
+    runs = (run("n20", first), run("n21", second))
+    held = delta.model_copy(update={"runs": runs})
+    split = split_rejected(held, check(three_children.snap, held))
+    assert [a.id for a in split.answers] == [a.id for a in delta.answers[1:]]
+    assert [r.id for r in split.runs] == ["n21"]
+
+
+def test_a_question_asked_for_context_when_its_reason_starts_so(three_children):
+    snap, prepared = three_children
+    key = prepared.children[0].info.key
+    question = next(q for q in snap.questions if q.key == key)
+    assert not _asked_for_context(None)
+    assert question.reason is None and not _asked_for_context(question)
+    for reason, expected in (
+        (f"{MISSING_CONTEXT}tool_schema", True),
+        (f"after {MISSING_CONTEXT}tool_schema", False),
+        ("another reason", False),
+    ):
+        held = question.model_copy(update={"reason": reason})
+        assert _asked_for_context(held) is expected

@@ -1,0 +1,1226 @@
+"""Tests for applying a candidate delta to a snapshot, step by step and whole."""
+
+import json
+import re
+
+import pytest
+from contract.builders import payments_complete
+from core_helpers import (
+    access_claim,
+    attack_reply,
+    delta_of,
+    flat_of,
+    freshness_claim,
+    gap_replies,
+    reprepared,
+    submission,
+    submission_raw,
+    three_replies,
+)
+from pydantic import BaseModel
+
+from asago_stpa.core import (
+    StaleBase,
+    _sole,
+    add_outputs,
+    allocate_handles,
+    already_applied,
+    apply,
+    bind_answers,
+    change_of,
+    check,
+    compile_submission,
+    failure_delta,
+    finish,
+    record_conflicts,
+    split_rejected,
+)
+from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
+from asago_stpa.logic.availability import ref_satisfied
+from asago_stpa.logic.checks import check_structure
+from asago_stpa.logic.ledger_state import Change
+from asago_stpa.method.registry import by_name
+from asago_stpa.model.base import ProvenanceRef, QuestionDeps, references
+from asago_stpa.model.claims import ClaimScope
+from asago_stpa.model.findings import Finding
+from asago_stpa.model.ledger import Answer, DeterministicRun, Question, QuestionKey
+from asago_stpa.model.purpose import Loss, Vulnerability
+from asago_stpa.model.snapshot import TABLES, Snapshot, all_records, with_added
+from asago_stpa.replies.compile import DecodeFailure
+
+HANDLE = re.compile(r"^n[0-9]+$")
+
+
+def _provenance(value):
+    """Every provenance reference that `value` holds, at any depth."""
+    if isinstance(value, ProvenanceRef):
+        return [value]
+    if isinstance(value, tuple):
+        return [ref for item in value for ref in _provenance(item)]
+    if isinstance(value, BaseModel):
+        return [
+            ref
+            for name in type(value).model_fields
+            for ref in _provenance(getattr(value, name))
+        ]
+    return []
+
+
+def _bare(payments_input):
+    return Snapshot(input=payments_input)
+
+
+def _loss(handle, statement="A loss."):
+    return Loss(id=handle, statement=statement, from_values=(), from_risks=())
+
+
+def _vulnerability(handle, losses):
+    return Vulnerability(
+        id=handle,
+        system="The assistant",
+        condition="The assistant pays without approval.",
+        losses=losses,
+        about=(),
+        parent=None,
+    )
+
+
+def _answer(handle, key=None):
+    key = key or QuestionKey(action="define_scope", subject="doc-use-case")
+    return Answer(
+        id=handle,
+        question=key,
+        request_id="req-x",
+        content_digest="c",
+        payload_json="{}",
+        premises=QuestionDeps(),
+    )
+
+
+# apply.
+
+
+def test_reapplying_same_submission_is_a_noop(snap_three_children, delta_with_handles):
+    once = apply(snap_three_children, delta_with_handles)
+    assert once.rev == snap_three_children.rev + 1
+    again = apply(once, delta_with_handles)
+    assert again.model_dump_json() == once.model_dump_json()
+    assert again is once
+    key = f"{delta_with_handles.request_id}|{delta_with_handles.content_digest}"
+    assert key in once.applied_submissions
+    assert len(once.requests) == 1
+
+
+def test_the_same_request_with_another_reply_is_applied(
+    snap_three_children, delta_with_handles
+):
+    once = apply(snap_three_children, delta_with_handles)
+    other = delta_with_handles.model_copy(
+        update={"content_digest": "another", "base_rev": once.rev}
+    )
+    twice = apply(once, other)
+    assert twice.rev == once.rev + 1
+    assert len(twice.answers) == 2 * len(once.answers)
+    assert len(twice.applied_submissions) == 2
+
+
+def test_any_base_mismatch_is_rejected(snap_three_children, delta_with_handles):
+    once = apply(snap_three_children, delta_with_handles)
+    fresh = delta_with_handles.model_copy(update={"request_id": "req-fresh"})
+    with pytest.raises(StaleBase, match="revision 0.*revision 1"):
+        apply(once, fresh)
+    ahead = fresh.model_copy(update={"base_rev": 2})
+    with pytest.raises(StaleBase, match="revision 2.*revision 1"):
+        apply(once, ahead)
+    with pytest.raises(StaleBase):
+        apply(snap_three_children, ahead)
+    assert issubclass(StaleBase, ValueError)
+
+
+def test_a_delta_without_a_request_is_never_applied_twice(payments_input):
+    snap = _bare(payments_input)
+    delta = CandidateDelta(new=(NewRecord(handle="n1", record=_loss("n1")),))
+    once = apply(snap, delta)
+    twice = apply(once, delta.model_copy(update={"base_rev": once.rev}))
+    assert [loss.id for loss in twice.losses] == ["L-1", "L-2"]
+    assert once.applied_submissions == frozenset()
+    assert twice.rev == 2
+
+
+def test_handles_get_canonical_ids(payments_input):
+    snap = _bare(payments_input)
+    delta = CandidateDelta(
+        base_rev=snap.rev,
+        new=(
+            NewRecord(handle="n1", record=_loss("n1")),
+            NewRecord(handle="n2", record=_vulnerability("n2", ("n1",))),
+        ),
+    )
+    after = apply(snap, delta)
+    assert after.losses[-1].id == "L-1"
+    assert after.vulnerabilities[-1].id == "V-1"
+    assert after.vulnerabilities[-1].losses == ("L-1",)
+
+
+def test_answer_is_not_staled_by_its_own_revision(snap_vuln_review, delta_rewrite_vuln):
+    after = apply(snap_vuln_review, delta_rewrite_vuln)
+    (question,) = (q for q in after.questions if q.answer is not None)
+    assert question.status == "answered" and question.answer == "ANS-1"
+    assert after.vulnerabilities[0].rev == 1
+    assert after.vulnerabilities[0].condition.endswith("without approval.")
+    assert ("V-1", 1) in question.deps.records
+    assert after.answers[0].premises == question.deps
+    assert ref_satisfied(after, ProvenanceRef(kind="answer", ref="ANS-1", rev=0))
+
+
+def test_an_edit_moves_the_questions_that_read_the_record(
+    snap_vuln_review, delta_rewrite_vuln
+):
+    reader = Question(
+        key=QuestionKey(action="define_scope", subject="doc-use-case"),
+        status="answered",
+        deps=QuestionDeps(records=(("V-1", 0),)),
+        subjects=(),
+        template_hash="t",
+    )
+    snap = snap_vuln_review.model_copy(
+        update={"questions": (*snap_vuln_review.questions, reader)}
+    )
+    after = apply(snap, delta_rewrite_vuln)
+    held = {q.key: q for q in after.questions}
+    assert held[reader.key].status == "stale"
+    assert held[reader.key].answer is None
+
+
+def test_conflict_detected_after_apply(snap_with_monthly_claim, delta_nightly_claim):
+    snap = snap_with_monthly_claim
+    after = apply(snap, delta_nightly_claim)
+    (conflict,) = after.claim_conflicts
+    assert conflict.id == "CCF-1"
+    assert conflict.claims == (("CL-1", 0), ("CL-2", 0))
+    (finding,) = [f for f in after.findings if f.rule == "claims.conflicting"]
+    assert finding.subjects == ("IF-1",)
+    assert finding.status == "open" and finding.severity == "warning"
+    assert finding.message == (
+        "CCF-1: the claims CL-1, CL-2 on the freshness of IF-1 cannot all hold "
+        "together."
+    )
+    assert finding.dependencies.claims == frozenset({"IF-1|freshness"})
+    assert not snap.claim_conflicts
+
+
+def test_a_delta_without_a_clash_records_no_conflict(
+    snap_three_children, delta_with_handles
+):
+    after = apply(snap_three_children, delta_with_handles)
+    assert after.claim_conflicts == ()
+    assert [f for f in after.findings if f.rule == "claims.conflicting"] == []
+
+
+def test_a_question_that_reads_the_clash_is_blocked(
+    snap_with_monthly_claim, delta_nightly_claim
+):
+    reader = Question(
+        key=QuestionKey(action="define_scope", subject="doc-use-case"),
+        status="answered",
+        deps=QuestionDeps(records=(("IF-1", 0),)),
+        subjects=(),
+        template_hash="t",
+    )
+    snap = snap_with_monthly_claim.model_copy(update={"questions": (reader,)})
+    after = apply(snap, delta_nightly_claim)
+    (blocked,) = after.questions
+    assert blocked.status == "blocked_conflict"
+    assert blocked.blocked_by == ("CCF-1",)
+
+
+# already_applied.
+
+
+def test_already_applied_reads_the_request_and_the_reply(
+    snap_three_children, delta_with_handles
+):
+    snap, delta = snap_three_children, delta_with_handles
+    assert not already_applied(snap, delta)
+    held = snap.model_copy(
+        update={"applied_submissions": frozenset({f"req-1|{delta.content_digest}"})}
+    )
+    assert already_applied(held, delta)
+    assert not already_applied(held, delta.model_copy(update={"content_digest": "x"}))
+    assert not already_applied(held, delta.model_copy(update={"request_id": "req-2"}))
+
+
+def test_a_delta_that_names_no_request_is_not_applied(snap_three_children):
+    held = snap_three_children.model_copy(
+        update={"applied_submissions": frozenset({"|"})}
+    )
+    assert not already_applied(held, CandidateDelta())
+
+
+# allocate_handles.
+
+
+def _handles_in(delta):
+    """Every handle that a record of the delta holds as an id, a reference or a
+    provenance reference."""
+    found = []
+    for record in (*(n.record for n in delta.new), *delta.answers, *delta.claims):
+        found.append(record.id)
+        found.extend(ref for _, ref in references(record))
+        found.extend(ref.ref for ref in _provenance(record.derived_from))
+    return [item for item in found if HANDLE.match(item)]
+
+
+def test_allocate_handles_numbers_each_type_after_the_snapshot(
+    snap_three_children, delta_with_handles
+):
+    done = allocate_handles(snap_three_children, delta_with_handles)
+    assert [n.handle for n in done.new] == ["L-2", "RD-1", "L-3", "RD-2", "L-4"]
+    assert [n.record.id for n in done.new] == [n.handle for n in done.new]
+    assert [a.id for a in done.answers] == ["ANS-1", "ANS-2", "ANS-3"]
+    assert [u.answer for u in done.question_updates] == ["ANS-1", "ANS-2", "ANS-3"]
+    assert done.new[1].record.losses == ("L-2",)
+    assert done.new[3].record.losses == ("L-3",)
+    cited = [
+        p.ref for n in done.new for p in n.record.derived_from if p.kind == "answer"
+    ]
+    assert cited == ["ANS-1", "ANS-1", "ANS-2", "ANS-2", "ANS-3"]
+    assert _handles_in(done) == []
+    assert not [h for h in _handles_in(delta_with_handles) if h == "n0"]
+
+
+def test_allocate_handles_leaves_the_snapshot_and_the_request_alone(
+    snap_three_children, delta_with_handles
+):
+    before = snap_three_children.model_dump_json()
+    done = allocate_handles(snap_three_children, delta_with_handles)
+    assert snap_three_children.model_dump_json() == before
+    assert done.request == delta_with_handles.request
+    assert done.change == delta_with_handles.change
+    assert (done.request_id, done.base_rev) == ("req-1", 0)
+
+
+def test_allocate_handles_follows_a_run_and_a_finding(payments_input):
+    snap = _bare(payments_input)
+    answer_ref = ProvenanceRef(kind="answer", ref="n0", rev=0)
+    run_ref = ProvenanceRef(kind="deterministic", ref="n0", rev=0)
+    delta = CandidateDelta(
+        base_rev=0,
+        answers=(_answer("n4"),),
+        new=(
+            NewRecord(
+                handle="n1",
+                record=_loss("n1").model_copy(update={"derived_from": (answer_ref,)}),
+            ),
+        ),
+        findings=(
+            Finding(
+                id="n2",
+                rule="structure.review_note",
+                kind="review",
+                severity="info",
+                subjects=("n1",),
+                derived_from=(run_ref,),
+                status="open",
+                message="Look at it.",
+            ),
+        ),
+        runs=(
+            DeterministicRun(
+                id="n3",
+                action="seed_scenarios",
+                subject="SD-1",
+                deps=QuestionDeps(),
+                input_digest="d",
+                outcome="produced",
+                outputs=("n1",),
+                findings=("n2",),
+            ),
+        ),
+    )
+    done = allocate_handles(snap, delta)
+    (run,) = done.runs
+    assert (run.id, run.outputs, run.findings) == ("DR-1", ("L-1",), ("FND-1",))
+    (finding,) = done.findings
+    assert finding.subjects == ("L-1",)
+    assert finding.derived_from == (
+        ProvenanceRef(kind="deterministic", ref="DR-1", rev=0),
+    )
+    cited = done.new[0].record.derived_from
+    assert cited == (ProvenanceRef(kind="answer", ref="ANS-1", rev=0),)
+
+
+def test_allocate_handles_follows_a_handle_into_a_claim_scope(payments_input):
+    snap = _bare(payments_input)
+    claim = freshness_claim("n2", "polled", "day").model_copy(
+        update={"scope": ClaimScope(items=frozenset({"n1", "IF-1"}))}
+    )
+    delta = CandidateDelta(
+        new=(NewRecord(handle="n1", record=_loss("n1")),), claims=(claim,)
+    )
+    done = allocate_handles(snap, delta)
+    assert done.claims[0].id == "CL-1"
+    assert done.claims[0].scope.items == frozenset({"L-1", "IF-1"})
+
+
+@pytest.mark.parametrize("answers", [0, 2])
+def test_a_pending_reference_needs_exactly_one_answer(payments_input, answers):
+    cited = ProvenanceRef(kind="answer", ref="n0", rev=0)
+    loss = _loss("n1").model_copy(update={"derived_from": (cited,)})
+    held = tuple(_answer(f"n{n}") for n in range(2, 2 + answers))
+    delta = CandidateDelta(new=(NewRecord(handle="n1", record=loss),), answers=held)
+    with pytest.raises(ValueError, match="n0.*no answer"):
+        allocate_handles(_bare(payments_input), delta)
+
+
+def test_a_handle_that_names_two_records_is_refused(payments_input):
+    delta = CandidateDelta(
+        new=(
+            NewRecord(handle="n1", record=_loss("n1")),
+            NewRecord(handle="n1", record=_loss("n1", "Another loss.")),
+        )
+    )
+    with pytest.raises(ValueError, match="n1 names two records"):
+        allocate_handles(_bare(payments_input), delta)
+
+
+def test_a_canonical_id_stays_and_new_ids_skip_it(payments_input):
+    snap = _bare(payments_input)
+    delta = CandidateDelta(
+        new=(
+            NewRecord(handle="n1", record=_loss("n1")),
+            NewRecord(handle="L-5", record=_loss("L-5")),
+            NewRecord(handle="n2", record=_loss("n2")),
+        )
+    )
+    done = allocate_handles(snap, delta)
+    assert [n.handle for n in done.new] == ["L-6", "L-5", "L-7"]
+
+
+# change_of.
+
+
+def test_change_of_names_the_new_records_and_their_tables(
+    snap_three_children, delta_with_handles
+):
+    done = allocate_handles(snap_three_children, delta_with_handles)
+    change = change_of(snap_three_children, done)
+    assert change.records == {"L-2", "RD-1", "L-3", "RD-2", "L-4"}
+    assert change.collections == {"losses", "risk_dispositions"}
+    assert change.claim_pairs == frozenset()
+    assert change.sources == change.spec_digests == frozenset()
+
+
+def test_change_of_names_the_edited_record_and_its_table(
+    snap_vuln_review, delta_rewrite_vuln
+):
+    change = change_of(snap_vuln_review, delta_rewrite_vuln)
+    assert change.records == {"V-1"}
+    assert change.collections == {"vulnerabilities"}
+
+
+def test_change_of_names_the_pair_of_a_new_claim(
+    snap_with_monthly_claim, delta_nightly_claim
+):
+    done = allocate_handles(snap_with_monthly_claim, delta_nightly_claim)
+    change = change_of(snap_with_monthly_claim, done)
+    assert change.claim_pairs == {"IF-1|freshness"}
+    assert change.collections == {"claims"}
+    assert change.records == frozenset()
+
+
+def test_change_of_names_the_pair_of_an_edited_claim():
+    snap = with_added(payments_complete().snapshot, access_claim("CL-1", "A-1"))
+    edit = Edit(id="CL-1", rev=0, fields=(("polarity", '"denies"'),))
+    change = change_of(snap, CandidateDelta(edits=(edit,)))
+    assert change.claim_pairs == {"IF-1|access"}
+    assert change.records == {"CL-1"}
+    assert change.collections == {"claims"}
+
+
+def test_change_of_ignores_an_edit_of_a_record_the_snapshot_lacks():
+    snap = payments_complete().snapshot
+    edit = Edit(id="V-404", rev=0, fields=(("condition", '"x"'),))
+    assert change_of(snap, CandidateDelta(edits=(edit,))) == Change()
+
+
+def test_change_of_adds_what_the_delta_says_it_changes():
+    snap = payments_complete().snapshot
+    said = Change(
+        records=frozenset({"X-9"}),
+        claim_pairs=frozenset({"a|b"}),
+        collections=frozenset({"tool_catalog"}),
+        sources=frozenset({"doc-use-case"}),
+        spec_digests=frozenset({"d"}),
+    )
+    delta = CandidateDelta(
+        new=(NewRecord(handle="n1", record=_loss("n1")),), change=said
+    )
+    change = change_of(snap, delta)
+    assert change.records == {"X-9", "n1"}
+    assert change.collections == {"tool_catalog", "losses"}
+    assert change.claim_pairs == {"a|b"}
+    assert change.sources == {"doc-use-case"} and change.spec_digests == {"d"}
+
+
+# add_outputs.
+
+
+def test_add_outputs_puts_each_record_in_its_table(
+    snap_three_children, delta_with_handles
+):
+    snap = snap_three_children
+    before = snap.model_dump_json()
+    done = allocate_handles(snap, delta_with_handles)
+    after = add_outputs(snap, done)
+    assert [x.id for x in after.losses[-3:]] == ["L-2", "L-3", "L-4"]
+    assert [x.id for x in after.risk_dispositions] == ["RD-1", "RD-2"]
+    assert [x.id for x in after.answers] == ["ANS-1", "ANS-2", "ANS-3"]
+    assert after.requests == (delta_with_handles.request,)
+    assert after.rev == snap.rev
+    assert snap.model_dump_json() == before
+
+
+def test_add_outputs_adds_claims_findings_and_runs(payments_input):
+    snap = _bare(payments_input)
+    finding = Finding(
+        id="FND-1",
+        rule="structure.review_note",
+        kind="review",
+        severity="info",
+        subjects=(),
+        status="open",
+        message="Look.",
+    )
+    run = DeterministicRun(
+        id="DR-1",
+        action="seed_scenarios",
+        subject="SD-1",
+        deps=QuestionDeps(),
+        input_digest="d",
+        outcome="no_output",
+        outputs=(),
+        findings=(),
+    )
+    delta = CandidateDelta(
+        claims=(freshness_claim("CL-1", "polled", "day"),),
+        findings=(finding,),
+        runs=(run,),
+    )
+    after = add_outputs(snap, delta)
+    assert (after.claims[0].id, after.findings, after.deterministic_runs) == (
+        "CL-1",
+        (finding,),
+        (run,),
+    )
+    assert after.requests == ()
+
+
+def test_add_outputs_applies_an_edit_and_moves_its_revision(
+    snap_vuln_review, delta_rewrite_vuln
+):
+    after = add_outputs(
+        snap_vuln_review, allocate_handles(snap_vuln_review, delta_rewrite_vuln)
+    )
+    edited, other = after.vulnerabilities[0], after.vulnerabilities[1]
+    assert (edited.id, edited.rev) == ("V-1", 1)
+    assert edited.condition == "The assistant pays an invoice without approval."
+    assert edited.system == snap_vuln_review.vulnerabilities[0].system
+    assert other == snap_vuln_review.vulnerabilities[1]
+
+
+def test_add_outputs_refuses_a_record_that_is_not_new(payments_input):
+    old = _loss("n1").model_copy(update={"rev": 1})
+    with pytest.raises(ValueError, match="n1 is new, so it starts at revision 0"):
+        add_outputs(
+            _bare(payments_input),
+            CandidateDelta(new=(NewRecord(handle="n1", record=old),)),
+        )
+
+
+def test_add_outputs_refuses_an_id_the_snapshot_holds(payments_input):
+    snap = with_added(_bare(payments_input), _loss("L-1"))
+    delta = CandidateDelta(new=(NewRecord(handle="L-1", record=_loss("L-1")),))
+    with pytest.raises(ValueError, match="already holds L-1"):
+        add_outputs(snap, delta)
+
+
+def test_add_outputs_refuses_an_edit_that_does_not_fit(snap_vuln_review):
+    snap = snap_vuln_review
+    missing = Edit(id="V-404", rev=0, fields=(("condition", '"x"'),))
+    with pytest.raises(ValueError, match="V-404 is not a record"):
+        add_outputs(snap, CandidateDelta(edits=(missing,)))
+    stale = Edit(id="V-1", rev=3, fields=(("condition", '"x"'),))
+    with pytest.raises(ValueError, match="V-1 is at revision 0, not 3"):
+        add_outputs(snap, CandidateDelta(edits=(stale,)))
+    wrong = Edit(id="V-1", rev=0, fields=(("losses", "7"),))
+    with pytest.raises(ValueError):
+        add_outputs(snap, CandidateDelta(edits=(wrong,)))
+
+
+# bind_answers.
+
+
+def _advanced(snap, delta):
+    """The snapshot with the output of the delta, before its answers are bound."""
+    done = allocate_handles(snap, delta)
+    return add_outputs(snap, done), done
+
+
+def test_bind_answers_sets_premises_and_dependencies(
+    snap_three_children, delta_with_handles
+):
+    added, done = _advanced(snap_three_children, delta_with_handles)
+    bound = bind_answers(added, done)
+    spec = by_name("relate_risks_to_losses")
+    subjects = {s.key: s for s in spec.enumerate(added)}
+    held = {q.key: q for q in bound.questions if q.answer}
+    first = held[done.answers[0].question]
+    assert (first.status, first.answer) == ("answered", "ANS-1")
+    assert first.deps == subjects["R1"].deps
+    assert bound.answers[0].premises == first.deps
+    assert bound.answers[1].premises == subjects["R2"].deps
+    assert bound.answers[2].premises == held[done.answers[2].question].deps
+    assert bound.answers[2].premises != QuestionDeps()
+
+
+def test_bind_answers_leaves_the_rest_of_the_snapshot_alone(
+    snap_three_children, delta_with_handles
+):
+    added, done = _advanced(snap_three_children, delta_with_handles)
+    bound = bind_answers(added, done)
+    for name, _ in TABLES:
+        if name != "answers":
+            assert getattr(bound, name) == getattr(added, name)
+    assert (bound.rev, bound.requests) == (added.rev, added.requests)
+
+
+def _with_question(snap, key, **fields):
+    question = Question(
+        key=key,
+        status=fields.pop("status", "open"),
+        deps=fields.pop("deps", QuestionDeps()),
+        subjects=(),
+        template_hash="t",
+        **fields,
+    )
+    return snap.model_copy(update={"questions": (*snap.questions, question)})
+
+
+def _question(snap, key):
+    return next(q for q in snap.questions if q.key == key)
+
+
+KEY = QuestionKey(action="define_scope", subject="doc-use-case")
+
+
+@pytest.mark.parametrize(
+    ("status", "answer", "reason", "correction", "attempts"),
+    [
+        ("open", None, None, "Say more.", 3),
+        ("open", None, "missing_context:tool_schema", None, 2),
+        ("unknown", None, "identical_failure", None, 2),
+        ("scheduled", None, None, None, 2),
+    ],
+)
+def test_bind_answers_counts_a_correction_as_an_attempt(
+    payments_input, status, answer, reason, correction, attempts
+):
+    snap = _with_question(
+        _bare(payments_input), KEY, attempts=2, correction="Before.", answer="ANS-7"
+    )
+    update = QuestionUpdate(
+        key=KEY, status=status, answer=answer, reason=reason, correction=correction
+    )
+    bound = bind_answers(snap, CandidateDelta(question_updates=(update,)))
+    question = _question(bound, KEY)
+    assert (question.status, question.answer, question.reason) == (
+        status,
+        answer,
+        reason,
+    )
+    assert (question.correction, question.attempts) == (correction, attempts)
+
+
+def test_bind_answers_binds_a_question_to_what_its_subject_reads_now():
+    snap = payments_complete().snapshot
+    subject = by_name("define_scope").enumerate(snap)[0]
+    key = QuestionKey(action="define_scope", subject=subject.key, scope=subject.scope)
+    held = _with_question(snap, key, correction="Before.", discharged_by="x|y|")
+    update = QuestionUpdate(key=key, status="answered", discharged_by="a|b|")
+    bound = bind_answers(held, CandidateDelta(question_updates=(update,)))
+    question = _question(bound, key)
+    assert question.deps == subject.deps
+    assert question.status == "answered" and question.answer is None
+    assert (question.discharged_by, question.correction) == ("a|b|", None)
+    assert question.attempts == 0
+
+
+def test_bind_answers_leaves_the_dependencies_of_an_open_question():
+    snap = payments_complete().snapshot
+    subject = by_name("define_scope").enumerate(snap)[0]
+    key = QuestionKey(action="define_scope", subject=subject.key, scope=subject.scope)
+    old = QuestionDeps(records=(("old", 3),))
+    held = _with_question(snap, key, deps=old)
+    update = QuestionUpdate(key=key, status="open", correction="Again.")
+    bound = bind_answers(held, CandidateDelta(question_updates=(update,)))
+    assert _question(bound, key).deps == old
+
+
+def test_bind_answers_stales_a_settled_question_whose_subject_is_gone():
+    snap = payments_complete().snapshot
+    key = QuestionKey(action="define_scope", subject="doc-gone")
+    held = _with_question(snap, key, deps=QuestionDeps(records=(("old", 3),)))
+    answer = _answer("ANS-1", key)
+    update = QuestionUpdate(key=key, status="answered", answer="ANS-1")
+    delta = CandidateDelta(answers=(answer,), question_updates=(update,))
+    bound = bind_answers(with_added(held, answer), delta)
+    question = _question(bound, key)
+    assert (question.status, question.answer) == ("stale", "ANS-1")
+    assert question.deps == QuestionDeps(records=(("old", 3),))
+    assert bound.answers[0].premises == QuestionDeps()
+
+
+def test_bind_answers_refuses_a_question_the_ledger_lacks(payments_input):
+    update = QuestionUpdate(key=KEY, status="open", correction="Again.")
+    with pytest.raises(ValueError, match="no question define_scope\\|doc-use-case\\|"):
+        bind_answers(_bare(payments_input), CandidateDelta(question_updates=(update,)))
+
+
+def test_bind_answers_applies_the_updates_of_one_question_in_order(payments_input):
+    snap = _with_question(_bare(payments_input), KEY, attempts=0)
+    first = QuestionUpdate(key=KEY, status="open", correction="One.")
+    second = QuestionUpdate(key=KEY, status="open", correction="Two.")
+    bound = bind_answers(snap, CandidateDelta(question_updates=(first, second)))
+    question = _question(bound, KEY)
+    assert (question.correction, question.attempts) == ("Two.", 2)
+
+
+# record_conflicts.
+
+
+def _clashing(snap_with_monthly_claim):
+    return with_added(snap_with_monthly_claim, freshness_claim("CL-2", "polled", "day"))
+
+
+def test_record_conflicts_adds_the_conflict_and_a_finding(snap_with_monthly_claim):
+    snap = _clashing(snap_with_monthly_claim)
+    after = record_conflicts(snap)
+    (conflict,) = after.claim_conflicts
+    (finding,) = after.findings
+    assert (conflict.id, finding.id) == ("CCF-1", "FND-1")
+    assert finding.rule == "claims.conflicting" and finding.kind == "coverage_gap"
+    assert conflict.id in finding.message
+    assert snap.claim_conflicts == ()
+
+
+def test_record_conflicts_records_a_clash_once(snap_with_monthly_claim):
+    once = record_conflicts(_clashing(snap_with_monthly_claim))
+    assert record_conflicts(once) == once
+
+
+def test_record_conflicts_numbers_findings_after_the_ones_held(snap_with_monthly_claim):
+    held = Finding(
+        id="FND-4",
+        rule="structure.review_note",
+        kind="review",
+        severity="info",
+        subjects=(),
+        status="open",
+        message="Look.",
+    )
+    snap = with_added(_clashing(snap_with_monthly_claim), held)
+    after = record_conflicts(snap)
+    assert [f.id for f in after.findings] == ["FND-4", "FND-5"]
+
+
+def test_record_conflicts_leaves_a_snapshot_without_a_clash(snap_with_monthly_claim):
+    assert record_conflicts(snap_with_monthly_claim) == snap_with_monthly_claim
+
+
+# finish.
+
+
+def test_finish_moves_to_the_next_revision_and_marks_the_submission(
+    snap_three_children, delta_with_handles
+):
+    snap = snap_three_children.model_copy(
+        update={"rev": 4, "applied_submissions": frozenset({"old|x"})}
+    )
+    done = finish(snap, delta_with_handles)
+    assert done.rev == 5
+    digest = delta_with_handles.content_digest
+    assert done.applied_submissions == {"old|x", f"req-1|{digest}"}
+    assert done.questions == snap.questions and done.answers == snap.answers
+
+
+def test_finish_marks_nothing_for_a_delta_without_a_request(snap_three_children):
+    done = finish(snap_three_children, CandidateDelta())
+    assert done.rev == snap_three_children.rev + 1
+    assert done.applied_submissions == frozenset()
+
+
+# The whole chain.
+
+
+def test_no_handle_or_pending_reference_survives_apply(
+    snap_three_children, delta_with_handles
+):
+    after = apply(snap_three_children, delta_with_handles)
+    for record in all_records(after):
+        assert not HANDLE.match(record.id)
+        assert not [ref for _, ref in references(record) if HANDLE.match(ref)]
+        assert not [p for p in _provenance(record) if HANDLE.match(p.ref)]
+    assert not [q for q in after.questions if q.answer and HANDLE.match(q.answer)]
+    assert len(after.answers) == 3
+
+
+def test_each_new_record_cites_the_answer_that_made_it(
+    snap_three_children, delta_with_handles
+):
+    after = apply(snap_three_children, delta_with_handles)
+    for loss in after.losses[-3:]:
+        (cited,) = (p for p in loss.derived_from if p.kind == "answer")
+        assert ref_satisfied(after, cited)
+    owners = [
+        next(p.ref for p in x.derived_from if p.kind == "answer")
+        for x in (*after.losses[-3:], *after.risk_dispositions)
+    ]
+    assert owners == ["ANS-1", "ANS-2", "ANS-3", "ANS-1", "ANS-2"]
+
+
+def test_a_question_that_read_what_the_delta_adds_goes_stale(
+    snap_three_children, delta_with_handles
+):
+    reader = Question(
+        key=KEY,
+        status="answered",
+        deps=QuestionDeps(collections=(("losses", "x"),)),
+        subjects=(),
+        template_hash="t",
+        answer="ANS-9",
+    )
+    other = reader.model_copy(
+        update={
+            "key": QuestionKey(action="define_scope", subject="doc-other"),
+            "deps": QuestionDeps(collections=(("values", "x"),)),
+        }
+    )
+    snap = snap_three_children.model_copy(
+        update={"questions": (*snap_three_children.questions, reader, other)}
+    )
+    after = apply(snap, delta_with_handles)
+    held = {q.key: q for q in after.questions}
+    assert held[reader.key].status == "stale"
+    assert held[other.key].status == "answered"
+
+
+def test_a_question_that_read_a_claim_pair_goes_stale():
+    reader = Question(
+        key=KEY,
+        status="answered",
+        deps=QuestionDeps(claims=frozenset({"IF-1|freshness"})),
+        subjects=(),
+        template_hash="t",
+    )
+    snap = payments_complete().snapshot.model_copy(update={"questions": (reader,)})
+    claim = freshness_claim("n1", "polled", "day")
+    after = apply(snap, CandidateDelta(base_rev=snap.rev, claims=(claim,)))
+    assert after.questions[0].status == "stale"
+    assert after.claim_conflicts == ()
+
+
+def test_a_finding_that_read_what_the_delta_adds_goes_stale(
+    snap_three_children, delta_with_handles
+):
+    finding = Finding(
+        id="FND-1",
+        rule="structure.review_note",
+        kind="review",
+        severity="info",
+        subjects=(),
+        dependencies=QuestionDeps(collections=(("losses", "x"),)),
+        status="open",
+        message="Look.",
+    )
+    snap = with_added(snap_three_children, finding)
+    after = apply(snap, delta_with_handles)
+    assert after.findings[0].status == "stale"
+    assert after.findings[0].rev == 0
+
+
+def test_a_delta_applies_without_changing_the_snapshot_it_meets(
+    snap_three_children, delta_with_handles
+):
+    before = snap_three_children.model_dump_json()
+    apply(snap_three_children, delta_with_handles)
+    assert snap_three_children.model_dump_json() == before
+
+
+def test_a_correction_costs_one_attempt(three_children):
+    snap, prepared = three_children
+    bad = flat_of(prepared.children[1], kind="answer")
+    replies = {**three_replies(prepared), "c2": bad}
+    after = apply(snap, delta_of(three_children, replies))
+    held = {q.key: q for q in after.questions}
+    second = held[prepared.children[1].info.key]
+    assert (second.status, second.attempts, second.answer) == ("open", 1, None)
+    assert second.correction
+    assert held[prepared.children[0].info.key].attempts == 0
+    assert after.requests[0].outcome == "partial"
+    assert len(after.answers) == 2
+
+
+def test_the_corrections_end_in_unknown(one_child):
+    snap, prepared = one_child
+    child = prepared.children[0]
+    for number, expected in enumerate(("open", "open", "unknown")):
+        bad = flat_of(child, kind="answer", status=f"bogus-{number}")
+        delta = compile_submission(snap, prepared, submission(prepared, c1=bad))
+        snap = apply(snap, delta)
+        question = _question(snap, child.info.key)
+        assert question.status == expected
+        prepared = reprepared(snap, prepared)
+    assert question.attempts == 2
+    assert question.reason.startswith("invalid_after_corrections: ")
+    assert question.correction is None
+
+
+def test_the_same_invalid_reply_twice_ends_unknown_at_once(one_child):
+    snap, prepared = one_child
+    child = prepared.children[0]
+    bad = flat_of(child, kind="answer", status="bogus")
+    for expected in ("open", "unknown"):
+        delta = compile_submission(snap, prepared, submission(prepared, c1=bad))
+        snap = apply(snap, delta)
+        question = _question(snap, child.info.key)
+        assert question.status == expected
+        prepared = reprepared(snap, prepared)
+    assert (question.attempts, question.reason) == (1, "identical_failure")
+
+
+def test_a_failed_decode_changes_only_the_ledger_and_the_record(three_children):
+    snap, prepared = three_children
+    sent = submission_raw(prepared, "not json {")
+    failure = compile_submission(snap, prepared, sent)
+    assert isinstance(failure, DecodeFailure)
+    delta = failure_delta(snap, prepared, failure, sent)
+    after = apply(snap, delta)
+    for name, _ in TABLES:
+        assert getattr(after, name) == getattr(snap, name)
+    assert after.rev == snap.rev + 1
+    assert after.requests == (delta.request,)
+    assert after.requests[0].outcome == "decode_failed"
+    asked_keys = {c.info.key for c in prepared.children}
+    changed = [q for q in after.questions if q.key in asked_keys]
+    assert [(q.status, q.attempts) for q in changed] == [("open", 1)] * 3
+    assert all(
+        q.correction.startswith("the reply was not valid JSON for the schema")
+        for q in changed
+    )
+
+
+def test_the_same_failure_twice_ends_the_questions_unknown(three_children):
+    snap, prepared = three_children
+    sent = submission_raw(prepared, "not json {")
+    failure = compile_submission(snap, prepared, sent)
+    once = apply(snap, failure_delta(snap, prepared, failure, sent))
+    retry = reprepared(once, prepared)
+    resent = submission_raw(retry, "not json {")
+    again = compile_submission(once, retry, resent)
+    twice = apply(once, failure_delta(once, retry, again, resent))
+    keys = {c.info.key for c in prepared.children}
+    ended = [q for q in twice.questions if q.key in keys]
+    assert [(q.status, q.reason) for q in ended] == [
+        ("unknown", "identical_failure")
+    ] * 3
+    assert twice.requests[-1].outcome == "identical_failure"
+    assert twice.rev == once.rev + 1
+
+
+def test_a_partial_batch_applies_what_is_valid(three_children):
+    snap, prepared = three_children
+    bad = flat_of(prepared.children[1], kind="answer")
+    after = apply(
+        snap, delta_of(three_children, {**three_replies(prepared), "c2": bad})
+    )
+    assert [
+        q.status
+        for q in after.questions
+        if q.key in {c.info.key for c in prepared.children}
+    ] == [
+        "answered",
+        "open",
+        "answered",
+    ]
+    assert len(after.losses) == len(snap.losses) + 2
+
+
+def test_an_extra_child_changes_no_question(three_children):
+    snap, prepared = three_children
+    replies = {**three_replies(prepared), "c9": {"kind": "unknown", "note": "x"}}
+    after = apply(snap, delta_of(three_children, replies))
+    assert after.requests[0].unknown_children == ("c9",)
+    keys = {c.info.key for c in prepared.children}
+    assert [q.key for q in after.questions if q.key not in keys] == [
+        q.key for q in snap.questions if q.key not in keys
+    ]
+    assert len(after.answers) == 3
+
+
+# Children that need a split, and children that collapse.
+
+
+def _dangling(delta):
+    """The delta whose first risk disposition names a loss that does not exist."""
+
+    def broken(new):
+        if new.handle != "n2":
+            return new
+        record = new.record.model_copy(update={"losses": ("L-999",)})
+        return new.model_copy(update={"record": record})
+
+    return delta.model_copy(update={"new": tuple(broken(n) for n in delta.new)})
+
+
+def test_a_split_delta_applies_without_a_dangling_reference(
+    three_children, delta_with_handles
+):
+    snap, prepared = three_children
+    broken = _dangling(delta_with_handles)
+    report = check(snap, broken)
+    assert [f.rule for f in report.blocking] == ["structure.dangling_reference"]
+    after = apply(snap, split_rejected(broken, report))
+    assert not [f for f in check_structure(after) if "dangling" in f.rule]
+    held = {q.key: q for q in after.questions}
+    first, second, third = (held[c.info.key] for c in prepared.children)
+    assert (first.status, first.attempts, first.answer) == ("open", 1, None)
+    assert first.correction == report.blocking[0].message
+    assert (second.status, third.status) == ("answered", "answered")
+    assert [a.question for a in after.answers] == [
+        prepared.children[1].info.key,
+        prepared.children[2].info.key,
+    ]
+    assert after.requests[0].outcome == "partial"
+    assert len(after.losses) == len(snap.losses) + 2
+
+
+def test_a_delta_that_dangles_shows_in_the_snapshot_it_makes(
+    snap_three_children, delta_with_handles
+):
+    after = apply(snap_three_children, _dangling(delta_with_handles))
+    rules = [f.rule for f in check_structure(after)]
+    assert rules.count("structure.dangling_reference") == 1
+
+
+def test_placeholder_batch_collapses_to_one_answer(open_path):
+    snap, prepared = open_path
+    after = apply(snap, delta_of(open_path, gap_replies(prepared, "the hops of CF-1")))
+    assert len(after.answers) == len(snap.answers) + 1
+    held = {q.key: q for q in after.questions}
+    first, *rest = (held[c.info.key] for c in prepared.children)
+    assert (first.status, first.answer) == ("not_assessable", "ANS-1")
+    assert first.reason == "the hops of CF-1" and first.discharged_by is None
+    spec = by_name("explain_control_path")
+    deps = {(s.key, s.scope): s.deps for s in spec.enumerate(after)}
+    assert len(rest) == 7
+    for question in rest:
+        assert (question.status, question.answer) == ("answered", None)
+        assert question.discharged_by == first.key.text()
+        assert question.deps == deps[("SD-3", question.key.scope)]
+    assert first.deps == deps[("SD-3", first.key.scope)]
+    assert after.requests[0].outcome == "applied"
+
+
+def test_placeholder_children_that_lack_different_input_each_answer(open_path):
+    snap, prepared = open_path
+    replies = gap_replies(prepared, "the hops of CF-1", "the owner")
+    after = apply(snap, delta_of(open_path, replies))
+    assert len(after.answers) == len(snap.answers) + 8
+    asked_keys = {c.info.key for c in prepared.children}
+    ended = [q for q in after.questions if q.key in asked_keys]
+    assert {q.status for q in ended} == {"not_assessable"}
+    assert {q.discharged_by for q in ended} == {None}
+
+
+# Consequences, whole.
+
+
+def test_a_non_answer_is_recorded_without_records(three_children):
+    snap, prepared = three_children
+    child = prepared.children[0]
+    reply = flat_of(child, kind="not_applicable", reason="Out of scope.")
+    after = apply(snap, delta_of(three_children, {"c1": reply}))
+    question = _question(after, child.info.key)
+    assert (question.status, question.reason) == ("not_applicable", "Out of scope.")
+    assert question.answer == "ANS-1"
+    assert after.losses == snap.losses
+    assert after.answers[0].premises == question.deps != QuestionDeps()
+
+
+def test_a_restricted_tool_alias_ends_as_the_tool(tools_child):
+    snap, prepared = tools_child
+    child = prepared.children[0]
+    reply = flat_of(child, kind="answer", binding="T1")
+    after = apply(snap, delta_of(tools_child, {"c1": reply}))
+    binding = next(c for c in after.claims if c.attribute == "binding")
+    assert binding.value.tool_operation == "TL-1"
+    assert binding.subject == "CA-1"
+    assert json.loads(after.answers[0].payload_json)["binding"] == "TL-1"
+    assert _question(after, child.info.key).status == "answered"
+    new = [c for c in after.claims if c not in snap.claims]
+    assert new
+    for claim in new:
+        assert not [i for i in claim.scope.items if HANDLE.match(i)]
+        assert not [ref for _, ref in references(claim) if HANDLE.match(ref)]
+    assert not [f for f in check_structure(after) if "dangling" in f.rule]
+
+
+def test_actors_that_children_make_stay_distinct(attack_pair):
+    snap, prepared = attack_pair
+    one, two = prepared.children
+    replies = {
+        "c1": attack_reply(one, "operator"),
+        "c2": attack_reply(two, "peer_agent"),
+    }
+    after = apply(snap, delta_of(attack_pair, replies))
+    assert [a.id for a in after.actors] == ["A-1", "A-2", "A-3"]
+    assert [a.role for a in after.actors[1:]] == ["operator", "peer_agent"]
+    assert not [f for f in check_structure(after) if "dangling" in f.rule]
+    granted = {c.value.actor for c in after.claims if c.attribute == "access"}
+    assert granted <= {a.id for a in after.actors}
+
+
+def test_children_that_name_one_actor_share_it(attack_pair):
+    snap, prepared = attack_pair
+    one, two = prepared.children
+    replies = {
+        "c1": attack_reply(one, "operator"),
+        "c2": attack_reply(two, "operator"),
+    }
+    after = apply(snap, delta_of(attack_pair, replies))
+    assert [a.role for a in after.actors] == ["counterparty", "operator"]
+    assert len(after.answers) == 2
+
+
+def test_an_edit_and_its_finding_name_the_answer_that_made_them(
+    snap_vuln_review, delta_rewrite_vuln
+):
+    after = apply(snap_vuln_review, delta_rewrite_vuln)
+    (finding,) = after.findings
+    cited = [p for p in finding.derived_from if p.kind == "answer"]
+    assert [p.ref for p in cited] == ["ANS-1"]
+    assert not [p for p in _provenance(finding) if HANDLE.match(p.ref)]
+
+
+# More of the chain.
+
+
+def test_the_sole_answer_or_run_keeps_a_canonical_id_the_mapping_lacks():
+    one = CandidateDelta(answers=(_answer("ANS-5"),))
+    assert _sole(one, {}) == {"answer": "ANS-5"}
+    assert _sole(one, {"ANS-5": "ANS-6"}) == {"answer": "ANS-6"}
+    two = CandidateDelta(answers=(_answer("n1"), _answer("n2")))
+    assert _sole(two, {}) == {}
+    assert _sole(CandidateDelta(), {}) == {}
+
+
+def _run(handle, *cited):
+    return DeterministicRun(
+        id=handle,
+        action="seed_scenarios",
+        subject="SD-1",
+        deps=QuestionDeps(),
+        input_digest="d",
+        outcome="no_output",
+        outputs=(),
+        findings=(),
+        derived_from=cited,
+    )
+
+
+def test_a_pending_reference_of_an_answer_or_a_run_becomes_the_other(payments_input):
+    on_run = ProvenanceRef(kind="deterministic", ref="n0", rev=0)
+    on_answer = ProvenanceRef(kind="answer", ref="n0", rev=0)
+    answer = _answer("n3").model_copy(update={"derived_from": (on_run,)})
+    delta = CandidateDelta(answers=(answer,), runs=(_run("n2", on_answer),))
+    done = allocate_handles(_bare(payments_input), delta)
+    assert done.answers[0].derived_from == (
+        ProvenanceRef(kind="deterministic", ref="DR-1", rev=0),
+    )
+    assert done.runs[0].derived_from == (
+        ProvenanceRef(kind="answer", ref="ANS-1", rev=0),
+    )
+
+
+def test_a_question_the_delta_answers_is_not_staled_by_what_it_edits(
+    snap_vuln_review, delta_rewrite_vuln
+):
+    key = delta_rewrite_vuln.answers[0].question
+    asked = next(q for q in snap_vuln_review.questions if q.key == key)
+    read = asked.model_copy(
+        update={
+            "status": "answered",
+            "answer": "ANS-0",
+            "deps": QuestionDeps(records=(("V-1", 0),)),
+        }
+    )
+    other = read.model_copy(
+        update={"key": QuestionKey(action="define_scope", subject="doc-other")}
+    )
+    snap = snap_vuln_review.model_copy(update={"questions": (read, other)})
+    delta = delta_rewrite_vuln.model_copy(update={"question_updates": ()})
+    after = apply(snap, delta)
+    assert after.vulnerabilities[0].rev == 1
+    assert {q.key: q.status for q in after.questions} == {
+        key: "answered",
+        other.key: "stale",
+    }
+
+
+def test_failures_that_differ_end_unknown_after_two_corrections(three_children):
+    snap, prepared = three_children
+    keys = {c.info.key for c in prepared.children}
+    for number, expected in enumerate(("open", "open", "unknown")):
+        sent = submission_raw(prepared, f"not json {number}")
+        failure = compile_submission(snap, prepared, sent)
+        snap = apply(snap, failure_delta(snap, prepared, failure, sent))
+        assert {q.status for q in snap.questions if q.key in keys} == {expected}
+        prepared = reprepared(snap, prepared)
+
+
+def _on_other_interface(claim):
+    scope = ClaimScope(items=frozenset({"IF-2"}))
+    return claim.model_copy(update={"subject": "IF-2", "scope": scope})
+
+
+def test_each_new_conflict_gets_one_finding_and_no_old_one_is_recorded_again(
+    snap_with_monthly_claim,
+):
+    snap = apply(
+        with_added(
+            snap_with_monthly_claim,
+            _on_other_interface(freshness_claim("CL-2", "periodic_copy", "month")),
+        ),
+        CandidateDelta(
+            base_rev=snap_with_monthly_claim.rev,
+            claims=(
+                freshness_claim("n1", "polled", "day"),
+                _on_other_interface(freshness_claim("n2", "polled", "day")),
+            ),
+        ),
+    )
+    assert [c.id for c in snap.claim_conflicts] == ["CCF-1", "CCF-2"]
+    found = [f for f in snap.findings if f.rule == "claims.conflicting"]
+    assert [f.id for f in found] == ["FND-1", "FND-2"]
+    assert [f.subjects for f in found] == [("IF-1",), ("IF-2",)]
+    assert [f.message.split(":")[0] for f in found] == ["CCF-1", "CCF-2"]
+    again = apply(
+        snap,
+        CandidateDelta(
+            base_rev=snap.rev,
+            claims=(access_claim("n1", "A-1"),),
+        ),
+    )
+    assert again.claim_conflicts == snap.claim_conflicts
+    assert again.findings == snap.findings

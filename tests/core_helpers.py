@@ -8,7 +8,7 @@ from contract.builders import payments_complete
 
 from asago_stpa.acquire.protocol import ChildInfo, Submission, Usage
 from asago_stpa.aliasing import AliasTable, ViewRefs, build_alias_table
-from asago_stpa.core import PreparedChild, PreparedRequest
+from asago_stpa.core import PreparedChild, PreparedRequest, compile_submission
 from asago_stpa.delta import CandidateDelta
 from asago_stpa.method.registry import by_name
 from asago_stpa.method.replies import AnswerSchema
@@ -360,3 +360,17 @@ def access_claim(claim_id: str, actor: str) -> Claim:
         evidence=(),
         rationale="Assumed for the test.",
     )
+
+
+def case_one() -> Case:
+    """One child: the risk `R1`, which becomes one new loss."""
+    snap = payments_complete().snapshot
+    return case_of(snap, (child_of(snap, "relate_risks_to_losses", "R1", "risks"),))
+
+
+def delta_of(case: Case, replies: dict[str, Any], **options: Any) -> CandidateDelta:
+    """The delta that compiling `replies` to the request of `case` gives."""
+    sent = submission(case.prepared, **replies)
+    delta = compile_submission(case.snap, case.prepared, sent, **options)
+    assert isinstance(delta, CandidateDelta)
+    return delta
