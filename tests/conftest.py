@@ -2,10 +2,22 @@
 
 import pytest
 from contract.builders import payments_complete
+from core_helpers import (
+    Case,
+    case_attacks,
+    case_judge,
+    case_monthly,
+    case_open_path,
+    case_risk,
+    case_three,
+    case_tools,
+    case_vuln,
+)
 from hypothesis import settings
 from method.structure_inputs import catalog_of
 
 from asago_stpa.aliasing import AliasTable, ViewRefs, build_alias_table
+from asago_stpa.delta import CandidateDelta
 from asago_stpa.inputs.spans import segment
 from asago_stpa.inputs.tools import tool_elements
 from asago_stpa.model.inputs import (
@@ -113,3 +125,53 @@ def pay_aliases(pay_snap_aliased: Snapshot) -> AliasTable:
             tool_args={e.id for e in snap.tool_elements if e.kind == "tool_arg"},
         ),
     )
+
+
+@pytest.fixture
+def three_children() -> Case:
+    """Three questions on the payments analysis whose answers each make records."""
+    return case_three()
+
+
+@pytest.fixture
+def risk_child() -> Case:
+    """One question whose answer names a risk, with one risk and one span alias."""
+    return case_risk()
+
+
+@pytest.fixture
+def judge_child() -> Case:
+    """One question of a family that may ask for the loss statements or the tool
+    schema."""
+    return case_judge()
+
+
+@pytest.fixture
+def tools_child(pay_snap_tools: Snapshot) -> Case:
+    """One path question whose binding may be a tool alias."""
+    return case_tools(pay_snap_tools)
+
+
+@pytest.fixture
+def attack_pair() -> Case:
+    """The security questions of two seeds."""
+    return case_attacks()
+
+
+@pytest.fixture
+def open_path() -> Case:
+    """The eight questions of a seed whose control path the sources leave open."""
+    return case_open_path()
+
+
+@pytest.fixture
+def vuln_review() -> Case:
+    """One wording review of the vulnerability `V-1`."""
+    return case_vuln()
+
+
+@pytest.fixture
+def monthly_claim() -> tuple[Snapshot, CandidateDelta]:
+    """A snapshot with a monthly freshness claim, and a delta that adds a nightly
+    one."""
+    return case_monthly()

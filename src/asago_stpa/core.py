@@ -1,0 +1,997 @@
+"""Compile a model's reply into a candidate delta, and apply a delta to a snapshot.
+
+A request goes out with a prepared set of children, one per question. The reply
+comes back as text. `compile_submission` reads each child on its own, so one bad
+child never costs the others: a valid child becomes an answer and the delta its
+action's consequence returns, an invalid one reopens its question with a
+correction. The deltas of the children merge into one delta whose new elements
+hold handles that never collide. `check` and `split_rejected` test that delta
+on a trial snapshot before `apply` accepts it.
+
+Handles. A consequence numbers the new elements it makes `n1`, `n2`, ... and cites
+the answer that made them as `n0`. Two children of one request both start at
+`n1`, so the merge renumbers each child past the handles the children before it
+use and replaces its `n0` with the handle of its own answer. `allocate_handles`
+then gives every handle a canonical id.
+
+The consequences of the children run in order, each on the snapshot as the
+children before it left it. A consequence that takes a canonical id at once, such
+as a new actor, therefore sees the actors the children before it made and neither
+repeats nor duplicates them.
+"""
+
+import hashlib
+import json
+import re
+from collections.abc import Callable, Iterable, Mapping
+from itertools import chain
+from typing import Any
+
+from pydantic import BaseModel, ValidationError
+
+from asago_stpa.acquire.protocol import ChildInfo, RenderedRequest, Submission
+from asago_stpa.aliasing import AliasTable, is_handle, table_digest
+from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
+from asago_stpa.ids import next_ids, prefix_of
+from asago_stpa.logic.checks import check_structure
+from asago_stpa.logic.judgements import canonical, with_handles
+from asago_stpa.logic.ledger_state import Change
+from asago_stpa.method.common import PENDING
+from asago_stpa.method.replies import MissingContext
+from asago_stpa.method.spec import ActionSpec, Subject
+from asago_stpa.model.base import (
+    Frozen,
+    Placeholder,
+    ProvenanceRef,
+    QuestionDeps,
+    Record,
+    reference_fields,
+    references,
+)
+from asago_stpa.model.claims import ClaimScope
+from asago_stpa.model.findings import RULES, Finding
+from asago_stpa.model.ledger import (
+    Answer,
+    DeterministicRun,
+    Question,
+    QuestionKey,
+    RequestRecord,
+)
+from asago_stpa.model.scenarios import ScenarioSeed
+from asago_stpa.model.snapshot import (
+    Snapshot,
+    all_records,
+    find,
+    with_added,
+    with_replaced,
+)
+from asago_stpa.replies.compile import (
+    DecodeFailure,
+    decode,
+    resolve_child,
+    restore_branch,
+)
+
+# A reply child that the reply does not hold.
+_ABSENT = object()
+# The request outcomes after which the same reply again is no news.
+_FAILED_OUTCOMES = ("partial", "decode_failed")
+# The reason a question carries after its model asked for more context.
+MISSING_CONTEXT = "missing_context:"
+# The field of each non-answer that says why.
+_REASON_FIELD = {
+    "not_applicable": "reason",
+    "unknown": "note",
+    "not_assessable": "missing_input",
+}
+_BLOCKING = frozenset(rule.name for rule in RULES if rule.blocking)
+_STEP = re.compile(r"\[[0-9]*\]|[^.\[\]]+")
+
+
+class StaleBase(ValueError):
+    """A delta prepared on another revision than the snapshot it meets."""
+
+
+class PreparedChild(Frozen):
+    """One question of a request: what the harness knows about it, the action
+    that asks it and the subject it was asked about."""
+
+    info: ChildInfo
+    spec: ActionSpec
+    subject: Subject
+
+
+class PreparedRequest(Frozen):
+    """A request as the engine prepared it, with what the engine needs to read
+    the reply: the children, the aliases and the extensions the reply may ask
+    for. `rendered` is the part an acquirer sees."""
+
+    request_id: str
+    family: str
+    base_rev: int
+    attempt: int
+    children: tuple[PreparedChild, ...]
+    aliases: AliasTable
+    extensions: tuple[str, ...]
+    system: str
+    user: str
+    reply_schema: dict[str, Any]
+    prompt_hash: str
+    schema_hash: str
+
+    def rendered(self) -> RenderedRequest:
+        """The request an acquirer carries to a model."""
+        return RenderedRequest(
+            request_id=self.request_id,
+            family=self.family,
+            children=tuple(child.info.key.text() for child in self.children),
+            child_info=tuple(child.info for child in self.children),
+            alias_labels=tuple((e.alias, e.label) for e in self.aliases.entries),
+            system=self.system,
+            user=self.user,
+            reply_schema=self.reply_schema,
+            prompt_hash=self.prompt_hash,
+            schema_hash=self.schema_hash,
+            alias_hash=table_digest(self.aliases),
+            base_rev=self.base_rev,
+            attempt=self.attempt,
+        )
+
+
+class CheckReport(Frozen):
+    """What a delta would add to the structure findings: every new finding, and
+    those that block the delta. The findings carry handles `n1`, `n2`, ... and
+    name the new elements of the delta by their handles."""
+
+    blocking: tuple[Finding, ...]
+    findings: tuple[Finding, ...]
+
+
+class Round(Frozen):
+    """What every child of one reply shares: the request, the correction bound
+    and whether the reply repeats a failed one."""
+
+    prepared: PreparedRequest
+    max_corrections: int
+    repeated: bool
+
+
+class ChildOutcome(Frozen):
+    """What one child of a reply comes to.
+
+    `update` is the child's own question update. `delta` holds what its
+    consequence made, with handles renumbered into the request. `handles` is
+    how many handles the child uses, and `failed` says the reply was no valid
+    answer. `after` is the trial snapshot with the child's output, None when it
+    has none.
+    """
+
+    key: QuestionKey
+    update: QuestionUpdate
+    delta: CandidateDelta = CandidateDelta()
+    handles: int = 0
+    failed: bool = False
+    after: Snapshot | None = None
+
+
+# Rewriting the ids of a delta.
+
+
+def _swap(mapping: Mapping[str, str]) -> Callable[[str], str]:
+    return lambda text: mapping.get(text, text)
+
+
+def _steps(path: str) -> tuple[str, ...]:
+    return tuple(_STEP.findall(path))
+
+
+def _map_at(value: Any, steps: tuple[str, ...], fn: Callable[[str], str]) -> Any:
+    """`value` with `fn` applied to each text that `steps` reach.
+
+    A step is a field name, `[]` for each item of a tuple or `[1]` for one
+    position of it. A value that lacks the shape the steps expect stays as it is.
+    """
+    if not steps:
+        return fn(value) if isinstance(value, str) else value
+    head, rest = steps[0], steps[1:]
+    if head == "[]":
+        return _map_items(value, rest, fn)
+    if head.startswith("["):
+        return _map_position(value, int(head[1:-1]), rest, fn)
+    return _map_field(value, head, rest, fn)
+
+
+def _map_items(value: Any, rest: tuple[str, ...], fn: Callable[[str], str]) -> Any:
+    if not isinstance(value, tuple | list):
+        return value
+    return tuple(_map_at(item, rest, fn) for item in value)
+
+
+def _map_position(
+    value: Any, index: int, rest: tuple[str, ...], fn: Callable[[str], str]
+) -> Any:
+    if not isinstance(value, tuple | list) or index >= len(value):
+        return value
+    return (*value[:index], _map_at(value[index], rest, fn), *value[index + 1 :])
+
+
+def _map_field(
+    value: Any, name: str, rest: tuple[str, ...], fn: Callable[[str], str]
+) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_copy(update={name: _map_at(getattr(value, name), rest, fn)})
+    if isinstance(value, dict) and name in value:
+        return {**value, name: _map_at(value[name], rest, fn)}
+    return value
+
+
+def _rename_refs[M: BaseModel](model: M, fn: Callable[[str], str]) -> M:
+    """`model` with `fn` applied to every id of its reference fields."""
+    for path in dict.fromkeys(path for path, _ in references(model)):
+        model = _map_at(model, _steps(path), fn)
+    return model
+
+
+def _rename_provenance(
+    ref: ProvenanceRef, fn: Callable[[str], str], pending: Mapping[str, str]
+) -> ProvenanceRef:
+    if ref.ref != PENDING:
+        return ref.model_copy(update={"ref": fn(ref.ref)})
+    if ref.kind not in pending:
+        raise ValueError(f"a record cites {PENDING}, but the delta holds no {ref.kind}")
+    return ref.model_copy(update={"ref": pending[ref.kind]})
+
+
+def _untyped_ids[V](value: V, fn: Callable[[str], str]) -> V:
+    """`value` with `fn` applied to the ids that only this value holds and no
+    reference field types: the outputs of a run and the items of a claim scope."""
+    if isinstance(value, DeterministicRun):
+        return value.model_copy(
+            update={
+                "outputs": tuple(fn(item) for item in value.outputs),
+                "findings": tuple(fn(item) for item in value.findings),
+            }
+        )
+    if isinstance(value, ClaimScope):
+        return value.model_copy(update={"items": frozenset(map(fn, value.items))})
+    return value
+
+
+def _rename_extras(
+    value: Any, fn: Callable[[str], str], pending: Mapping[str, str]
+) -> Any:
+    """`value` with `fn` applied to the ids that no reference field types and to
+    each provenance reference, where `pending` names what the pending reference
+    `n0` stands for."""
+    if isinstance(value, ProvenanceRef):
+        return _rename_provenance(value, fn, pending)
+    value = _untyped_ids(value, fn)
+    if isinstance(value, BaseModel):
+        names = type(value).model_fields
+        return value.model_copy(
+            update={n: _rename_extras(getattr(value, n), fn, pending) for n in names}
+        )
+    if isinstance(value, tuple):
+        return tuple(_rename_extras(item, fn, pending) for item in value)
+    return value
+
+
+def _renamed_record[R: Record](
+    record: R, fn: Callable[[str], str], pending: Mapping[str, str]
+) -> R:
+    renamed = _rename_extras(record, fn, pending)
+    return _rename_refs(renamed.model_copy(update={"id": fn(record.id)}), fn)
+
+
+def _renamed_edit(snap: Snapshot, edit: Edit, fn: Callable[[str], str]) -> Edit:
+    """The edit with `fn` applied to the ids inside its new field values, which
+    the reference fields of the edited record type locate."""
+    record = find(snap, edit.id)
+    if record is None:
+        return edit
+    paths = tuple(_steps(ref.path) for ref in reference_fields(type(record)))
+    fields = tuple(
+        (name, _renamed_value(value, name, paths, fn)) for name, value in edit.fields
+    )
+    return edit.model_copy(update={"fields": fields})
+
+
+def _renamed_value(
+    text: str,
+    name: str,
+    paths: Iterable[tuple[str, ...]],
+    fn: Callable[[str], str],
+) -> str:
+    value = json.loads(text)
+    for steps in paths:
+        if steps[0] == name:
+            value = _map_at(value, steps[1:], fn)
+    return canonical(value)
+
+
+def _renamed_update(update: QuestionUpdate, fn: Callable[[str], str]) -> QuestionUpdate:
+    if update.answer is None:
+        return update
+    return update.model_copy(update={"answer": fn(update.answer)})
+
+
+def _renamed_delta(
+    snap: Snapshot,
+    delta: CandidateDelta,
+    fn: Callable[[str], str],
+    pending: Mapping[str, str],
+) -> CandidateDelta:
+    """The delta with `fn` applied to every id it holds and each pending
+    reference replaced. `snap` types the records the edits change."""
+    made = tuple(_renamed_record(n.record, fn, pending) for n in delta.new)
+    return delta.model_copy(
+        update={
+            "answers": tuple(_renamed_record(a, fn, pending) for a in delta.answers),
+            "new": tuple(NewRecord(handle=r.id, record=r) for r in made),
+            "claims": tuple(_renamed_record(c, fn, pending) for c in delta.claims),
+            "findings": tuple(_renamed_record(f, fn, pending) for f in delta.findings),
+            "runs": tuple(_renamed_record(r, fn, pending) for r in delta.runs),
+            "edits": tuple(_renamed_edit(snap, e, fn) for e in delta.edits),
+            "question_updates": tuple(
+                _renamed_update(u, fn) for u in delta.question_updates
+            ),
+        }
+    )
+
+
+# Canonical ids.
+
+
+def _made(delta: CandidateDelta) -> tuple[Record, ...]:
+    """The records a delta adds besides its answers."""
+    return (
+        *(n.record for n in delta.new),
+        *delta.claims,
+        *delta.findings,
+        *delta.runs,
+    )
+
+
+def _held(delta: CandidateDelta) -> tuple[Record, ...]:
+    """The records a delta adds, in the order they take ids."""
+    return (*_made(delta), *delta.answers)
+
+
+def _handles_of(delta: CandidateDelta) -> tuple[str, ...]:
+    """The handles of the delta's records, in numeric order."""
+    found = {record.id for record in _held(delta) if is_handle(record.id)}
+    return tuple(sorted(found, key=lambda handle: int(handle[1:])))
+
+
+def _canonical_ids(snap: Snapshot, delta: CandidateDelta) -> dict[str, str]:
+    """The canonical id of each record that holds a handle, by that handle.
+
+    A record whose id is canonical keeps it, and the new ids skip it. Records of
+    one type number in the order the delta holds them. A handle that names two
+    records raises `ValueError`.
+    """
+    records = _held(delta)
+    taken = [record.id for record in all_records(snap)]
+    taken.extend(r.id for r in records if not is_handle(r.id))
+    mapping: dict[str, str] = {}
+    for record in records:
+        if not is_handle(record.id):
+            continue
+        if record.id in mapping:
+            raise ValueError(f"the handle {record.id} names two records")
+        (new_id,) = next_ids(taken, prefix_of(type(record).__name__), 1)
+        taken.append(new_id)
+        mapping[record.id] = new_id
+    return mapping
+
+
+def _sole(delta: CandidateDelta, mapping: Mapping[str, str]) -> dict[str, str]:
+    """What the pending reference `n0` stands for: the answer or the run of the
+    delta, when it holds exactly one."""
+    sole = (("answer", delta.answers), ("deterministic", delta.runs))
+    return {
+        kind: mapping.get(items[0].id, items[0].id)
+        for kind, items in sole
+        if len(items) == 1
+    }
+
+
+def _allocated(
+    snap: Snapshot, delta: CandidateDelta, mapping: Mapping[str, str]
+) -> CandidateDelta:
+    return _renamed_delta(snap, delta, _swap(mapping), _sole(delta, mapping))
+
+
+def allocate_handles(snap: Snapshot, delta: CandidateDelta) -> CandidateDelta:
+    """The delta with a canonical id for every handle.
+
+    The new id follows the highest id of its prefix that the snapshot or the
+    delta holds. Every reference to a handle follows it: reference fields, claim
+    scopes, the outputs of runs, provenance and the values of edits. The pending
+    reference `n0` becomes the id of the delta's only answer, or of its only run.
+    Raises `ValueError` when `n0` is cited and the delta holds no such single
+    answer or run.
+    """
+    return _allocated(snap, delta, _canonical_ids(snap, delta))
+
+
+# Adding the output of a delta.
+
+
+def _fresh(records: Iterable[Record]) -> None:
+    for record in records:
+        if record.rev != 0:
+            raise ValueError(f"{record.id} is new, so it starts at revision 0")
+
+
+def _revised(snap: Snapshot, edit: Edit) -> Record:
+    record = find(snap, edit.id)
+    if record is None:
+        raise ValueError(f"{edit.id} is not a record of the snapshot")
+    if record.rev != edit.rev:
+        raise ValueError(f"{edit.id} is at revision {record.rev}, not {edit.rev}")
+    data = record.model_dump(mode="json")
+    data.update({name: json.loads(value) for name, value in edit.fields})
+    data["rev"] = record.rev + 1
+    return type(record).model_validate(data)
+
+
+def add_outputs(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
+    """The snapshot with the records, claims, findings, runs and answers of an
+    allocated delta, its edits applied and its request recorded.
+
+    A new record starts at revision 0. An edit names the revision it changes: it
+    gives the record the new field values and the next revision. Raises
+    `ValueError` for a record that is not new, an id the snapshot holds, an edit
+    of a record that is missing or at another revision.
+    """
+    records = _held(delta)
+    _fresh(records)
+    snap = with_added(snap, *records)
+    for edit in delta.edits:
+        snap = with_replaced(snap, _revised(snap, edit))
+    if delta.request is None:
+        return snap
+    return snap.model_copy(update={"requests": (*snap.requests, delta.request)})
+
+
+def _advanced(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
+    return add_outputs(snap, allocate_handles(snap, delta))
+
+
+# The checks of a delta.
+
+
+def _signature(finding: Finding) -> tuple[str, tuple[str, ...], str]:
+    return finding.rule, finding.subjects, finding.message
+
+
+def check(snap: Snapshot, delta: CandidateDelta) -> CheckReport:
+    """The structure findings that adding the delta to `snap` would add.
+
+    The delta goes on a trial snapshot, which `snap` itself never becomes. The
+    report holds the findings the trial has and `snap` has not, numbered `n1`,
+    `n2`, ..., and those whose rule blocks. Their subjects name the new elements
+    of the delta by the handles the delta holds.
+    """
+    mapping = _canonical_ids(snap, delta)
+    trial = add_outputs(snap, _allocated(snap, delta, mapping))
+    held = {_signature(f) for f in check_structure(snap)}
+    new = tuple(f for f in check_structure(trial) if _signature(f) not in held)
+    back = {new_id: handle for handle, new_id in mapping.items()}
+    named = tuple(
+        f.model_copy(update={"subjects": tuple(back.get(s, s) for s in f.subjects)})
+        for f in with_handles(new)
+    )
+    return CheckReport(
+        blocking=tuple(f for f in named if f.rule in _BLOCKING), findings=named
+    )
+
+
+def _maker(record: Record, answers: frozenset[str]) -> str | None:
+    """The answer that a record cites as the one that made it."""
+    cited = (p.ref for p in record.derived_from if p.kind == "answer")
+    return next((ref for ref in cited if ref in answers), None)
+
+
+def _owners(delta: CandidateDelta) -> dict[str, str]:
+    """The answer that made each record, by the id of the record; an answer
+    makes itself. An edit belongs to the answer that names the edited record
+    and revision."""
+    answers = frozenset(answer.id for answer in delta.answers)
+    owners = {answer: answer for answer in answers}
+    made = ((record.id, _maker(record, answers)) for record in _made(delta))
+    owners.update({record: owner for record, owner in made if owner is not None})
+    for answer in delta.answers:
+        for ref in answer.derived_from:
+            owners.setdefault(ref.ref, answer.id)
+    return owners
+
+
+def _without[R: Record](
+    records: Iterable[R], owners: Mapping[str, str], rejected: frozenset[str]
+) -> tuple[R, ...]:
+    return tuple(r for r in records if owners.get(r.id) not in rejected)
+
+
+def _reopened(update: QuestionUpdate, reasons: Mapping[str, str]) -> QuestionUpdate:
+    if update.answer not in reasons:
+        return update
+    return QuestionUpdate(
+        key=update.key, status="open", correction=reasons[update.answer]
+    )
+
+
+def _corrections(owners: Mapping[str, str], report: CheckReport) -> dict[str, str]:
+    """The messages of the blocking findings, joined, for each answer whose
+    output they name."""
+    reasons: dict[str, list[str]] = {}
+    for finding in report.blocking:
+        for subject in finding.subjects:
+            if subject in owners:
+                reasons.setdefault(owners[subject], []).append(finding.message)
+    return {
+        answer: "; ".join(dict.fromkeys(texts)) for answer, texts in reasons.items()
+    }
+
+
+def split_rejected(delta: CandidateDelta, report: CheckReport) -> CandidateDelta:
+    """The delta without the children whose output a blocking finding names.
+
+    Each such child loses its answer, records, claims, findings and edits. Its
+    question reopens with the messages of the findings as the correction. The
+    other children stay.
+    """
+    owners = _owners(delta)
+    joined = _corrections(owners, report)
+    if not joined:
+        return delta
+    rejected = frozenset(joined)
+    return delta.model_copy(
+        update={
+            "answers": _without(delta.answers, owners, rejected),
+            "new": tuple(
+                n for n in delta.new if owners.get(n.record.id) not in rejected
+            ),
+            "claims": _without(delta.claims, owners, rejected),
+            "findings": _without(delta.findings, owners, rejected),
+            "runs": _without(delta.runs, owners, rejected),
+            "edits": tuple(e for e in delta.edits if owners.get(e.id) not in rejected),
+            "question_updates": tuple(
+                _reopened(u, joined) for u in delta.question_updates
+            ),
+            "request": _partial(delta.request),
+        }
+    )
+
+
+def _partial(record: RequestRecord | None) -> RequestRecord | None:
+    if record is None or record.outcome != "applied":
+        return record
+    return record.model_copy(update={"outcome": "partial"})
+
+
+# Compiling a reply.
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _question_of(snap: Snapshot, key: QuestionKey) -> Question | None:
+    return next((q for q in snap.questions if q.key == key), None)
+
+
+def _attempts(snap: Snapshot, key: QuestionKey) -> int:
+    question = _question_of(snap, key)
+    return 0 if question is None else question.attempts
+
+
+def _problem(error: ValueError) -> str:
+    """The text of an error, as one line the model can act on."""
+    if not isinstance(error, ValidationError):
+        return str(error)
+    return "; ".join(
+        f"{'.'.join(str(step) for step in item['loc'])}: {item['msg']}"
+        for item in error.errors(include_url=False)
+    )
+
+
+def _repeats(snap: Snapshot, prepared: PreparedRequest, digest: str) -> bool:
+    """Whether the reply is the one that the last request for these children got,
+    and that request did not settle them."""
+    keys = tuple(child.info.key for child in prepared.children)
+    previous = next((r for r in reversed(snap.requests) if r.children == keys), None)
+    return (
+        previous is not None
+        and previous.reply_digest == digest
+        and previous.outcome in _FAILED_OUTCOMES
+    )
+
+
+def identical_failure(key: QuestionKey) -> ChildOutcome:
+    """The outcome of a child whose reply fails the way the last one did: the
+    question ends unknown, because asking again gets the same reply."""
+    update = QuestionUpdate(key=key, status="unknown", reason="identical_failure")
+    return ChildOutcome(key=key, update=update, failed=True)
+
+
+def invalid_outcome(
+    snap: Snapshot, rnd: Round, key: QuestionKey, problem: str
+) -> ChildOutcome:
+    """The outcome of a child whose reply is no valid answer.
+
+    The question reopens with the problem as its correction, until it has had
+    `max_corrections` of them; then it ends unknown. A reply that repeats a
+    failed one ends it unknown at once.
+    """
+    if rnd.repeated:
+        return identical_failure(key)
+    if _attempts(snap, key) >= rnd.max_corrections:
+        reason = f"invalid_after_corrections: {problem}"
+        update = QuestionUpdate(key=key, status="unknown", reason=reason)
+    else:
+        update = QuestionUpdate(key=key, status="open", correction=problem)
+    return ChildOutcome(key=key, update=update, failed=True)
+
+
+def missing_context_outcome(
+    snap: Snapshot, rnd: Round, child: PreparedChild, content: MissingContext
+) -> ChildOutcome:
+    """The outcome of a child whose reply asks for more context.
+
+    The first ask reopens the question, which the next request answers with the
+    context. A question that asked before ends unknown. Raises `ValueError` for
+    context the request does not offer.
+    """
+    key, needs = child.info.key, content.needs
+    if needs not in rnd.prepared.extensions:
+        offered = ", ".join(rnd.prepared.extensions) or "none"
+        raise ValueError(f"needs {needs!r} is not offered; the options are: {offered}")
+    question = _question_of(snap, key)
+    asked = question is not None and (question.reason or "").startswith(MISSING_CONTEXT)
+    if asked:
+        reason = f"{MISSING_CONTEXT}{needs} (asked twice)"
+        update = QuestionUpdate(key=key, status="unknown", reason=reason)
+    else:
+        update = QuestionUpdate(
+            key=key, status="open", reason=f"{MISSING_CONTEXT}{needs}"
+        )
+    return ChildOutcome(key=key, update=update)
+
+
+def _answer_record(
+    rnd: Round,
+    key: QuestionKey,
+    content: BaseModel,
+    handle: str,
+    derived: tuple[ProvenanceRef, ...] = (),
+) -> Answer:
+    payload = canonical(content.model_dump(mode="json"))
+    return Answer(
+        id=handle,
+        question=key,
+        request_id=rnd.prepared.request_id,
+        content_digest=_digest(payload),
+        payload_json=payload,
+        premises=QuestionDeps(),
+        derived_from=derived,
+    )
+
+
+def non_answer_outcome(
+    rnd: Round, child: PreparedChild, content: BaseModel, used: int
+) -> ChildOutcome:
+    """The outcome of a child that is not applicable, unknown or not assessable.
+
+    The question takes that status with the reason the reply gives, and the
+    reply is kept as an answer. No consequence runs.
+    """
+    key, handle = child.info.key, f"n{used + 1}"
+    status = content.kind  # type: ignore[attr-defined]
+    reason = getattr(content, _REASON_FIELD[status])
+    update = QuestionUpdate(key=key, status=status, answer=handle, reason=reason)
+    delta = CandidateDelta(answers=(_answer_record(rnd, key, content, handle),))
+    return ChildOutcome(key=key, update=update, delta=delta, handles=1)
+
+
+def _canonical_choices(
+    content: BaseModel,
+    restrictions: tuple[tuple[str, tuple[str, ...]], ...],
+    aliases: AliasTable,
+) -> BaseModel:
+    """The content with each restricted field that holds a tool alias holding
+    the tool's id. Another value, such as `none_bound`, stays as it is."""
+    tools = frozenset(aliases.enum("tool"))
+    held = ((field, getattr(content, field, None)) for field, _ in restrictions)
+    changes = {
+        field: aliases.resolve(value, "tool")
+        for field, value in held
+        if isinstance(value, str) and value in tools
+    }
+    return content.model_copy(update=changes)
+
+
+def _edit_refs(edits: Iterable[Edit]) -> tuple[ProvenanceRef, ...]:
+    """The records an answer revised, at the revisions it read."""
+    return tuple(ProvenanceRef(kind="record", ref=e.id, rev=e.rev) for e in edits)
+
+
+def _shifted(
+    snap: Snapshot, raw: CandidateDelta, used: int
+) -> tuple[CandidateDelta, str]:
+    """The delta with its handles moved past the `used` handles of the children
+    before, and the handle of its answer, which the pending reference becomes."""
+    handles = _handles_of(raw)
+    mapping = {handle: f"n{used + n}" for n, handle in enumerate(handles, 1)}
+    answer = f"n{used + len(handles) + 1}"
+    return _renamed_delta(snap, raw, _swap(mapping), {"answer": answer}), answer
+
+
+def answer_outcome(
+    snap: Snapshot, rnd: Round, child: PreparedChild, content: BaseModel, used: int
+) -> ChildOutcome:
+    """The outcome of a child that answers: the answer, and what the consequence
+    of the action makes of it, on `snap` as the children before left it.
+
+    `used` handles belong to those children. Raises `ValueError` when the
+    consequence refuses the answer or its output does not fit `snap`.
+    """
+    key = child.info.key
+    bound = _canonical_choices(content, child.info.restrictions, rnd.prepared.aliases)
+    raw = child.spec.consequence(snap, child.subject, bound)
+    shifted, handle = _shifted(snap, raw, used)
+    answer = _answer_record(rnd, key, bound, handle, _edit_refs(shifted.edits))
+    delta = shifted.model_copy(update={"answers": (answer,)})
+    return ChildOutcome(
+        key=key,
+        update=QuestionUpdate(key=key, status="answered", answer=handle),
+        delta=delta,
+        handles=len(_handles_of(raw)) + 1,
+        after=_advanced(snap, delta),
+    )
+
+
+def _content_of(rnd: Round, child: PreparedChild, payload: Any) -> BaseModel:
+    """The typed content of one child, with its aliases resolved.
+
+    Raises `ValueError` (an `AliasError`, a `RestrictionError` or a pydantic
+    `ValidationError` among them) when the child is no valid reply.
+    """
+    if payload is _ABSENT:
+        raise ValueError(f"the reply holds no child {child.info.child!r}")
+    if not isinstance(payload, dict):
+        raise ValueError(f"the child {child.info.child!r} is not a JSON object")
+    answer = child.spec.answer
+    if answer is None:
+        raise ValueError(f"{child.spec.name} is deterministic and takes no reply")
+    restored = restore_branch(payload, answer)
+    return resolve_child(
+        answer, restored, rnd.prepared.aliases, child.info.restrictions
+    )
+
+
+def _outcome_of(
+    snap: Snapshot, rnd: Round, child: PreparedChild, content: BaseModel, used: int
+) -> ChildOutcome:
+    if isinstance(content, MissingContext):
+        return missing_context_outcome(snap, rnd, child, content)
+    if isinstance(content, child.spec.answer.content):  # type: ignore[union-attr]
+        return answer_outcome(snap, rnd, child, content, used)
+    return non_answer_outcome(rnd, child, content, used)
+
+
+def child_outcome(
+    snap: Snapshot, rnd: Round, child: PreparedChild, payload: Any, used: int
+) -> ChildOutcome:
+    """The outcome of one child of the reply, whatever it holds.
+
+    `payload` is the child as the reply has it, or an absent value. A child that
+    cannot be read or whose consequence raises a `ValueError` is invalid and
+    reopens its question; nothing the child does reaches the others.
+    """
+    try:
+        content = _content_of(rnd, child, payload)
+        return _outcome_of(snap, rnd, child, content, used)
+    except ValueError as error:
+        return invalid_outcome(snap, rnd, child.info.key, _problem(error))
+
+
+def _outcomes(
+    snap: Snapshot, rnd: Round, children: Mapping[str, Any]
+) -> tuple[ChildOutcome, ...]:
+    """The outcome of each child in request order. Each child's consequence runs
+    on the snapshot with the output of the children before it."""
+    trial, used, found = snap, 0, []
+    for child in rnd.prepared.children:
+        payload = children.get(child.info.child, _ABSENT)
+        outcome = child_outcome(trial, rnd, child, payload, used)
+        trial = trial if outcome.after is None else outcome.after
+        used += outcome.handles
+        found.append(outcome)
+    return tuple(found)
+
+
+# One answer for the questions of a seed whose path the sources leave open.
+
+
+def _open_seed(snap: Snapshot, subject: str) -> bool:
+    seed = find(snap, subject)
+    return isinstance(seed, ScenarioSeed) and any(
+        isinstance(part, Placeholder) for part in (seed.flows, seed.path)
+    )
+
+
+def _same_gap(members: list[ChildOutcome]) -> bool:
+    return (
+        all(o.update.status == "not_assessable" and not o.failed for o in members)
+        and len({o.update.reason for o in members}) == 1
+    )
+
+
+def _discharged(outcome: ChildOutcome, kept: QuestionKey) -> ChildOutcome:
+    update = QuestionUpdate(
+        key=outcome.key, status="answered", discharged_by=kept.text()
+    )
+    return ChildOutcome(key=outcome.key, update=update)
+
+
+def _collapsed(
+    snap: Snapshot, outcomes: tuple[ChildOutcome, ...]
+) -> tuple[ChildOutcome, ...]:
+    """The outcomes, with the children of an open seed that all lack the same
+    input answered once.
+
+    The first child keeps its answer. The others end answered and name its
+    question as what discharged them. Children that differ in what they lack, or
+    any child that says more, stay as they are.
+    """
+    groups: dict[tuple[str, str], list[ChildOutcome]] = {}
+    for outcome in outcomes:
+        groups.setdefault((outcome.key.action, outcome.key.subject), []).append(outcome)
+    kept = {
+        group: members[0].key
+        for group, members in groups.items()
+        if len(members) > 1 and _open_seed(snap, group[1]) and _same_gap(members)
+    }
+
+    def collapse(outcome: ChildOutcome) -> ChildOutcome:
+        first = kept.get((outcome.key.action, outcome.key.subject))
+        if first is None or first == outcome.key:
+            return outcome
+        return _discharged(outcome, first)
+
+    return tuple(collapse(outcome) for outcome in outcomes)
+
+
+# Merging the outcomes.
+
+
+def _union(changes: Iterable[Change]) -> Change:
+    held = tuple(changes)
+    return Change(
+        **{
+            name: frozenset().union(*(getattr(change, name) for change in held))
+            for name in Change.model_fields
+        }
+    )
+
+
+def _joined(parts: tuple[CandidateDelta, ...], name: str) -> tuple[Any, ...]:
+    return tuple(chain.from_iterable(getattr(part, name) for part in parts))
+
+
+def outcomes_delta(
+    prepared: PreparedRequest,
+    outcomes: tuple[ChildOutcome, ...],
+    record: RequestRecord,
+) -> CandidateDelta:
+    """One delta for the outcomes of a request, in request order, with the
+    request recorded. The handles of the children do not collide."""
+    parts = tuple(outcome.delta for outcome in outcomes)
+    updates = chain.from_iterable(
+        (o.update, *o.delta.question_updates) for o in outcomes
+    )
+    return CandidateDelta(
+        request_id=prepared.request_id,
+        content_digest=record.reply_digest,
+        base_rev=prepared.base_rev,
+        answers=_joined(parts, "answers"),
+        new=_joined(parts, "new"),
+        claims=_joined(parts, "claims"),
+        edits=_joined(parts, "edits"),
+        question_updates=tuple(updates),
+        findings=_joined(parts, "findings"),
+        runs=_joined(parts, "runs"),
+        request=record,
+        change=_union(part.change for part in parts),
+    )
+
+
+def _record(
+    prepared: PreparedRequest,
+    submission: Submission,
+    outcome: str,
+    unknown: tuple[str, ...] = (),
+) -> RequestRecord:
+    return RequestRecord(
+        request_id=prepared.request_id,
+        family=prepared.family,
+        children=tuple(child.info.key for child in prepared.children),
+        attempt=prepared.attempt,
+        acquirer=submission.acquirer,
+        model_profile=submission.model_profile,
+        input_tokens=submission.usage.input_tokens,
+        output_tokens=submission.usage.output_tokens,
+        transport_retries=submission.transport_retries,
+        outcome=outcome,  # type: ignore[arg-type]
+        reply_digest=_digest(submission.content),
+        unknown_children=unknown,
+    )
+
+
+def _round(
+    snap: Snapshot,
+    prepared: PreparedRequest,
+    submission: Submission,
+    max_corrections: int,
+) -> Round:
+    if submission.request_id != prepared.request_id:
+        raise ValueError(
+            f"the submission answers {submission.request_id}, not {prepared.request_id}"
+        )
+    digest = _digest(submission.content)
+    return Round(
+        prepared=prepared,
+        max_corrections=max_corrections,
+        repeated=_repeats(snap, prepared, digest),
+    )
+
+
+def compile_submission(
+    snap: Snapshot,
+    prepared: PreparedRequest,
+    submission: Submission,
+    max_corrections: int = 2,
+) -> CandidateDelta | DecodeFailure:
+    """The delta of a reply, or the failure that says the reply holds no children.
+
+    Each expected child is read on its own (see `child_outcome`), so the valid
+    children apply while the invalid ones reopen their questions. A child the
+    request did not ask for touches no question; the record lists its name. The
+    request is `applied` when every child was valid and `partial` otherwise.
+    Raises `ValueError` when the submission answers another request.
+    """
+    rnd = _round(snap, prepared, submission, max_corrections)
+    names = tuple(child.info.child for child in prepared.children)
+    reply = decode(submission.content, names, prepared.request_id)
+    if isinstance(reply, DecodeFailure):
+        return reply
+    children = reply["children"]
+    outcomes = _collapsed(snap, _outcomes(snap, rnd, children))
+    unknown = tuple(sorted(set(children) - set(names)))
+    verdict = "partial" if any(o.failed for o in outcomes) else "applied"
+    record = _record(prepared, submission, verdict, unknown)
+    return outcomes_delta(prepared, outcomes, record)
+
+
+def failure_delta(
+    snap: Snapshot,
+    prepared: PreparedRequest,
+    failure: DecodeFailure,
+    submission: Submission,
+    max_corrections: int = 2,
+) -> CandidateDelta:
+    """The delta of a reply that holds no children: every question reopens with
+    the problem as its correction, or ends unknown when it has had its
+    corrections or the reply repeats the failed one. It changes nothing else."""
+    rnd = _round(snap, prepared, submission, max_corrections)
+    problem = (
+        f"the reply was not valid JSON for the schema: {'; '.join(failure.problems)}"
+    )
+    outcomes = tuple(
+        invalid_outcome(snap, rnd, child.info.key, problem)
+        for child in prepared.children
+    )
+    verdict = "identical_failure" if rnd.repeated else "decode_failed"
+    return outcomes_delta(prepared, outcomes, _record(prepared, submission, verdict))
