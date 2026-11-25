@@ -17,8 +17,10 @@ seeds the snapshot holds) and a new actor (numbered after the actors it holds).
 A question about the decision of the controller is asked for each class 1 seed,
 a question about its information for each class 2 seed, a question about the
 control path for each class 3 seed and a question about the controlled process
-for each class 4 seed. Every such question names its seed first among its
-subjects, so the runner can group the questions by seed.
+for each class 4 seed. Every such question is keyed by its seed and names its
+seed first among its subjects, so the runner can group the questions by seed. A
+question about one element of the path names the element in its scope, before
+the case it asks about.
 """
 
 from collections.abc import Iterable
@@ -168,6 +170,9 @@ PROCESS_CASES = (
 )
 CASE = "case="
 SECURITY_CASE = f"{CASE}security"
+# A question about one element of the path names it in its scope before the
+# case: `element=E-3:case=<slug>`.
+ELEMENT = "element="
 # The key of the one question that checks every factor.
 GROUNDING_KEY = "loss_scenarios"
 # The tables of the structure whose elements an answer may add.
@@ -852,12 +857,13 @@ def _path_question(
     snap: Snapshot, seed: ScenarioSeed, element: str | None, scope: str
 ) -> Subject:
     """One question of the seed about the element, or about the open place when
-    the path names none. It reads the seed and the element."""
+    the path names none. The question is keyed by the seed alone; one about an
+    element names it in its scope. It reads the seed and the element."""
     read = (seed,) if element is None else (seed, get(snap, element))
-    key = seed.id if element is None else f"{seed.id}{KEY_JOINER}{element}"
+    held = scope if element is None else f"{ELEMENT}{element}:{scope}"
     return Subject(
-        key=key,
-        scope=scope,
+        key=seed.id,
+        scope=held,
         subjects=tuple(r.id for r in read),
         deps=deps(snap, read),
     )
@@ -865,7 +871,8 @@ def _path_question(
 
 def _path_questions(snap: Snapshot, seed: ScenarioSeed) -> tuple[Subject, ...]:
     """Each case of a flawed control path and the security question, for each
-    element of the path, or once for the open place."""
+    element of the path, or once for the open place. Every question is keyed by
+    the seed alone."""
     scopes = (*(f"{CASE}{slug}" for slug in CONTROL_PATH_CASES), SECURITY_CASE)
     return tuple(
         _path_question(snap, seed, element, scope)
@@ -1346,10 +1353,16 @@ def attacked_information_consequence(
     )
 
 
+def _asks_security(scope: str) -> bool:
+    """Whether the scope asks the security question, alone or after the element
+    of the path it asks about."""
+    return scope == SECURITY_CASE or scope.endswith(f":{SECURITY_CASE}")
+
+
 def _check_attack_asked(subject: Subject, answer: CauseWithAttack) -> None:
     """Raise unless the answer names an attack exactly when the security question
     is the one asked."""
-    asks = subject.scope == SECURITY_CASE
+    asks = _asks_security(subject.scope)
     if asks and answer.attack is None:
         raise ValueError("the security question needs an attack")
     if not asks and answer.attack is not None:

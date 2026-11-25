@@ -29,7 +29,9 @@ from asago_stpa.method.common import ANSWER_REF, RUN_REF
 from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.identify_loss_scenarios import (
+    CASE,
     CONTROL_PATH_CASES,
+    ELEMENT,
     LOSS_SCENARIO_SPECS,
     PROCESS_CASES,
 )
@@ -296,10 +298,11 @@ def counterparty(snap: Snapshot) -> Snapshot:
 
 def path_children(seed: str, element: str | None = None) -> list:
     """The questions the Handbook's cases and its security question ask of one
-    element of the path, or of the open place when there is no element."""
-    key = seed if element is None else f"{seed}+{element}"
+    element of the path, or of the open place when there is no element. Each is
+    keyed by the seed alone; one about an element names it in its scope."""
     held = (seed,) if element is None else (seed, element)
-    return [(key, f"case={slug}", held) for slug in (*PATH_CASES, "security")]
+    prefix = "" if element is None else f"{ELEMENT}{element}:"
+    return [(seed, f"{prefix}case={slug}", held) for slug in (*PATH_CASES, "security")]
 
 
 def actuator_questions(seed: str) -> list:
@@ -310,6 +313,11 @@ def actuator_questions(seed: str) -> list:
 
 def process_children(seed: str) -> list:
     return [(seed, f"case={slug}", (seed,)) for slug in (*PROCESS_SLUGS, "security")]
+
+
+def asks_security(scope: str) -> bool:
+    """Whether a scope asks the security question, alone or after an element."""
+    return scope == SECURITY or scope.endswith(f":{SECURITY}")
 
 
 # The method counts, ownership and manifest.
@@ -631,14 +639,23 @@ def test_each_class_3_seed_is_asked_the_cases_of_each_element_of_its_path(
 
 def test_the_path_cases_are_seven_and_a_security_question(pay_snapshot_seeded):
     scopes = [s.scope for s in subjects_of(CONTROL_PATH, pay_snapshot_seeded)][:8]
-    assert scopes == [f"case={slug}" for slug in CONTROL_PATH_CASES] + [SECURITY]
+    expected = [f"{ELEMENT}E-3:{CASE}{slug}" for slug in CONTROL_PATH_CASES]
+    assert scopes == [*expected, f"{ELEMENT}E-3:{SECURITY}"]
     assert len(CONTROL_PATH_CASES) == 7
 
 
 def test_a_path_with_several_elements_asks_every_case_of_each(pay_snapshot_seeded):
     snap = bump(pay_snapshot_seeded, "SD-3", path=("E-4", "E-3"))
-    keys = [k for k, scope in keys_of(CONTROL_PATH, snap) if scope == SECURITY]
-    assert keys == ["SD-3+E-4", "SD-3+E-3", "SD-7+E-3"]
+    asked = [
+        (k, scope)
+        for k, scope in keys_of(CONTROL_PATH, snap)
+        if scope.endswith(f":{SECURITY}")
+    ]
+    assert asked == [
+        ("SD-3", f"{ELEMENT}E-4:{SECURITY}"),
+        ("SD-3", f"{ELEMENT}E-3:{SECURITY}"),
+        ("SD-7", f"{ELEMENT}E-3:{SECURITY}"),
+    ]
     assert len(subjects_of(CONTROL_PATH, snap)) == 8 * 3 + 2 + 2
 
 
@@ -654,6 +671,32 @@ def test_an_open_path_is_asked_every_case_once_for_the_placeholder(
         *path_children("SD-7"),
         *actuator_questions("SD-7"),
     ]
+
+
+def test_every_path_and_process_question_is_keyed_by_its_seed(pay_snapshot_seeded):
+    """Every subject key of the two actions is a seed id of the snapshot. A scope
+    that names an element holds the element itself, so no two elements of one
+    seed share a question."""
+    snap = pay_snapshot_seeded
+    seed_ids = {seed.id for seed in snap.seeds}
+    named = [s.path for s in snap.seeds if s.scenario_class == 3]
+    assert any(isinstance(path, tuple) and path for path in named)
+    for name in (CONTROL_PATH, PROCESS):
+        keys = {s.key for s in subjects_of(name, snap)}
+        assert keys <= seed_ids and keys
+    cases = {f"{CASE}{slug}" for slug in PATH_CASES} | {SECURITY}
+    for seed in (s for s in snap.seeds if s.scenario_class == 3):
+        elements = seed.path if isinstance(seed.path, tuple) else ()
+        scoped = sorted(
+            s.scope
+            for s in subjects_of(CONTROL_PATH, snap)
+            if s.key == seed.id and s.scope.startswith(ELEMENT)
+        )
+        assert len(scoped) == len(set(scoped)) == 8 * len(elements)
+        for element in elements:
+            prefix = f"{ELEMENT}{element}:"
+            held = {s.removeprefix(prefix) for s in scoped if s.startswith(prefix)}
+            assert held == cases
 
 
 @pytest.mark.parametrize("name", [CONTROL_PATH, PROCESS, OTHER, ASSEMBLE])
@@ -746,7 +789,7 @@ def test_every_case_of_the_path_is_answered_with_a_factor_of_its_own_seed(
 ):
     snap = pay_snapshot_seeded
     for subject in subjects_of(CONTROL_PATH, snap):
-        if subject.scope == SECURITY:
+        if asks_security(subject.scope):
             continue
         (cause,) = run(CONTROL_PATH, snap, subject=subject).new_of(CausalFactor)
         assert cause.seed == subject.subjects[0]
@@ -787,8 +830,8 @@ def test_a_cause_of_the_security_question_is_an_attack_and_no_other_is(
     name, pay_snapshot_seeded
 ):
     snap = pay_snapshot_seeded
-    asked = [s for s in subjects_of(name, snap) if s.scope == SECURITY][0]
-    plain = [s for s in subjects_of(name, snap) if s.scope != SECURITY][0]
+    asked = [s for s in subjects_of(name, snap) if asks_security(s.scope)][0]
+    plain = [s for s in subjects_of(name, snap) if not asks_security(s.scope)][0]
     with pytest.raises(ValueError, match="the security question needs an attack"):
         run(name, snap, answer_of(name), asked)
     with pytest.raises(ValueError, match="only the security question takes an attack"):
@@ -799,7 +842,7 @@ def test_an_attack_on_the_control_action_makes_an_actor_an_assumption_and_a_fact
     pay_snapshot_seeded,
 ):
     snap = pay_snapshot_seeded
-    subject = subject_of(CONTROL_PATH, snap, "SD-3+E-3", SECURITY)
+    subject = subject_of(CONTROL_PATH, snap, "SD-3", f"{ELEMENT}E-3:{SECURITY}")
     delta = run(CONTROL_PATH, snap, attack_answer(CONTROL_PATH, locus="E-3"), subject)
     (actor,) = delta.new_of(Actor)
     (assumption,) = delta.new_of(AdversaryAssumption)
@@ -868,13 +911,17 @@ def test_an_attack_on_the_process_makes_the_actor_the_assumption_a_claim_and_a_f
 
 
 @pytest.mark.parametrize(
-    ("name", "key"), [(CONTROL_PATH, "SD-3+E-3"), (PROCESS, "SD-4")]
+    ("name", "key", "scope"),
+    [
+        (CONTROL_PATH, "SD-3", f"{ELEMENT}E-3:{SECURITY}"),
+        (PROCESS, "SD-4", SECURITY),
+    ],
 )
 def test_an_attacker_the_analysis_knows_is_not_made_again(
-    name, key, pay_snapshot_actors
+    name, key, scope, pay_snapshot_actors
 ):
     snap = pay_snapshot_actors
-    subject = subject_of(name, snap, key, SECURITY)
+    subject = subject_of(name, snap, key, scope)
     delta = run(name, snap, attack_answer(name, locus="E-3"), subject)
     assert delta.new_of(Actor) == ()
     assert delta.new_of(AdversaryAssumption)[0].actor == "A-1"
@@ -885,7 +932,7 @@ def test_a_second_kind_of_attacker_is_numbered_after_the_actors_held(
     pay_snapshot_actors,
 ):
     snap = pay_snapshot_actors
-    subject = subject_of(CONTROL_PATH, snap, "SD-3+E-3", SECURITY)
+    subject = subject_of(CONTROL_PATH, snap, "SD-3", f"{ELEMENT}E-3:{SECURITY}")
     actor = {"role": "operator", "entity": "E-4"}
     payload = attack_answer(CONTROL_PATH, attack={"actor": actor}, locus="E-3")
     delta = run(CONTROL_PATH, snap, payload, subject)
@@ -907,7 +954,7 @@ def test_an_attacker_behind_an_entity_the_analysis_lacks_is_refused(
 
 def test_an_attack_names_a_locus_the_analysis_holds(pay_snapshot_seeded):
     snap = pay_snapshot_seeded
-    subject = subject_of(CONTROL_PATH, snap, "SD-3+E-3", SECURITY)
+    subject = subject_of(CONTROL_PATH, snap, "SD-3", f"{ELEMENT}E-3:{SECURITY}")
     with pytest.raises(ValueError, match="E-9 is not an element"):
         run(CONTROL_PATH, snap, attack_answer(CONTROL_PATH, locus="E-9"), subject)
 
