@@ -86,6 +86,41 @@ def reruns(
     return held, fresh
 
 
+def mended(
+    snap: Snapshot,
+    name: str,
+    change: Callable[[Snapshot], Snapshot],
+    *,
+    rule: str,
+    subjects: tuple[str, ...] | None = None,
+    keys: tuple[str, ...],
+    apart: tuple[str, ...],
+) -> Snapshot:
+    """Assert what `change` does when it removes the cause of the open findings of
+    `rule` that the check `name` left on `snap`, and return the snapshot after the
+    next run.
+
+    Every one of the findings goes stale and the check is due for the subjects
+    `keys` and no other. The next run reports no open finding of the rule, and the
+    check is due for nothing after it. The findings `apart` read nothing the change
+    names: they stay open throughout. `subjects` picks the findings by what they
+    name.
+    """
+    held = open_findings(snap, rule, subjects)
+    assert held
+    assert apart
+    assert due(snap, name) == ()
+    after = change(snap)
+    assert {statuses(after)[f.id] for f in held} == {"stale"}
+    assert {statuses(after)[i] for i in apart} == {"open"}
+    assert due(after, name) == keys
+    again = checked(after, name)
+    assert open_findings(again, rule, subjects) == ()
+    assert {statuses(again)[i] for i in apart} == {"open"}
+    assert due(again, name) == ()
+    return again
+
+
 def standing(snap: Snapshot) -> list[tuple[str, tuple[str, ...], str]]:
     """The rule, subjects and message of each open or accepted finding."""
     return [

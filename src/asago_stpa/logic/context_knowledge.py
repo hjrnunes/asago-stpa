@@ -21,6 +21,7 @@ from asago_stpa.logic.freshness import (
     event_test,
     freshness_result,
 )
+from asago_stpa.method.common import collection
 from asago_stpa.model.base import Cube, CubeEntry, Frozen, QuestionDeps, Record
 from asago_stpa.model.claims import Claim, EffectValue, FreshnessValue
 from asago_stpa.model.findings import RULES, Finding
@@ -371,12 +372,18 @@ def _conflicted(snap: Snapshot, pairs: Iterable[tuple[str, str]]) -> bool:
     )
 
 
+# The tables the chain walks. A record added to one of them, or edited so that
+# the chain reaches it, can settle a finding that no record on the chain names.
+CHAIN_TABLES: tuple[str, ...] = ("beliefs", "belief_updates", "control_flows")
+
+
 def _dependencies(
-    pairs: Iterable[tuple[str, str]], records: Iterable[Record]
+    snap: Snapshot, pairs: Iterable[tuple[str, str]], records: Iterable[Record]
 ) -> QuestionDeps:
     return QuestionDeps(
         claims=frozenset(f"{subject}|{attribute}" for subject, attribute in pairs),
         records=tuple(sorted({(r.id, r.rev) for r in records})),
+        collections=tuple(collection(t, getattr(snap, t)) for t in CHAIN_TABLES),
     )
 
 
@@ -433,7 +440,7 @@ def chain_facts(snap: Snapshot, uca_id: str, variable: str) -> ChainFacts:
         rule_documented=bool(_asserted(snap, _ids(controls), "decision_rule")),
         inadequate=any(a.verdict == "inadequate" for a in judged),
         conflicted=_conflicted(snap, pairs),
-        dependencies=_dependencies(pairs, read),
+        dependencies=_dependencies(snap, pairs, read),
     )
 
 

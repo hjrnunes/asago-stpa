@@ -846,13 +846,35 @@ def test_a_revised_link_of_the_chain_reopens_the_question(
     assert reopens[0] is True
 
 
-@pytest.mark.parametrize("name", CHAINED)
-@pytest.mark.parametrize("changed", ["B-2", "IF-2", "BU-2", "E-1"])
+# A belief and an update of a belief are rows of tables the check reads, because a
+# record like either could mend a finding of the chain.
+IN_A_TABLE = [(CHECK_KNOWLEDGE, "B-2"), (CHECK_KNOWLEDGE, "BU-2")]
+
+
+@pytest.mark.parametrize(
+    ("changed", "name"),
+    [
+        (changed, name)
+        for name in CHAINED
+        for changed in ["B-2", "IF-2", "BU-2", "E-1"]
+        if (name, changed) not in IN_A_TABLE
+    ],
+)
 def test_a_record_off_the_chain_leaves_the_question(
     name, changed, pay_snapshot_rendered
 ):
     after = bump(pay_snapshot_rendered, changed)
     assert reopened(name, pay_snapshot_rendered, after) == [False, False, False]
+
+
+@pytest.mark.parametrize("changed", ["B-2", "BU-2"])
+def test_a_belief_or_an_update_off_the_chain_reopens_the_check(
+    changed, pay_snapshot_rendered
+):
+    after = bump(pay_snapshot_rendered, changed)
+    reopens = reopened(CHECK_KNOWLEDGE, pay_snapshot_rendered, after)
+    assert reopens == [True, True, True]
+    assert reopened(ASSESS, pay_snapshot_rendered, after) == [False, False, False]
 
 
 def test_a_revised_unsafe_control_action_reopens_only_its_own_questions(

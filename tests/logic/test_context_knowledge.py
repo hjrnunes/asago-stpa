@@ -35,6 +35,7 @@ from asago_stpa.logic.context_knowledge import (
     stale_window,
     stated_not_propagated,
 )
+from asago_stpa.method.common import collection
 from asago_stpa.model.base import EvidenceRef, QuestionDeps, cube
 from asago_stpa.model.claims import (
     ClaimConflict,
@@ -1124,6 +1125,10 @@ def test_a_finding_depends_on_everything_the_chain_read(complete_snapshot):
             ("CKA-1", 0),
             ("IF-1", 0),
             ("UCA-1", 0),
+        ),
+        collections=tuple(
+            collection(name, getattr(snap, name))
+            for name in ("beliefs", "belief_updates", "control_flows")
         ),
     )
 

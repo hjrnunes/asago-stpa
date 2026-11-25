@@ -1027,7 +1027,11 @@ def _chain_deps(
     skipped = set() if reads_assessments else {a.id for a in snap.context_knowledge}
     records = {(item, rev) for item, rev in read.records if item not in skipped}
     records.add((variable, get(snap, variable).rev))
-    claims = _claims_read(snap, read.claims) if reads_assessments else ()
+    claims = (
+        (*read.collections, *_claims_read(snap, read.claims))
+        if reads_assessments
+        else ()
+    )
     return deps(snap, (), claims).model_copy(
         update={"claims": read.claims, "records": tuple(sorted(records))}
     )
