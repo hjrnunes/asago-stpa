@@ -683,6 +683,49 @@ def test_blocking_conflicts_cross_a_long_derivation_chain(
     assert blocking_conflicts(snap, key("ask", "IF-1")) == ("CCF-1",)
 
 
+def test_given_the_edges_of_the_snapshot_blocking_conflicts_are_unchanged(
+    snap_factor_in_conflict_without_provenance,
+):
+    edges = dependency_edges(snap_factor_in_conflict_without_provenance)
+    for deps in (
+        deps_on("IF-1|freshness"),
+        deps_on("IF-1|domain"),
+        QuestionDeps(records=(("LS-3", 0),)),
+        QuestionDeps(records=(("V-1", 0),)),
+    ):
+        snap = ask(snap_factor_in_conflict_without_provenance, deps)
+        assert blocking_conflicts(snap, key("ask", "IF-1"), edges) == (
+            blocking_conflicts(snap, key("ask", "IF-1"))
+        )
+
+
+def test_blocking_conflicts_walk_the_edges_they_are_given(
+    snap_factor_in_conflict_without_provenance,
+):
+    snap = ask(
+        snap_factor_in_conflict_without_provenance,
+        QuestionDeps(records=(("V-1", 0),)),
+    )
+    asked = key("ask", "IF-1")
+    assert blocking_conflicts(snap, asked) == ()
+    assert blocking_conflicts(snap, asked, (("V-1", "CCF-1"),)) == ("CCF-1",)
+    blocked = ask(snap_factor_in_conflict_without_provenance, deps_on("IF-1|freshness"))
+    assert blocking_conflicts(blocked, asked) == ("CCF-1",)
+    assert blocking_conflicts(blocked, asked, ()) == ()
+
+
+def test_the_edges_given_set_the_bound_of_the_walk(
+    snap_factor_in_conflict_without_provenance,
+):
+    chain = tuple((f"N-{n}", f"N-{n + 1}") for n in range(1, 30))
+    snap = ask(
+        snap_factor_in_conflict_without_provenance,
+        QuestionDeps(records=(("N-1", 0),)),
+    )
+    asked = key("ask", "IF-1")
+    assert blocking_conflicts(snap, asked, (*chain, ("N-30", "CCF-1"))) == ("CCF-1",)
+
+
 # The published fixtures.
 
 

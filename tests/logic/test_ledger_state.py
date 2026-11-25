@@ -20,9 +20,15 @@ from logic_helpers import (
     status_of,
     with_questions,
 )
+from resolve_helpers import with_effect_conflict
 
-from asago_stpa.logic.availability import blocking_conflicts
-from asago_stpa.logic.claim_state import apply_resolution, open_conflicts
+from asago_stpa.logic import availability
+from asago_stpa.logic.availability import blocking_conflicts, reference_edges
+from asago_stpa.logic.claim_state import (
+    apply_resolution,
+    find_conflicts,
+    open_conflicts,
+)
 from asago_stpa.logic.ledger_state import (
     DESTINATION_STEPS,
     INCOMPLETE_STATUSES,
@@ -35,6 +41,7 @@ from asago_stpa.logic.ledger_state import (
     has_unknowns,
     mark_stale,
     question_touched,
+    reblocked,
     refresh_blocks,
     run_status,
 )
@@ -590,6 +597,98 @@ def test_conflict_blocks_and_resolution_unblocks_on_the_partial_run():
     others = [q for q in after.questions if q.key != added.key]
     assert others == [q for q in start.questions if q.key != added.key]
     assert refresh_blocks(after).model_dump_json() == after.model_dump_json()
+
+
+# One dependency graph for every question.
+
+
+@pytest.fixture
+def domain_conflicted(snap_domain_exhaustive_vs_inclusive):
+    """The exhaustive and the inclusive domain of `X-1`, with the conflict they
+    form recorded."""
+    snap = snap_domain_exhaustive_vs_inclusive
+    return with_added(snap, *find_conflicts(snap))
+
+
+@pytest.fixture
+def blocked_by_two(blocked_snap):
+    """`blocked_snap` with a second open conflict on `CF-1`."""
+    return with_effect_conflict(blocked_snap)
+
+
+def reading_rows(pairs, record):
+    """One ledger entry for each way to read `pairs` and `record`, in each status.
+
+    The ways are: nothing, each pair alone, every pair together, and the record
+    at revision 0.
+    """
+    reads = (
+        QuestionDeps(),
+        *(QuestionDeps(claims=frozenset({pair})) for pair in pairs),
+        QuestionDeps(claims=frozenset(pairs)),
+        QuestionDeps(records=((record, 0),)),
+    )
+    return tuple(
+        question_row(
+            key(f"read_{status}", f"S-{number}", "claims"),
+            deps,
+            status=status,
+            subjects=(f"S-{number}",),
+        )
+        for status in ALL_STATUSES
+        for number, deps in enumerate(reads)
+    )
+
+
+def reblocked_per_question(snap):
+    """`snap` as `refresh_blocks` made it while each question built the
+    dependency graph again."""
+    return snap.model_copy(
+        update={"questions": tuple(reblocked(snap, q) for q in snap.questions)}
+    )
+
+
+SHARED_GRAPH_CASES = (
+    ("conflicted", ("BU-1|freshness",), "CL-1"),
+    ("blocked_then_resolved", ("BU-1|freshness",), "CL-1"),
+    ("snap_three_conflicted", ("BU-1|freshness",), "CL-3"),
+    ("snap_two_attributes_conflicted", ("BU-1|freshness", "CF-1|effect"), "CL-3"),
+    ("snap_factor_in_conflict_without_provenance", ("IF-1|freshness",), "FAC-4"),
+    ("domain_conflicted", ("X-1|domain",), "CL-2"),
+    ("blocked_snap", ("IF-1|freshness",), "CL-1"),
+    ("blocked_by_two", ("IF-1|freshness", "CF-1|effect"), "CL-4"),
+)
+
+
+@pytest.mark.parametrize(("fixture", "pairs", "record"), SHARED_GRAPH_CASES)
+def test_refresh_blocks_matches_the_per_question_graph(request, fixture, pairs, record):
+    base = request.getfixturevalue(fixture)
+    snap = with_questions(base, *base.questions, *reading_rows(pairs, record))
+    refreshed = refresh_blocks(snap)
+    assert refreshed == reblocked_per_question(snap)
+    assert refreshed.model_dump_json() == reblocked_per_question(snap).model_dump_json()
+    blocked = [q for q in refreshed.questions if q.status == "blocked_conflict"]
+    assert bool(blocked) == bool(open_conflicts(snap))
+    assert all(q.blocked_by == blocking_conflicts(snap, q.key) for q in blocked)
+    assert any(q.status == "stale" for q in refreshed.questions)
+
+
+def test_refresh_blocks_builds_the_dependency_graph_once(blocked_snap, monkeypatch):
+    rows = reading_rows(("IF-1|freshness",), "CL-1")
+    snap = with_questions(blocked_snap, *blocked_snap.questions, *rows)
+    assert (
+        len([q for q in snap.questions if q.status not in ("scheduled", "deferred")])
+        > 10
+    )
+    built = []
+
+    def counting(held):
+        built.append(held.rev)
+        return reference_edges(held)
+
+    monkeypatch.setattr(availability, "reference_edges", counting)
+    refresh_blocks(snap)
+    assert built == [snap.rev]
 
 
 # Scheduled discharge.

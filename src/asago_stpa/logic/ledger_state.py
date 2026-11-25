@@ -8,7 +8,11 @@ The run status reads the ledger, the open conflicts and the budget flag.
 
 from collections.abc import Iterable
 
-from asago_stpa.logic.availability import blocking_conflicts
+from asago_stpa.logic.availability import (
+    Edges,
+    blocking_conflicts,
+    dependency_edges,
+)
 from asago_stpa.logic.claim_state import open_conflicts
 from asago_stpa.model.base import Frozen, QuestionDeps, SortedSet
 from asago_stpa.model.findings import Finding
@@ -114,15 +118,15 @@ def mark_stale(
 # Blocking.
 
 
-def reblocked(snap: Snapshot, q: Question) -> Question:
+def reblocked(snap: Snapshot, q: Question, edges: Edges | None = None) -> Question:
     """The question blocked by the open conflicts its dependencies reach.
 
     A blocked question that reaches none any more becomes stale, so it is asked
-    again.
+    again. `edges` are the dependency edges of `snap`, built here when omitted.
     """
     if q.status in UNBLOCKABLE_STATUSES:
         return q
-    conflicts = blocking_conflicts(snap, q.key)
+    conflicts = blocking_conflicts(snap, q.key, edges)
     if conflicts:
         return q.model_copy(
             update={"status": "blocked_conflict", "blocked_by": conflicts}
@@ -133,9 +137,13 @@ def reblocked(snap: Snapshot, q: Question) -> Question:
 
 
 def refresh_blocks(snap: Snapshot) -> Snapshot:
-    """The snapshot with each question's blocked status brought up to date."""
+    """The snapshot with each question's blocked status brought up to date.
+
+    The dependency graph is built once and read for every question.
+    """
+    edges = dependency_edges(snap)
     return snap.model_copy(
-        update={"questions": tuple(reblocked(snap, q) for q in snap.questions)}
+        update={"questions": tuple(reblocked(snap, q, edges) for q in snap.questions)}
     )
 
 

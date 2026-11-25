@@ -296,16 +296,20 @@ def question_nodes(snap: Snapshot, deps: QuestionDeps) -> frozenset[str]:
     return frozenset(claims | {item for item, _ in deps.records})
 
 
-def blocking_conflicts(snap: Snapshot, key: QuestionKey) -> tuple[str, ...]:
+def blocking_conflicts(
+    snap: Snapshot, key: QuestionKey, edges: Edges | None = None
+) -> tuple[str, ...]:
     """The open conflicts that the question's dependencies reach, sorted.
 
     A question the ledger does not hold has no dependencies to read, so
-    nothing blocks it.
+    nothing blocks it. `edges` are the dependency edges of `snap`: a caller that
+    asks about many questions builds them once and passes them in, and without
+    them the call builds them itself.
     """
     asked = next((row for row in snap.questions if row.key == key), None)
     if asked is None:
         return ()
-    edges = dependency_edges(snap)
+    held = dependency_edges(snap) if edges is None else edges
     start = question_nodes(snap, asked.deps)
-    reached = reach(start, adjacency(edges), node_count(edges, start))
+    reached = reach(start, adjacency(held), node_count(held, start))
     return reached_conflicts(snap, reached)
