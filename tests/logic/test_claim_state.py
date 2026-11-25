@@ -27,6 +27,7 @@ from asago_stpa.logic.claim_state import (
     conflict_rule,
     conflict_state,
     connected_components,
+    empty_keep,
     find_conflicts,
     incompatible_edges,
     keep_outside_conflict,
@@ -939,6 +940,67 @@ def test_an_outcome_without_a_keep_list_has_no_foreign_keep(conflicted, outcome)
     new_claims = (freshness_claim("CL-9", 2, "day"),) if outcome == "replace" else ()
     res = resolution(conflicted, outcome, new_claims=new_claims)
     assert keep_outside_conflict(res) == ()
+
+
+EMPTY_KEEP = (
+    "CCF-1: outcome keep names no claim to keep; use withdraw to withdraw them all"
+)
+
+
+def test_a_keep_that_keeps_no_claim_is_a_problem(conflicted):
+    res = resolution(conflicted, "keep")
+    assert empty_keep(res) == (EMPTY_KEEP,)
+    assert resolution_problems(conflicted, res) == (EMPTY_KEEP,)
+    with pytest.raises(ValueError) as caught:
+        apply_resolution(conflicted, res)
+    assert str(caught.value) == EMPTY_KEEP
+
+
+def test_the_empty_keep_problem_names_the_conflict_of_the_resolution(conflicted):
+    res = resolution(conflicted, "keep").model_copy(update={"conflict": "CCF-7"})
+    assert empty_keep(res) == (
+        "CCF-7: outcome keep names no claim to keep; use withdraw to withdraw them all",
+    )
+
+
+def test_a_keep_that_names_a_claim_of_the_conflict_has_no_empty_keep(
+    conflicted, snap_three_conflicted
+):
+    one = resolution(conflicted, "keep", keep=("CL-1",))
+    assert empty_keep(one) == ()
+    assert resolution_problems(conflicted, one) == ()
+    both = resolution(conflicted, "keep", keep=("CL-1", "CL-2"))
+    assert empty_keep(both) == ()
+    two = resolution(snap_three_conflicted, "keep", keep=("CL-1", "CL-3"))
+    assert empty_keep(two) == ()
+
+
+def test_a_keep_of_a_foreign_claim_is_not_an_empty_keep(conflicted):
+    res = resolution(conflicted, "keep", keep=("CL-9",))
+    assert empty_keep(res) == ()
+
+
+@pytest.mark.parametrize("outcome", ["withdraw", "replace", "narrow_scopes"])
+def test_an_outcome_other_than_keep_may_leave_keep_empty(conflicted, outcome):
+    replacing_outcome = outcome != "withdraw"
+    new_claims = (freshness_claim("CL-9", 2, "day"),) if replacing_outcome else ()
+    res = resolution(conflicted, outcome, new_claims=new_claims)
+    assert res.keep == ()
+    assert empty_keep(res) == ()
+    assert EMPTY_KEEP not in resolution_problems(conflicted, res)
+
+
+def test_an_empty_keep_is_reported_with_the_other_problems_of_the_resolution(
+    conflicted,
+):
+    stale = resolution(conflicted, "keep", against_revs=(0, 7))
+    problems = resolution_problems(conflicted, stale)
+    assert problems == (
+        *against_mismatch(conflicted, stale),
+        *empty_keep(stale),
+    )
+    assert len(problems) == 2 and "revision" in problems[0]
+    assert problems[1] == EMPTY_KEEP
 
 
 def test_a_kept_claim_is_judged_against_the_claims_the_resolution_names(conflicted):

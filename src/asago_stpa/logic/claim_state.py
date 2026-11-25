@@ -289,6 +289,21 @@ def keep_outside_conflict(res: ClaimResolution) -> tuple[str, ...]:
     )
 
 
+def empty_keep(res: ClaimResolution) -> tuple[str, ...]:
+    """A problem when the outcome `keep` names no claim to keep.
+
+    Every claim of the conflict would be superseded and the pair left with no
+    active claim, which records a withdrawal as a supersession. The outcome
+    `withdraw` withdraws all of them.
+    """
+    if res.outcome == "keep" and not res.keep:
+        return (
+            f"{res.conflict}: outcome keep names no claim to keep; "
+            "use withdraw to withdraw them all",
+        )
+    return ()
+
+
 def _claim_problems(conflict: ClaimConflict, new: Claim) -> tuple[str, ...]:
     problems = []
     if (new.subject, new.attribute) != (conflict.subject, conflict.attribute):
@@ -349,9 +364,9 @@ def resolution_problems(snap: Snapshot, res: ClaimResolution) -> tuple[str, ...]
     """Why a resolution cannot apply; empty when it can.
 
     The conflict must be open, `against` must match its claims and revisions,
-    every kept claim must be one of them, the new claims must be valid and
-    about the same pair, and the active claims of that pair must hold no
-    incompatible pair afterwards.
+    the outcome `keep` must keep at least one claim and every kept claim must
+    be one of them, the new claims must be valid and about the same pair, and
+    the active claims of that pair must hold no incompatible pair afterwards.
     """
     if _conflict_of(snap, res.conflict) is None:
         return (f"{res.conflict}: the snapshot holds no such conflict",)
@@ -359,6 +374,7 @@ def resolution_problems(snap: Snapshot, res: ClaimResolution) -> tuple[str, ...]
         *conflict_not_open(snap, res),
         *against_mismatch(snap, res),
         *keep_outside_conflict(res),
+        *empty_keep(res),
         *new_claim_problems(snap, res),
         *residual_incompatibility(snap, res),
     )

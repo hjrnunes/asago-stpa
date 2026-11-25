@@ -334,6 +334,33 @@ def test_a_decision_that_keeps_a_claim_outside_the_conflict_is_rejected(blocked_
     assert_rejected(blocked_snap, [entry], message)
 
 
+# The entry of a person who chose `keep` and named no claim to keep, as the
+# file holds it: once with the field missing and once with an empty list.
+NO_KEEP_FIELD = {k: v for k, v in KEEP.items() if k != "keep"}
+EMPTY_KEEP_LIST = KEEP | {"keep": []}
+KEEPS_NOTHING = (
+    "^CCF-1: outcome keep names no claim to keep; use withdraw to withdraw them all$"
+)
+KEEPS_NOTHING_EFFECT = (
+    "^CCF-2: outcome keep names no claim to keep; use withdraw to withdraw them all$"
+)
+
+
+@pytest.mark.parametrize(
+    "item", [NO_KEEP_FIELD, EMPTY_KEEP_LIST], ids=["field missing", "empty list"]
+)
+def test_a_decision_that_keeps_no_claim_is_rejected(blocked_snap, tmp_path, item):
+    (entry,) = load_resolutions(write_yaml(tmp_path, [item]))
+    assert entry.outcome == "keep" and entry.keep == ()
+    assert_rejected(blocked_snap, [entry], KEEPS_NOTHING)
+
+
+def test_a_later_entry_that_keeps_no_claim_rejects_the_whole_call(blocked_snap):
+    snap = with_effect_conflict(blocked_snap)
+    late = ResolutionEntry.model_validate(KEEP_EFFECT | {"keep": []})
+    assert_rejected(snap, [keep_entry(), late], KEEPS_NOTHING_EFFECT)
+
+
 def test_an_unknown_conflict_is_not_open(blocked_snap):
     entry = keep_entry(conflict="CCF-9")
     assert_rejected(blocked_snap, [entry], "^CCF-9 is not open$")
