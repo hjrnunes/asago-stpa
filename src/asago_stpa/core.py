@@ -1379,13 +1379,32 @@ def _subject_of(snap: Snapshot, spec: ActionSpec, key: QuestionKey) -> Subject:
     return subject
 
 
+# The statuses of a finding that a run does not report again.
+_HELD = frozenset({"open", "accepted"})
+
+
+def _unheld(snap: Snapshot, raw: CandidateDelta) -> CandidateDelta:
+    """The delta without the findings `snap` already holds.
+
+    An open or an accepted finding of `snap` holds each finding of the delta that
+    has its rule, subjects and message, so a check that runs again reports a cause
+    once, and a finding a person accepted stays accepted. A stale or a resolved
+    finding holds none: its cause is still there, so the run reports it again as
+    a fresh open finding. A run that reports nothing new is recorded as
+    `no_output`.
+    """
+    held = {_signature(f) for f in snap.findings if f.status in _HELD}
+    kept = tuple(f for f in raw.findings if _signature(f) not in held)
+    return raw.model_copy(update={"findings": kept})
+
+
 def _stepped(
     snap: Snapshot, spec: ActionSpec, subject: Subject, used: int
 ) -> tuple[CandidateDelta, int]:
     """The delta of one subject on `snap`, its handles moved past the `used`
     handles of the subjects before and its pending reference `n0` made the
     handle of its own run, and the number of handles it holds."""
-    raw = _with_run(spec, subject, spec.consequence(snap, subject))
+    raw = _with_run(spec, subject, _unheld(snap, spec.consequence(snap, subject)))
     handles = _handles_of(raw)
     mapping = {handle: f"n{used + n}" for n, handle in enumerate(handles, 1)}
     shifted = _renamed_delta(snap, raw, _swap(mapping), _sole(raw, mapping))

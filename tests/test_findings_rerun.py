@@ -11,7 +11,15 @@ leaves both alone.
 import json
 
 from ledger import ledger_helpers as h
-from rerun_helpers import checked, due, left_alone, open_findings, reruns, statuses
+from rerun_helpers import (
+    checked,
+    due,
+    left_alone,
+    open_findings,
+    reported_once,
+    reruns,
+    statuses,
+)
 
 from asago_stpa.core import apply, record_conflicts
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord
@@ -397,3 +405,62 @@ def test_a_claim_on_another_pair_leaves_the_conflict_check_covered():
     after = apply(snap, _claiming(snap, _access_claim("n1", "IF-1")))
     assert statuses(after)[held.id] == "open"
     assert due(after, CLAIM_CONFLICTS) == ("IF-1|access",)
+
+
+# A run that finds a held finding again.
+
+
+def test_structure_findings_still_held_are_reported_once():
+    reported_once(
+        _dangling_loss(),
+        STRUCTURE,
+        _after(lambda snap: _adding(snap, _disposition("n1", "R2"))),
+        rule=DANGLING,
+        subjects=("V-1",),
+        keys=(STRUCTURE_KEY,),
+    )
+
+
+def test_tracing_findings_still_held_are_reported_once():
+    reported_once(
+        _untraced(),
+        TRACING,
+        _after(lambda snap: _editing(snap, "L-1", statement="Another loss.")),
+        rule=UNTRACED,
+        subjects=("L-2",),
+        keys=(TRACING_KEY,),
+    )
+
+
+def test_hierarchy_findings_still_held_are_reported_once():
+    snap = checked(with_added(h.bundle(), _domain_claim("CL-1", "X-4", "a")), HIERARCHY)
+    reported_once(
+        snap,
+        HIERARCHY,
+        _after(lambda s: _claiming(s, _domain_claim("n1", "X-3", "a", "b"))),
+        rule=CAPPED,
+        subjects=("X-4",),
+        keys=(HIERARCHY_KEY,),
+    )
+
+
+def test_grounding_findings_still_held_are_reported_once():
+    reported_once(
+        _beliefless_factor(),
+        GROUNDING,
+        _after(lambda snap: _claiming(snap, _domain_claim("n1", "X-4", "a", "b"))),
+        rule=UNGROUNDED,
+        subjects=("FAC-3",),
+        keys=(GROUNDING_KEY,),
+    )
+
+
+def test_revision_findings_still_held_are_reported_once():
+    reported_once(
+        _reviewed(h.bundle(), "V-9"),
+        REVISIONS,
+        _after(lambda snap: _editing(snap, "E-1", name="Another name.")),
+        rule=DANGLING,
+        subjects=("V-9",),
+        keys=(REVISIONS_KEY,),
+    )

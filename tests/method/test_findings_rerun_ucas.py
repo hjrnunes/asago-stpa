@@ -11,9 +11,9 @@ that names nothing a finding or its subject read leaves both alone.
 import json
 
 from ledger import ledger_helpers as h
-from rerun_helpers import checked, due, left_alone, reruns, statuses
+from rerun_helpers import checked, due, left_alone, reported_once, reruns, statuses
 
-from asago_stpa.core import apply
+from asago_stpa.core import apply, record_conflicts
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord
 from asago_stpa.model.base import cube
 from asago_stpa.model.claims import (
@@ -26,6 +26,7 @@ from asago_stpa.model.claims import (
 from asago_stpa.model.purpose import Loss
 from asago_stpa.model.snapshot import Snapshot, get, with_added
 from asago_stpa.model.ucas import FunctionJudgement, RegionJudgement
+from asago_stpa.resolve import ResolutionEntry, resolve
 
 TABLE = "build_context_table"
 CONTRADICTORY = "check_contradictory_judgements"
@@ -303,3 +304,49 @@ def test_a_decision_rule_claim_documents_the_rule_the_chain_asked_for(
     assert [f.rule for f in again.findings if f.status == "open"] == [
         "context.freshness_undocumented"
     ] * len(THE_PAIRS)
+
+
+# A run that finds a held finding again.
+
+
+def _domain(handle: str, variable: str, *values: str) -> Claim:
+    """A claim that the variable takes exactly these values."""
+    scope = ClaimScope(items=frozenset(values), exhaustive=True)
+    return _claim(handle, variable, "domain", DomainValue(kind="domain")).model_copy(
+        update={"scope": scope}
+    )
+
+
+def test_conflicts_still_held_are_reported_once(pay_snapshot_judged):
+    reported_once(
+        checked(_beside(pay_snapshot_judged), CONFLICTS),
+        CONFLICTS,
+        _after(lambda snap: _adding(snap, _need("n1", "CT-2", "CA-2"))),
+        rule=CONTROL,
+        keys=("CA-1", "CA-2"),
+    )
+
+
+def test_knowledge_findings_still_held_are_reported_once(pay_snapshot_rendered):
+    clash = record_conflicts(
+        with_added(
+            pay_snapshot_rendered,
+            _domain("CL-91", "X-3", "a"),
+            _domain("CL-92", "X-3", *"bcdef"),
+        )
+    )
+    entry = ResolutionEntry(
+        conflict="CCF-1",
+        bundle_sha256="0" * 64,
+        claims=(("CL-91", 0), ("CL-92", 0)),
+        outcome="keep",
+        keep=("CL-92",),
+        reason="The wide domain stands.",
+    )
+    reported_once(
+        checked(clash, KNOWLEDGE),
+        KNOWLEDGE,
+        lambda snap: resolve(snap, (entry,), "Ada", "0" * 64),
+        rule=UNDOCUMENTED,
+        keys=THE_PAIRS,
+    )

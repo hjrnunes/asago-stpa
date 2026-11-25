@@ -7,6 +7,7 @@ a change that stales a finding makes the check due, and its next run reports the
 cause that is still there.
 """
 
+from collections import Counter
 from collections.abc import Callable
 
 from ledger import ledger_helpers as h
@@ -83,6 +84,45 @@ def reruns(
     assert sorted(f.subjects for f in fresh) == sorted(f.subjects for f in held)
     assert due(again, name) == ()
     return held, fresh
+
+
+def standing(snap: Snapshot) -> list[tuple[str, tuple[str, ...], str]]:
+    """The rule, subjects and message of each open or accepted finding."""
+    return [
+        (f.rule, f.subjects, f.message)
+        for f in snap.findings
+        if f.status in ("open", "accepted")
+    ]
+
+
+def reported_once(
+    snap: Snapshot,
+    name: str,
+    change: Callable[[Snapshot], Snapshot],
+    *,
+    rule: str,
+    subjects: tuple[str, ...] | None = None,
+    keys: tuple[str, ...],
+) -> Snapshot:
+    """Assert that `change` makes the check `name` due for the subjects `keys`
+    without staling the open findings of `rule` that the check left on `snap`, that
+    the next run leaves each of them as it was and holds no two findings of one
+    rule, subjects and message, and return the snapshot after that run.
+
+    `subjects` picks the findings by what they name.
+    """
+    held = open_findings(snap, rule, subjects)
+    assert held
+    assert due(snap, name) == ()
+    after = change(snap)
+    assert {statuses(after)[f.id] for f in held} == {"open"}
+    assert due(after, name) == keys
+    again = checked(after, name)
+    assert open_findings(again, rule, subjects) == held
+    twice = [s for s, n in Counter(standing(again)).items() if n > 1]
+    assert not twice, f"reported twice: {twice}"
+    assert due(again, name) == ()
+    return again
 
 
 def left_alone(
