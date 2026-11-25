@@ -522,13 +522,9 @@ PATH_FAMILY = "explain_path_and_process_causes"
 OFFER = re.compile(r"You can ask for: (.+)\.$", re.MULTILINE)
 
 # The kinds an action names and its family view lacks, by action.
-LOST = {
-    "explain_control_path": ("access_evidence",),
-    "explain_process_behaviour": ("access_evidence",),
-    "identify_other_causes": ("spans",),
-}
+LOST: dict[str, tuple[str, ...]] = {}
 # The kinds a family view offers and no action of the family names, by family.
-UNASKED = {PATH_FAMILY: ("tool_schema",)}
+UNASKED: dict[str, tuple[str, ...]] = {}
 
 
 def offered_kinds(system: str) -> tuple[str, ...]:
@@ -555,16 +551,16 @@ def test_an_action_is_offered_the_kinds_both_it_and_its_family_view_name(spec):
     assert len(offered) == len(set(offered))
 
 
-def test_a_control_path_question_is_not_offered_the_evidence_of_access():
+def test_a_control_path_question_is_offered_the_schema_of_its_tools():
     for action in ("explain_control_path", "explain_process_behaviour"):
         spec = by_name(action)
-        assert "access_evidence" in spec.allowed_extensions
-        assert render.offered_extensions(PATH_FAMILY, spec) == ("spans",)
+        assert "access_evidence" not in spec.allowed_extensions
+        assert render.offered_extensions(PATH_FAMILY, spec) == ("spans", "tool_schema")
 
 
 def test_a_question_whose_family_view_offers_nothing_is_offered_nothing():
     spec = by_name("identify_other_causes")
-    assert spec.allowed_extensions == ("spans",)
+    assert spec.allowed_extensions == ()
     assert render.offered_extensions("assemble_scenarios", spec) == ()
 
 
@@ -654,7 +650,7 @@ def test_some_families_offer_a_kind_and_some_offer_none(golden_fixture):
     offers = {family: offered_by(golden_fixture(family)) for family in FAMILY_NAMES}
     assert any(offers.values()) and not all(offers.values())
     assert offers["assemble_scenarios"] == ()
-    assert offers[PATH_FAMILY] == ("spans",)
+    assert offers[PATH_FAMILY] == ("spans", "tool_schema")
     assert offers["judge_control_actions"] == ("loss_statements", "tool_schema")
 
 

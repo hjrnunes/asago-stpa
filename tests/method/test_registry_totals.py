@@ -17,6 +17,7 @@ from ownership import OWNERSHIP_CREATES, OWNERSHIP_REVISES
 from asago_stpa.logic.ledger_state import DESTINATION_STEPS
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.registry import ACTION_SPECS, by_name, method_digest
+from asago_stpa.views.project import EXTENSIONS
 
 FOUR = (payments_complete, payments_partial, payments_blocked, empty_complete)
 NAMES = [spec.name for spec in ACTION_SPECS]
@@ -117,6 +118,19 @@ def test_every_family_is_used_and_each_has_actions():
     assert all(f.actions for f in FAMILIES)
     used = {s.family for s in ACTION_SPECS if s.kind == "judgement"}
     assert used == {f.name for f in FAMILIES}
+
+
+@pytest.mark.parametrize(
+    "spec", [s for s in ACTION_SPECS if s.kind == "judgement"], ids=lambda s: s.name
+)
+def test_a_judgement_action_allows_the_extensions_of_its_family_row(spec):
+    assert spec.allowed_extensions == dict(EXTENSIONS)[spec.family]
+
+
+def test_a_deterministic_action_allows_no_extension():
+    held = [s for s in ACTION_SPECS if s.kind == "deterministic"]
+    assert len(held) == 21
+    assert all(s.allowed_extensions == () for s in held)
 
 
 def test_every_requires_and_gate_names_a_registered_action():

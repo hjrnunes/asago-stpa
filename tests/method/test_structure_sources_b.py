@@ -954,7 +954,7 @@ PATH_REQUIRES = {
 PATH_EXTENSIONS = {
     TRACE: ("spans", "tool_schema"),
     PROFILE: ("spans",),
-    ASSESS: ("spans",),
+    ASSESS: ("spans", "tool_schema"),
 }
 
 

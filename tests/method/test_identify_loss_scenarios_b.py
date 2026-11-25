@@ -106,9 +106,9 @@ PATH_FAMILY = "explain_path_and_process_causes"
 ASSEMBLY_FAMILY = "assemble_scenarios"
 # The family and the extensions of each judgement action.
 SHAPE = {
-    CONTROL_PATH: (PATH_FAMILY, ("spans", "access_evidence")),
-    PROCESS: (PATH_FAMILY, ("spans", "access_evidence")),
-    OTHER: (ASSEMBLY_FAMILY, ("spans",)),
+    CONTROL_PATH: (PATH_FAMILY, ("spans", "tool_schema")),
+    PROCESS: (PATH_FAMILY, ("spans", "tool_schema")),
+    OTHER: (ASSEMBLY_FAMILY, ()),
     ASSEMBLE: (ASSEMBLY_FAMILY, ()),
 }
 HAND_OFF_GATE = (HAND_OFF,)

@@ -2257,7 +2257,7 @@ ASSESS_BELIEF_UPDATES = ActionSpec(
         "freshness",
         "variable",
     ),
-    allowed_extensions=("spans",),
+    allowed_extensions=("spans", "tool_schema"),
     question=template_path("assess_belief_updates"),
     answer=AnswerSchema(content=AssessBeliefUpdatesAnswer),
     consequence=assessment_consequence,
