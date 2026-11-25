@@ -172,13 +172,9 @@ def _entries(specs: Sequence[ActionSpec]) -> tuple[Term, ...]:
     )
 
 
-# Where a spec names a kind that the view of its family cannot add:
-# - explain_control_path and explain_process_behaviour name access_evidence, and
-#   the path family view adds spans and tool_schema, so they are offered spans.
-# - identify_other_causes names spans, and the assemble_scenarios view adds
-#   nothing, so it is offered nothing.
-# A kind that a family view adds and no action of the family names is never
-# offered: tool_schema on explain_path_and_process_causes.
+# Every judgement spec's allowed_extensions equals its family row of EXTENSIONS, so
+# the intersection below drops nothing today. It guards against a future spec
+# that names a kind its family view cannot add.
 def offered_extensions(family_name: str, spec: ActionSpec) -> tuple[str, ...]:
     """The kinds of context that a model may ask for when it answers `spec`: the
     kinds `spec` names that the view of the family can add, in the order of the
