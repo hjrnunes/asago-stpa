@@ -328,6 +328,12 @@ def test_an_entry_that_saw_the_new_revision_is_checked_for_being_open(
     assert_rejected(blocked_snap_claim_revised, [entry], NOT_OPEN)
 
 
+def test_a_decision_that_keeps_a_claim_outside_the_conflict_is_rejected(blocked_snap):
+    entry = keep_entry(keep=("CL-9",))
+    message = "^CCF-1: keep names CL-9, which the conflict does not hold$"
+    assert_rejected(blocked_snap, [entry], message)
+
+
 def test_an_unknown_conflict_is_not_open(blocked_snap):
     entry = keep_entry(conflict="CCF-9")
     assert_rejected(blocked_snap, [entry], "^CCF-9 is not open$")

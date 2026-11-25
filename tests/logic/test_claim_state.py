@@ -29,6 +29,7 @@ from asago_stpa.logic.claim_state import (
     connected_components,
     find_conflicts,
     incompatible_edges,
+    keep_outside_conflict,
     new_claim_problems,
     open_conflicts,
     payload_state,
@@ -902,6 +903,70 @@ def test_every_claim_the_conflict_names_alone_is_listed(snap_three_conflicted):
     assert against_mismatch(snap_three_conflicted, res) == (
         "CCF-1: against and the conflict name different claims: CL-2, CL-3",
     )
+
+
+def test_keeping_a_claim_outside_the_conflict_is_a_problem(conflicted):
+    res = resolution(conflicted, "keep", keep=("CL-9",))
+    problem = "CCF-1: keep names CL-9, which the conflict does not hold"
+    assert keep_outside_conflict(res) == (problem,)
+    assert resolution_problems(conflicted, res) == (problem,)
+    with pytest.raises(ValueError) as caught:
+        apply_resolution(conflicted, res)
+    assert str(caught.value) == problem
+
+
+def test_every_foreign_kept_claim_is_named_once_in_order(conflicted):
+    res = resolution(conflicted, "keep", keep=("CL-9", "CL-7", "CL-1", "CL-9"))
+    assert keep_outside_conflict(res) == (
+        "CCF-1: keep names CL-7, which the conflict does not hold",
+        "CCF-1: keep names CL-9, which the conflict does not hold",
+    )
+    assert resolution_problems(conflicted, res) == keep_outside_conflict(res)
+
+
+def test_keeping_claims_of_the_conflict_is_not_a_foreign_keep(
+    conflicted, snap_three_conflicted
+):
+    assert keep_outside_conflict(resolution(conflicted, "keep", keep=("CL-1",))) == ()
+    both = resolution(conflicted, "keep", keep=("CL-1", "CL-2"))
+    assert keep_outside_conflict(both) == ()
+    two = resolution(snap_three_conflicted, "keep", keep=("CL-1", "CL-3"))
+    assert keep_outside_conflict(two) == ()
+
+
+@pytest.mark.parametrize("outcome", ["withdraw", "replace"])
+def test_an_outcome_without_a_keep_list_has_no_foreign_keep(conflicted, outcome):
+    new_claims = (freshness_claim("CL-9", 2, "day"),) if outcome == "replace" else ()
+    res = resolution(conflicted, outcome, new_claims=new_claims)
+    assert keep_outside_conflict(res) == ()
+
+
+def test_a_kept_claim_is_judged_against_the_claims_the_resolution_names(conflicted):
+    res = resolution(conflicted, "keep", keep=("CL-2",)).model_copy(
+        update={"against": (("CL-1", 0),)}
+    )
+    assert keep_outside_conflict(res) == (
+        "CCF-1: keep names CL-2, which the conflict does not hold",
+    )
+
+
+def test_the_foreign_keep_check_follows_the_revision_check(conflicted):
+    stale = resolution(conflicted, "keep", keep=("CL-9",), against_revs=(0, 7))
+    resolved = apply_resolution(
+        conflicted, resolution(conflicted, "keep", keep=("CL-1",))
+    )
+    for snap in (conflicted, resolved):
+        assert resolution_problems(snap, stale) == (
+            *conflict_not_open(snap, stale),
+            *against_mismatch(snap, stale),
+            *keep_outside_conflict(stale),
+            *new_claim_problems(snap, stale),
+            *residual_incompatibility(snap, stale),
+        )
+    counts = [len(resolution_problems(snap, stale)) for snap in (conflicted, resolved)]
+    assert counts == [2, 3]
+    revision, foreign = resolution_problems(conflicted, stale)
+    assert "revision" in revision and "CL-9" in foreign
 
 
 def test_a_resolution_of_a_missing_conflict_is_rejected(conflicted):

@@ -275,6 +275,20 @@ def against_mismatch(snap: Snapshot, res: ClaimResolution) -> tuple[str, ...]:
     return tuple(problems)
 
 
+def keep_outside_conflict(res: ClaimResolution) -> tuple[str, ...]:
+    """A problem for each kept claim that `against` does not name.
+
+    A kept id the conflict does not hold keeps nothing, so every claim of the
+    conflict would be superseded and the pair left with no active claim. Each
+    id is reported once, in sorted order.
+    """
+    named = {claim_id for claim_id, _ in res.against}
+    return tuple(
+        f"{res.conflict}: keep names {claim_id}, which the conflict does not hold"
+        for claim_id in sorted(set(res.keep) - named)
+    )
+
+
 def _claim_problems(conflict: ClaimConflict, new: Claim) -> tuple[str, ...]:
     problems = []
     if (new.subject, new.attribute) != (conflict.subject, conflict.attribute):
@@ -335,14 +349,16 @@ def resolution_problems(snap: Snapshot, res: ClaimResolution) -> tuple[str, ...]
     """Why a resolution cannot apply; empty when it can.
 
     The conflict must be open, `against` must match its claims and revisions,
-    the new claims must be valid and about the same pair, and the active claims
-    of that pair must hold no incompatible pair afterwards.
+    every kept claim must be one of them, the new claims must be valid and
+    about the same pair, and the active claims of that pair must hold no
+    incompatible pair afterwards.
     """
     if _conflict_of(snap, res.conflict) is None:
         return (f"{res.conflict}: the snapshot holds no such conflict",)
     return (
         *conflict_not_open(snap, res),
         *against_mismatch(snap, res),
+        *keep_outside_conflict(res),
         *new_claim_problems(snap, res),
         *residual_incompatibility(snap, res),
     )
