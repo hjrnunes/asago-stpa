@@ -24,6 +24,7 @@ from asago_stpa.logic.current import (
     judgements_on,
     latest,
     needs_on,
+    resting_on,
 )
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.ucas import RegionJudgement
@@ -176,3 +177,46 @@ def test_a_conflict_whose_run_read_a_judgement_or_table_before_does_not_stand(
 def test_a_conflict_that_cites_no_run_the_snapshot_holds_stands(payments_input):
     snap = _with_conflicts(_judged(payments_input))
     assert _ids(current_conflicts(snap)) == ["CTC-1", "CTC-4", "CTC-5", "CTC-7"]
+
+
+# The unsafe control actions that rest on what is replaced.
+
+
+def _resting(snap: Snapshot) -> Snapshot:
+    """`snap` with one unsafe control action on each judgement, one on the two of
+    `CT-3` and `CT-1`, one that cites a function judgement and one that cites
+    nothing."""
+    cited = (
+        ("UCA-1", ("RJ-1",)),
+        ("UCA-2", ("RJ-2",)),
+        ("UCA-3", ("RJ-3", "RJ-1")),
+        ("UCA-4", ("FJ-2",)),
+        ("UCA-5", ()),
+    )
+    held = tuple(uca("provided", id=n, from_judgements=j) for n, j in cited)
+    return snap.model_copy(update={"ucas": held})
+
+
+def test_the_ucas_resting_on_a_judgement_are_those_that_cite_it(payments_input):
+    snap = _resting(_judged(payments_input))
+    assert resting_on(snap, ["RJ-1"]) == {"UCA-1", "UCA-3"}
+    assert resting_on(snap, ["RJ-3"]) == {"UCA-3"}
+    assert resting_on(snap, ["FJ-2"]) == {"UCA-4"}
+    assert resting_on(snap, ["RJ-1", "RJ-2"]) == {"UCA-1", "UCA-2", "UCA-3"}
+
+
+def test_the_ucas_resting_on_a_table_are_those_that_cite_a_judgement_on_it(
+    payments_input,
+):
+    snap = _resting(_judged(payments_input))
+    assert resting_on(snap, ["CT-1"]) == {"UCA-1", "UCA-3"}
+    assert resting_on(snap, ["CT-2"]) == {"UCA-2", "UCA-4"}
+    assert resting_on(snap, ["CT-3"]) == {"UCA-3"}
+    assert resting_on(snap, ["CT-1", "CT-2"]) == {"UCA-1", "UCA-2", "UCA-3", "UCA-4"}
+
+
+def test_no_uca_rests_on_what_no_judgement_names(payments_input):
+    snap = _resting(_judged(payments_input))
+    assert resting_on(snap, []) == frozenset()
+    assert resting_on(snap, ["CT-9", "RJ-9", "UCA-5"]) == frozenset()
+    assert resting_on(snap, ["X-1"]) == frozenset()

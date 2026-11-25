@@ -66,6 +66,7 @@ from asago_stpa.logic.current import (
     latest,
     made_by,
     needs_on,
+    resting_on,
 )
 from asago_stpa.logic.judgements import (
     contradictions,
@@ -732,6 +733,13 @@ def _table_reads(subject: Subject, selection: ContextSelection) -> QuestionDeps:
     return subject.deps.model_copy(update={"collections": held, "claims": pairs})
 
 
+def _replaced_tables(snap: Snapshot, action_id: str) -> Change:
+    """The tables of the action before, and the unsafe control actions that rest on
+    judgements of them, which become history."""
+    tables = frozenset(t.id for t in snap.context_tables if t.action == action_id)
+    return Change(records=tables, retired=resting_on(snap, tables))
+
+
 def table_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     """The table under `n1`, and a finding for each note on it under the handles
     after. The columns follow the selection; a variable with no usable domain is
@@ -750,11 +758,7 @@ def table_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
         findings=tuple(
             _finding(f"n{n}", *note, reads) for n, note in enumerate(notes, 2)
         ),
-        change=Change(
-            records=frozenset(
-                t.id for t in snap.context_tables if t.action == action_id
-            )
-        ),
+        change=_replaced_tables(snap, action_id),
     )
 
 
@@ -804,9 +808,11 @@ def _judgement(
 
 def _replaced_by(snap: Snapshot, subject: Subject, action: str) -> Change:
     """The records that the earlier answers of the question of `action` about the
-    subject made. A new answer replaces them, so what read them goes stale."""
+    subject made. A new answer replaces them, so what read them goes stale, and the
+    unsafe control actions derived from them become history."""
     question = QuestionKey(action=action, subject=subject.key, scope=subject.scope)
-    return Change(records=frozenset(r.id for r in made_by(snap, question)))
+    made = frozenset(r.id for r in made_by(snap, question))
+    return Change(records=made, retired=resting_on(snap, made))
 
 
 def _judged_regions(

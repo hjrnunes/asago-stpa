@@ -38,6 +38,11 @@ class Change(Frozen):
     `claim_pairs` hold `<subject>|<attribute>`, `sources` hold document ids
     and `spec_digests` the digests of the action specs that changed. A name
     stands for every revision or digest of it.
+
+    `retired` holds the ids of records that become history. A finding that reads
+    one goes stale. A question does not: the seeds and scenarios of a record in
+    history stay answered, and asking again would spend requests on records no
+    view shows.
     """
 
     records: SortedSet = frozenset()
@@ -45,6 +50,7 @@ class Change(Frozen):
     collections: SortedSet = frozenset()
     sources: SortedSet = frozenset()
     spec_digests: SortedSet = frozenset()
+    retired: SortedSet = frozenset()
 
 
 # Staleness.
@@ -72,8 +78,11 @@ def question_touched(q: Question, change: Change) -> bool:
 
 
 def finding_touched(f: Finding, change: Change) -> bool:
-    """Whether `change` names anything the finding read."""
-    return deps_touched(f.dependencies, change)
+    """Whether `change` names anything the finding read, or retires a record it
+    read."""
+    return deps_touched(f.dependencies, change) or not heads(
+        f.dependencies.records
+    ).isdisjoint(change.retired)
 
 
 def staled_question(

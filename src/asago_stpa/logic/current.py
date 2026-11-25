@@ -120,6 +120,15 @@ def _read_by(
             yield from (record for record, _ in run.deps.records)
 
 
+def resting_on(snap: Snapshot, replaced: Iterable[str]) -> frozenset[str]:
+    """The ids of the unsafe control actions derived from a judgement that is
+    among `replaced` or lies on a table among them."""
+    gone = frozenset(replaced)
+    judgements = (*snap.region_judgements, *snap.function_judgements)
+    cited = frozenset(j.id for j in judgements if j.id in gone or j.table in gone)
+    return frozenset(u.id for u in snap.ucas if not cited.isdisjoint(u.from_judgements))
+
+
 def current_conflicts(snap: Snapshot) -> tuple[ControlConflict, ...]:
     """The conflicts that a run found on a table and judgements that stand."""
     history = _history(snap)

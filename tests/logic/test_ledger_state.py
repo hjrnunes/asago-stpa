@@ -414,6 +414,40 @@ def test_a_finding_that_reads_nothing_changed_stays_open(ledger_snap):
     assert finding_status(changed, "uca.control_conflict") == "open"
 
 
+def test_a_retired_record_stales_the_findings_that_read_it_and_no_question(
+    ledger_snap,
+):
+    snap = with_added(
+        with_questions(
+            ledger_snap([]), question_row(key("ask", "S-1"), READS["records"])
+        ),
+        finding_record("FND-1", "open", READS["records"]),
+    )
+    changed = mark_stale(snap, Change(retired=frozenset({NAME})))
+    assert finding_status(changed, "uca.functional_conflict") == "stale"
+    assert status_of(changed, "ask", "S-1") == "answered"
+
+
+def test_the_touched_helpers_read_a_retired_record_in_the_findings_alone():
+    reading = READS["records"]
+    change = Change(retired=frozenset({NAME}))
+    assert finding_touched(finding_record("FND-1", "open", reading), change)
+    assert not finding_touched(
+        finding_record("FND-1", "open", reading), Change(retired=frozenset({"Y"}))
+    )
+    assert not finding_touched(finding_record("FND-1", "open", reading), Change())
+    assert not question_touched(question_row(key("ask", "S-1"), reading), change)
+
+
+@pytest.mark.parametrize(
+    "field", ("claim_pairs", "collections", "sources", "spec_digests")
+)
+def test_a_retired_record_touches_no_dependency_but_a_record(field):
+    change = Change(retired=frozenset({NAME}))
+    found = finding_record("FND-1", "open", READS[field])
+    assert not finding_touched(found, change)
+
+
 def test_a_stale_finding_keeps_its_revision_and_text(ledger_snap):
     found = finding_record("FND-1", "open", READS["records"])
     snap = with_added(ledger_snap([]), found)

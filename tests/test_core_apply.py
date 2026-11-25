@@ -489,6 +489,14 @@ def test_change_of_adds_what_the_delta_says_it_changes():
     assert change.sources == {"doc-use-case"} and change.spec_digests == {"d"}
 
 
+def test_change_of_adds_what_the_delta_retires_and_names_it_apart_from_the_records():
+    snap = payments_complete().snapshot
+    delta = CandidateDelta(change=Change(retired=frozenset({"UCA-9"})))
+    change = change_of(snap, delta)
+    assert change.retired == {"UCA-9"}
+    assert change.records == frozenset()
+
+
 # add_outputs.
 
 
