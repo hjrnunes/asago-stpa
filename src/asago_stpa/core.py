@@ -56,10 +56,9 @@ from asago_stpa.aliasing import (
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
 from asago_stpa.ids import id_prefix, next_ids, prefix_of
 from asago_stpa.ledger.generate import (
-    completed_actions,
     due_deterministic,
-    judgements_ready,
     key_of,
+    progress,
 )
 from asago_stpa.logic.checks import SEVERITIES, check_structure
 from asago_stpa.logic.claim_state import find_conflicts
@@ -1532,13 +1531,15 @@ def deterministic_items(snap: Snapshot) -> tuple[WorkItem, ...]:
 def askable(snap: Snapshot) -> tuple[Question, ...]:
     """The `open` and `stale` questions of the judgement actions whose
     requirements are complete, in method order. A question that waits on a
-    conflict, is scheduled or is deferred is not askable."""
-    ready = {spec.name for spec in judgements_ready(completed_actions(snap))}
+    conflict, is scheduled or is deferred is not askable, and neither is one
+    whose subject no action enumerates now: it stays stale until an edit makes
+    the subject appear again."""
+    enumerated = progress(snap).enumerated
     order = {spec.name: place for place, spec in enumerate(ACTION_SPECS)}
     found = (
         q
         for q in snap.questions
-        if q.status in ("open", "stale") and q.key.action in ready
+        if q.status in ("open", "stale") and q.key in enumerated
     )
     return tuple(sorted(found, key=lambda q: order[q.key.action]))
 

@@ -48,7 +48,8 @@ from asago_stpa.model.ledger import (
     QuestionKey,
     QuestionStatus,
 )
-from asago_stpa.model.snapshot import Snapshot, get
+from asago_stpa.model.snapshot import Snapshot, get, with_added
+from asago_stpa.model.structure import BeliefUpdate
 
 STATUSES = get_args(QuestionStatus)
 ALL_STEPS = frozenset(get_args(StepName))
@@ -587,15 +588,20 @@ def test_the_requirements_of_each_action_come_earlier_in_the_method():
 
 
 def test_requirements_gate_judgements(pay_snap_before_table):
-    waiting = h.with_rows(
-        pay_snap_before_table, h.question("judge_providing", "UCA-1+X-1")
+    before = pay_snap_before_table
+    table = apply(
+        before, run_deterministic(before, h.item(before, "build_context_table"))
     )
+    waiting = h.with_rows(before, *h.rows(table, "judge_providing", "open"))
     assert [i.action for i in deterministic_items(waiting)] == ["build_context_table"]
     items = pending_work(waiting, Budgets())
     assert "build_context_table" in {i.action for i in items}
     assert "judge_providing" not in {k.action for k in keys_of(items)}
     assert askable(waiting) == ()
-    built = h.settled(waiting, ["build_context_table"])
+    built = apply(
+        waiting, run_deterministic(waiting, h.item(waiting, "build_context_table"))
+    )
+    built = h.settled(built, ["check_structure"])
     assert due_names(built) == []
     assert [q.key.action for q in askable(built)] == ["judge_providing"]
     (item,) = pending_work(built, Budgets())
@@ -644,21 +650,33 @@ def test_askable_returns_open_and_stale_questions_of_ready_actions(
     assert {q.key.action for q in found} == {"classify_source_spans"}
 
 
-def test_askable_follows_the_order_of_the_method(settled_bundle):
-    extra = (
-        h.question("explain_uncited_vulnerabilities", "V-9"),
-        h.question("assess_belief_updates", "B-9"),
-        h.question("assess_context_knowledge", "UCA-9+X-9"),
-        h.question("assess_belief_updates", "B-8", "stale"),
+def test_askable_follows_the_order_of_the_method():
+    updates = (
+        BeliefUpdate(id="BU-1", flow="IF-1", belief="B-1"),
+        BeliefUpdate(id="BU-2", flow="IF-2", belief="B-1"),
     )
-    snap = h.with_rows(settled_bundle, *extra)
+    settled = h.settled(with_added(h.bundle(), *updates))
+    moved = {
+        "explain_uncited_vulnerabilities",
+        "assess_belief_updates",
+        "assess_context_knowledge",
+    }
+    kept = tuple(q for q in settled.questions if q.key.action not in moved)
+    first, second = h.rows(settled, "assess_belief_updates", "open")
+    extra = (
+        *h.rows(settled, "explain_uncited_vulnerabilities", "open"),
+        first,
+        *h.rows(settled, "assess_context_knowledge", "open"),
+        h.with_status(second, "stale"),
+    )
+    snap = settled.model_copy(update={"questions": (*kept, *extra)})
     assert [q.key.action for q in askable(snap)] == [
         "assess_belief_updates",
         "assess_belief_updates",
         "assess_context_knowledge",
         "explain_uncited_vulnerabilities",
     ]
-    assert [q.key.subject for q in askable(snap)][:2] == ["B-9", "B-8"]
+    assert [q.key.subject for q in askable(snap)][:2] == ["BU-1", "BU-2"]
 
 
 def test_askable_leaves_out_a_deterministic_action(settled_bundle):

@@ -32,10 +32,13 @@ BUDGET_REASON = "budget: new subjects per pass"
 
 class Progress(NamedTuple):
     """Where the method stands on a snapshot: the names of the actions that are
-    complete, and the deterministic subjects that are due, in method order."""
+    complete, the deterministic subjects that are due, in method order, and the
+    keys of the questions that the judgement actions with complete requirements
+    enumerate."""
 
     done: frozenset[str]
     due: tuple[tuple[ActionSpec, Subject], ...]
+    enumerated: frozenset[QuestionKey]
 
 
 def key_of(spec: ActionSpec, subject: Subject) -> QuestionKey:
@@ -120,42 +123,55 @@ def _handled(question: Question) -> bool:
     return question.status in TERMINAL or question.status == "scheduled"
 
 
-def _settled(snap: Snapshot, spec: ActionSpec) -> bool:
+def _settled(snap: Snapshot, spec: ActionSpec, wanted: frozenset[QuestionKey]) -> bool:
     """Whether the judgement action asks nothing more: the ledger holds an entry
-    for every subject it enumerates, and every entry it holds is handled."""
+    for each of the `wanted` keys, the subjects the action enumerates, and each
+    of those entries is handled. An entry of a subject the action no longer
+    enumerates asks nothing and holds nothing back."""
     held = {q.key: q for q in snap.questions if q.key.action == spec.name}
-    wanted = {key_of(spec, subject) for subject in spec.enumerate(snap)}
-    return wanted <= held.keys() and all(map(_handled, held.values()))
+    return wanted <= held.keys() and all(_handled(held[key]) for key in wanted)
 
 
-def _standing(
-    snap: Snapshot, spec: ActionSpec, done: frozenset[str]
-) -> tuple[bool, tuple[Subject, ...]]:
-    """Whether `spec` is complete, and the subjects of a deterministic `spec`
-    that are due, given the actions complete before it. An action whose
-    requirements are not all complete is neither."""
+class _Standing(NamedTuple):
+    """Whether an action is complete, the deterministic subjects of it that are
+    due and the keys a judgement action enumerates."""
+
+    complete: bool = False
+    due: tuple[Subject, ...] = ()
+    enumerated: frozenset[QuestionKey] = frozenset()
+
+
+def _standing(snap: Snapshot, spec: ActionSpec, done: frozenset[str]) -> _Standing:
+    """Where `spec` stands, given the actions complete before it. An action whose
+    requirements are not all complete is not complete, has nothing due and
+    enumerates nothing."""
     if not done.issuperset(spec.requires):
-        return False, ()
+        return _Standing()
     if spec.kind == "judgement":
-        return _settled(snap, spec), ()
+        wanted = frozenset(key_of(spec, s) for s in spec.enumerate(snap))
+        return _Standing(_settled(snap, spec, wanted), enumerated=wanted)
     pending = _unrun(snap, spec)
-    return not pending, pending
+    return _Standing(not pending, due=pending)
 
 
-def _progress(snap: Snapshot) -> Progress:
+def progress(snap: Snapshot) -> Progress:
+    """Where the method stands on `snap`. Each action enumerates its subjects once
+    for the whole answer."""
     done: frozenset[str] = frozenset()
     due: tuple[tuple[ActionSpec, Subject], ...] = ()
+    enumerated: frozenset[QuestionKey] = frozenset()
     for spec in ACTION_SPECS:
-        complete, pending = _standing(snap, spec, done)
-        due += tuple((spec, subject) for subject in pending)
-        done |= {spec.name} if complete else frozenset()
-    return Progress(done=done, due=due)
+        standing = _standing(snap, spec, done)
+        due += tuple((spec, subject) for subject in standing.due)
+        enumerated |= standing.enumerated
+        done |= {spec.name} if standing.complete else frozenset()
+    return Progress(done=done, due=due, enumerated=enumerated)
 
 
 def completed_actions(snap: Snapshot) -> frozenset[str]:
     """The names of the actions that are complete, requirements included. A
     scheduled entry counts as handled whether or not it is discharged."""
-    return _progress(snap).done
+    return progress(snap).done
 
 
 def judgements_ready(done: frozenset[str]) -> tuple[ActionSpec, ...]:
@@ -170,7 +186,7 @@ def judgements_ready(done: frozenset[str]) -> tuple[ActionSpec, ...]:
 def due_deterministic(snap: Snapshot) -> tuple[tuple[ActionSpec, Subject], ...]:
     """The subjects of deterministic actions whose requirements are complete and
     that no run covers, in method order."""
-    return _progress(snap).due
+    return progress(snap).due
 
 
 def _discharged(snap: Snapshot, spec: ActionSpec) -> bool:
