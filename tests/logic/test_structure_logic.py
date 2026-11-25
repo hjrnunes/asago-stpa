@@ -1164,6 +1164,234 @@ def test_findings_follow_the_factor_order(complete_snapshot):
     ]
 
 
+# What the risk, hierarchy and grounding findings read.
+
+
+def dispositions_of(snap: Snapshot) -> tuple[str, str]:
+    """The table of risk dispositions as a check reads it."""
+    return collection("risk_dispositions", snap.risk_dispositions)
+
+
+def test_an_untraced_risk_with_no_disposition_reads_the_table_of_dispositions(
+    complete_snapshot,
+):
+    found = check_risk_loss_tracing(complete_snapshot)
+    assert [f.dependencies for f in found] == [
+        QuestionDeps(collections=(dispositions_of(complete_snapshot),))
+    ] * 2
+    assert complete_snapshot.risk_dispositions == ()
+
+
+def test_an_untraced_risk_reads_its_unresolved_disposition_at_its_revision(
+    complete_snapshot,
+):
+    snap = revised(with_added(complete_snapshot, disposition("unresolved")), "RD-2")
+    first, second = check_risk_loss_tracing(snap)
+    assert first.message == "risk R1 has no settled disposition"
+    assert first.dependencies == QuestionDeps(collections=(dispositions_of(snap),))
+    assert second.message == "risk R2 has no settled disposition"
+    assert second.dependencies == QuestionDeps(
+        records=(("RD-2", 1),), collections=(dispositions_of(snap),)
+    )
+
+
+def test_an_untraced_risk_reads_every_disposition_that_names_it(complete_snapshot):
+    later = disposition("unresolved").model_copy(update={"id": "RD-7"})
+    snap = with_added(
+        complete_snapshot,
+        disposition("expressed", risk="R1"),
+        disposition("unresolved"),
+        later,
+    )
+    (found,) = check_risk_loss_tracing(snap)
+    assert found.dependencies.records == (("RD-2", 0), ("RD-7", 0))
+
+
+def test_a_sourceless_loss_reads_only_itself(settled_snapshot):
+    snap = revised(with_added(settled_snapshot, loss_from("L-2")), "L-2")
+    (found,) = check_risk_loss_tracing(snap)
+    assert found.dependencies == QuestionDeps(records=(("L-2", 1),))
+
+
+def test_each_sourceless_loss_reads_its_own_revision(settled_snapshot):
+    snap = with_added(settled_snapshot, loss_from("L-2"), loss_from("L-3"))
+    found = check_risk_loss_tracing(revised(snap, "L-3"))
+    assert [f.dependencies.records for f in found] == [(("L-2", 0),), (("L-3", 1),)]
+
+
+def test_the_risk_and_the_loss_findings_of_one_run_read_apart(complete_snapshot):
+    snap = with_added(
+        complete_snapshot, disposition("expressed", risk="R1"), loss_from("L-2")
+    )
+    risk, loss = check_risk_loss_tracing(snap)
+    assert risk.dependencies == QuestionDeps(collections=(dispositions_of(snap),))
+    assert loss.dependencies == QuestionDeps(records=(("L-2", 0),))
+
+
+def test_a_too_deep_variable_reads_the_variables_its_decomposition_runs_through(
+    complete_snapshot,
+):
+    snap = revised(complete_snapshot, "X-2", computed_from_variables=("X-3",))
+    (found,) = check_variable_hierarchy(snap)
+    assert found.dependencies == QuestionDeps(records=(("X-1", 0), ("X-2", 1)))
+
+
+def test_each_too_deep_variable_reads_its_own_chain(complete_snapshot):
+    snap = revised(complete_snapshot, "X-2", computed_from_variables=("X-3",))
+    snap = revised(snap, "X-3", computed_from_variables=("X-4",))
+    found = check_variable_hierarchy(snap)
+    assert [f.subjects for f in found] == [("X-1",), ("X-2",)]
+    assert [f.dependencies.records for f in found] == [
+        (("X-1", 0), ("X-2", 1)),
+        (("X-2", 1), ("X-3", 1)),
+    ]
+
+
+def test_a_depth_finding_reads_one_level_more_for_each_level_the_cap_allows(
+    complete_snapshot,
+):
+    snap = revised(complete_snapshot, "X-2", computed_from_variables=("X-3",))
+    snap = revised(snap, "X-3", computed_from_variables=("X-4",))
+    (found,) = check_variable_hierarchy(snap, depth=2)
+    assert found.subjects == ("X-1",)
+    assert found.dependencies.records == (("X-1", 0), ("X-2", 1), ("X-3", 1))
+
+
+def test_a_depth_finding_reads_every_part_at_each_level_it_walks(complete_snapshot):
+    snap = revised(complete_snapshot, "X-1", computed_from_variables=("X-2", "X-4"))
+    snap = revised(snap, "X-2", computed_from_variables=("X-3",))
+    (found,) = check_variable_hierarchy(snap)
+    assert found.dependencies.records == (("X-1", 1), ("X-2", 1), ("X-4", 0))
+
+
+def test_the_variables_of_a_cycle_read_each_other_once(complete_snapshot):
+    snap = revised(complete_snapshot, "X-2", computed_from_variables=("X-1",))
+    first, second = check_variable_hierarchy(snap)
+    assert (first.subjects, second.subjects) == (("X-1",), ("X-2",))
+    assert first.dependencies == second.dependencies
+    assert first.dependencies.records == (("X-1", 0), ("X-2", 1))
+
+
+@pytest.mark.parametrize("values", [{"a"}, set("abcde")])
+def test_a_domain_finding_reads_the_domain_claims_of_its_variable(
+    complete_snapshot, values
+):
+    snap = with_added(complete_snapshot, domain_claim("CL-1", "X-3", values))
+    (found,) = check_variable_hierarchy(snap)
+    assert found.dependencies == QuestionDeps(claims=frozenset({"X-3|domain"}))
+
+
+def test_each_domain_finding_reads_the_pair_of_its_own_variable(complete_snapshot):
+    snap = with_added(
+        complete_snapshot,
+        domain_claim("CL-1", "X-3", {"a"}),
+        domain_claim("CL-2", "X-4", set("abcde")),
+    )
+    found = check_variable_hierarchy(snap)
+    assert [(f.subjects, f.dependencies.claims) for f in found] == [
+        (("X-3",), frozenset({"X-3|domain"})),
+        (("X-4",), frozenset({"X-4|domain"})),
+    ]
+
+
+def test_a_depth_finding_reads_records_and_a_domain_finding_reads_claims(
+    complete_snapshot,
+):
+    snap = revised(complete_snapshot, "X-2", computed_from_variables=("X-3",))
+    snap = with_added(snap, domain_claim("CL-1", "X-1", {"a"}))
+    depth, domain = check_variable_hierarchy(snap)
+    assert depth.dependencies == QuestionDeps(records=(("X-1", 0), ("X-2", 1)))
+    assert domain.dependencies == QuestionDeps(claims=frozenset({"X-1|domain"}))
+
+
+def test_an_ungrounded_factor_reads_itself_its_assumption_and_the_access_claims(
+    complete_snapshot,
+):
+    (found,) = check_scenario_grounding(complete_snapshot)
+    assert found.dependencies == QuestionDeps(
+        records=(("FAC-1", 0), ("ADV-1", 0)), claims=frozenset({"IF-2|access"})
+    )
+
+
+def test_a_grounding_finding_reads_the_revisions_it_found(complete_snapshot):
+    snap = citing(complete_snapshot, access_claim("CL-1", polarity="denies"))
+    snap = revised(snap, "FAC-1")
+    (found,) = check_scenario_grounding(snap)
+    assert found.dependencies.records == (("FAC-1", 1), ("ADV-1", 1))
+
+
+def test_a_missing_factor_locus_reads_the_table_its_id_names(snap_adversary):
+    snap = revised(snap_adversary, "FAC-3", locus="B-99")
+    (found,) = check_scenario_grounding(snap)
+    assert found.dependencies == QuestionDeps(
+        records=(("FAC-3", 1),), collections=(collection("beliefs", snap.beliefs),)
+    )
+
+
+def test_a_missing_factor_locus_no_table_can_hold_reads_only_the_factor(
+    snap_adversary,
+):
+    snap = revised(snap_adversary, "FAC-3", locus="ZZ-1")
+    (found,) = check_scenario_grounding(snap)
+    assert found.dependencies == QuestionDeps(records=(("FAC-3", 1),))
+
+
+def test_an_adversarial_factor_with_a_missing_locus_reads_the_whole_decision(
+    complete_snapshot,
+):
+    snap = revised(complete_snapshot, "FAC-1", locus="IF-99")
+    (found,) = check_scenario_grounding(snap)
+    assert found.dependencies == QuestionDeps(
+        records=(("FAC-1", 1), ("ADV-1", 0)),
+        claims=frozenset({"IF-2|access"}),
+        collections=(collection("information_flows", snap.information_flows),),
+    )
+
+
+def test_a_missing_use_locus_reads_the_table_its_id_names_and_its_own_claims(
+    snap_adversary,
+):
+    snap = revised(
+        snap_adversary,
+        "ADV-1",
+        uses=grant(locus="IF-99"),
+        hypothetical=grant(locus="IF-99"),
+    )
+    (found,) = check_scenario_grounding(snap)
+    assert found.dependencies == QuestionDeps(
+        records=(("FAC-1", 0), ("ADV-1", 2)),
+        claims=frozenset({"IF-99|access"}),
+        collections=(collection("information_flows", snap.information_flows),),
+    )
+
+
+def test_a_missing_assumption_reads_the_table_of_assumptions(snap_adversary):
+    snap = revised(snap_adversary, "FAC-1", adversary="ADV-9")
+    (found,) = check_scenario_grounding(snap)
+    assert found.dependencies == QuestionDeps(
+        records=(("FAC-1", 1),),
+        collections=(collection("adversary_assumptions", snap.adversary_assumptions),),
+    )
+
+
+@pytest.mark.parametrize("named", [None, "E-1"], ids=["none", "another record"])
+def test_an_assumption_no_record_can_become_reads_only_the_factor(
+    snap_adversary, named
+):
+    snap = revised(snap_adversary, "FAC-1", adversary=named)
+    (found,) = check_scenario_grounding(snap)
+    assert found.dependencies == QuestionDeps(records=(("FAC-1", 1),))
+
+
+def test_each_ungrounded_factor_reads_its_own_decision(complete_snapshot):
+    snap = revised(complete_snapshot, "FAC-3", locus="B-99")
+    first, second = check_scenario_grounding(snap)
+    assert (first.subjects, second.subjects) == (("FAC-1",), ("FAC-3",))
+    assert first.dependencies.records == (("FAC-1", 0), ("ADV-1", 0))
+    assert second.dependencies.records == (("FAC-3", 1),)
+    assert second.dependencies.claims == frozenset()
+
+
 # Risk branches.
 
 

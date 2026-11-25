@@ -55,6 +55,56 @@ def _finding(
     )
 
 
+# What a check read.
+
+
+def _at(*records: Record) -> tuple[tuple[str, int], ...]:
+    """The records at the revisions a check read."""
+    return tuple((record.id, record.rev) for record in records)
+
+
+def _pair(subject: str, attribute: str) -> str:
+    """The claims on `attribute` of `subject`, as `Change.claim_pairs` names
+    them."""
+    return f"{subject}|{attribute}"
+
+
+def _merged(*parts: QuestionDeps) -> QuestionDeps:
+    """What every one of `parts` read, each record and collection once."""
+    return QuestionDeps(
+        claims=frozenset().union(*(part.claims for part in parts)),
+        records=tuple(dict.fromkeys(chain.from_iterable(p.records for p in parts))),
+        collections=tuple(
+            dict.fromkeys(chain.from_iterable(p.collections for p in parts))
+        ),
+    )
+
+
+# The table that holds the records of each id prefix. A tool argument is a tool
+# element too, so `TA` shares the table of `TL`.
+_TABLE_OF_PREFIX = {
+    **{prefix_of(kind.__name__): name for name, kind in TABLES},
+    "TA": "tool_elements",
+}
+
+
+def _table_read(snap: Snapshot, target: str) -> tuple[tuple[str, str], ...]:
+    """The table that would hold `target`, as a collection a check read, so a
+    record added there makes the finding stale. An id of a shape no table holds
+    reads none."""
+    table = _TABLE_OF_PREFIX.get(id_prefix(target) or "")
+    return () if table is None else (collection(table, getattr(snap, table)),)
+
+
+def _vacancy_reads(snap: Snapshot, target: str) -> QuestionDeps:
+    """What a check read when it found no record `target`: the table that would
+    hold it. A record of another kind that holds the id reads nothing, because
+    only an edit of the element that names it can mend the finding."""
+    if find(snap, target) is not None:
+        return NO_READS
+    return QuestionDeps(collections=_table_read(snap, target))
+
+
 # Risks and losses.
 
 
@@ -62,14 +112,24 @@ def _unsettled_risks(snap: Snapshot) -> tuple[Finding, ...]:
     """A finding for each input risk with no settled disposition, in input order.
 
     A loss that names the risk does not settle it. The finding names the risk in
-    its message, because a risk is no element.
+    its message, because a risk is no element. It reads the dispositions that
+    name the risk, none of which settles it, and the table of dispositions, so a
+    disposition added or edited later makes it stale. The risk card is input and
+    never changes, so it is no read.
     """
     settled = {d.risk for d in snap.risk_dispositions if d.status != "unresolved"}
+    table = collection("risk_dispositions", snap.risk_dispositions)
     return tuple(
         _finding(
             "risks.untraced",
             (),
             f"risk {risk.risk_id} has no settled disposition",
+            QuestionDeps(
+                records=_at(
+                    *(d for d in snap.risk_dispositions if d.risk == risk.risk_id)
+                ),
+                collections=(table,),
+            ),
         )
         for risk in snap.input.risks
         if risk.risk_id not in settled
@@ -77,12 +137,16 @@ def _unsettled_risks(snap: Snapshot) -> tuple[Finding, ...]:
 
 
 def _sourceless_losses(snap: Snapshot) -> tuple[Finding, ...]:
-    """A finding for each loss that names no value and no risk, in loss order."""
+    """A finding for each loss that names no value and no risk, in loss order.
+
+    Only an edit of the loss gives it a source, so the finding reads the loss.
+    """
     return tuple(
         _finding(
             "risks.untraced",
             (loss.id,),
             f"loss {loss.id} traces to no value and no risk",
+            QuestionDeps(records=_at(loss)),
         )
         for loss in snap.losses
         if not (loss.from_values or loss.from_risks)
@@ -103,32 +167,50 @@ def check_risk_loss_tracing(snap: Snapshot) -> tuple[Finding, ...]:
 # The variable hierarchy.
 
 
-def _too_deep(children: dict[str, tuple[str, ...]], start: str, depth: int) -> bool:
-    """Whether a chain of more than `depth` decompositions starts at `start`.
+def _levels(
+    children: dict[str, tuple[str, ...]], start: str, depth: int
+) -> tuple[frozenset[str], ...]:
+    """The variables at each distance from `start`, from 0 to `depth + 1`.
 
-    The chain runs through variables the snapshot holds. A cycle gives a chain of
-    any length, so it is too deep.
+    The chain runs through variables the snapshot holds. More than `depth`
+    decompositions start at `start` when the last level holds a variable. A cycle
+    gives a chain of any length, so it is too deep.
     """
-    frontier = {start}
+    levels = [frozenset({start})]
     for _ in range(depth + 1):
-        frontier = {c for v in frontier for c in children.get(v, ())}
-    return bool(frontier)
+        levels.append(frozenset(c for v in levels[-1] for c in children.get(v, ())))
+    return tuple(levels)
 
 
-def _depth_findings(snap: Snapshot, depth: int) -> tuple[Finding, ...]:
+def _decomposed(snap: Snapshot, levels: tuple[frozenset[str], ...]) -> QuestionDeps:
+    """The variables whose parts a chain read: every level but the last, whose
+    parts nothing read. An edit of one of them can cut the chain; a variable added
+    later only lengthens it."""
+    read = frozenset().union(*levels[:-1])
+    return QuestionDeps(records=_at(*(v for v in snap.variables if v.id in read)))
+
+
+def _children(snap: Snapshot) -> dict[str, tuple[str, ...]]:
+    """The parts of each variable that are variables the snapshot holds."""
     held = {v.id for v in snap.variables}
-    children = {
+    return {
         v.id: tuple(c for c in v.computed_from_variables if c in held)
         for v in snap.variables
     }
+
+
+def _depth_findings(snap: Snapshot, depth: int) -> tuple[Finding, ...]:
+    children = _children(snap)
+    chains = ((v, _levels(children, v.id, depth)) for v in snap.variables)
     return tuple(
         _finding(
             "structure.cap_reached",
             (v.id,),
             f"variable {v.id} is decomposed more than {depth} level(s) deep",
+            _decomposed(snap, levels),
         )
-        for v in snap.variables
-        if _too_deep(children, v.id, depth)
+        for v, levels in chains
+        if levels[-1]
     )
 
 
@@ -145,6 +227,9 @@ def _domain(snap: Snapshot, variable: str) -> frozenset[str]:
 def _domain_findings(
     snap: Snapshot, domain_min: int, domain_max: int
 ) -> tuple[Finding, ...]:
+    """A finding for each variable whose domain claims give it a size outside the
+    caps. It reads the domain claims of its variable, which a new or edited claim
+    or a resolution changes."""
     sizes = ((v.id, len(_domain(snap, v.id))) for v in snap.variables)
     return tuple(
         _finding(
@@ -152,6 +237,7 @@ def _domain_findings(
             (variable,),
             f"variable {variable} has {size} domain values, outside "
             f"{domain_min} to {domain_max}",
+            QuestionDeps(claims=frozenset({_pair(variable, "domain")})),
         )
         for variable, size in sizes
         if size and not domain_min <= size <= domain_max
@@ -179,19 +265,6 @@ def check_variable_hierarchy(
 # The control structure.
 
 
-def _at(record: Record) -> tuple[tuple[str, int], ...]:
-    """The record at the revision a check read."""
-    return ((record.id, record.rev),)
-
-
-# The table that holds the records of each id prefix. A tool argument is a tool
-# element too, so `TA` shares the table of `TL`.
-_TABLE_OF_PREFIX = {
-    **{prefix_of(kind.__name__): name for name, kind in TABLES},
-    "TA": "tool_elements",
-}
-
-
 def _dangling_reads(snap: Snapshot, holder: object, target: str) -> QuestionDeps:
     """What a dangling reference read: its holder, and the table that would hold
     `target`, so a record added there or an edit of the holder can mend it.
@@ -200,10 +273,9 @@ def _dangling_reads(snap: Snapshot, holder: object, target: str) -> QuestionDeps
     holds, such as an input risk that the input lacks, only an edit of the holder
     can mend, so no table is read.
     """
-    table = _TABLE_OF_PREFIX.get(id_prefix(target) or "")
     return QuestionDeps(
         records=_at(holder) if isinstance(holder, Record) else (),
-        collections=() if table is None else (collection(table, getattr(snap, table)),),
+        collections=_table_read(snap, target),
     )
 
 
@@ -352,6 +424,38 @@ def _factor_problems(snap: Snapshot, factor: CausalFactor) -> tuple[str, ...]:
     return (*locus, *_adversary_problems(snap, factor))
 
 
+def _assumption_reads(snap: Snapshot, assumption: AdversaryAssumption) -> QuestionDeps:
+    """What a use read: the assumption, with its grant and the claims it cites,
+    the access claims on its locus, and the table that would hold a locus the
+    snapshot lacks."""
+    locus = assumption.uses.locus
+    return _merged(
+        QuestionDeps(
+            records=_at(assumption), claims=frozenset({_pair(locus, "access")})
+        ),
+        _vacancy_reads(snap, locus),
+    )
+
+
+def _adversary_reads(snap: Snapshot, factor: CausalFactor) -> QuestionDeps:
+    if factor.origin != "adversarial" or not factor.adversary:
+        return NO_READS
+    assumption = find(snap, factor.adversary)
+    if isinstance(assumption, AdversaryAssumption):
+        return _assumption_reads(snap, assumption)
+    return _vacancy_reads(snap, factor.adversary)
+
+
+def _grounding_reads(snap: Snapshot, factor: CausalFactor) -> QuestionDeps:
+    """What the finding of `factor` read. The message lists every problem, so a
+    change to anything the check looked at, problem or not, makes it stale."""
+    return _merged(
+        QuestionDeps(records=_at(factor)),
+        _vacancy_reads(snap, factor.locus),
+        _adversary_reads(snap, factor),
+    )
+
+
 def _ungrounded(snap: Snapshot, factors: Iterable[CausalFactor]) -> Iterable[Finding]:
     for factor in factors:
         problems = _factor_problems(snap, factor)
@@ -360,6 +464,7 @@ def _ungrounded(snap: Snapshot, factors: Iterable[CausalFactor]) -> Iterable[Fin
                 "scenarios.ungrounded",
                 (factor.id,),
                 f"factor {factor.id}: {'; '.join(problems)}",
+                _grounding_reads(snap, factor),
             )
 
 

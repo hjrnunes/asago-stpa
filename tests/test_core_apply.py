@@ -42,14 +42,19 @@ from asago_stpa.core import (
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
 from asago_stpa.ids import next_ids
 from asago_stpa.logic.availability import ref_satisfied
-from asago_stpa.logic.checks import check_structure
+from asago_stpa.logic.checks import (
+    check_risk_loss_tracing,
+    check_scenario_grounding,
+    check_structure,
+    check_variable_hierarchy,
+)
 from asago_stpa.logic.ledger_state import Change
 from asago_stpa.method.registry import by_name
 from asago_stpa.model.base import ProvenanceRef, QuestionDeps, references
-from asago_stpa.model.claims import ClaimScope
+from asago_stpa.model.claims import AccessValue, Claim, ClaimScope, DomainValue
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.ledger import Answer, DeterministicRun, Question, QuestionKey
-from asago_stpa.model.purpose import Loss, Vulnerability
+from asago_stpa.model.purpose import Loss, RiskDisposition, Vulnerability
 from asago_stpa.model.snapshot import (
     TABLES,
     Snapshot,
@@ -1030,6 +1035,231 @@ def test_check_reports_a_dangling_edit_that_reads_nothing(snap_vuln_review):
     (finding,) = report.blocking
     assert (finding.rule, finding.subjects) == (DANGLING, ("V-1",))
     assert finding.dependencies == QuestionDeps()
+
+
+# Findings of the tracing, hierarchy and grounding checks go stale with what they
+# read.
+
+TRACING = "check_risk_loss_tracing"
+HIERARCHY = "check_variable_hierarchy"
+GROUNDING = "check_scenario_grounding"
+UNTRACED = "risks.untraced"
+CAPPED = "structure.cap_reached"
+UNGROUNDED = "scenarios.ungrounded"
+CHECKS = {
+    TRACING: check_risk_loss_tracing,
+    HIERARCHY: check_variable_hierarchy,
+    GROUNDING: check_scenario_grounding,
+}
+RISK_1 = "risk R1 has no settled disposition"
+RISK_2 = "risk R2 has no settled disposition"
+LOSS_2 = "loss L-2 traces to no value and no risk"
+
+
+def _checked(snap, name):
+    """`snap` after one run of the check `name`."""
+    return apply(snap, run_deterministic(snap, h.item(snap, name)))
+
+
+def _by_message(snap, rule):
+    """The status of each finding of `rule`, by its message."""
+    return {f.message: f.status for f in snap.findings if f.rule == rule}
+
+
+def _by_subject(snap, rule):
+    """The status of each finding of `rule`, by the one element it names."""
+    return {f.subjects[0]: f.status for f in snap.findings if f.rule == rule}
+
+
+def _disposition(handle, risk, status="expressed"):
+    return RiskDisposition(
+        id=handle, risk=risk, status=status, losses=(), reason="Checked."
+    )
+
+
+def _claim(handle, subject, attribute, value, *items):
+    return Claim(
+        id=handle,
+        subject=subject,
+        attribute=attribute,
+        scope=ClaimScope(items=frozenset(items), exhaustive=attribute == "domain"),
+        polarity="asserts",
+        value=value,
+        basis="assumption",
+        evidence=(),
+        rationale="Assumed for the test.",
+    )
+
+
+def _domain_claim(handle, variable, *values):
+    return _claim(handle, variable, "domain", DomainValue(kind="domain"), *values)
+
+
+def _access_to(handle, locus):
+    return _claim(
+        handle, locus, "access", AccessValue(kind="access", actor="A-1"), "A-1:inject"
+    )
+
+
+def _claiming(snap, *claims):
+    return CandidateDelta(base_rev=snap.rev, claims=claims)
+
+
+def _untraced():
+    """The payments bundle with a loss that names no value and no risk, checked:
+    the risks `R1` and `R2` and the loss `L-2` each have an open finding."""
+    return _checked(with_added(h.bundle(), _loss("L-2")), TRACING)
+
+
+def _capped():
+    """`X-1` is decomposed through `X-2` into `X-3`, and `X-4` has one domain
+    value; checked, each has an open finding."""
+    snap = _revised(h.bundle(), "X-2", computed_from_variables=("X-3",))
+    return _checked(with_added(snap, _domain_claim("CL-1", "X-4", "a")), HIERARCHY)
+
+
+def _beliefless_factor(snap):
+    """`snap` with the locus of `FAC-3` at the next belief id, and that id."""
+    (missing,) = next_ids((b.id for b in snap.beliefs), "B", 1)
+    return _revised(snap, "FAC-3", locus=missing), missing
+
+
+def _ungrounded():
+    """`FAC-1` uses what no claim or grant covers, and `FAC-3` sits on a belief
+    the snapshot lacks; checked, each has an open finding. Returns the belief id."""
+    snap, missing = _beliefless_factor(h.bundle())
+    return _checked(snap, GROUNDING), missing
+
+
+def test_a_disposition_made_later_stales_the_untraced_risk_findings():
+    snap = _untraced()
+    assert _by_message(snap, UNTRACED) == {
+        RISK_1: "open",
+        RISK_2: "open",
+        LOSS_2: "open",
+    }
+    after = apply(snap, _adding(snap, _disposition("n1", "R2")))
+    assert _by_message(after, UNTRACED) == {
+        RISK_1: "stale",
+        RISK_2: "stale",
+        LOSS_2: "open",
+    }
+
+
+def test_editing_an_unresolved_disposition_stales_its_risk_finding():
+    snap = _checked(
+        with_added(h.bundle(), _disposition("RD-2", "R2", "unresolved"), _loss("L-2")),
+        TRACING,
+    )
+    after = apply(snap, _editing(snap, "RD-2", status="expressed"))
+    states = _by_message(after, UNTRACED)
+    assert (states[RISK_2], states[LOSS_2]) == ("stale", "open")
+
+
+def test_editing_a_sourceless_loss_stales_only_its_own_finding():
+    snap = _untraced()
+    after = apply(snap, _editing(snap, "L-2", from_risks=["R1"]))
+    assert _by_message(after, UNTRACED) == {
+        RISK_1: "open",
+        RISK_2: "open",
+        LOSS_2: "stale",
+    }
+
+
+def test_a_loss_added_later_leaves_the_untraced_findings_open():
+    snap = _untraced()
+    after = apply(snap, _adding(snap, _loss("n1")))
+    assert set(_by_message(after, UNTRACED).values()) == {"open"}
+
+
+def test_a_domain_claim_added_later_stales_the_domain_finding_of_its_variable():
+    snap = _capped()
+    assert _by_subject(snap, CAPPED) == {"X-1": "open", "X-4": "open"}
+    after = apply(snap, _claiming(snap, _domain_claim("n1", "X-4", "b")))
+    assert _by_subject(after, CAPPED) == {"X-1": "open", "X-4": "stale"}
+
+
+def test_a_domain_claim_of_another_variable_leaves_the_hierarchy_findings_open():
+    snap = _capped()
+    after = apply(snap, _claiming(snap, _domain_claim("n1", "X-3", "b")))
+    assert _by_subject(after, CAPPED) == {"X-1": "open", "X-4": "open"}
+
+
+def test_editing_a_decomposition_stales_the_depth_finding():
+    snap = _capped()
+    after = apply(snap, _editing(snap, "X-2", computed_from_variables=[]))
+    assert _by_subject(after, CAPPED) == {"X-1": "stale", "X-4": "open"}
+
+
+def test_editing_the_part_a_chain_ends_at_leaves_the_depth_finding_open():
+    snap = _capped()
+    after = apply(snap, _editing(snap, "X-3", name="Renamed"))
+    assert _by_subject(after, CAPPED) == {"X-1": "open", "X-4": "open"}
+
+
+def test_an_access_claim_added_later_stales_the_finding_that_read_its_locus():
+    snap, _ = _ungrounded()
+    assert _by_subject(snap, UNGROUNDED) == {"FAC-1": "open", "FAC-3": "open"}
+    after = apply(snap, _claiming(snap, _access_to("n1", "IF-2")))
+    assert _by_subject(after, UNGROUNDED) == {"FAC-1": "stale", "FAC-3": "open"}
+
+
+def test_an_access_claim_on_another_locus_leaves_the_grounding_findings_open():
+    snap, _ = _ungrounded()
+    after = apply(snap, _claiming(snap, _access_to("n1", "IF-1")))
+    assert _by_subject(after, UNGROUNDED) == {"FAC-1": "open", "FAC-3": "open"}
+
+
+def test_editing_the_assumption_stales_the_finding_of_its_factor():
+    snap, _ = _ungrounded()
+    after = apply(snap, _editing(snap, "ADV-1", prerequisites=["Reach the channel."]))
+    assert _by_subject(after, UNGROUNDED) == {"FAC-1": "stale", "FAC-3": "open"}
+
+
+def test_editing_a_factor_stales_its_own_finding_only():
+    snap, _ = _ungrounded()
+    after = apply(snap, _editing(snap, "FAC-1", explanation="Another cause."))
+    assert _by_subject(after, UNGROUNDED) == {"FAC-1": "stale", "FAC-3": "open"}
+
+
+def test_editing_another_factor_leaves_the_grounding_findings_open():
+    snap, _ = _ungrounded()
+    after = apply(snap, _editing(snap, "FAC-2", explanation="Another cause."))
+    assert _by_subject(after, UNGROUNDED) == {"FAC-1": "open", "FAC-3": "open"}
+
+
+def test_adding_the_missing_locus_stales_the_finding_that_lacked_it():
+    snap, missing = _ungrounded()
+    belief = get(snap, "B-1").model_copy(update={"id": "n1", "rev": 0})
+    after = apply(snap, _adding(snap, belief))
+    assert find(after, missing) is not None
+    assert _by_subject(after, UNGROUNDED) == {"FAC-1": "open", "FAC-3": "stale"}
+
+
+@pytest.mark.parametrize("name", [TRACING, HIERARCHY, GROUNDING])
+def test_the_findings_of_a_check_run_keep_the_reads_of_the_snapshot_that_held_them(
+    name,
+):
+    snap, _ = _beliefless_factor(
+        _revised(h.bundle(), "X-2", computed_from_variables=("X-3",))
+    )
+    snap = with_added(snap, _loss("L-2"), _domain_claim("CL-1", "X-4", "a"))
+    stored = _checked(snap, name).findings[len(snap.findings) :]
+    assert stored
+    assert [f.dependencies for f in stored] == [
+        f.dependencies for f in CHECKS[name](snap)
+    ]
+    for finding in stored:
+        reads = finding.dependencies
+        assert reads != QuestionDeps()
+        for record_id, rev in reads.records:
+            assert not HANDLE.match(record_id)
+            assert get(snap, record_id).rev == rev
+        assert all(table in dict(TABLES) for table, _ in reads.collections)
+        for pair in reads.claims:
+            subject, _, attribute = pair.partition("|")
+            assert find(snap, subject) is not None
+            assert attribute in {"domain", "access"}
 
 
 def test_a_delta_applies_without_changing_the_snapshot_it_meets(
