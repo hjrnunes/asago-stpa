@@ -722,14 +722,14 @@ def test_nothing_is_pending_when_everything_is_settled(settled_bundle):
     assert pending_work(settled_bundle, Budgets()) == ()
 
 
-def test_batches_group_the_questions_of_one_family():
+def test_batches_group_the_questions_of_one_family(settled_bundle):
     questions = (
         h.question("review_vulnerability_wording", "V-1", scope="names_component"),
         h.question("define_scope", "doc-use-case"),
         h.question("derive_system_constraints", "V-1", scope="prevent"),
         h.question("review_vulnerability_wording", "V-5", scope="names_component"),
     )
-    items = batches(questions, 25)
+    items = batches(settled_bundle, questions, 25)
     assert [(i.kind, i.action, i.family) for i in items] == [
         ("judgement", None, "identify_vulnerabilities"),
         ("judgement", None, "define_purpose"),
@@ -740,25 +740,25 @@ def test_batches_group_the_questions_of_one_family():
     ]
 
 
-def test_a_cap_of_one_puts_each_question_in_a_batch_of_its_own():
+def test_a_cap_of_one_puts_each_question_in_a_batch_of_its_own(settled_bundle):
     questions = tuple(h.question("classify_source_spans", f"SP-{n}") for n in range(3))
-    items = batches(questions, 1)
+    items = batches(settled_bundle, questions, 1)
     assert [len(i.children) for i in items] == [1, 1, 1]
     assert keys_of(items) == [q.key for q in questions]
 
 
-def test_batches_split_a_family_at_the_cap_and_keep_the_order():
+def test_batches_split_a_family_at_the_cap_and_keep_the_order(settled_bundle):
     questions = tuple(h.question("classify_source_spans", f"SP-{n}") for n in range(7))
-    items = batches(questions, 3)
+    items = batches(settled_bundle, questions, 3)
     assert [len(i.children) for i in items] == [3, 3, 1]
     assert keys_of(items) == [q.key for q in questions]
     assert {i.family for i in items} == {"read_sources"}
-    assert batches((), 3) == ()
+    assert batches(settled_bundle, (), 3) == ()
 
 
-def test_a_batch_cap_below_one_is_refused():
+def test_a_batch_cap_below_one_is_refused(settled_bundle):
     with pytest.raises(ValueError, match="cap"):
-        batches((h.question("define_scope", "doc-use-case"),), 0)
+        batches(settled_bundle, (h.question("define_scope", "doc-use-case"),), 0)
 
 
 def test_a_work_item_has_a_kind_and_is_frozen():

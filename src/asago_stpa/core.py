@@ -42,7 +42,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ValidationError
 
 from asago_stpa.acquire.protocol import ChildInfo, RenderedRequest, Submission
-from asago_stpa.aliasing import AliasTable, is_handle, table_digest
+from asago_stpa.aliasing import AliasTable, _order, is_handle, table_digest
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
 from asago_stpa.ids import next_ids, prefix_of
 from asago_stpa.ledger.generate import (
@@ -56,6 +56,8 @@ from asago_stpa.logic.claim_state import find_conflicts
 from asago_stpa.logic.judgements import canonical, with_handles
 from asago_stpa.logic.ledger_state import Change, mark_stale, refresh_blocks
 from asago_stpa.method.common import PENDING
+from asago_stpa.method.families import FAMILIES
+from asago_stpa.method.identify_ucas import KEY_JOINER
 from asago_stpa.method.registry import ACTION_SPECS, by_name
 from asago_stpa.method.replies import MissingContext
 from asago_stpa.method.spec import ActionSpec, Subject
@@ -81,6 +83,8 @@ from asago_stpa.model.ledger import (
     QuestionKey,
     RequestRecord,
 )
+from asago_stpa.model.purpose import SystemConstraint
+from asago_stpa.model.requirements import Requirement
 from asago_stpa.model.scenarios import ScenarioSeed
 from asago_stpa.model.snapshot import (
     TABLES,
@@ -90,6 +94,8 @@ from asago_stpa.model.snapshot import (
     with_added,
     with_replaced,
 )
+from asago_stpa.model.structure import Belief, BeliefUpdate, ControlAction, Variable
+from asago_stpa.model.ucas import UCA
 from asago_stpa.replies.compile import (
     DecodeFailure,
     decode,
@@ -112,6 +118,8 @@ _REASON_FIELD = {
 _BLOCKING = frozenset(rule.name for rule in RULES if rule.blocking)
 CONFLICT_RULE = "claims.conflicting"
 _STEP = re.compile(r"\[[0-9]*\]|[^.\[\]]+")
+# What one request of each family covers, by the name of the family.
+_FAN_OUT: dict[str | None, str] = {f.name: f.fan_out for f in FAMILIES}
 
 
 class StaleBase(ValueError):
@@ -1465,17 +1473,156 @@ def askable(snap: Snapshot) -> tuple[Question, ...]:
     return tuple(sorted(found, key=lambda q: order[q.key.action]))
 
 
-def batches(questions: Sequence[Question], cap: int) -> tuple[WorkItem, ...]:
-    """The questions as judgement items: one request family each, at most `cap`
-    children each, in the order the questions come. A family holds the actions
-    that share a view, so its questions go in one request whatever their
-    subjects. Raises `ValueError` for a cap below one."""
+def _head(question: Question) -> str:
+    """The record a question is about: the part of its subject key before the
+    first joiner, which is the whole key when no joiner is there."""
+    return question.key.subject.split(KEY_JOINER)[0]
+
+
+def _smallest(ids: Iterable[str], default: str) -> str:
+    """The id that sorts first when each run of digits counts as a number, so
+    `V-9` comes before `V-10`; `default` when there is no id."""
+    return min(ids, key=_order, default=default)
+
+
+def _vulnerability_group(snap: Snapshot, head: str) -> str:
+    match find(snap, head):
+        case SystemConstraint(vulnerabilities=named):
+            return _smallest(named, head)
+        case Variable():
+            about = (v.id for v in snap.vulnerabilities if head in v.about)
+            return _smallest(about, head)
+        case _:
+            return head
+
+
+def _holder(snap: Snapshot, belief: str, default: str) -> str:
+    """The responsibility that holds the belief; `default` when no belief has the
+    id."""
+    match find(snap, belief):
+        case Belief(holder=holder):
+            return holder
+        case _:
+            return default
+
+
+def _responsibility(snap: Snapshot, head: str) -> str:
+    match find(snap, head):
+        case Belief(holder=holder):
+            return holder
+        case ControlAction(issuer=str() as issuer):
+            return issuer
+        case BeliefUpdate(belief=belief):
+            return _holder(snap, belief, head)
+        case _:
+            return head
+
+
+def _control_action(snap: Snapshot, head: str) -> str:
+    match find(snap, head):
+        case UCA(action=action):
+            return action
+        case _:
+            return head
+
+
+def _uca(snap: Snapshot, head: str) -> str:
+    match find(snap, head):
+        case ScenarioSeed(derived_from_uca=uca):
+            return uca
+        case _:
+            return head
+
+
+def _originating_ucas(snap: Snapshot, scenarios: Iterable[str]) -> set[str]:
+    """The unsafe control actions that the seeds of the loss scenarios derive
+    from."""
+    named = frozenset(scenarios)
+    seeds = {s for ls in snap.loss_scenarios if ls.id in named for s in ls.seeds}
+    return {seed.derived_from_uca for seed in snap.seeds if seed.id in seeds}
+
+
+def _requirement_cluster(snap: Snapshot, head: str) -> str:
+    match find(snap, head):
+        case Requirement(loss_scenarios=scenarios):
+            return _smallest(_originating_ucas(snap, scenarios), head)
+        case _:
+            return head
+
+
+def _itself(snap: Snapshot, head: str) -> str:
+    return head
+
+
+# The entity that one request of each fan-out covers, found from the record a
+# question is about. The fan-outs `one`, `per_span_batch` and `per_subject_batch`
+# have no entity.
+_ENTITY_OF: dict[str | None, Callable[[Snapshot, str], str]] = {
+    "per_vulnerability_group": _vulnerability_group,
+    "per_responsibility": _responsibility,
+    "per_controller": _itself,
+    "per_control_action": _control_action,
+    "per_class1_seed": _itself,
+    "per_class2_seed": _itself,
+    "per_uca": _uca,
+    "per_requirement_cluster": _requirement_cluster,
+}
+
+
+def fan_out_key(snap: Snapshot, question: Question) -> str | None:
+    """The id of the entity that the request holding the question covers, or None
+    when its family has none and its questions fill batches in turn.
+
+    A family says what one request covers (`fan_out`). The entity comes from the
+    record the subject key starts with, the part before the joiner:
+
+    - `per_vulnerability_group`: a vulnerability is its own group. A system
+      constraint takes its vulnerability, and a variable takes the vulnerability
+      that is about it.
+    - `per_responsibility`: a responsibility is its own entity. A belief takes its
+      holder, a control action its issuer and a belief update the holder of its
+      belief.
+    - `per_controller`, `per_class1_seed` and `per_class2_seed`: the entity or the
+      seed itself.
+    - `per_control_action`: a control action is its own entity, and an unsafe
+      control action takes its action.
+    - `per_uca`: an unsafe control action is its own entity, and a seed takes the
+      one it derives from.
+    - `per_requirement_cluster`: an unsafe control action is its own entity, and a
+      requirement takes the one its loss scenarios trace to.
+
+    Three readings fill what no record defines:
+
+    1. No record defines a vulnerability group or a requirement cluster. A group
+       is one vulnerability, the one a subject names or is about. A cluster is the
+       unsafe control action a requirement originates from, which the seeds of its
+       loss scenarios give.
+    2. When a subject has several candidates, such as a constraint of two
+       vulnerabilities, the smallest id counts, reading each run of digits as a
+       number, so `V-9` comes before `V-10`.
+    3. When a subject has no candidate, such as a variable no vulnerability is
+       about, a requirement that traces to no unsafe control action, or a record
+       the snapshot lacks, it forms a group of its own, keyed by the part of its
+       subject key before the joiner.
+    """
+    entity_of = _ENTITY_OF.get(_FAN_OUT.get(by_name(question.key.action).family))
+    return None if entity_of is None else entity_of(snap, _head(question))
+
+
+def batches(
+    snap: Snapshot, questions: Sequence[Question], cap: int
+) -> tuple[WorkItem, ...]:
+    """The questions as judgement items: one request family and fan-out entity
+    each (see `fan_out_key`), at most `cap` children each. The groups come in the
+    order of their first question, and each keeps the order of its questions.
+    Raises `ValueError` for a cap below one."""
     if cap < 1:
         raise ValueError(f"the batch cap is {cap}; it must be at least 1")
-    groups: dict[str | None, list[QuestionKey]] = {}
+    groups: dict[tuple[str | None, str | None], list[QuestionKey]] = {}
     for question in questions:
         family = by_name(question.key.action).family
-        groups.setdefault(family, []).append(question.key)
+        group = (family, fan_out_key(snap, question))
+        groups.setdefault(group, []).append(question.key)
     return tuple(
         WorkItem(
             kind="judgement",
@@ -1483,7 +1630,7 @@ def batches(questions: Sequence[Question], cap: int) -> tuple[WorkItem, ...]:
             family=family,
             children=tuple(keys[start : start + cap]),
         )
-        for family, keys in groups.items()
+        for (family, _), keys in groups.items()
         for start in range(0, len(keys), cap)
     )
 
@@ -1491,5 +1638,8 @@ def batches(questions: Sequence[Question], cap: int) -> tuple[WorkItem, ...]:
 def pending_work(snap: Snapshot, budgets: Budgets) -> tuple[WorkItem, ...]:
     """The work to do next. Deterministic work due comes first, and alone: its
     output changes what the questions ask. With none due, the askable questions
-    follow in batches of at most `budgets.batch_child_cap`."""
-    return deterministic_items(snap) or batches(askable(snap), budgets.batch_child_cap)
+    follow in batches of at most `budgets.batch_child_cap`, one per family and
+    fan-out entity."""
+    return deterministic_items(snap) or batches(
+        snap, askable(snap), budgets.batch_child_cap
+    )
