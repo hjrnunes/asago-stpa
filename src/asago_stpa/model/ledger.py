@@ -116,7 +116,7 @@ RunStatus = Literal["closed", "closed_with_unknowns", "incomplete"]
 class Budgets(Frozen):
     """The caps that bound a run; a cap reached leaves the run incomplete."""
 
-    max_passes: int = 12
+    max_passes: int = 64
     max_new_subjects_per_pass: int = 200
     max_requests: int = 400
     max_tokens: int = 3_000_000

@@ -265,6 +265,15 @@ def test_a_pass_budget_that_a_run_needs_is_no_exhaustion(pay_input):
     assert _json(exact) == _json(full)
 
 
+def test_the_default_pass_budget_lets_a_run_go_on_past_twelve_passes():
+    late = _cleared(_stopped(2)).model_copy(
+        update={"pass_index": 12, "pass_open": False}
+    )
+    acq = CountingAcquirer()
+    res = asyncio.run(resume(late, acq, Budgets()))
+    assert acq.calls and res.snapshot.pass_index > 12
+
+
 def test_a_pass_budget_one_short_stops_the_run(pay_input):
     passes = _full().snapshot.pass_index
     short = asyncio.run(

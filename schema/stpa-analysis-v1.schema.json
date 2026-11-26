@@ -506,7 +506,7 @@
           "type": "integer"
         },
         "max_passes": {
-          "default": 12,
+          "default": 64,
           "title": "Max Passes",
           "type": "integer"
         },

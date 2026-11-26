@@ -201,7 +201,7 @@ def test_a_snapshot_is_frozen(payments_input):
 
 def test_the_planned_budget_defaults():
     budgets = Budgets()
-    assert budgets.max_passes == 12
+    assert budgets.max_passes == 64
     assert budgets.max_new_subjects_per_pass == 200
     assert budgets.max_requests == 400
     assert budgets.max_tokens == 3_000_000

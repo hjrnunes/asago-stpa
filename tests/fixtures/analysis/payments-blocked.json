@@ -3,7 +3,7 @@
   "run": {
     "status": "incomplete",
     "budgets": {
-      "max_passes": 12,
+      "max_passes": 64,
       "max_new_subjects_per_pass": 200,
       "max_requests": 400,
       "max_tokens": 3000000,
