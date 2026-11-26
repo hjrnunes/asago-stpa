@@ -7,6 +7,7 @@ older table of an action and what rests on it are history.
 
 import pytest
 from logic_helpers import (
+    N,
     conflict_citing,
     conflict_run,
     needs,
@@ -20,6 +21,7 @@ from asago_stpa.logic.current import (
     current_conflicts,
     current_function_judgements,
     current_region_judgements,
+    current_seeds,
     current_table,
     current_ucas,
     judgements_on,
@@ -27,6 +29,7 @@ from asago_stpa.logic.current import (
     needs_on,
     resting_on,
 )
+from asago_stpa.logic.seeds import seed_scenarios
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.ucas import RegionJudgement
 
@@ -333,3 +336,66 @@ def test_a_conflict_stands_only_when_every_run_it_cites_is_the_newest(payments_i
         update={"deterministic_runs": runs, "control_conflicts": held}
     )
     assert _ids(current_conflicts(held)) == ["CTC-2"]
+
+
+# The seeds that stand.
+
+
+def _seeded(snap: Snapshot) -> Snapshot:
+    """`snap` with the four seeds of each unsafe control action, in order of the
+    action: `UCA-1` rests on `RJ-1`, which the table `CT-3` made history, `UCA-2`
+    on `RJ-3`, which stands, and `UCA-3` on no judgement. The seeds `SD-13` to
+    `SD-16` derive from `UCA-9`, which the snapshot lacks, and come first."""
+    cited = (("UCA-1", ("RJ-1",)), ("UCA-2", ("RJ-3",)), ("UCA-3", ()))
+    held = tuple(uca("provided", id=n, from_judgements=j) for n, j in cited)
+    stray = uca("provided", id="UCA-9", from_judgements=())
+    seeds = tuple(
+        seed
+        for first, one in ((13, stray), (1, held[0]), (5, held[1]), (9, held[2]))
+        for seed in seed_scenarios(one, N, (), None, first)
+    )
+    return snap.model_copy(update={"ucas": held, "seeds": seeds})
+
+
+def test_a_seed_stands_when_the_unsafe_control_action_it_derives_from_does(
+    payments_input,
+):
+    snap = _seeded(_judged(payments_input))
+    assert _ids(current_seeds(snap)) == [f"SD-{n}" for n in (5, 6, 7, 8, 9, 10, 11, 12)]
+
+
+def test_a_seed_of_an_unsafe_control_action_that_rests_on_history_does_not_stand(
+    payments_input,
+):
+    snap = _seeded(_judged(payments_input))
+    assert {"SD-1", "SD-2", "SD-3", "SD-4"}.isdisjoint(_ids(current_seeds(snap)))
+
+
+def test_a_seed_of_an_unsafe_control_action_the_snapshot_lacks_does_not_stand(
+    payments_input,
+):
+    snap = _seeded(_judged(payments_input))
+    assert {"SD-13", "SD-14", "SD-15", "SD-16"}.isdisjoint(_ids(current_seeds(snap)))
+
+
+def test_the_seeds_that_stand_keep_the_order_the_snapshot_holds_them_in(
+    payments_input,
+):
+    snap = _seeded(_judged(payments_input))
+    reordered = snap.model_copy(update={"seeds": snap.seeds[::-1]})
+    assert _ids(current_seeds(reordered)) == [
+        f"SD-{n}" for n in (12, 11, 10, 9, 8, 7, 6, 5)
+    ]
+
+
+def test_no_seed_stands_when_the_snapshot_holds_none(payments_input):
+    assert current_seeds(_judged(payments_input)) == ()
+
+
+def test_no_seed_stands_when_every_unsafe_control_action_is_history(payments_input):
+    snap = _seeded(_judged(payments_input))
+    first = tuple(s for s in snap.seeds if s.derived_from_uca == "UCA-1")
+    gone = snap.model_copy(update={"ucas": snap.ucas[:1], "seeds": first})
+    assert _ids(gone.seeds) == ["SD-1", "SD-2", "SD-3", "SD-4"]
+    assert current_ucas(gone) == ()
+    assert current_seeds(gone) == ()

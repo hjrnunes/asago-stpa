@@ -31,7 +31,7 @@ from pydantic import AfterValidator, Field, model_validator
 from asago_stpa.delta import CandidateDelta, NewRecord
 from asago_stpa.ids import next_ids, prefix_of
 from asago_stpa.logic.checks import check_scenario_grounding
-from asago_stpa.logic.current import current_ucas
+from asago_stpa.logic.current import current_seeds, current_ucas
 from asago_stpa.logic.render import Names, render_context
 from asago_stpa.logic.seeds import seed_scenarios
 from asago_stpa.method.common import (
@@ -668,7 +668,9 @@ def seed_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
 
 
 def _class_of(snap: Snapshot, number: int) -> tuple[ScenarioSeed, ...]:
-    return tuple(s for s in snap.seeds if s.scenario_class == number)
+    """The seeds of the class that derive from an unsafe control action that
+    stands."""
+    return tuple(s for s in current_seeds(snap) if s.scenario_class == number)
 
 
 def decision_subjects(snap: Snapshot) -> tuple[Subject, ...]:
@@ -913,10 +915,10 @@ def process_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
 
 def other_cause_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per seed, whatever its class. It reads the seed."""
+    """One subject per seed that stands, whatever its class. It reads the seed."""
     return tuple(
         Subject(key=seed.id, subjects=(seed.id,), deps=deps(snap, (seed,)))
-        for seed in snap.seeds
+        for seed in current_seeds(snap)
     )
 
 

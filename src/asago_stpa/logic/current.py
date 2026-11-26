@@ -17,6 +17,7 @@ from typing import Protocol
 
 from asago_stpa.model.base import Record
 from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.model.scenarios import ScenarioSeed
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.ucas import (
     UCA,
@@ -108,6 +109,13 @@ def current_ucas(snap: Snapshot) -> tuple[UCA, ...]:
     """The unsafe control actions derived from judgements that stand."""
     history = _history(snap)
     return tuple(u for u in snap.ucas if history.isdisjoint(u.from_judgements))
+
+
+def current_seeds(snap: Snapshot) -> tuple[ScenarioSeed, ...]:
+    """The seeds derived from the unsafe control actions that stand. A seed whose
+    action the snapshot does not hold is no seed of one that stands."""
+    standing = frozenset(u.id for u in current_ucas(snap))
+    return tuple(s for s in snap.seeds if s.derived_from_uca in standing)
 
 
 def _cited_runs(conflict: ControlConflict, runs: frozenset[str]) -> Iterator[str]:
