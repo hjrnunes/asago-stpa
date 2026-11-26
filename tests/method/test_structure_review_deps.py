@@ -6,17 +6,20 @@ record the edit names. The end-to-end tests make each finding through the engine
 (`compile_submission`, `run_deterministic` and `apply`), never by hand.
 """
 
+import asyncio
 import json
 import re
 from collections.abc import Iterable
 
 import pytest
+from answer_helpers import question_of
 from core_helpers import case_of, child_of, delta_of, flat_of
 from ledger import ledger_helpers as h
 from logic.logic_helpers import claim, effect, effect_claim, freshness_claim
 from method_helpers import consequence_of
 from rerun_helpers import checked, due
 
+from asago_stpa.acquire.protocol import RenderedRequest, Submission, Usage
 from asago_stpa.aliasing import ViewRefs, build_alias_table
 from asago_stpa.core import apply, record_conflicts, run_deterministic
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord
@@ -27,9 +30,11 @@ from asago_stpa.method.spec import Subject
 from asago_stpa.model.base import QuestionDeps, Record
 from asago_stpa.model.claims import Claim
 from asago_stpa.model.findings import Finding
-from asago_stpa.model.ledger import Answer, QuestionKey
+from asago_stpa.model.ledger import Answer, Budgets, QuestionKey
 from asago_stpa.model.snapshot import TABLES, Snapshot, get, with_added, with_replaced
 from asago_stpa.resolve import ResolutionEntry, resolve
+from asago_stpa.runner import resume
+from asago_stpa.testing.scripted import UNSCRIPTED
 
 ENFORCEMENT = "assess_constraint_enforcement"
 COORDINATION = "assess_coordination"
@@ -54,6 +59,12 @@ STRUCTURE = (
 )
 RENAME = {"element": "CA-1", "field": "label", "value": "pay_it"}
 SINK = {"element": "E-9", "field": "name", "value": "the sink"}
+
+# The collections that a finding of the review reads besides the tables: one for
+# each note and one for each edit that cannot apply, so that a newer review answer
+# can stale the finding of what it no longer says.
+NOTE_READ = "review_note:"
+EDIT_READ = "review_edit:"
 
 
 # What each question reads, written out from the tables.
@@ -93,6 +104,17 @@ def _coordination_reads(
 
 def _review_reads(snap: Snapshot) -> QuestionDeps:
     return deps(snap, tuple(r for name in STRUCTURE for r in getattr(snap, name)))
+
+
+def _names(reads: QuestionDeps, prefix: str) -> list[str]:
+    """The names of the collections `reads` holds under `prefix`."""
+    return [name for name, _ in reads.collections if name.startswith(prefix)]
+
+
+def _apart_from(reads: QuestionDeps, prefix: str) -> QuestionDeps:
+    """`reads` without the collections it holds under `prefix`."""
+    kept = tuple(c for c in reads.collections if not c[0].startswith(prefix))
+    return reads.model_copy(update={"collections": kept})
 
 
 # Consequences on a snapshot.
@@ -144,13 +166,17 @@ def _bumped(snap: Snapshot, item_id: str, **changes) -> Snapshot:
 
 
 def _reviewed_by(
-    snap: Snapshot, edits: list[dict], read: tuple[tuple[str, int], ...] = ()
+    snap: Snapshot,
+    edits: list[dict],
+    read: tuple[tuple[str, int], ...] = (),
+    note: str = "",
+    answer_id: str = "ANS-1",
 ) -> Snapshot:
-    """`snap` with a review answer that asks for `edits` after it read the
-    revisions `read`. No revision has applied them."""
-    tip = {"tip": "no_vague_labels", "ok": False, "edits": edits, "note": ""}
+    """`snap` with a review answer `answer_id` that asks for `edits` and leaves
+    `note`, after it read the revisions `read`. No revision has applied them."""
+    tip = {"tip": "no_vague_labels", "ok": False, "edits": edits, "note": note}
     answer = Answer(
-        id="ANS-1",
+        id=answer_id,
         question=QuestionKey(action=REVIEW, subject="control_structure"),
         request_id="req-1",
         content_digest="digest-1",
@@ -212,8 +238,9 @@ def test_a_review_note_reads_the_structure_the_review_read(pay_snapshot_controll
     snap = pay_snapshot_controllers
     (found,) = _findings(REVIEW, snap, "control_structure", _noted("Vague."))
     assert found.rule == NOTE
-    assert found.dependencies == _review_reads(snap)
-    assert found.dependencies.collections == ()
+    assert _apart_from(found.dependencies, NOTE_READ) == _review_reads(snap)
+    assert _apart_from(found.dependencies, NOTE_READ).collections == ()
+    assert len(_names(found.dependencies, NOTE_READ)) == 1
     assert [record for record, _ in found.dependencies.records] == [
         "E-1",
         "E-2",
@@ -229,12 +256,19 @@ def test_a_review_note_reads_the_structure_the_review_read(pay_snapshot_controll
     assert found.dependencies.sources
 
 
-def test_every_note_of_a_review_reads_the_same(pay_snapshot_controllers):
+def test_every_note_of_a_review_reads_the_same_structure_and_its_own_note(
+    pay_snapshot_controllers,
+):
     snap = _bumped(pay_snapshot_controllers, "CA-1", label="pay_elsewhere")
     found = _findings(REVIEW, snap, "control_structure", _noted("One.", "Two."))
     assert len(found) == 2
-    assert {f.dependencies for f in found} == {_review_reads(snap)}
+    assert {_apart_from(f.dependencies, NOTE_READ) for f in found} == {
+        _review_reads(snap)
+    }
     assert ("CA-1", 1) in found[0].dependencies.records
+    first, second = (_names(f.dependencies, NOTE_READ) for f in found)
+    assert len(first) == len(second) == 1
+    assert first != second
 
 
 # The finding of an edit that cannot apply reads the record the edit names.
@@ -246,7 +280,10 @@ def test_an_edit_of_a_record_that_moved_on_reads_the_record_it_found(
     snap = _reviewed_by(pay_snapshot_controllers, [RENAME], read=(("CA-1", 0),))
     (found,) = _revision_findings(_bumped(snap, "CA-1", label="pay_elsewhere"))
     assert found.rule == DANGLING
-    assert found.dependencies == QuestionDeps(records=(("CA-1", 1),))
+    assert _apart_from(found.dependencies, EDIT_READ) == QuestionDeps(
+        records=(("CA-1", 1),)
+    )
+    assert _names(found.dependencies, EDIT_READ) == ["review_edit:CA-1.label"]
 
 
 @pytest.mark.parametrize(
@@ -267,7 +304,10 @@ def test_an_edit_of_a_vanished_record_reads_the_table_that_held_it(
     snap = snap.model_copy(update={table: ()})
     (found,) = _revision_findings(snap)
     assert found.subjects == (element,)
-    assert found.dependencies == QuestionDeps(collections=(collection(table, ()),))
+    assert _apart_from(found.dependencies, EDIT_READ) == QuestionDeps(
+        collections=(collection(table, ()),)
+    )
+    assert _names(found.dependencies, EDIT_READ) == [f"review_edit:{element}.{field}"]
 
 
 def test_an_edit_of_a_missing_element_reads_the_table_as_it_stands(
@@ -276,18 +316,23 @@ def test_an_edit_of_a_missing_element_reads_the_table_as_it_stands(
     snap = _reviewed_by(pay_snapshot_controllers, [SINK])
     (found,) = _revision_findings(snap)
     assert snap.entities
-    assert found.dependencies == QuestionDeps(
+    assert _apart_from(found.dependencies, EDIT_READ) == QuestionDeps(
         collections=(collection("entities", snap.entities),)
     )
+    assert _names(found.dependencies, EDIT_READ) == ["review_edit:E-9.name"]
 
 
 def test_each_blocked_edit_reads_its_own_element(pay_snapshot_controllers):
     snap = _reviewed_by(pay_snapshot_controllers, [RENAME, SINK], read=(("CA-1", 0),))
     snap = _bumped(snap, "CA-1", label="pay_elsewhere")
     found = _revision_findings(snap)
-    assert [(f.subjects, f.dependencies) for f in found] == [
+    assert [(f.subjects, _apart_from(f.dependencies, EDIT_READ)) for f in found] == [
         (("CA-1",), QuestionDeps(records=(("CA-1", 1),))),
         (("E-9",), QuestionDeps(collections=(collection("entities", snap.entities),))),
+    ]
+    assert [_names(f.dependencies, EDIT_READ) for f in found] == [
+        ["review_edit:CA-1.label"],
+        ["review_edit:E-9.name"],
     ]
 
 
@@ -300,13 +345,13 @@ def _answered(snap: Snapshot, name: str, reply_of, refs: ViewRefs | None = None)
     return _answered_held(h.open_rows(snap, name), name, reply_of, refs)
 
 
-def _answered_held(
+def _applied(
     opened: Snapshot,
     name: str,
     reply_of,
     refs: ViewRefs | None = None,
     request_id: str = "req-1",
-):
+) -> Snapshot:
     """`opened` after the engine compiled and applied the replies to the request
     `request_id`, which asks every subject of `name`. `opened` holds their
     questions."""
@@ -317,7 +362,20 @@ def _answered_held(
     aliases = build_alias_table(opened, refs or ViewRefs())
     case = case_of(opened, children, aliases=aliases, request_id=request_id)
     replies = {c.child: reply_of(c.key) for c in children}
-    after = apply(case.snap, delta_of(case, replies))
+    return apply(case.snap, delta_of(case, replies))
+
+
+def _answered_held(
+    opened: Snapshot,
+    name: str,
+    reply_of,
+    refs: ViewRefs | None = None,
+    request_id: str = "req-1",
+):
+    """`opened` after the engine compiled and applied the replies to the request
+    `request_id`, which asks every subject of `name`, with every question
+    answered. `opened` holds their questions."""
+    after = _applied(opened, name, reply_of, refs, request_id)
     assert {q.status for q in after.questions} == {"answered"}
     return after
 
@@ -408,14 +466,18 @@ def _statuses(snap: Snapshot) -> dict[tuple[str, tuple[str, ...]], str]:
 
 def _reads_only_the_snapshot(snap: Snapshot, finding: Finding) -> None:
     """The finding reads no handle, each record at the revision `snap` holds and
-    the claims of an element the snapshot holds. Every collection is a table."""
+    the claims of an element the snapshot holds. Every collection is a table or one
+    of the names a review finding reads."""
     reads = finding.dependencies
     for record_id, rev in reads.records:
         assert not HANDLE.match(record_id)
         assert get(snap, record_id).rev == rev
     for pair in reads.claims:
         assert get(snap, pair.partition("|")[0])
-    assert all(name in dict(TABLES) for name, _ in reads.collections)
+    review = (NOTE_READ, EDIT_READ)
+    assert all(
+        name in dict(TABLES) or name.startswith(review) for name, _ in reads.collections
+    )
 
 
 def test_the_enforcement_findings_read_what_their_questions_read(
@@ -717,7 +779,8 @@ def test_the_review_note_reads_what_its_question_read(pay_snapshot_controllers):
     (found,) = snap.findings
     (asked,) = snap.questions
     assert found.rule == NOTE
-    assert found.dependencies == asked.deps != QuestionDeps()
+    assert _apart_from(found.dependencies, NOTE_READ) == asked.deps != QuestionDeps()
+    assert len(_names(found.dependencies, NOTE_READ)) == 1
     _reads_only_the_snapshot(snap, found)
 
 
@@ -758,7 +821,10 @@ def test_a_blocked_edit_reads_the_record_it_found(pay_snapshot_reviewed):
     snap = _moved_on(pay_snapshot_reviewed)
     (found,) = snap.findings
     assert (found.rule, found.subjects, found.status) == (DANGLING, ("CA-1",), "open")
-    assert found.dependencies == QuestionDeps(records=(("CA-1", 1),))
+    assert _apart_from(found.dependencies, EDIT_READ) == QuestionDeps(
+        records=(("CA-1", 1),)
+    )
+    assert _names(found.dependencies, EDIT_READ) == ["review_edit:CA-1.label"]
     _reads_only_the_snapshot(snap, found)
 
 
@@ -789,7 +855,7 @@ def test_a_record_added_to_the_table_stales_the_finding_of_a_vanished_edit(
 ):
     snap = _with_unrelated(_vanished(pay_snapshot_reviewed))
     (found,) = (f for f in snap.findings if f.rule == DANGLING)
-    assert found.dependencies == QuestionDeps(
+    assert _apart_from(found.dependencies, EDIT_READ) == QuestionDeps(
         collections=(collection("control_actions", ()),)
     )
     returned = _copy_of(pay_snapshot_reviewed, "CA-1")
@@ -804,3 +870,365 @@ def test_a_record_of_another_table_leaves_the_finding_of_a_vanished_edit_open(
     snap = _vanished(pay_snapshot_reviewed)
     after = apply(snap, _adding(snap, _copy_of(snap, "E-4")))
     assert _statuses(after) == {(DANGLING, ("CA-1",)): "open"}
+
+
+# A newer review answer stales the findings of what it no longer says. The old
+# findings read the answer they came from, which no change names, so each note and
+# each blocked edit reads a collection of its own.
+
+
+def _answered_again(snap: Snapshot, reply_of) -> Snapshot:
+    """`snap` after the review question went stale and the engine applied the
+    reply `reply_of` gives to the request that asks it again."""
+    held = tuple(
+        h.with_status(q, "stale") if q.key.action == REVIEW else q
+        for q in snap.questions
+    )
+    stale = snap.model_copy(update={"questions": held})
+    return _answered_held(
+        stale,
+        REVIEW,
+        reply_of,
+        ViewRefs(elements={"CA-1"}),
+        request_id=f"req-{len(snap.requests) + 1}",
+    )
+
+
+def _noting(*notes: tuple[str, str]):
+    """The reply that mends nothing and leaves each note under its tip."""
+
+    def reply(key: QuestionKey) -> dict:
+        tips = [
+            {"tip": tip, "ok": False, "edits": [], "note": note} for tip, note in notes
+        ]
+        return flat_of(key, kind="answer", tips=tips)
+
+    return reply
+
+
+def _of_rule(snap: Snapshot, rule: str) -> dict[str, str]:
+    """The status of each finding of `rule`, by id."""
+    return {f.id: f.status for f in snap.findings if f.rule == rule}
+
+
+def test_a_newer_review_with_no_edit_stales_the_finding_of_the_blocked_edit(
+    pay_snapshot_reviewed,
+):
+    snap = _with_unrelated(_moved_on(pay_snapshot_reviewed))
+    assert _statuses(snap) == {(DANGLING, ("CA-1",)): "open", (UNRELATED, ()): "open"}
+    again = _reviewed_by(snap, [], note="Still vague.", answer_id="ANS-2")
+    after = _revised(again)
+    assert _statuses(after) == {(DANGLING, ("CA-1",)): "stale", (UNRELATED, ()): "open"}
+    assert len(after.findings) == len(snap.findings)
+
+
+def test_asking_the_same_blocked_edit_again_keeps_one_open_finding(
+    pay_snapshot_reviewed,
+):
+    snap = _moved_on(pay_snapshot_reviewed)
+    (held,) = snap.findings
+    edit = {"element": "CA-1", "field": "label", "value": "pay_approved_invoice"}
+    again = _reviewed_by(snap, [edit], read=(("CA-1", 0),), answer_id="ANS-2")
+    after = _revised(again)
+    assert after.findings == snap.findings == (held,)
+    assert held.status == "open"
+
+
+def test_asking_the_blocked_edit_with_another_value_keeps_one_open_finding(
+    pay_snapshot_reviewed,
+):
+    snap = _moved_on(pay_snapshot_reviewed)
+    (held,) = snap.findings
+    edit = {"element": "CA-1", "field": "label", "value": "settle_invoice"}
+    again = _reviewed_by(snap, [edit], read=(("CA-1", 0),), answer_id="ANS-2")
+    assert _of_rule(_revised(again), DANGLING) == {held.id: "open"}
+
+
+def test_a_blocked_edit_that_fails_for_another_reason_replaces_the_old_finding(
+    pay_snapshot_reviewed,
+):
+    snap = _moved_on(pay_snapshot_reviewed)
+    (held,) = snap.findings
+    edit = {"element": "CA-1", "field": "label", "value": "pay_approved_invoice"}
+    again = _reviewed_by(snap, [edit], read=(("CA-1", 5),), answer_id="ANS-2")
+    after = _revised(again)
+    (fresh,) = (f for f in after.findings if f.id != held.id)
+    assert _of_rule(after, DANGLING) == {held.id: "stale", fresh.id: "open"}
+    assert "revision 5" in fresh.message
+
+
+def test_a_newer_review_that_applies_the_edit_stales_the_finding_of_the_block(
+    pay_snapshot_reviewed,
+):
+    snap = _moved_on(pay_snapshot_reviewed)
+    (held,) = snap.findings
+    edit = {"element": "CA-1", "field": "label", "value": "pay_approved_invoice"}
+    again = _reviewed_by(snap, [edit], read=(("CA-1", 1),), answer_id="ANS-2")
+    after = _revised(again)
+    assert get(after, "CA-1").label == "pay_approved_invoice"
+    assert _of_rule(after, DANGLING) == {held.id: "stale"}
+
+
+def test_a_newer_review_that_asks_for_what_the_record_holds_stales_the_block(
+    pay_snapshot_reviewed,
+):
+    snap = _moved_on(pay_snapshot_reviewed)
+    (held,) = snap.findings
+    edit = {"element": "CA-1", "field": "label", "value": "pay_elsewhere"}
+    again = _reviewed_by(snap, [edit], read=(("CA-1", 0),), answer_id="ANS-2")
+    after = _revised(again)
+    assert get(after, "CA-1").rev == 1
+    assert _of_rule(after, DANGLING) == {held.id: "stale"}
+
+
+def test_a_newer_review_stales_only_the_blocked_edits_it_no_longer_asks_for(
+    pay_snapshot_controllers,
+):
+    kept = {"element": "E-1", "field": "name", "value": "the payer"}
+    both = [RENAME, kept, SINK]
+    snap = _reviewed_by(pay_snapshot_controllers, both, read=(("CA-1", 0), ("E-1", 0)))
+    snap = _bumped(_bumped(snap, "CA-1", label="pay_elsewhere"), "E-1", name="owner")
+    blocked = _revised(snap)
+    assert sorted(f.subjects for f in blocked.findings) == [
+        ("CA-1",),
+        ("E-1",),
+        ("E-9",),
+    ]
+    again = _reviewed_by(blocked, [kept, SINK], read=(("E-1", 0),), answer_id="ANS-2")
+    after = _revised(again)
+    assert {f.subjects: f.status for f in after.findings} == {
+        ("CA-1",): "stale",
+        ("E-1",): "open",
+        ("E-9",): "open",
+    }
+
+
+def test_the_consequence_of_a_revision_names_the_blocked_edits_it_no_longer_finds(
+    pay_snapshot_reviewed,
+):
+    snap = _moved_on(pay_snapshot_reviewed)
+    (held,) = snap.findings
+    again = _reviewed_by(snap, [], note="Still vague.", answer_id="ANS-2")
+    delta = consequence_of(by_name(REVISIONS), again)
+    assert delta.findings == ()
+    assert delta.change.collections == frozenset(_names(held.dependencies, EDIT_READ))
+    assert delta.change.collections == {"review_edit:CA-1.label"}
+
+
+def test_the_consequence_of_a_revision_names_nothing_while_the_edit_is_still_blocked(
+    pay_snapshot_reviewed,
+):
+    snap = _moved_on(pay_snapshot_reviewed)
+    edit = {"element": "CA-1", "field": "label", "value": "settle_invoice"}
+    again = _reviewed_by(snap, [edit], read=(("CA-1", 0),), answer_id="ANS-2")
+    delta = consequence_of(by_name(REVISIONS), again)
+    assert delta.change.collections == frozenset()
+
+
+def test_a_newer_review_with_another_note_stales_the_old_note_and_opens_the_new_one(
+    pay_snapshot_controllers,
+):
+    first = _with_unrelated(_reviewed(pay_snapshot_controllers))
+    (old,) = (f for f in first.findings if f.rule == NOTE)
+    again = _answered_again(first, _noting(("every_process_controlled", "A gap.")))
+    (fresh,) = (f for f in again.findings if f.rule == NOTE and f.id != old.id)
+    assert _of_rule(again, NOTE) == {old.id: "stale", fresh.id: "open"}
+    assert fresh.message == "every_process_controlled: A gap."
+    assert _statuses(again)[(UNRELATED, ())] == "open"
+
+
+def test_a_newer_review_with_no_note_stales_the_old_note(pay_snapshot_controllers):
+    first = _reviewed(pay_snapshot_controllers)
+    (old,) = first.findings
+    ok = flat_of(
+        QuestionKey(action=REVIEW, subject="control_structure"),
+        kind="answer",
+        tips=[{"tip": "functional_labels", "ok": True, "edits": [], "note": ""}],
+    )
+    again = _answered_again(first, lambda key: ok)
+    assert _of_rule(again, NOTE) == {old.id: "stale"}
+
+
+def test_the_same_note_again_keeps_one_open_note(pay_snapshot_controllers):
+    first = _with_unrelated(_reviewed(pay_snapshot_controllers))
+    again = _answered_again(first, _review_reply)
+    assert again.findings == first.findings
+    assert [f.status for f in again.findings if f.rule == NOTE] == ["open"]
+
+
+def test_a_newer_review_stales_only_the_notes_it_no_longer_gives(
+    pay_snapshot_controllers,
+):
+    tips = (("no_vague_labels", "One."), ("every_process_controlled", "Two."))
+    first = _answered_again(_reviewed(pay_snapshot_controllers), _noting(*tips))
+    held = {f.message: f.id for f in first.findings if f.status == "open"}
+    assert set(held) == {"no_vague_labels: One.", "every_process_controlled: Two."}
+    again = _answered_again(first, _noting(tips[1]))
+    assert {f.message: f.status for f in again.findings if f.id in held.values()} == {
+        "no_vague_labels: One.": "stale",
+        "every_process_controlled: Two.": "open",
+    }
+    assert len([f for f in again.findings if f.status == "open"]) == 1
+
+
+def test_the_same_words_under_another_tip_are_another_note(pay_snapshot_controllers):
+    first = _answered_again(
+        _reviewed(pay_snapshot_controllers),
+        _noting(("no_vague_labels", "Unclear.")),
+    )
+    again = _answered_again(first, _noting(("functional_labels", "Unclear.")))
+    assert sorted((f.message, f.status) for f in again.findings if f.rule == NOTE) == [
+        ("every_process_controlled: None.", "stale"),
+        ("functional_labels: Unclear.", "open"),
+        ("no_vague_labels: Unclear.", "stale"),
+    ]
+
+
+def test_the_consequence_of_a_review_names_the_notes_it_no_longer_gives(
+    pay_snapshot_controllers,
+):
+    first = _reviewed(pay_snapshot_controllers)
+    (old,) = first.findings
+    other = {
+        "kind": "answer",
+        "tips": [
+            {"tip": "functional_labels", "ok": False, "edits": [], "note": "Other."}
+        ],
+    }
+    subject = _subject(REVIEW, first, "control_structure")
+    delta = consequence_of(by_name(REVIEW), first, other, subject)
+    assert delta.change.collections == frozenset(_names(old.dependencies, NOTE_READ))
+    assert len(delta.change.collections) == 1
+
+
+def test_the_consequence_of_a_review_names_nothing_while_the_note_stands(
+    pay_snapshot_controllers,
+):
+    first = _reviewed(pay_snapshot_controllers)
+    same = {
+        "kind": "answer",
+        "tips": [
+            {
+                "tip": "every_process_controlled",
+                "ok": False,
+                "edits": [],
+                "note": " None. ",
+            }
+        ],
+    }
+    subject = _subject(REVIEW, first, "control_structure")
+    delta = consequence_of(by_name(REVIEW), first, same, subject)
+    assert delta.change.collections == frozenset()
+    (found,) = delta.findings
+    assert _names(found.dependencies, NOTE_READ) == _names(
+        first.findings[0].dependencies, NOTE_READ
+    )
+
+
+def test_a_stale_note_that_a_review_gives_again_opens_as_a_fresh_finding(
+    pay_snapshot_controllers,
+):
+    first = _reviewed(pay_snapshot_controllers)
+    (old,) = first.findings
+    other = _answered_again(first, _noting(("functional_labels", "Other.")))
+    back = _answered_again(other, _review_reply)
+    assert _of_rule(back, NOTE)[old.id] == "stale"
+    reopened = [f for f in back.findings if f.message == old.message]
+    assert [f.status for f in reopened] == ["stale", "open"]
+
+
+# End to end: a clash between effect claims on a flow the review read blocks its
+# question, a person resolves the conflict, and the run asks the review again.
+
+
+class _Reviewing:
+    """An acquirer that gives the review question the reply it was built with and
+    every other child the answer unknown."""
+
+    name = "reviewing"
+
+    def __init__(self, reply: dict) -> None:
+        self.reply = reply
+
+    async def acquire(self, request: RenderedRequest) -> Submission:
+        children = {
+            info.child: dict(self.reply if info.key.action == REVIEW else UNSCRIPTED)
+            for info in request.child_info
+        }
+        return Submission(
+            request_id=request.request_id,
+            content=json.dumps({"children": children}),
+            acquirer=self.name,
+            model_profile=None,
+            usage=Usage(),
+        )
+
+
+def _reviewed_in_a_run(snap: Snapshot) -> Snapshot:
+    """`snap` with every action before the review settled, and the review
+    answered once, with a note and an edit. The review is the only question that
+    reads the flow `CF-1`, so a clash of claims on it blocks no other."""
+    opened = h.open_rows(h.settled_before(snap, REVIEW), REVIEW)
+    reviewed = _applied(opened, REVIEW, _review_reply, ViewRefs(elements={"CA-1"}))
+    return _with_unrelated(reviewed)
+
+
+def _blocked_review(snap: Snapshot) -> Snapshot:
+    """`snap` after two effect claims of `CF-1` clashed."""
+    clash = (effect_claim("n1", "refund"), effect_claim("n2", "charge"))
+    return apply(snap, _claiming(snap, *clash))
+
+
+def _status_of_review(snap: Snapshot) -> str:
+    return question_of(snap, REVIEW, "control_structure").status
+
+
+def _resolved(snap: Snapshot) -> Snapshot:
+    """`snap` after a person keeps the first claim of its only conflict."""
+    return resolve(snap, [_keeping_first(snap)], person="maria", bundle_sha256=SHA)
+
+
+def _resumed(snap: Snapshot, tips: list[dict]) -> Snapshot:
+    """The snapshot after the run asks the open pass one request, which the
+    acquirer answers with a review that gives `tips`."""
+    key = QuestionKey(action=REVIEW, subject="control_structure")
+    reply = flat_of(key, kind="answer", tips=tips)
+    budgets = Budgets(max_requests=len(snap.requests) + 1)
+    opened = snap.model_copy(update={"pass_open": True})
+    return asyncio.run(resume(opened, _Reviewing(reply), budgets)).snapshot
+
+
+def test_the_review_asked_again_after_a_resolution_stales_its_old_note(
+    pay_snapshot_controllers,
+):
+    reviewed = _reviewed_in_a_run(pay_snapshot_controllers)
+    (old,) = (f for f in reviewed.findings if f.rule == NOTE)
+    blocked = _blocked_review(reviewed)
+    assert _status_of_review(blocked) == "blocked_conflict"
+    assert _of_rule(blocked, NOTE) == {old.id: "open"}
+    resolved = _resolved(blocked)
+    assert _status_of_review(resolved) == "stale"
+    assert _of_rule(resolved, NOTE) == {old.id: "open"}
+    gap = {"tip": "functional_labels", "ok": False, "edits": [], "note": "A gap."}
+    after = _resumed(resolved, [gap])
+    assert len(after.requests) == len(resolved.requests) + 1
+    assert _status_of_review(after) == "answered"
+    (fresh,) = (f for f in after.findings if f.rule == NOTE and f.id != old.id)
+    assert _of_rule(after, NOTE) == {old.id: "stale", fresh.id: "open"}
+    assert fresh.message == "functional_labels: A gap."
+    assert _statuses(after)[(UNRELATED, ())] == "open"
+
+
+def test_the_review_asked_again_after_a_resolution_keeps_the_note_it_gives_again(
+    pay_snapshot_controllers,
+):
+    blocked = _blocked_review(_reviewed_in_a_run(pay_snapshot_controllers))
+    none = {
+        "tip": "every_process_controlled",
+        "ok": False,
+        "edits": [],
+        "note": "None.",
+    }
+    after = _resumed(_resolved(blocked), [none])
+    assert _status_of_review(after) == "answered"
+    assert [f.status for f in after.findings if f.rule == NOTE] == ["open"]

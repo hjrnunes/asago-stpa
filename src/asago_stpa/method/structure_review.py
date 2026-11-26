@@ -20,6 +20,12 @@ A finding that a reply raises reads what its question read, so it goes stale whe
 the question does. The finding of a blocked edit reads the record the edit names,
 or the table that would hold it. Each reads only ids that the snapshot holds,
 because `apply` renames the handle of a finding but no id inside its dependencies.
+
+No change names an answer, so a newer review answer cannot stale what an older
+one raised through the records. Each note and each blocked edit therefore also
+reads a collection of its own. The delta of the review and of its revisions names
+the collections of the open findings that the latest answer no longer gives, and
+those findings go stale.
 """
 
 import json
@@ -51,7 +57,7 @@ from asago_stpa.method.common import (
     template_path,
 )
 from asago_stpa.method.replies import AnswerSchema
-from asago_stpa.method.spec import ActionSpec, Citation, Subject
+from asago_stpa.method.spec import ActionSpec, Citation, Subject, sha256_json
 from asago_stpa.method.structure_sources import Text
 from asago_stpa.model.base import (
     CAId,
@@ -93,6 +99,13 @@ REVIEW_TIPS = "p. 34, tips for reviewing a control structure"
 COORDINATION_KEY = "coordination"
 STRUCTURE_KEY = "control_structure"
 REVISIONS_KEY = "structure_revisions"
+
+# The collections that the findings of a review read besides the tables: one for
+# each note and one for each edit that cannot apply. No table has these names.
+NOTE_READ = "review_note:"
+EDIT_READ = "review_edit:"
+NOTE_RULE = "structure.review_note"
+BLOCKED_RULE = "structure.dangling_reference"
 
 # The records a review may revise.
 REVISABLE = (
@@ -455,6 +468,54 @@ def _finding(
     )
 
 
+def _read_of(prefix: str, key: str, value: object) -> tuple[str, str]:
+    """The collection that one note or one blocked edit reads: a name under
+    `prefix` made from `key`, and the digest of `value`."""
+    return (f"{prefix}{key}", sha256_json(value))
+
+
+def _also_reading(reads: QuestionDeps, read: tuple[str, str]) -> QuestionDeps:
+    """`reads` and the collection `read`."""
+    return reads.model_copy(update={"collections": (*reads.collections, read)})
+
+
+def _signature(finding: Finding) -> tuple[str, tuple[str, ...], str]:
+    """What `core` compares to decide that a run reports a finding again."""
+    return finding.rule, finding.subjects, finding.message
+
+
+def _names(findings: Iterable[Finding], prefix: str) -> set[str]:
+    """The names under `prefix` that the findings read as collections."""
+    return {
+        name
+        for f in findings
+        for name, _ in f.dependencies.collections
+        if name.startswith(prefix)
+    }
+
+
+def _open(snap: Snapshot, rule: str) -> tuple[Finding, ...]:
+    """The open findings of `rule`."""
+    return tuple(f for f in snap.findings if f.status == "open" and f.rule == rule)
+
+
+def _dropped(
+    snap: Snapshot, rule: str, prefix: str, found: Iterable[Finding]
+) -> frozenset[str]:
+    """The names under `prefix` that the open findings of `rule` read and `found`
+    no longer reports.
+
+    A finding `found` reports again stays open, because `core` drops the
+    repeat and the first finding must stand. Any other open finding of the rule
+    goes stale, and so does one that `found` replaces under the same name.
+    """
+    again = {_signature(f) for f in found}
+    held = _open(snap, rule)
+    kept = _names((f for f in held if _signature(f) in again), prefix)
+    gone = _names((f for f in held if _signature(f) not in again), prefix)
+    return frozenset(gone - kept)
+
+
 def loop_consequence(
     snap: Snapshot, subject: Subject, answer: AssessLoopConditionsAnswer
 ) -> CandidateDelta:
@@ -595,6 +656,18 @@ def _is_note(tip: TipReading) -> bool:
     return not tip.ok and not tip.edits
 
 
+def _note(
+    handle: str, tip: TipReading, origin: tuple[ProvenanceRef, ...], reads: QuestionDeps
+) -> Finding:
+    """The finding of the note of one tip. It reads what the review read and a
+    collection named by the note, so a later review that gives another note stales
+    it."""
+    note = tip.note.strip()
+    read = _read_of(NOTE_READ, f"{tip.tip}:{sha256_json(note)}", note)
+    message = f"{tip.tip}: {note}"
+    return _finding(handle, NOTE_RULE, (), message, origin, _also_reading(reads, read))
+
+
 def review_consequence(
     snap: Snapshot, subject: Subject, answer: ReviewControlStructureAnswer
 ) -> CandidateDelta:
@@ -606,18 +679,13 @@ def review_consequence(
             _check(snap, item)
     origin = provenance(snap, subject)
     notes = tuple(tip for tip in answer.tips if _is_note(tip))
+    found = tuple(
+        _note(f"n{number}", tip, origin, subject.deps)
+        for number, tip in enumerate(notes, 1)
+    )
     return CandidateDelta(
-        findings=tuple(
-            _finding(
-                f"n{number}",
-                "structure.review_note",
-                (),
-                f"{tip.tip}: {tip.note.strip()}",
-                origin,
-                subject.deps,
-            )
-            for number, tip in enumerate(notes, 1)
-        )
+        findings=found,
+        change=Change(collections=_dropped(snap, NOTE_RULE, NOTE_READ, found)),
     )
 
 
@@ -678,13 +746,17 @@ def _blocked_reads(snap: Snapshot, element: str) -> QuestionDeps:
 
 
 def _blocked(snap: Snapshot, handle: str, item: StructureEdit, why: str) -> Finding:
+    """The finding of an edit that cannot apply. It reads the record or table the
+    edit names and a collection named by the element and field, so a later review
+    that no longer asks for the edit stales it."""
+    read = _read_of(EDIT_READ, f"{item.element}.{item.field}", item.value)
     return _finding(
         handle,
-        "structure.dangling_reference",
+        BLOCKED_RULE,
         (item.element,),
         f"the review edit of {item.element}.{item.field} cannot apply: {why}",
         (RUN_REF,),
-        _blocked_reads(snap, item.element),
+        _also_reading(_blocked_reads(snap, item.element), read),
     )
 
 
@@ -704,13 +776,17 @@ def revisions_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     verdicts = tuple((p.edit, _problem(snap, p)) for p in _pending(snap))
     edits = _revised(snap, (item for item, why in verdicts if why is None))
     blocked = tuple((item, why) for item, why in verdicts if why is not None)
+    found = tuple(
+        _blocked(snap, f"n{number}", item, why)
+        for number, (item, why) in enumerate(blocked, 1)
+    )
     return CandidateDelta(
         edits=edits,
-        findings=tuple(
-            _blocked(snap, f"n{number}", item, why)
-            for number, (item, why) in enumerate(blocked, 1)
+        findings=found,
+        change=Change(
+            records=frozenset(edit.id for edit in edits),
+            collections=_dropped(snap, BLOCKED_RULE, EDIT_READ, found),
         ),
-        change=Change(records=frozenset(edit.id for edit in edits)),
     )
 
 
