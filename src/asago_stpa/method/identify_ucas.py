@@ -1182,13 +1182,26 @@ def _correction(table_id: str, disputes: Iterable[_Contradiction]) -> str:
     )
 
 
-def _sent_back(snap: Snapshot, table: ContextTable, run: DeterministicRun) -> set[str]:
-    """The judging actions that the check of `run` sent back on `table`: those
-    that gave a type which the judgements the run read dispute. The run read each
-    judgement at the revision its dependencies name."""
+# The judgements of one judging action, each as its id and revision.
+_Given = frozenset[tuple[str, int]]
+
+
+def _given(judgements: Iterable[RegionJudgement], judge: str) -> _Given:
+    """The judgements among `judgements` that the judging action `judge` gave."""
+    return frozenset((j.id, j.rev) for j in judgements if JUDGE_OF[j.type] == judge)
+
+
+def _sent_back(
+    snap: Snapshot, table: ContextTable, run: DeterministicRun
+) -> set[tuple[str, _Given]]:
+    """The judging actions that the check of `run` sent back on `table`, each with
+    the judgements it had given then: those that gave a type which the judgements
+    the run read dispute. The run read each judgement at the revision its
+    dependencies name."""
     read = set(run.deps.records)
     held = tuple(j for j in snap.region_judgements if (j.id, j.rev) in read)
-    return {JUDGE_OF[d.type] for d in _contradicted(contradictions(table, held))}
+    judges = {JUDGE_OF[d.type] for d in _contradicted(contradictions(table, held))}
+    return {(judge, _given(held, judge)) for judge in judges}
 
 
 def _checks_of(snap: Snapshot, table: ContextTable) -> tuple[DeterministicRun, ...]:
@@ -1202,17 +1215,18 @@ def _checks_of(snap: Snapshot, table: ContextTable) -> tuple[DeterministicRun, .
     )
 
 
-def _corrections_had(snap: Snapshot, table: ContextTable) -> Counter[str]:
-    """How many corrections each judging action has had on `table`: the runs of
-    the check that read the table and sent the action back. An invalid reply is
-    no correction of the check, and neither is a correction on an older table. A
-    run that the bound kept from reopening a question still counts, which cannot
+def _corrections_had(snap: Snapshot, table: ContextTable) -> set[tuple[str, _Given]]:
+    """The corrections the judging actions have had on `table`, each as the action
+    and the judgements it had given when a run of the check that read the table
+    sent it back. A correction is the judgements the action gave, not the run: a
+    run that came before the action answered again names the judgements of the run
+    before, so it adds none. An invalid reply gives no judgement and is no
+    correction of the check, and neither is a correction on an older table. A run
+    that the bound kept from reopening a question still counts, which cannot
     reopen it."""
-    return Counter(
-        judge
-        for run in _checks_of(snap, table)
-        for judge in _sent_back(snap, table, run)
-    )
+    return {
+        sent for run in _checks_of(snap, table) for sent in _sent_back(snap, table, run)
+    }
 
 
 def _reopened(
@@ -1223,11 +1237,16 @@ def _reopened(
 ) -> tuple[QuestionUpdate, ...]:
     """One update for each judging action that gave a disputed type, reopening
     its question for the action. Each reopening is a correction on the table, and
-    a question that has had `max_corrections` of them on it stays answered."""
+    a question that has had `max_corrections` of them on it stays answered. An
+    action gets no update when an earlier run already sent it back for the
+    judgements it has now: its question is open already, or the engine ended it,
+    and a second correction for the same judgements is none."""
     by_judge: dict[str, list[_Contradiction]] = {}
     for dispute in disputes:
         by_judge.setdefault(JUDGE_OF[dispute.type], []).append(dispute)
     had = _corrections_had(snap, table)
+    held = judgements_on(snap, table)
+    count = Counter(judge for judge, _ in had)
     return tuple(
         QuestionUpdate(
             key=QuestionKey(action=judge, subject=table.action),
@@ -1235,7 +1254,7 @@ def _reopened(
             correction=_correction(table.id, group),
         )
         for judge, group in by_judge.items()
-        if had[judge] < max_corrections
+        if (judge, _given(held, judge)) not in had and count[judge] < max_corrections
     )
 
 
@@ -1249,8 +1268,9 @@ def contradiction_consequence(
     hazardous and excluded, and the reopened questions of the judging actions.
     A question reopens at most `max_corrections` times for one table; after that
     the finding stays open for a person. The runs of this check that read the table
-    count the corrections, so a reply that was invalid does not, and a new table
-    starts at none."""
+    count the corrections, one for each set of judgements that a run sent the
+    action back with. A reply that was invalid does not count, nor does a run that
+    another action's judgements caused, and a new table starts at none."""
     table = _table_of(snap, subject)
     disputes = _contradicted(contradictions(table, judgements_on(snap, table)))
     findings = tuple(

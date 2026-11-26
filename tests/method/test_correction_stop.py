@@ -3,9 +3,11 @@
 Each time the check reopens a judging question with a correction, the question
 has had one more correction on the table it checked. After `max_corrections` of
 them the check no longer reopens it: the question stays answered and the finding
-stays open for a person. A reply that the engine finds invalid is not such a
-correction, and a new table starts the count again. The answers go through the
-engine (`answered`), never by hand.
+stays open for a person. A question has a correction only when it answered again
+after the one before, so a reply that the engine finds invalid is none, and
+neither is a run of the check that the judgements of another judging action
+caused. A new table starts the count again. The answers go through the engine
+(`answered`), never by hand.
 """
 
 import inspect
@@ -22,6 +24,7 @@ from asago_stpa.model.snapshot import get, with_added
 from asago_stpa.runner import settle_deterministic
 
 JUDGE = "judge_providing"
+OTHER = "judge_not_providing"
 CONTRADICTIONS = "check_contradictory_judgements"
 CONTRADICTORY = "uca.contradictory_judgements"
 
@@ -154,3 +157,139 @@ def test_each_judging_question_has_its_own_corrections(pay_snapshot_tabled):
     judged = with_added(snap, *earlier)
     delta = run_deterministic(judged, h.item(judged, CONTRADICTIONS))
     assert [u.key.action for u in delta.question_updates] == ["judge_timing"]
+
+
+# A question has a correction only when it answered again.
+
+
+def _both_clash(snap):
+    """`snap` after two judging actions of `CA-1` each gave regions that clash."""
+    first = answered(snap, JUDGE, "CA-1", regions=CLASH)
+    return answered(first, OTHER, "CA-1", regions=CLASH)
+
+
+def _state(snap, name):
+    """The status and the attempts of the question of the action `name`."""
+    row = question_of(snap, name, "CA-1")
+    return row.status, row.attempts
+
+
+def _states(snap):
+    """The state of the question of each of the two judging actions."""
+    return _state(snap, JUDGE), _state(snap, OTHER)
+
+
+def test_a_judge_that_answers_after_another_still_has_its_second_correction(
+    pay_snapshot_tabled,
+):
+    snap = _contradicted(_both_clash(pay_snapshot_tabled), 2)
+    snap = _contradicted(answered(snap, JUDGE, "CA-1", regions=CLASH), 2)
+    snap = _contradicted(answered(snap, OTHER, "CA-1", regions=CLASH), 2)
+    assert question_of(snap, OTHER, "CA-1").status == "open"
+    again = _contradicted(answered(snap, OTHER, "CA-1", regions=CLASH), 2)
+    assert question_of(again, OTHER, "CA-1").status == "answered"
+
+
+def test_a_run_before_a_judge_answers_again_sends_it_nothing(pay_snapshot_tabled):
+    snap = _contradicted(_both_clash(pay_snapshot_tabled), 2)
+    snap = _contradicted(answered(snap, JUDGE, "CA-1", regions=CLASH), 2)
+    assert _states(snap) == (("open", 2), ("open", 1))
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        (JUDGE, OTHER, JUDGE, OTHER),
+        (OTHER, JUDGE, OTHER, JUDGE),
+        (JUDGE, JUDGE, OTHER, OTHER),
+        (OTHER, OTHER, JUDGE, JUDGE),
+    ],
+)
+def test_each_judge_has_the_corrections_the_budget_allows_in_any_order(
+    pay_snapshot_tabled, order
+):
+    snap = _contradicted(_both_clash(pay_snapshot_tabled), 2)
+    for name in order:
+        snap = _contradicted(answered(snap, name, "CA-1", regions=CLASH), 2)
+    assert _states(snap) == (("answered", 2), ("answered", 2))
+    assert len(open_findings(snap, CONTRADICTORY)) == 2
+
+
+def test_a_run_that_the_reply_of_another_judge_caused_is_no_correction(
+    pay_snapshot_tabled,
+):
+    snap = _contradicted(answered(pay_snapshot_tabled, JUDGE, "CA-1", regions=CLASH), 2)
+    assert _state(snap, JUDGE) == ("open", 1)
+    unrelated = [region("hazardous", ["revoked"])]
+    snap = _contradicted(answered(snap, OTHER, "CA-1", regions=unrelated), 2)
+    assert _state(snap, JUDGE) == ("open", 1)
+    snap = _contradicted(answered(snap, JUDGE, "CA-1", regions=CLASH), 2)
+    assert _state(snap, JUDGE) == ("open", 2)
+    snap = _contradicted(answered(snap, JUDGE, "CA-1", regions=CLASH), 2)
+    assert _state(snap, JUDGE) == ("answered", 2)
+
+
+def _edited(snap, judgement_id):
+    """`snap` with the region judgement `judgement_id` at its next revision."""
+    return snap.model_copy(
+        update={
+            "region_judgements": tuple(
+                j.model_copy(update={"rev": j.rev + 1}) if j.id == judgement_id else j
+                for j in snap.region_judgements
+            )
+        }
+    )
+
+
+def test_a_run_that_an_edited_judgement_of_another_judge_caused_is_no_correction(
+    pay_snapshot_tabled,
+):
+    snap = _contradicted(_both_clash(pay_snapshot_tabled), 2)
+    (theirs,) = [
+        j
+        for j in current_region_judgements(snap)
+        if j.type == "not_provided" and j.verdict == "hazardous"
+    ]
+    again = _contradicted(_edited(snap, theirs.id), 2)
+    assert _state(again, JUDGE) == ("open", 1)
+    after = _contradicted(answered(again, JUDGE, "CA-1", regions=CLASH), 2)
+    assert _state(after, JUDGE) == ("open", 2)
+
+
+def _expandable(snap):
+    """`snap` in which every action before the judging actions is settled and the
+    timing and duration judgements hold an answered entry, so that the runner runs
+    the check once the two judging actions of the test have answered."""
+    before = h.settled_before(snap, JUDGE)
+    return h.settled(before, ("judge_timing", "judge_duration"))
+
+
+def _ended(snap, name):
+    """`snap` with the question of the action `name` ended unknown, as the engine
+    ends a question whose replies stay invalid."""
+    held = question_of(snap, name, "CA-1")
+    ended = h.with_status(held, "unknown", reason="invalid_after_corrections: none")
+    kept = tuple(ended if q.key == held.key else q for q in snap.questions)
+    return snap.model_copy(update={"questions": kept})
+
+
+def test_a_question_the_engine_ended_is_not_reopened_by_a_run_another_judge_caused(
+    pay_snapshot_tabled,
+):
+    snap = settle_deterministic(_both_clash(_expandable(pay_snapshot_tabled)), 20, 2)
+    assert _states(snap) == (("open", 1), ("open", 1))
+    ended = _ended(snap, JUDGE)
+    unrelated = [region("hazardous", ["revoked"])]
+    snap = settle_deterministic(
+        answered(ended, OTHER, "CA-1", regions=unrelated), 20, 2
+    )
+    assert _state(snap, JUDGE) == ("unknown", 1)
+    (held,) = open_findings(snap, CONTRADICTORY)
+    assert held.subjects == ("CA-1", "CT-1", "V-1")
+
+
+def test_a_check_that_nothing_changed_for_sends_nothing(pay_snapshot_tabled):
+    snap = _contradicted(answered(pay_snapshot_tabled, JUDGE, "CA-1", regions=CLASH), 2)
+    again = _contradicted(snap, 2)
+    assert _state(again, JUDGE) == ("open", 1)
+    assert again.deterministic_runs[-1].deps == snap.deterministic_runs[-1].deps
