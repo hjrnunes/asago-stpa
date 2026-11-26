@@ -30,8 +30,8 @@ import json
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from types import MappingProxyType
-from typing import Any, Literal, Self
+from types import MappingProxyType, UnionType
+from typing import Annotated, Any, Literal, Self, Union, get_args, get_origin
 
 import yaml
 from pydantic import BaseModel, ValidationError, field_validator, model_validator
@@ -65,6 +65,7 @@ from asago_stpa.model.inputs import (
 )
 from asago_stpa.model.ledger import Budgets, Question
 from asago_stpa.model.snapshot import TABLES, Snapshot
+from asago_stpa.model.structure import ControlFlow
 from asago_stpa.resolve import ResolutionEntry, load_resolutions, resolve
 from asago_stpa.runner import resume, run
 from asago_stpa.testing.scripted import ScriptedAcquirer, ScriptEntry
@@ -112,13 +113,23 @@ TABLE_NAMES: tuple[str, ...] = (*(name for name, _ in TABLES), "questions", "ris
 _MODELS: Mapping[str, type[BaseModel]] = MappingProxyType(
     {**dict(TABLES), "questions": Question, "risks": RiskInput, "handoff": Handoff}
 )
-# The fields a table gains beyond the ones of its model.
-_ADDED: Mapping[str, tuple[str, ...]] = MappingProxyType(
+# The fields that a table gains beyond the ones of its model, each with the model
+# of its items when they are rows that a path may walk into. A field with no
+# model holds a plain value or a list of ids, and ends a path. A field named
+# here replaces a field of the model of the same name.
+_ADDED: Mapping[tuple[str, str], type[BaseModel] | None] = MappingProxyType(
     {
-        "claims": ("status", "standing"),
-        "control_actions": ("flows", "chain"),
-        "questions": ("id", "action", "subject", "scope"),
-        "risks": ("id",),
+        ("claims", "status"): None,
+        ("claims", "standing"): None,
+        ("findings", "standing"): None,
+        ("control_actions", "flows"): ControlFlow,
+        ("control_actions", "chain"): None,
+        ("questions", "id"): None,
+        ("questions", "action"): None,
+        ("questions", "subject"): None,
+        ("questions", "scope"): None,
+        ("risks", "id"): None,
+        ("handoff", "ineligible"): None,
     }
 )
 # The table that a kind other than `record` and `absent_record` reads.
@@ -132,7 +143,21 @@ _TABLE_OF_KIND: Mapping[str, str] = MappingProxyType(
         "handoff": "handoff",
     }
 )
-_CLAIM_KINDS = ("claim", "absent_claim")
+
+# The statuses of a finding that stand: the ones a run holds on to and does not
+# report again. A stale or a resolved finding is history.
+HELD_FINDINGS = ("open", "accepted")
+
+# The pair that a kind adds to read the records that stand, with the fields whose
+# presence in the pairs, or in `status`, makes it read every record instead.
+_STANDING: Mapping[str, tuple[tuple[str, str], frozenset[str]]] = MappingProxyType(
+    {
+        "claim": (("standing", "active"), frozenset({"standing"})),
+        "absent_claim": (("standing", "active"), frozenset({"standing"})),
+        "finding": (("standing", "held"), frozenset({"standing", "status"})),
+        "absent_finding": (("standing", "held"), frozenset({"standing", "status"})),
+    }
+)
 
 
 # Expectations and cases.
@@ -178,20 +203,29 @@ class Expectation(Frozen):
     - `where` holds field/value pairs that a record must all meet. A field is
       compared by its text, exactly. A dotted field (`value.kind`) reaches into
       nested records; a list, or a field that holds a list, matches when one of
-      its items equals the value. A value `@label` stands for the ids of the
-      label in `labels.yaml`. A label of several ids makes one expectation per
-      id, and each must hold. A `question` names its `action` and `subject`, and
-      a `handoff` its list fields (`loss_scenarios`, `open`, `not_applicable`,
-      `requirements`, `ineligible`, which holds the ids of the ineligible items).
+      its items equals the value. Every segment of a field must name a field of
+      the record model (a union of models has a field when one member has it), or
+      the expectation fails whether it asks for the record or for its absence.
+      A value `@label` stands for the ids of the label in `labels.yaml`. A label
+      of several ids makes one expectation per id, and each must hold. A
+      `question` names its `action` and `subject`, and a `handoff` its list
+      fields (`loss_scenarios`, `open`, `not_applicable`, `requirements`,
+      `ineligible`, which holds the ids of the ineligible items).
     - `status` is the value that the field `status` must have.
 
     The records are the ones that stand: a record that a later table, answer or
     run replaced is history, so `record` does not find it and `absent_record`
-    does not see it. The claims table adds `status` (known, unknown or
-    not_assessable) and `standing` to each claim, and `claim` reads only the
-    claims whose standing is active unless its `where` names a standing. The
-    control actions gain `flows`, the records of their control flows, and `chain`,
-    the entities that those flows pass through and end at.
+    does not see it. For the tables that keep history that means the ones
+    `logic.current` reads. A controller constraint stands when the unsafe control
+    action it prevents does, and of the dispositions of one risk the last stands.
+    The claims table adds `status` (known, unknown or not_assessable) and
+    `standing` to each claim, and `claim` reads only the claims whose standing is
+    active unless its `where` names a standing. The findings gain `standing`:
+    `held` for a finding that is open or accepted and `history` for a stale or a
+    resolved one. `finding` reads only the held findings unless its `where` or its
+    `status` names a status or a standing. The control actions gain `flows`, the
+    records of their control flows, and `chain`, the entities that those flows pass
+    through and end at.
     """
 
     kind: ExpectationKind
@@ -450,6 +484,18 @@ def _current_tables(snap: Snapshot) -> tuple[Record, ...]:
     return tuple(t for t in snap.context_tables if current_table(snap, t.action) == t)
 
 
+def _current_constraints(snap: Snapshot) -> tuple[Record, ...]:
+    """The constraints of the unsafe control actions that stand."""
+    standing = {uca.id for uca in current_ucas(snap)}
+    return tuple(c for c in snap.controller_constraints if c.uca in standing)
+
+
+def _latest_dispositions(snap: Snapshot) -> tuple[Record, ...]:
+    """The last disposition of each risk, in the order of the snapshot."""
+    last = {d.risk: d.id for d in snap.risk_dispositions}
+    return tuple(d for d in snap.risk_dispositions if last[d.risk] == d.id)
+
+
 _CURRENT: Mapping[str, Callable[[Snapshot], Sequence[Record]]] = MappingProxyType(
     {
         "ucas": current_ucas,
@@ -462,6 +508,8 @@ _CURRENT: Mapping[str, Callable[[Snapshot], Sequence[Record]]] = MappingProxyTyp
         "function_judgements": current_function_judgements,
         "control_conflicts": current_conflicts,
         "context_knowledge": current_assessments,
+        "controller_constraints": _current_constraints,
+        "risk_dispositions": _latest_dispositions,
     }
 )
 
@@ -506,6 +554,13 @@ def _claim_rows(bundle: AnalysisBundle) -> tuple[Row, ...]:
     )
 
 
+def _finding_rows(bundle: AnalysisBundle) -> tuple[Row, ...]:
+    return tuple(
+        {**_dump(f), "standing": "held" if f.status in HELD_FINDINGS else "history"}
+        for f in bundle.snapshot.findings
+    )
+
+
 def _question_rows(bundle: AnalysisBundle) -> tuple[Row, ...]:
     return tuple(
         {
@@ -535,6 +590,7 @@ _BUILT: Mapping[str, Callable[[AnalysisBundle], tuple[Row, ...]]] = MappingProxy
         "questions": _question_rows,
         "risks": _risk_rows,
         "claims": _claim_rows,
+        "findings": _finding_rows,
         "control_actions": _action_rows,
     }
 )
@@ -550,9 +606,49 @@ def _rows(bundle: AnalysisBundle, table: str) -> tuple[Row, ...]:
     return tuple(_dump(record) for record in records)
 
 
-def _fields(table: str) -> frozenset[str]:
-    """The fields that a record of `table` has, as far as its first name goes."""
-    return frozenset(_MODELS[table].model_fields) | frozenset(_ADDED.get(table, ()))
+def _models_of(annotation: Any) -> tuple[type[BaseModel], ...]:
+    """The record models that a value of `annotation` may hold, looking inside
+    annotated types, optionals, unions and collections."""
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return _models_of(get_args(annotation)[0])
+    if origin in (Union, UnionType, tuple, list, frozenset, set):
+        return tuple(m for arg in get_args(annotation) for m in _models_of(arg))
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return (annotation,)
+    return ()
+
+
+def _next_models(
+    models: Sequence[type[BaseModel]], segment: str
+) -> tuple[type[BaseModel], ...] | None:
+    """The models that the field `segment` of one of `models` may hold, or None
+    when none of them has that field."""
+    held = [m.model_fields[segment] for m in models if segment in m.model_fields]
+    if not held:
+        return None
+    return tuple(model for info in held for model in _models_of(info.annotation))
+
+
+def _first_models(table: str, name: str) -> tuple[type[BaseModel], ...] | None:
+    """The models that the field `name` of a record of `table` may hold, or None
+    when the record has no such field."""
+    if (table, name) in _ADDED:
+        item = _ADDED[(table, name)]
+        return () if item is None else (item,)
+    return _next_models((_MODELS[table],), name)
+
+
+def _known_path(table: str, path: str) -> bool:
+    """Whether every segment of the dotted `path` names a field of a record of
+    `table`, following the record models down."""
+    first, *rest = path.split(".")
+    models = _first_models(table, first)
+    for segment in rest:
+        if models is None:
+            return False
+        models = _next_models(models, segment)
+    return models is not None
 
 
 # Matching.
@@ -600,11 +696,16 @@ def _label_ids(bundle: AnalysisBundle, labels: Labels) -> dict[str, tuple[str, .
 
 
 def _clauses(exp: Expectation) -> Pairs:
-    """The pairs of `exp`; a claim expectation that names no standing reads the
-    active claims."""
-    if exp.kind in _CLAIM_KINDS and all(path != "standing" for path, _ in exp.where):
-        return (*exp.where, ("standing", "active"))
-    return exp.where
+    """The pairs of `exp`. A claim or finding expectation adds the pair that
+    selects the records that stand, unless its pairs or its status name the field
+    that turns the pair off."""
+    added = _STANDING.get(exp.kind)
+    if added is None:
+        return exp.where
+    pair, overriding = added
+    named = {path for path, _ in exp.where}
+    named |= set() if exp.status is None else {"status"}
+    return exp.where if named & overriding else (*exp.where, pair)
 
 
 def _label_problem(value: str, labels: Mapping[str, tuple[str, ...]]) -> str | None:
@@ -621,13 +722,13 @@ def _label_problems(clauses: Pairs, labels: Mapping[str, tuple[str, ...]]) -> li
 
 
 def _spec_problems(table: str, clauses: Pairs, status: str | None) -> list[str]:
-    names = [path.split(".")[0] for path, _ in clauses]
-    names += [] if status is None else ["status"]
-    fields = _fields(table)
+    """One problem for each path, `status` included, that names no field."""
+    paths = [path for path, _ in clauses]
+    paths += [] if status is None else ["status"]
     return [
-        f"{table} has no field {name}"
-        for name in dict.fromkeys(names)
-        if name not in fields
+        f"{table} has no field {path}"
+        for path in dict.fromkeys(paths)
+        if not _known_path(table, path)
     ]
 
 
@@ -750,10 +851,10 @@ def check_expectations(
     Each message names the kind, the table and the pairs of the expectation, then
     what was expected and what was found. The result is empty when every
     expectation holds. A label that names no record, a label the case lacks and a
-    field the table lacks all fail the expectation instead of passing it, so a
-    misspelt `absent_record` never passes for nothing. A misspelt field below the
-    first dot cannot be told from a value that is absent. Raises `ValueError` when
-    the case has no such stage.
+    path with a segment that names no field of the record model all fail the
+    expectation instead of passing it, so a misspelt `absent_record` or
+    `absent_claim` never passes for nothing. Raises `ValueError` when the case has
+    no such stage.
     """
     labels = _label_ids(bundle, case.labels)
     failures = (_failure(bundle, exp, labels) for exp in case.stage(stage).expectations)

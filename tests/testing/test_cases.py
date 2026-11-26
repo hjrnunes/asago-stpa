@@ -45,7 +45,7 @@ from asago_stpa.model.bundle import AnalysisBundle
 from asago_stpa.model.claims import NotAssessableValue
 from asago_stpa.model.purpose import RiskDisposition
 from asago_stpa.model.snapshot import Snapshot, get, with_added
-from asago_stpa.model.ucas import ContextKnowledgeAssessment
+from asago_stpa.model.ucas import ContextKnowledgeAssessment, ControllerConstraint
 from asago_stpa.runner import RunAborted
 from asago_stpa.testing import cases, record
 from asago_stpa.testing.cases import (
@@ -147,10 +147,10 @@ def _findings() -> tuple[Record, ...]:
     )
 
 
-def _disposition(disposition_id: str, status: str) -> RiskDisposition:
+def _disposition(disposition_id: str, status: str, risk: str = "R1") -> RiskDisposition:
     return RiskDisposition(
         id=disposition_id,
-        risk="R1",
+        risk=risk,
         status=status,
         losses=(),
         reason="The card is about something the system does not do.",
@@ -181,7 +181,7 @@ def payments_bundle() -> AnalysisBundle:
         *_claims(),
         *_findings(),
         _disposition("RD-1", "outside_boundary"),
-        _disposition("RD-2", "expressed"),
+        _disposition("RD-2", "expressed", "R2"),
         conflict_citing("CTC-1").model_copy(
             update={"kind": "function_and_vulnerability"}
         ),
@@ -219,6 +219,8 @@ HISTORY = (
     ("function_judgements", "FJ-2", "FJ-1"),
     ("control_conflicts", "CTC-2", "CTC-1"),
     ("context_knowledge", "CKA-2", "CKA-1"),
+    ("controller_constraints", "CC-2", "CC-1"),
+    ("risk_dispositions", "RD-3", "RD-1"),
 )
 
 KNOWLEDGE = key("assess_context_knowledge", "UCA-2|X-1", "")
@@ -234,6 +236,26 @@ def _assessment(assessment_id: str, answer: str) -> ContextKnowledgeAssessment:
         flows=(),
         verdict="inadequate",
         reason="Judged for the test.",
+    )
+
+
+def _constraints() -> tuple[Record, ...]:
+    """A constraint of `UCA-1`, which is history, one of `UCA-2`, which stands,
+    and one of a control action that the snapshot does not hold."""
+    return tuple(
+        ControllerConstraint(id=f"CC-{number}", uca=uca, statement="Ask first.")
+        for number, uca in ((1, "UCA-1"), (2, "UCA-2"), (3, "UCA-9"))
+    )
+
+
+def _dispositions() -> tuple[Record, ...]:
+    """Two dispositions of `R1` and two of `R2`, in turn. The later of each pair
+    stands; `RD-1` is the earlier one of `R1` and `RD-2` of `R2`."""
+    return (
+        _disposition("RD-1", "unresolved", "R1"),
+        _disposition("RD-2", "expressed", "R2"),
+        _disposition("RD-3", "outside_boundary", "R1"),
+        _disposition("RD-4", "unresolved", "R2"),
     )
 
 
@@ -256,6 +278,8 @@ def _later_records(snap: Snapshot) -> tuple[Record, ...]:
         conflict_run("DR-2"),
         conflict_citing("CTC-1", ("deterministic", "DR-1")),
         conflict_citing("CTC-2", ("deterministic", "DR-2")),
+        *_constraints(),
+        *_dispositions(),
     )
 
 
@@ -370,8 +394,8 @@ UNMET = (
         "none of the 3 records matches",
     ),
     (
-        expect("absent_finding", rule="context.stale_window"),
-        "absent_finding [rule=context.stale_window]: expected none, found FND-2",
+        expect("absent_finding", rule="claims.conflicting"),
+        "absent_finding [rule=claims.conflicting]: expected none, found FND-1",
     ),
     (
         expect(
@@ -431,16 +455,6 @@ def test_a_dotted_field_reaches_into_a_nested_record():
     assert _messages(payments_bundle(), met) == ()
     other = expect("claim", subject="CA-1", **{"value.missing_input": "the roster"})
     assert len(_messages(payments_bundle(), other)) == 1
-
-
-def test_a_dotted_field_the_record_lacks_matches_nothing():
-    below = expect("claim", **{"value.nope": "x"})
-    scalar = expect("claim", **{"value.kind.deeper": "not_assessable"})
-    messages = _messages(payments_bundle(), below, scalar)
-    assert [m.split(":")[0] for m in messages] == [
-        "claim [value.nope=x]",
-        "claim [value.kind.deeper=not_assessable]",
-    ]
 
 
 def test_a_dotted_field_searches_each_item_of_a_list():
@@ -585,7 +599,7 @@ def test_a_field_the_table_lacks_fails_the_expectation():
         message == "absent_record entities [colour=red]: entities has no field colour"
     )
     (dotted,) = _messages(payments_bundle(), expect("claim", **{"nope.kind": "x"}))
-    assert dotted.endswith("claims has no field nope")
+    assert dotted.endswith("claims has no field nope.kind")
 
 
 def test_a_status_on_a_table_without_one_fails_the_expectation():
@@ -595,15 +609,134 @@ def test_a_status_on_a_table_without_one_fails_the_expectation():
     assert message.endswith("entities has no field status")
 
 
-def test_every_field_problem_is_reported_once():
+def test_every_unknown_path_is_reported_once():
     twice = expect("record", "entities", colour="red", **{"colour.deep": "yes"})
     (message,) = _messages(payments_bundle(), twice)
+    assert message.endswith(
+        "entities has no field colour; entities has no field colour.deep"
+    )
+    again = Expectation(
+        kind="record",
+        table="entities",
+        where=(("colour", "red"), ("colour", "blue")),
+        status=None,
+    )
+    (message,) = _messages(payments_bundle(), again)
     assert message.endswith("entities has no field colour")
+    assert message.count("has no field") == 1
 
 
 def test_a_stage_the_case_lacks_is_an_error():
     with pytest.raises(ValueError, match="no stage 'resolved'"):
         check_expectations(payments_bundle(), case_of(), "resolved")
+
+
+# Dotted paths are checked against the record model, so a misspelt segment fails
+# an expectation that asks for nothing, as it fails one that asks for something.
+
+READS = {
+    "claim": "claims",
+    "absent_claim": "claims",
+    "finding": "findings",
+    "absent_finding": "findings",
+    "question": "questions",
+    "handoff": "handoff",
+}
+# A path of a table and whether each of its segments names a field. A union of
+# models has a field when one of its members has it.
+PATHS = (
+    ("claim", None, "value.kind", True),
+    ("absent_claim", None, "value.kind", True),
+    ("claim", None, "value.missing_input", True),
+    ("absent_claim", None, "value.tool_operation", True),
+    ("claim", None, "value.nope", False),
+    ("absent_claim", None, "value.nope", False),
+    ("claim", None, "value.kind.deeper", False),
+    ("claim", None, "value.", False),
+    ("claim", None, ".kind", False),
+    ("claim", None, "nope.kind", False),
+    ("claim", None, "evidence.ref", True),
+    ("claim", None, "evidence.nope", False),
+    ("claim", None, "scope.items", True),
+    ("claim", None, "scope.items.nope", False),
+    ("claim", None, "scope.conditions.var", True),
+    ("claim", None, "scope.conditions.beliefs.belief", True),
+    ("claim", None, "scope.conditions.inputs.flow", True),
+    ("claim", None, "scope.conditions.nope", False),
+    ("claim", None, "scope.nope", False),
+    ("claim", None, "status", True),
+    ("claim", None, "status.deeper", False),
+    ("claim", None, "standing", True),
+    ("record", "control_actions", "flows.via", True),
+    ("record", "control_actions", "flows.recipient.missing", True),
+    ("record", "control_actions", "flows.nope", False),
+    ("record", "control_actions", "chain", True),
+    ("record", "control_actions", "chain.nope", False),
+    ("record", "control_actions", "flows", True),
+    ("question", None, "key.action", True),
+    ("question", None, "key.nope", False),
+    ("question", None, "action", True),
+    ("question", None, "action.deeper", False),
+    ("question", None, "deps.nope", False),
+    ("handoff", None, "ineligible", True),
+    ("handoff", None, "ineligible.id", False),
+    ("handoff", None, "scenario_facts.seeds.uca", True),
+    ("handoff", None, "scenario_facts.seeds.nope", False),
+    ("finding", None, "dependencies.nope", False),
+    ("finding", None, "standing", True),
+    ("record", "risks", "id", True),
+    ("record", "risks", "id.deeper", False),
+    ("record", "entities", "evidence.ref", True),
+    ("record", "entities", "evidence.nope", False),
+)
+
+
+@pytest.mark.parametrize(("kind", "table", "path", "known"), PATHS)
+def test_a_dotted_path_names_a_field_of_the_record_model(kind, table, path, known):
+    reads = table or READS[kind]
+    exp = Expectation(kind=kind, table=table, where=((path, "x"),))
+    problems = [m for m in _messages(payments_bundle(), exp) if "has no field" in m]
+    if known:
+        assert problems == []
+    else:
+        (message,) = problems
+        assert message.endswith(f"{reads} has no field {path}")
+
+
+@pytest.mark.parametrize("kind", ["claim", "absent_claim"])
+def test_a_misspelt_nested_segment_fails_claim_and_absent_claim(kind):
+    exp = expect(kind, subject="@pay_action", **{"value.nope": "binding"})
+    (message,) = _messages(payments_bundle(), exp)
+    assert message == (
+        f"{kind} [subject=@pay_action (CA-1), value.nope=binding]: "
+        "claims has no field value.nope"
+    )
+
+
+def test_the_nested_kind_of_a_claim_value_is_accepted_by_both_claim_kinds():
+    wanted = expect("claim", attribute="binding", **UNASSESSED)
+    unwanted = expect("absent_claim", attribute="binding", **BINDING)
+    assert _messages(payments_bundle(), wanted, unwanted) == ()
+
+
+def test_a_path_through_one_member_of_a_union_is_accepted():
+    only_binding = expect("absent_claim", **{"value.tool_operation": "send"})
+    only_unassessed = expect("claim", **{"value.missing_input": "the tool inventory"})
+    assert _messages(payments_bundle(), only_binding, only_unassessed) == ()
+
+
+def test_a_path_reaches_through_an_optional_model_and_a_tuple():
+    met = expect("record", "control_actions", **{"flows.recipient": "E-5"})
+    assert _messages(payments_bundle(), met) == ()
+    deeper = expect("record", "control_actions", **{"flows.recipient.missing": "x"})
+    assert [m for m in _messages(payments_bundle(), deeper) if "no field" in m] == []
+
+
+def test_a_path_that_names_no_field_of_a_table_that_has_no_rows_still_fails():
+    bare = payments_complete().snapshot.model_copy(update={"claims": ()})
+    bundle = payments_complete().model_copy(update={"snapshot": bare})
+    (message,) = _messages(bundle, expect("absent_claim", **{"value.nope": "x"}))
+    assert message.endswith("claims has no field value.nope")
 
 
 # The recipient chain of a control action.
@@ -701,6 +834,137 @@ def test_an_unresolved_claim_is_active():
     )
     bundle = payments_bundle()
     assert _messages(bundle, expect("claim", id="CL-1", standing="active")) == ()
+
+
+# Findings and their standing.
+
+
+def _with_finding(status: str) -> AnalysisBundle:
+    """The payments bundle with one more finding, of `uca.table_covering`."""
+    base = payments_bundle()
+    held = _finding("FND-9", status, "uca.table_covering", "UCA-1")
+    return base.model_copy(update={"snapshot": with_added(base.snapshot, held)})
+
+
+COVERING = {"rule": "uca.table_covering"}
+
+
+@pytest.mark.parametrize("status", ["open", "accepted"])
+def test_an_open_or_accepted_finding_stands(status):
+    bundle = _with_finding(status)
+    assert _messages(bundle, expect("finding", **COVERING)) == ()
+    (message,) = _messages(bundle, expect("absent_finding", **COVERING))
+    assert message == (
+        "absent_finding [rule=uca.table_covering]: expected none, found FND-9"
+    )
+
+
+@pytest.mark.parametrize("status", ["stale", "resolved"])
+def test_a_stale_or_resolved_finding_is_history(status):
+    bundle = _with_finding(status)
+    assert _messages(bundle, expect("absent_finding", **COVERING)) == ()
+    (message,) = _messages(bundle, expect("finding", **COVERING))
+    assert message == "finding [rule=uca.table_covering]: none of the 4 records matches"
+
+
+def test_a_stale_finding_alone_does_not_satisfy_a_finding_expectation():
+    (message,) = _messages(
+        payments_bundle(), expect("finding", rule="context.stale_window")
+    )
+    assert message == (
+        "finding [rule=context.stale_window]: none of the 3 records matches"
+    )
+
+
+def test_a_stale_finding_does_not_make_absent_finding_fail():
+    absent = expect("absent_finding", rule="context.stale_window")
+    assert _messages(payments_bundle(), absent) == ()
+
+
+def test_the_one_finding_of_a_table_says_why_it_is_not_read():
+    base = payments_bundle()
+    only = base.snapshot.model_copy(
+        update={"findings": tuple(f for f in base.snapshot.findings if f.id == "FND-2")}
+    )
+    bundle = base.model_copy(update={"snapshot": only})
+    (message,) = _messages(bundle, expect("finding", rule="context.stale_window"))
+    assert message.endswith("expected standing to include held, found history")
+
+
+def test_a_finding_expectation_that_names_a_status_reads_every_finding():
+    stale = Expectation(kind="finding", where=(("status", "stale"),))
+    as_field = expect("finding", status="stale", rule="context.stale_window")
+    assert _messages(payments_bundle(), stale, as_field) == ()
+    named = Expectation(
+        kind="absent_finding",
+        where=(("rule", "context.stale_window"), ("status", "stale")),
+    )
+    (message,) = _messages(payments_bundle(), named)
+    assert message.endswith("expected none, found FND-2")
+    (field_message,) = _messages(
+        payments_bundle(), expect("absent_finding", status="stale")
+    )
+    assert field_message.endswith("expected none, found FND-2")
+
+
+def test_a_finding_expectation_can_name_its_standing():
+    history = expect("finding", standing="history", rule="context.stale_window")
+    held = expect("finding", standing="held", rule="claims.conflicting")
+    assert _messages(payments_bundle(), history, held) == ()
+    other = expect("finding", standing="held", rule="context.stale_window")
+    assert len(_messages(payments_bundle(), other)) == 1
+
+
+def test_a_status_other_than_stale_on_a_finding_reads_the_standing_ones_too():
+    open_only = expect("finding", status="open", rule="claims.conflicting")
+    wrong = expect("finding", status="accepted", rule="claims.conflicting")
+    assert _messages(payments_bundle(), open_only) == ()
+    (message,) = _messages(payments_bundle(), wrong)
+    assert message.endswith("expected status accepted, found open")
+
+
+# Constraints and dispositions.
+
+
+def test_a_controller_constraint_stands_with_the_unsafe_control_action_it_prevents():
+    rows = cases._rows(history_bundle(), "controller_constraints")
+    assert [row["id"] for row in rows] == ["CC-2"]
+    held = {c.id for c in history_bundle().snapshot.controller_constraints}
+    assert held == {"CC-1", "CC-2", "CC-3"}
+
+
+def test_a_constraint_of_an_unsafe_control_action_the_snapshot_lacks_is_history():
+    gone = expect("absent_record", "controller_constraints", uca="UCA-9")
+    stands = expect("record", "controller_constraints", uca="UCA-2")
+    assert _messages(history_bundle(), gone, stands) == ()
+
+
+def test_the_last_disposition_of_each_risk_stands():
+    rows = cases._rows(history_bundle(), "risk_dispositions")
+    assert [(row["id"], row["risk"]) for row in rows] == [
+        ("RD-3", "R1"),
+        ("RD-4", "R2"),
+    ]
+
+
+def test_a_disposition_in_history_is_neither_found_nor_missed():
+    stands = expect("record", "risk_dispositions", risk="R1", status="outside_boundary")
+    gone = expect("absent_record", "risk_dispositions", risk="R1", status="unresolved")
+    other = expect("record", "risk_dispositions", risk="R2", status="unresolved")
+    gone_two = expect(
+        "absent_record", "risk_dispositions", risk="R2", status="expressed"
+    )
+    assert _messages(history_bundle(), stands, gone, other, gone_two) == ()
+    (message,) = _messages(
+        history_bundle(), expect("record", "risk_dispositions", id="RD-1")
+    )
+    assert message.startswith("record risk_dispositions [id=RD-1]: ")
+
+
+def test_disposition_of_two_risks_both_stand():
+    both = expect("record", "risk_dispositions", status="outside_boundary", risk="R1")
+    other = expect("record", "risk_dispositions", status="expressed", risk="R2")
+    assert _messages(payments_bundle(), both, other) == ()
 
 
 # The handoff.

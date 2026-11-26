@@ -105,6 +105,7 @@ def test_alias_placeholders_resolve(rendered_risk_child):
             ScriptEntry(
                 action="relate_risks_to_losses",
                 subject_label="email compromise",
+                scope="risks",
                 answer={
                     "kind": "answer",
                     "status": "expressed",
@@ -212,10 +213,25 @@ def test_a_scope_must_equal_the_scope_of_the_question():
     assert not _answered(_entry(scope="other"), child)
 
 
-def test_an_entry_without_a_scope_answers_a_question_of_any_scope():
-    for scope in ("", "risks", "ls-3"):
+def test_an_entry_without_a_scope_answers_only_a_question_without_one():
+    bare = _child("c1", "define_scope", "doc-use-case", ("the use case",), "")
+    assert _answered(_entry(scope=""), bare)
+    for scope in ("risks", "ls-3"):
         child = _child("c1", "define_scope", "doc-use-case", ("the use case",), scope)
-        assert _answered(_entry(scope=""), child)
+        assert not _answered(_entry(scope=""), child)
+        assert _answered(_entry(scope=scope), child)
+
+
+def test_a_scope_matches_the_scope_of_the_question_and_no_other():
+    scoped = _child("c1", "define_scope", "doc-use-case", ("the use case",), "risks")
+    other = _child("c2", "define_scope", "doc-use-case", ("the use case",), "")
+    request = _request((scoped, other))
+    first = _entry(scope="risks", answer={"which": "risks"})
+    second = _entry(scope="", answer={"which": "bare"})
+    assert _reply(ScriptedAcquirer((second, first)), request) == {
+        "c1": {"which": "risks"},
+        "c2": {"which": "bare"},
+    }
 
 
 def test_the_first_matching_entry_wins():

@@ -1,11 +1,12 @@
 """An acquirer that answers from a script, for tests and recorded cases.
 
 A script lists the answers to give to chosen questions. An entry answers a child
-of a request when its action equals the action of the question, its scope is
-empty or equals the scope of the question, and its subject label is a
-case-insensitive substring of one of the labels of the question's subjects. The
-first entry that matches answers; an empty subject label matches any child that
-has a label. Every child no entry covers gets the same flat `unknown` answer, so
+of a request when its action equals the action of the question, its scope equals
+the scope of the question, and its subject label is a case-insensitive substring
+of one of the labels of the question's subjects. The scope is compared exactly,
+so an entry with the default empty scope answers only a question that has none.
+The first entry that matches answers; an empty subject label matches any child
+that has a label. Every child no entry covers gets the same flat `unknown` answer, so
 a run over a script that is short or empty still ends: each question closes as
 unknown.
 
@@ -35,7 +36,8 @@ class ScriptEntry(Frozen):
     """One scripted answer: the action it answers, the label of the subject it
     answers it for, the scope, and the answer as a flat reply child.
 
-    An empty `scope` answers the question of that action and subject in every
+    The `scope` must equal the scope of the question. The default, an empty
+    scope, answers only a question that has no scope, not a question of every
     scope.
     """
 
@@ -55,7 +57,7 @@ def _matches(entry: ScriptEntry, info: ChildInfo) -> bool:
     """Whether `entry` answers the question of `info`."""
     return (
         entry.action == info.key.action
-        and entry.scope in ("", info.key.scope)
+        and entry.scope == info.key.scope
         and _names(entry.subject_label, info.subject_labels)
     )
 
