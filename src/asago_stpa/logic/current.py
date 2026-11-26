@@ -14,7 +14,8 @@ actions of the newest run of an action stand. An unsafe control action that a la
 step made from a seed stands while the unsafe control action of that seed does.
 
 A seed stands with its unsafe control action. A loss scenario stands unless it joins
-a seed in history, and a requirement unless it covers a loss scenario in history.
+a seed in history or cites an answer that a later answer to the same question
+replaced, and a requirement unless it covers a loss scenario in history.
 
 A record that cites no answer stands, and so does a record that cites an answer
 the snapshot does not hold or a table it does not hold. A record that cites no run
@@ -243,10 +244,17 @@ def current_factors(snap: Snapshot) -> tuple[CausalFactor, ...]:
 
 
 def current_scenarios(snap: Snapshot) -> tuple[LossScenario, ...]:
-    """The loss scenarios that join no seed in history. A scenario of a seed the
-    snapshot does not hold stands, and so does a scenario that joins no seed."""
-    history = _seeds_in_history(snap)
-    return tuple(s for s in snap.loss_scenarios if history.isdisjoint(s.seeds))
+    """The loss scenarios that join no seed in history and that no later answer to
+    their question replaced. A scenario of a seed the snapshot does not hold
+    stands, and so does a scenario that joins no seed. A question that is asked
+    again assembles its scenarios again, so the scenarios of its earlier answer
+    would stand beside those of the new one."""
+    history, answers = _seeds_in_history(snap), history_answers(snap)
+    return tuple(
+        s
+        for s in snap.loss_scenarios
+        if history.isdisjoint(s.seeds) and not _cites_answer(s, answers)
+    )
 
 
 def current_requirements(snap: Snapshot) -> tuple[Requirement, ...]:

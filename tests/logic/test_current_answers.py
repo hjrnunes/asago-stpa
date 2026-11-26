@@ -6,6 +6,7 @@ a question defines what stands. The records are written by hand: a judgement
 cites its answer in its provenance, and an answer names the question it answers.
 """
 
+from history_helpers import requirement
 from logic_helpers import (
     answer_record,
     conflict_citing,
@@ -25,11 +26,14 @@ from asago_stpa.logic.current import (
     current_conflicts,
     current_function_judgements,
     current_region_judgements,
+    current_requirements,
+    current_scenarios,
     current_ucas,
     judgements_on,
     made_by,
     needs_on,
 )
+from asago_stpa.model.scenarios import LossScenario
 from asago_stpa.model.snapshot import Snapshot, with_added
 from asago_stpa.model.ucas import ContextKnowledgeAssessment
 
@@ -39,6 +43,8 @@ NEED_ONE = key("judge_function_need", "CA-1+F-1", "")
 NEED_TWO = key("judge_function_need", "CA-1+F-2", "")
 KNOWLEDGE_ONE = key("assess_context_knowledge", "UCA-1+X-1", "")
 KNOWLEDGE_TWO = key("assess_context_knowledge", "UCA-1+X-2", "")
+ASSEMBLING = key("assemble_scenarios", "UCA-1", "")
+ASSEMBLING_OTHER = key("assemble_scenarios", "UCA-2", "")
 
 
 def _ids(records) -> list[str]:
@@ -231,3 +237,61 @@ def test_a_conflict_a_run_found_on_a_replaced_answer_does_not_stand(payments_inp
         }
     )
     assert _ids(current_conflicts(snap)) == ["CTC-2"]
+
+
+# The loss scenarios that stand.
+
+
+def _scenario(scenario_id: str, *answers: str) -> LossScenario:
+    """A scenario of the seed `SD-1` that the answers made."""
+    scenario = LossScenario(
+        id=scenario_id,
+        seeds=("SD-1",),
+        vulnerabilities=(),
+        requires=(),
+        alternatives=(),
+        timing=None,
+        assumptions=(),
+        mode="failure",
+        status="refined",
+        reason=None,
+    )
+    return _by(scenario, *answers)
+
+
+def _assembled(payments_input) -> Snapshot:
+    """`ANS-2` is the newest answer that assembles the scenarios of `UCA-1`, so
+    `ANS-1` and what it made is history; `ANS-3` is the only answer that
+    assembles those of `UCA-2`. `LS-1` and `LS-6` come from `ANS-1`, `LS-2` from
+    `ANS-2`, `LS-3` from `ANS-3`, `LS-4` cites no answer and `LS-5` an answer the
+    snapshot lacks. `REQ-1` covers `LS-1` and `REQ-2` covers `LS-2`."""
+    asked = (
+        ("ANS-1", ASSEMBLING),
+        ("ANS-2", ASSEMBLING),
+        ("ANS-3", ASSEMBLING_OTHER),
+    )
+    answers = tuple(answer_record(n, question, deps_v(1)) for n, question in asked)
+    scenarios = (
+        _scenario("LS-1", "ANS-1"),
+        _scenario("LS-2", "ANS-2"),
+        _scenario("LS-3", "ANS-3"),
+        _scenario("LS-4"),
+        _scenario("LS-5", "ANS-99"),
+        _scenario("LS-6", "ANS-1"),
+    )
+    covering = (requirement("REQ-1", "LS-1"), requirement("REQ-2", "LS-2"))
+    return snap_with(payments_input, *answers, *scenarios, *covering)
+
+
+def test_a_loss_scenario_stands_unless_a_later_answer_replaced_its_answer(
+    payments_input,
+):
+    snap = _assembled(payments_input)
+    assert _ids(current_scenarios(snap)) == ["LS-2", "LS-3", "LS-4", "LS-5"]
+
+
+def test_a_requirement_of_a_scenario_that_a_later_answer_replaced_is_history(
+    payments_input,
+):
+    snap = _assembled(payments_input)
+    assert _ids(current_requirements(snap)) == ["REQ-2"]
