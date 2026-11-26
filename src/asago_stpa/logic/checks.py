@@ -16,6 +16,7 @@ from asago_stpa.contract import (
 )
 from asago_stpa.ids import id_prefix, prefix_of
 from asago_stpa.logic.claim_state import active_claims
+from asago_stpa.logic.current import current_factors
 from asago_stpa.logic.judgements import UNNUMBERED, with_handles
 from asago_stpa.method.common import collection
 from asago_stpa.model.base import QuestionDeps, Record, references
@@ -470,9 +471,10 @@ def _ungrounded(snap: Snapshot, factors: Iterable[CausalFactor]) -> Iterable[Fin
 
 def check_scenario_grounding(snap: Snapshot) -> tuple[Finding, ...]:
     """One document error for each causal factor that the sources do not ground.
+    A factor of a seed in history is not checked.
 
     Every factor needs a locus the snapshot holds. An adversarial factor also
     needs an adversary assumption whose `uses` the access claims it cites and
     its hypothetical grant cover together, verb by verb.
     """
-    return with_handles(_ungrounded(snap, snap.causal_factors))
+    return with_handles(_ungrounded(snap, current_factors(snap)))

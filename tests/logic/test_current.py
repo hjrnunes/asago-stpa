@@ -19,6 +19,7 @@ from logic_helpers import (
 
 from asago_stpa.logic.current import (
     current_conflicts,
+    current_factors,
     current_function_judgements,
     current_region_judgements,
     current_seeds,
@@ -28,8 +29,10 @@ from asago_stpa.logic.current import (
     latest,
     needs_on,
     resting_on,
+    retired_by,
 )
 from asago_stpa.logic.seeds import seed_scenarios
+from asago_stpa.model.scenarios import CausalFactor, LossScenario
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.ucas import RegionJudgement
 
@@ -399,3 +402,128 @@ def test_no_seed_stands_when_every_unsafe_control_action_is_history(payments_inp
     assert _ids(gone.seeds) == ["SD-1", "SD-2", "SD-3", "SD-4"]
     assert current_ucas(gone) == ()
     assert current_seeds(gone) == ()
+
+
+# The factors that stand, and the records a replacement makes history.
+
+
+def _cause(factor_id: str, seed: str) -> CausalFactor:
+    """A factor of `seed` that no adversary is behind."""
+    return CausalFactor(
+        id=factor_id,
+        seed=seed,
+        scenario_class=3,
+        locus="E-3",
+        component=None,
+        origin="agent_flaw",
+        adversary=None,
+        explanation="Judged for the test.",
+        failure=True,
+    )
+
+
+def _scenario(scenario_id: str, *seeds: str) -> LossScenario:
+    """A scenario that joins `seeds` and none of their factors."""
+    return LossScenario(
+        id=scenario_id,
+        seeds=seeds,
+        vulnerabilities=(),
+        requires=(),
+        alternatives=(),
+        timing=None,
+        assumptions=(),
+        mode="failure",
+        status="open",
+        reason=None,
+    )
+
+
+def _caused(snap: Snapshot) -> Snapshot:
+    """The seeded snapshot with a factor on a seed of each action and three loss
+    scenarios. `FAC-1` belongs to `SD-1` of `UCA-1`, which is history, `FAC-2` to
+    `SD-5` of `UCA-2`, `FAC-3` to `SD-9` of `UCA-3`, `FAC-4` to `SD-13` of `UCA-9`,
+    which the snapshot lacks, and `FAC-5` to `SD-99`, which it lacks too. `LS-1` joins
+    `SD-1` and `SD-2`, `LS-2` joins `SD-5` and `LS-3` joins `SD-4` and `SD-5`, a seed
+    of each of two actions."""
+    factors = tuple(
+        _cause(f"FAC-{n}", seed)
+        for n, seed in enumerate(("SD-1", "SD-5", "SD-9", "SD-13", "SD-99"), 1)
+    )
+    scenarios = (
+        _scenario("LS-1", "SD-1", "SD-2"),
+        _scenario("LS-2", "SD-5"),
+        _scenario("LS-3", "SD-4", "SD-5"),
+    )
+    return snap.model_copy(
+        update={"causal_factors": factors, "loss_scenarios": scenarios}
+    )
+
+
+def test_a_factor_stands_unless_its_seed_is_in_history(payments_input):
+    snap = _caused(_seeded(_judged(payments_input)))
+    assert _ids(current_factors(snap)) == ["FAC-2", "FAC-3", "FAC-5"]
+
+
+def test_a_factor_of_a_seed_the_snapshot_lacks_stands(payments_input):
+    snap = _caused(_seeded(_judged(payments_input)))
+    assert "SD-99" not in {s.id for s in snap.seeds}
+    assert "FAC-5" in _ids(current_factors(snap))
+
+
+def test_a_factor_of_a_seed_of_an_action_the_snapshot_lacks_does_not_stand(
+    payments_input,
+):
+    snap = _caused(_seeded(_judged(payments_input)))
+    assert "FAC-4" not in _ids(current_factors(snap))
+
+
+def test_every_factor_stands_when_no_seed_is_in_history(payments_input):
+    snap = _caused(_judged(payments_input))
+    assert _ids(current_factors(snap)) == _ids(snap.causal_factors)
+
+
+def test_the_records_a_judgement_retires_are_the_action_and_what_rests_on_it(
+    payments_input,
+):
+    snap = _caused(_seeded(_judged(payments_input)))
+    assert retired_by(snap, ["RJ-1"]) == {
+        "UCA-1",
+        *(f"SD-{n}" for n in (1, 2, 3, 4)),
+        "LS-1",
+        "LS-3",
+        "FAC-1",
+    }
+
+
+def test_the_records_a_table_retires_are_those_of_the_actions_that_rest_on_it(
+    payments_input,
+):
+    snap = _caused(_seeded(_judged(payments_input)))
+    assert retired_by(snap, ["CT-1"]) == retired_by(snap, ["RJ-1"])
+    assert retired_by(snap, ["CT-3"]) == {
+        "UCA-2",
+        *(f"SD-{n}" for n in (5, 6, 7, 8)),
+        "LS-2",
+        "LS-3",
+        "FAC-2",
+    }
+
+
+def test_a_scenario_that_joins_one_retired_seed_is_retired(payments_input):
+    snap = _caused(_seeded(_judged(payments_input)))
+    assert "LS-3" in retired_by(snap, ["RJ-1"])
+    assert "LS-2" not in retired_by(snap, ["RJ-1"])
+
+
+def test_nothing_is_retired_by_what_no_judgement_names(payments_input):
+    snap = _caused(_seeded(_judged(payments_input)))
+    assert retired_by(snap, []) == frozenset()
+    assert retired_by(snap, ["CT-9", "UCA-1", "SD-1", "FAC-1"]) == frozenset()
+
+
+def test_a_judgement_retires_no_seed_of_an_action_that_rests_on_none_of_them(
+    payments_input,
+):
+    snap = _caused(_seeded(_judged(payments_input)))
+    gone = retired_by(snap, ["RJ-1", "RJ-2", "RJ-3"])
+    assert {"UCA-3", "SD-9", "FAC-3", "FAC-5"}.isdisjoint(gone)

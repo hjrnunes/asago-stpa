@@ -17,7 +17,7 @@ from typing import Protocol
 
 from asago_stpa.model.base import Record
 from asago_stpa.model.ledger import QuestionKey
-from asago_stpa.model.scenarios import ScenarioSeed
+from asago_stpa.model.scenarios import CausalFactor, ScenarioSeed
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.ucas import (
     UCA,
@@ -118,6 +118,15 @@ def current_seeds(snap: Snapshot) -> tuple[ScenarioSeed, ...]:
     return tuple(s for s in snap.seeds if s.derived_from_uca in standing)
 
 
+def current_factors(snap: Snapshot) -> tuple[CausalFactor, ...]:
+    """The factors that no seed in history carries. A seed is in history when the
+    snapshot holds it and no unsafe control action that stands does. A factor of a
+    seed the snapshot does not hold stands: only the structure check reports it."""
+    standing = frozenset(s.id for s in current_seeds(snap))
+    history = frozenset(s.id for s in snap.seeds) - standing
+    return tuple(f for f in snap.causal_factors if f.seed not in history)
+
+
 def _cited_runs(conflict: ControlConflict, runs: frozenset[str]) -> Iterator[str]:
     """The ids of the runs among `runs` that the conflict cites."""
     for cited in conflict.derived_from:
@@ -144,6 +153,20 @@ def resting_on(snap: Snapshot, replaced: Iterable[str]) -> frozenset[str]:
     judgements = (*snap.region_judgements, *snap.function_judgements)
     cited = frozenset(j.id for j in judgements if j.id in gone or j.table in gone)
     return frozenset(u.id for u in snap.ucas if not cited.isdisjoint(u.from_judgements))
+
+
+def retired_by(snap: Snapshot, replaced: Iterable[str]) -> frozenset[str]:
+    """The ids of the records that become history when the tables and judgements
+    among `replaced` do: the unsafe control actions that rest on them, the seeds
+    of those actions, the loss scenarios that join one of the seeds and the
+    factors of the seeds."""
+    ucas = resting_on(snap, replaced)
+    seeds = frozenset(s.id for s in snap.seeds if s.derived_from_uca in ucas)
+    scenarios = frozenset(
+        s.id for s in snap.loss_scenarios if not seeds.isdisjoint(s.seeds)
+    )
+    factors = frozenset(f.id for f in snap.causal_factors if f.seed in seeds)
+    return ucas | seeds | scenarios | factors
 
 
 def current_conflicts(snap: Snapshot) -> tuple[ControlConflict, ...]:

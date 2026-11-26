@@ -66,7 +66,7 @@ from asago_stpa.logic.current import (
     latest,
     made_by,
     needs_on,
-    resting_on,
+    retired_by,
 )
 from asago_stpa.logic.judgements import (
     contradictions,
@@ -735,9 +735,10 @@ def _table_reads(subject: Subject, selection: ContextSelection) -> QuestionDeps:
 
 def _replaced_tables(snap: Snapshot, action_id: str) -> Change:
     """The tables of the action before, and the unsafe control actions that rest on
-    judgements of them, which become history."""
+    judgements of them with their seeds, scenarios and factors, which become
+    history."""
     tables = frozenset(t.id for t in snap.context_tables if t.action == action_id)
-    return Change(records=tables, retired=resting_on(snap, tables))
+    return Change(records=tables, retired=retired_by(snap, tables))
 
 
 def table_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
@@ -809,10 +810,11 @@ def _judgement(
 def _replaced_by(snap: Snapshot, subject: Subject, action: str) -> Change:
     """The records that the earlier answers of the question of `action` about the
     subject made. A new answer replaces them, so what read them goes stale, and the
-    unsafe control actions derived from them become history."""
+    unsafe control actions derived from them, with their seeds, scenarios and
+    factors, become history."""
     question = QuestionKey(action=action, subject=subject.key, scope=subject.scope)
     made = frozenset(r.id for r in made_by(snap, question))
-    return Change(records=made, retired=resting_on(snap, made))
+    return Change(records=made, retired=retired_by(snap, made))
 
 
 def _judged_regions(

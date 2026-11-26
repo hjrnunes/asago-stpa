@@ -31,7 +31,7 @@ from pydantic import AfterValidator, Field, model_validator
 from asago_stpa.delta import CandidateDelta, NewRecord
 from asago_stpa.ids import next_ids, prefix_of
 from asago_stpa.logic.checks import check_scenario_grounding
-from asago_stpa.logic.current import current_seeds, current_ucas
+from asago_stpa.logic.current import current_factors, current_seeds, current_ucas
 from asago_stpa.logic.render import Names, render_context
 from asago_stpa.logic.seeds import seed_scenarios
 from asago_stpa.method.common import (
@@ -954,17 +954,18 @@ def _loci(snap: Snapshot) -> tuple[str, ...]:
 
 
 def grounding_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject that reads every factor and assumption at its revision, the
-    claims and the resolutions that settle which stand, which ids a locus may
-    name, and what each finding of the check reads. A locus that no record holds
-    reads the table that would hold it, which an edit of another record of the
-    table changes while the ids stay."""
+    """One subject that reads every factor that stands and every assumption at its
+    revision, the claims and the resolutions that settle which stand, which ids a
+    locus may name, and what each finding of the check reads. A factor of a seed in
+    history is not read: the check ignores it. A locus that no record holds reads
+    the table that would hold it, which an edit of another record of the table
+    changes while the ids stay."""
     reads = (
         collection("claims", snap.claims),
         collection("claim_resolutions", snap.claim_resolutions),
         ("locus_ids", sha256_json(_loci(snap))),
     )
-    held = deps(snap, (*snap.causal_factors, *snap.adversary_assumptions), reads)
+    held = deps(snap, (*current_factors(snap), *snap.adversary_assumptions), reads)
     found = (finding.dependencies for finding in check_scenario_grounding(snap))
     return (Subject(key=GROUNDING_KEY, subjects=(), deps=also_reading(held, *found)),)
 
