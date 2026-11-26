@@ -1,23 +1,43 @@
 """An acquirer that answers from a script, for tests and recorded cases.
 
-A script lists the answers to give to chosen questions. Every child no entry
-covers gets the same flat `unknown` answer, so a run over a script that is short
-or empty still ends: each question closes as unknown.
+A script lists the answers to give to chosen questions. An entry answers a child
+of a request when its action equals the action of the question, its scope is
+empty or equals the scope of the question, and its subject label is a
+case-insensitive substring of one of the labels of the question's subjects. The
+first entry that matches answers; an empty subject label matches any child that
+has a label. Every child no entry covers gets the same flat `unknown` answer, so
+a run over a script that is short or empty still ends: each question closes as
+unknown.
+
+An answer may name an element by its label with a string of the form
+`$alias(<label>)`. The string must fill the whole value; it resolves to the alias
+of the request whose label equals the text exactly. Labels are cut to 60
+characters in a request. When several aliases share a label, the first one in
+the order of the request's table wins.
 """
 
 import json
+import re
+from collections.abc import Mapping
 from typing import Any
 
-from asago_stpa.acquire.protocol import RenderedRequest, Submission, Usage
+from asago_stpa.acquire.protocol import ChildInfo, RenderedRequest, Submission, Usage
 from asago_stpa.model.base import Frozen
 
 # The flat child of a question that no script entry answers.
 UNSCRIPTED: dict[str, str] = {"kind": "unknown", "note": "not scripted in fixture"}
 
+# The greedy group lets a label hold parentheses: `$alias(Pay (manual))`.
+_PLACEHOLDER = re.compile(r"\$alias\((.*)\)", re.DOTALL)
+
 
 class ScriptEntry(Frozen):
     """One scripted answer: the action it answers, the label of the subject it
-    answers it for, the scope, and the answer as a flat reply child."""
+    answers it for, the scope, and the answer as a flat reply child.
+
+    An empty `scope` answers the question of that action and subject in every
+    scope.
+    """
 
     action: str
     subject_label: str
@@ -25,10 +45,44 @@ class ScriptEntry(Frozen):
     answer: dict[str, Any]
 
 
+def _names(label: str, labels: tuple[str, ...]) -> bool:
+    """Whether `label` is a case-insensitive substring of one of `labels`."""
+    needle = label.casefold()
+    return any(needle in held.casefold() for held in labels)
+
+
+def _matches(entry: ScriptEntry, info: ChildInfo) -> bool:
+    """Whether `entry` answers the question of `info`."""
+    return (
+        entry.action == info.key.action
+        and entry.scope in ("", info.key.scope)
+        and _names(entry.subject_label, info.subject_labels)
+    )
+
+
+def _alias_of(label: str, aliases: Mapping[str, str]) -> str:
+    if label not in aliases:
+        raise ValueError(f"no alias of the request has the label {label!r}")
+    return aliases[label]
+
+
+def _resolved(node: Any, aliases: Mapping[str, str]) -> Any:
+    """A copy of `node` with each `$alias(<label>)` string replaced by its alias."""
+    if isinstance(node, str):
+        found = _PLACEHOLDER.fullmatch(node)
+        return node if found is None else _alias_of(found.group(1), aliases)
+    if isinstance(node, list | tuple):
+        return [_resolved(item, aliases) for item in node]
+    if isinstance(node, dict):
+        return {key: _resolved(item, aliases) for key, item in node.items()}
+    return node
+
+
 class ScriptedAcquirer:
     """Answers every child of a request from `entries`; usage is zero.
 
     A child that no entry covers is answered unknown. Entries are kept as given.
+    A placeholder whose label the request does not hold raises `ValueError`.
     """
 
     def __init__(
@@ -37,8 +91,18 @@ class ScriptedAcquirer:
         self.entries = entries
         self.name = name
 
+    def _answer(self, info: ChildInfo, aliases: Mapping[str, str]) -> Any:
+        entry = next((e for e in self.entries if _matches(e, info)), None)
+        if entry is None:
+            return dict(UNSCRIPTED)
+        return _resolved(entry.answer, aliases)
+
     async def acquire(self, request: RenderedRequest) -> Submission:
-        children = {info.child: dict(UNSCRIPTED) for info in request.child_info}
+        # Reversed, so that the first alias of a label is the one that is kept.
+        aliases = {label: alias for alias, label in reversed(request.alias_labels)}
+        children = {
+            info.child: self._answer(info, aliases) for info in request.child_info
+        }
         return Submission(
             request_id=request.request_id,
             content=json.dumps({"children": children}),
