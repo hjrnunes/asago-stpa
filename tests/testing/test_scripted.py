@@ -442,3 +442,80 @@ def test_a_script_asks_a_real_request_for_its_kind_then_answers(
         "c1": {"kind": "missing_context", "needs": "tool_schema"}
     }
     assert _reply(acq, after) == {"c1": answer}
+
+
+# The answer an entry gives to a question asked again.
+
+LATER = {"kind": "answer", "status": "expressed", "losses": ["later"]}
+
+
+def _nth(nth: int, needs: str | None = None) -> ScriptEntry:
+    return ScriptEntry(
+        action="define_scope",
+        subject_label="use case",
+        needs=needs,
+        nth_answer=nth,
+        answer=LATER,
+    )
+
+
+def test_an_entry_for_the_second_answer_waits_until_the_question_was_answered():
+    acq = ScriptedAcquirer((_nth(2), _entry()))
+    assert _reply(acq, _widened()) == {"c1": ANSWER}
+    assert _reply(acq, _widened()) == {"c1": LATER}
+
+
+def test_an_entry_for_the_first_answer_answers_only_once():
+    acq = ScriptedAcquirer((_nth(1), _entry()))
+    replies = [_reply(acq, _widened())["c1"] for _ in range(3)]
+    assert replies == [LATER, ANSWER, ANSWER]
+
+
+def test_an_entry_for_the_second_answer_answers_only_that_one():
+    acq = ScriptedAcquirer((_nth(2), _entry()))
+    replies = [_reply(acq, _widened())["c1"] for _ in range(4)]
+    assert replies == [ANSWER, LATER, ANSWER, ANSWER]
+
+
+def test_an_entry_with_no_number_answers_every_time():
+    acq = ScriptedAcquirer((_entry(),))
+    assert [_reply(acq, _widened())["c1"] for _ in range(3)] == [ANSWER] * 3
+
+
+def test_each_question_counts_its_own_answers():
+    other = _child("c2", "define_scope", "doc-other", ("the other use case",))
+    both = _request((_widened().child_info[0], other))
+    entry = ScriptEntry(
+        action="define_scope", subject_label="", nth_answer=2, answer=LATER
+    )
+    acq = ScriptedAcquirer((entry, _entry(label="")))
+    assert _reply(acq, _widened()) == {"c1": ANSWER}
+    assert _reply(acq, both) == {"c1": LATER, "c2": ANSWER}
+
+
+def test_a_request_for_context_is_no_answer():
+    acq = ScriptedAcquirer((_nth(2, "spans"), _needing()))
+    assert _reply(acq, _widened()) == {"c1": ASKED}
+    assert _reply(acq, _widened("spans")) == {"c1": ANSWER}
+    assert _reply(acq, _widened()) == {"c1": ASKED}
+    assert _reply(acq, _widened("spans")) == {"c1": LATER}
+
+
+def test_the_unknown_child_of_an_unscripted_question_is_no_answer():
+    acq = ScriptedAcquirer((_nth(2),))
+    assert _reply(acq, _widened()) == {"c1": UNKNOWN}
+    assert _reply(acq, _widened()) == {"c1": UNKNOWN}
+
+
+def test_a_new_acquirer_counts_from_nothing():
+    entries = (_nth(2), _entry())
+    first = ScriptedAcquirer(entries)
+    _reply(first, _widened())
+    assert _reply(first, _widened()) == {"c1": LATER}
+    assert _reply(ScriptedAcquirer(entries), _widened()) == {"c1": ANSWER}
+
+
+@pytest.mark.parametrize("nth", [0, -1])
+def test_an_entry_numbers_its_answer_from_one(nth):
+    with pytest.raises(ValueError, match="nth_answer"):
+        ScriptEntry(action="a", subject_label="", nth_answer=nth, answer={})

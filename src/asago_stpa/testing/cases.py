@@ -12,7 +12,7 @@ A case is a directory:
 - `inputs/supporting/*` (optional): one supporting document per file, with the
   id `doc-<file stem>`, in the order of the file names.
 - `script.yaml`: a list of script entries (`action`, `subject_label`, `scope`,
-  `answer`).
+  `needs`, `nth_answer`, `answer`).
 - `labels.yaml`: a mapping from a label to `{table: <table>, where: {<field>:
   <value>}}`. After a run the label names the ids of the records of that table
   whose fields equal the values.

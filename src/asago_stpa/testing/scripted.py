@@ -15,6 +15,13 @@ widened with that kind, the child answers `missing_context` for it, and the
 engine widens the view in the next request; once the view carries the kind, the
 child gets the answer of the entry.
 
+An entry may name a number in `nth_answer`. It then answers only the nth answer
+the acquirer gives to one question, so a question that the engine asks again
+after a decision can get another answer than it got before. A request for
+context and the unknown child of a question no entry covers are no answers. List
+the entry of a later answer before the entry of every answer, because the first
+entry that matches answers.
+
 An answer may name an element by its label with a string of the form
 `$alias(<label>)`. The string must fill the whole value; it resolves to the alias
 of the request whose label equals the text exactly. Labels are cut to 60
@@ -24,8 +31,11 @@ the order of the request's table wins.
 
 import json
 import re
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
+
+from pydantic import Field
 
 from asago_stpa.acquire.protocol import ChildInfo, RenderedRequest, Submission, Usage
 from asago_stpa.model.base import Frozen
@@ -48,12 +58,16 @@ class ScriptEntry(Frozen):
     `needs` names a kind of context, such as `spans`. The entry answers a child
     only once the view of that child holds the kind; until then the child asks
     for it. The default asks for nothing.
+
+    `nth_answer` limits the entry to one answer of a question, counted from 1. The
+    default answers every time.
     """
 
     action: str
     subject_label: str
     scope: str = ""
     needs: str | None = None
+    nth_answer: int | None = Field(default=None, ge=1)
     answer: dict[str, Any]
 
 
@@ -63,11 +77,13 @@ def _names(label: str, labels: tuple[str, ...]) -> bool:
     return any(needle in held.casefold() for held in labels)
 
 
-def _matches(entry: ScriptEntry, info: ChildInfo) -> bool:
-    """Whether `entry` answers the question of `info`."""
+def _matches(entry: ScriptEntry, info: ChildInfo, given: int) -> bool:
+    """Whether `entry` answers the question of `info`, which the acquirer has
+    answered `given` times."""
     return (
         entry.action == info.key.action
         and entry.scope == info.key.scope
+        and entry.nth_answer in (None, given + 1)
         and _names(entry.subject_label, info.subject_labels)
     )
 
@@ -94,7 +110,8 @@ class ScriptedAcquirer:
     """Answers every child of a request from `entries`; usage is zero.
 
     A child that no entry covers is answered unknown. Entries are kept as given.
-    A placeholder whose label the request does not hold raises `ValueError`.
+    A placeholder whose label the request does not hold raises `ValueError`. The
+    acquirer counts the answers it gives to each question, for `nth_answer`.
     """
 
     def __init__(
@@ -102,14 +119,19 @@ class ScriptedAcquirer:
     ) -> None:
         self.entries = entries
         self.name = name
+        self._given: Counter[str] = Counter()
 
     def _answer(self, info: ChildInfo, aliases: Mapping[str, str]) -> Any:
-        entry = next((e for e in self.entries if _matches(e, info)), None)
+        asked = info.key.text()
+        given = self._given[asked]
+        entry = next((e for e in self.entries if _matches(e, info, given)), None)
         if entry is None:
             return dict(UNSCRIPTED)
         if entry.needs is not None and entry.needs not in info.widened:
             return {"kind": "missing_context", "needs": entry.needs}
-        return _resolved(entry.answer, aliases)
+        answer = _resolved(entry.answer, aliases)
+        self._given[asked] += 1
+        return answer
 
     async def acquire(self, request: RenderedRequest) -> Submission:
         # Reversed, so that the first alias of a label is the one that is kept.
