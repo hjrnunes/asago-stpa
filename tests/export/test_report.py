@@ -931,6 +931,57 @@ def test_assumptions_name_the_records_that_rest_on_one():
     assert "- E-5 (Entity)" not in section
 
 
+def _resolved_assumptions(**resolution: object) -> str:
+    """The assumptions of a report whose snapshot holds two assumed claims about
+    one entity, `CL-90` and `CL-91`, and a resolution that settles them."""
+    bundle = payments_complete()
+    old = _implementation("CL-90", "E-5", "unknown").model_copy(
+        update={"rationale": "The old guess."}
+    )
+    new = _implementation("CL-91", "E-5", "evidenced").model_copy(
+        update={"rationale": "The new guess."}
+    )
+    settled = ClaimResolution(
+        id="RES-1",
+        conflict="CCF-1",
+        new_claims=(),
+        reason="The newer guess is better.",
+        resolved_by="maria",
+        **resolution,
+    )
+    snap = with_added(
+        bundle.snapshot, _entity("E-5", "approval step"), old, new, settled
+    )
+    return _section(
+        render_report(bundle.model_copy(update={"snapshot": snap})), "Assumptions"
+    )
+
+
+def test_an_assumed_claim_that_a_resolution_superseded_is_not_listed():
+    section = _resolved_assumptions(
+        against=(("CL-90", 0), ("CL-91", 0)), outcome="keep", keep=("CL-91",)
+    )
+    assert "- CL-91 (Claim): The new guess." in section
+    assert "CL-90" not in section
+    assert "old guess" not in section
+
+
+def test_an_assumed_claim_that_a_resolution_withdrew_is_not_listed():
+    section = _resolved_assumptions(
+        against=(("CL-90", 0), ("CL-91", 0)), outcome="withdraw", keep=()
+    )
+    assert "CL-90" not in section
+    assert "CL-91" not in section
+
+
+def test_an_assumed_claim_no_resolution_settled_is_listed():
+    section = _resolved_assumptions(
+        against=(("CL-92", 0), ("CL-93", 0)), outcome="withdraw", keep=()
+    )
+    assert "- CL-90 (Claim): The old guess." in section
+    assert "- CL-91 (Claim): The new guess." in section
+
+
 def test_a_requirement_resting_on_an_assumption_is_listed():
     bundle = payments_complete()
     snap = _revised(bundle.snapshot, "REQ-1", basis="assumption")

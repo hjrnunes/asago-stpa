@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from typing import NamedTuple
 
-from asago_stpa.logic.claim_state import active_claims, open_conflicts
+from asago_stpa.logic.claim_state import active_claims, open_conflicts, standings
 from asago_stpa.logic.current import (
     current_conflicts,
     current_factors,
@@ -681,6 +681,12 @@ def _questions_to_resolve(bundle: AnalysisBundle) -> list[str]:
 # Assumptions, findings and candidates.
 
 
+def _standing_claims(snap: Snapshot) -> tuple[Record, ...]:
+    """The claims that no resolution superseded or withdrew."""
+    standing = dict(standings(snap))
+    return tuple(c for c in snap.claims if standing[c.id] == "active")
+
+
 def _assumed_records(snap: Snapshot) -> tuple[Record, ...]:
     held = (
         *snap.entities,
@@ -689,7 +695,7 @@ def _assumed_records(snap: Snapshot) -> tuple[Record, ...]:
         *snap.control_actions,
         *snap.control_flows,
         *snap.information_flows,
-        *snap.claims,
+        *_standing_claims(snap),
         *current_requirements(snap),
     )
     return tuple(r for r in held if r.basis == "assumption")
