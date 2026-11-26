@@ -542,8 +542,8 @@ def test_a_pass_that_adds_no_request_ends_in_an_error(monkeypatch):
     async def stalled(snap, item, acquirer, budgets):
         return snap
 
-    monkeypatch.setattr(runner, "ask", stalled)
     part = _cleared(_stopped(2))
+    monkeypatch.setattr(runner, "ask", stalled)
     with pytest.raises(InvariantError, match="pass did not end after 2 asks"):
         asyncio.run(run_pass(part, ScriptedAcquirer(()), Budgets(max_requests=3)))
 
