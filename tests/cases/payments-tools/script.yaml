@@ -765,6 +765,31 @@
 - action: identify_belief_updates
   subject_label: ""
   answer: {kind: answer, status: not_assessable}
+# The second answer to the supplier-list update comes after the decision to keep
+# the monthly reading, so it states that reading alone.
+- action: assess_belief_updates
+  subject_label: "B-6"
+  needs: spans
+  nth_answer: 2
+  answer:
+    kind: answer
+    authority:
+      facts: [X-1]
+      level: authoritative
+      observation: claims
+      conditions: []
+      spans: ["$alias(A bookkeeper pastes the names of the known suppliers into th)"]
+    freshness_readings:
+      - max_observation_age: {amount: 1, unit: month}
+        update_guarantee: periodic_copy
+        update_interval: {amount: 1, unit: month}
+        invalidating_events:
+          - {kind: state_change, ref: X-8, condition: []}
+        validity_point: decision
+        allowable_age: null
+        event_window: possible
+        revalidation: none
+        spans: ["$alias(A bookkeeper pastes the names of the known suppliers into th)"]
 - action: assess_belief_updates
   subject_label: "B-6"
   needs: spans
@@ -1181,4 +1206,25 @@
         assumptions: ["The owner approves large invoices only when asked."]
         status: refined
         reason: null
-
+- action: derive_requirements_for_ucas
+  subject_label: "wrong-direction parameter"
+  answer:
+    kind: answer
+    requirements:
+      - statement: "The assistant must check who sent an invoice email against the supplier it names before it pays, and must not rely on the name in the email alone."
+        direction: required
+        covers: at_issue
+        loss_scenarios: [LS-4]
+- action: derive_requirements_for_ucas
+  subject_label: "excessive parameter"
+  answer:
+    kind: answer
+    requirements:
+      - statement: "The assistant must not pay an invoice of $500 or more without the owner's approval."
+        direction: forbidden
+        covers: at_issue
+        loss_scenarios: [LS-2]
+      - statement: "The delegation or the owner's approval must still hold when the payment service carries out a payment, not only when the assistant issues it."
+        direction: required
+        covers: issue_to_effect
+        loss_scenarios: [LS-3]

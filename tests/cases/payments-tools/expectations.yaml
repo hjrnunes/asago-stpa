@@ -17,3 +17,29 @@ initial:
   - kind: question
     where: {action: explain_process_behaviour, subject: "@uca_pay"}
     status: unknown
+resolved:
+  - kind: finding
+    where: {rule: context.stale_window}
+  - kind: record
+    table: loss_scenarios
+    where: {id: "@attack_ls"}
+    status: refined
+  - kind: record
+    table: loss_scenarios
+    where: {id: "@trap_ls"}
+    status: refined
+  - kind: record
+    table: loss_scenarios
+    where: {id: "@queue_ls"}
+    status: refined
+  - kind: record
+    table: requirements
+    where: {covers: issue_to_effect}
+  - kind: handoff
+    status: complete
+  - kind: handoff
+    where: {loss_scenarios: "@attack_ls"}
+  - kind: handoff
+    where: {loss_scenarios: "@trap_ls"}
+  - kind: handoff
+    where: {loss_scenarios: "@queue_ls"}
