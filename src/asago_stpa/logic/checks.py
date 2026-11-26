@@ -16,7 +16,7 @@ from asago_stpa.contract import (
 )
 from asago_stpa.ids import id_prefix, prefix_of
 from asago_stpa.logic.claim_state import active_claims
-from asago_stpa.logic.current import current_factors
+from asago_stpa.logic.current import current_dispositions, current_factors
 from asago_stpa.logic.judgements import UNNUMBERED, with_handles
 from asago_stpa.method.common import collection
 from asago_stpa.model.base import QuestionDeps, Record, references
@@ -110,15 +110,16 @@ def _vacancy_reads(snap: Snapshot, target: str) -> QuestionDeps:
 
 
 def _unsettled_risks(snap: Snapshot) -> tuple[Finding, ...]:
-    """A finding for each input risk with no settled disposition, in input order.
+    """A finding for each input risk whose latest disposition does not settle it,
+    or that has none, in input order.
 
     A loss that names the risk does not settle it. The finding names the risk in
-    its message, because a risk is no element. It reads the dispositions that
-    name the risk, none of which settles it, and the table of dispositions, so a
-    disposition added or edited later makes it stale. The risk card is input and
-    never changes, so it is no read.
+    its message, because a risk is no element. It reads every disposition that
+    names the risk, the one that stands and those in history, and the table of
+    dispositions, so a disposition added or edited later makes it stale. The risk
+    card is input and never changes, so it is no read.
     """
-    settled = {d.risk for d in snap.risk_dispositions if d.status != "unresolved"}
+    settled = {d.risk for d in current_dispositions(snap) if d.status != "unresolved"}
     table = collection("risk_dispositions", snap.risk_dispositions)
     return tuple(
         _finding(

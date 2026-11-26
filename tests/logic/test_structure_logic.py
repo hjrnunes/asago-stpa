@@ -562,6 +562,11 @@ def disposition(
     )
 
 
+def later(status: str, losses: tuple[str, ...] = (), risk: str = "R2"):
+    """A disposition of `risk` that a snapshot holds after `disposition` of it."""
+    return disposition(status, losses, risk).model_copy(update={"id": "RD-7"})
+
+
 def loss_from(
     loss_id: str, values: tuple[str, ...] = (), risks: tuple[str, ...] = ()
 ) -> Loss:
@@ -1291,6 +1296,45 @@ def test_an_untraced_risk_reads_every_disposition_that_names_it(complete_snapsho
     assert found.dependencies.records == (("RD-2", 0), ("RD-7", 0))
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "settled"),
+    [
+        ("expressed", "unresolved", False),
+        ("outside_boundary", "unresolved", False),
+        ("unresolved", "expressed", True),
+        ("unresolved", "not_applicable", True),
+    ],
+)
+def test_a_risk_is_traced_when_its_latest_disposition_settles_it(
+    complete_snapshot, first, second, settled
+):
+    snap = with_added(
+        complete_snapshot,
+        disposition("expressed", risk="R1"),
+        disposition(first),
+        later(second),
+    )
+    found = check_risk_loss_tracing(snap)
+    assert [f.message for f in found] == (
+        [] if settled else ["risk R2 has no settled disposition"]
+    )
+
+
+def test_an_untraced_risk_still_reads_the_dispositions_it_no_longer_counts(
+    complete_snapshot,
+):
+    snap = with_added(
+        complete_snapshot,
+        disposition("expressed", risk="R1"),
+        disposition("expressed"),
+        later("unresolved"),
+    )
+    (found,) = check_risk_loss_tracing(snap)
+    assert found.dependencies == QuestionDeps(
+        records=(("RD-2", 0), ("RD-7", 0)), collections=(dispositions_of(snap),)
+    )
+
+
 def test_a_sourceless_loss_reads_only_itself(settled_snapshot):
     snap = revised(with_added(settled_snapshot, loss_from("L-2")), "L-2")
     (found,) = check_risk_loss_tracing(snap)
@@ -1604,6 +1648,44 @@ def test_a_risk_without_a_loss_takes_its_status_from_its_disposition(
 ):
     snap = with_added(complete_snapshot, disposition(recorded))
     assert branch(("R2",), "risk", status) in risk_branches(snap)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "status"),
+    [
+        ("unresolved", "outside_boundary", "not_applicable"),
+        ("outside_boundary", "unresolved", "unresolved"),
+        ("not_applicable", "expressed", "open"),
+        ("expressed", "unresolved", "unresolved"),
+    ],
+)
+def test_the_latest_disposition_of_a_risk_decides_its_status(
+    complete_snapshot, first, second, status
+):
+    snap = with_added(complete_snapshot, disposition(first), later(second))
+    assert [b for b in risk_branches(snap) if b.risk_id == "R2"] == [
+        branch(("R2",), "risk", status)
+    ]
+
+
+def test_the_losses_of_a_disposition_in_history_do_not_link_the_risk(
+    complete_snapshot,
+):
+    snap = with_added(
+        complete_snapshot, disposition("expressed", ("L-1",)), later("unresolved")
+    )
+    assert [b for b in risk_branches(snap) if b.risk_id == "R2"] == [
+        branch(("R2",), "risk", "unresolved")
+    ]
+
+
+def test_the_losses_of_the_latest_disposition_link_the_risk(complete_snapshot):
+    snap = with_added(
+        complete_snapshot, disposition("unresolved"), later("expressed", ("L-1",))
+    )
+    branches = [b for b in risk_branches(snap) if b.risk_id == "R2"]
+    assert len(branches) == 5
+    assert all(b.path[:2] == ("R2", "L-1") for b in branches)
 
 
 def test_a_disposition_that_lists_losses_adds_the_risk_to_their_branches(

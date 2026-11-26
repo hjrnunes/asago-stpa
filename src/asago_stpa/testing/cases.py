@@ -46,6 +46,7 @@ from asago_stpa.logic.claim_state import standings
 from asago_stpa.logic.current import (
     current_assessments,
     current_conflicts,
+    current_dispositions,
     current_factors,
     current_function_judgements,
     current_region_judgements,
@@ -490,12 +491,6 @@ def _current_constraints(snap: Snapshot) -> tuple[Record, ...]:
     return tuple(c for c in snap.controller_constraints if c.uca in standing)
 
 
-def _latest_dispositions(snap: Snapshot) -> tuple[Record, ...]:
-    """The last disposition of each risk, in the order of the snapshot."""
-    last = {d.risk: d.id for d in snap.risk_dispositions}
-    return tuple(d for d in snap.risk_dispositions if last[d.risk] == d.id)
-
-
 _CURRENT: Mapping[str, Callable[[Snapshot], Sequence[Record]]] = MappingProxyType(
     {
         "ucas": current_ucas,
@@ -509,7 +504,7 @@ _CURRENT: Mapping[str, Callable[[Snapshot], Sequence[Record]]] = MappingProxyTyp
         "control_conflicts": current_conflicts,
         "context_knowledge": current_assessments,
         "controller_constraints": _current_constraints,
-        "risk_dispositions": _latest_dispositions,
+        "risk_dispositions": current_dispositions,
     }
 )
 

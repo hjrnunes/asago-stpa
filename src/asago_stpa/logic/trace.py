@@ -22,6 +22,7 @@ from asago_stpa.logic.availability import unavailable_ids
 from asago_stpa.logic.cubes import intersects
 from asago_stpa.logic.current import (
     current_conflicts,
+    current_dispositions,
     current_requirements,
     current_scenarios,
     current_ucas,
@@ -62,8 +63,8 @@ def _fan(
 
 
 def _dispositions(snap: Snapshot) -> Iterator[tuple[Node, Node]]:
-    """The edges from a risk to the losses its disposition lists."""
-    for disposition in snap.risk_dispositions:
+    """The edges from a risk to the losses its current disposition lists."""
+    for disposition in current_dispositions(snap):
         for loss_id in disposition.losses:
             yield ("risk", disposition.risk), ("loss", loss_id)
 
@@ -131,12 +132,11 @@ def _walks(
 
 def _marks(snap: Snapshot) -> dict[Node, str]:
     """The status a risk or a scenario puts on every branch through it."""
-    marks: dict[Node, str] = {}
-    for d in reversed(snap.risk_dispositions):
-        if d.status in _DISPOSITION_STATUS:
-            marks[("risk", d.risk)] = _DISPOSITION_STATUS[d.status]
-        else:
-            marks.pop(("risk", d.risk), None)
+    marks: dict[Node, str] = {
+        ("risk", d.risk): _DISPOSITION_STATUS[d.status]
+        for d in current_dispositions(snap)
+        if d.status in _DISPOSITION_STATUS
+    }
     for scenario in snap.loss_scenarios:
         if scenario.status != "refined":
             marks[("loss_scenario", scenario.id)] = scenario.status

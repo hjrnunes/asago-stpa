@@ -21,6 +21,7 @@ from logic_helpers import (
 
 from asago_stpa.logic.current import (
     current_conflicts,
+    current_dispositions,
     current_factors,
     current_function_judgements,
     current_region_judgements,
@@ -39,6 +40,7 @@ from asago_stpa.logic.current import (
 )
 from asago_stpa.logic.seeds import seed_scenarios
 from asago_stpa.model.ledger import DeterministicRun
+from asago_stpa.model.purpose import RiskDisposition
 from asago_stpa.model.scenarios import CausalFactor, LossScenario
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.ucas import UCA, RegionJudgement
@@ -987,3 +989,92 @@ def test_a_new_derivation_retires_the_requirements_of_the_scenarios_it_retires(
         "REQ-1",
         "REQ-3",
     }
+
+
+# The disposition of a risk that stands.
+
+
+def _disposition(
+    disposition_id: str, risk: str, status: str = "expressed", **fields
+) -> RiskDisposition:
+    return RiskDisposition(
+        id=disposition_id,
+        risk=risk,
+        status=status,
+        losses=(),
+        reason="Checked.",
+        **fields,
+    )
+
+
+def test_no_disposition_stands_when_the_snapshot_holds_none(payments_input):
+    assert current_dispositions(snap_with(payments_input)) == ()
+
+
+def test_the_only_disposition_of_a_risk_stands(payments_input):
+    snap = snap_with(payments_input, _disposition("RD-1", "R1"))
+    assert _ids(current_dispositions(snap)) == ["RD-1"]
+
+
+def test_the_last_disposition_of_a_risk_stands_and_the_ones_before_are_history(
+    payments_input,
+):
+    snap = snap_with(
+        payments_input,
+        _disposition("RD-1", "R1"),
+        _disposition("RD-2", "R1", "unresolved"),
+        _disposition("RD-3", "R1", "outside_boundary"),
+    )
+    assert _ids(current_dispositions(snap)) == ["RD-3"]
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("expressed", "unresolved"),
+        ("unresolved", "expressed"),
+        ("outside_boundary", "not_applicable"),
+        ("unresolved", "unresolved"),
+    ],
+)
+def test_the_later_disposition_stands_whatever_the_status_of_either(
+    payments_input, first, second
+):
+    snap = snap_with(
+        payments_input,
+        _disposition("RD-1", "R1", first),
+        _disposition("RD-2", "R1", second),
+    )
+    (standing,) = current_dispositions(snap)
+    assert (standing.id, standing.status) == ("RD-2", second)
+
+
+def test_each_risk_keeps_its_own_latest_disposition_in_snapshot_order(payments_input):
+    snap = snap_with(
+        payments_input,
+        _disposition("RD-1", "R1"),
+        _disposition("RD-2", "R2"),
+        _disposition("RD-3", "R1", "unresolved"),
+        _disposition("RD-4", "R3"),
+    )
+    assert _ids(current_dispositions(snap)) == ["RD-2", "RD-3", "RD-4"]
+
+
+def test_the_place_in_the_snapshot_decides_and_not_the_number_of_the_id(
+    payments_input,
+):
+    snap = snap_with(
+        payments_input, _disposition("RD-9", "R1"), _disposition("RD-3", "R1")
+    )
+    assert _ids(current_dispositions(snap)) == ["RD-3"]
+
+
+def test_a_disposition_stands_by_its_place_when_each_cites_its_own_answer(
+    payments_input,
+):
+    snap = snap_with(
+        payments_input,
+        _disposition("RD-1", "R1", derived_from=(ref("answer", "ANS-1"),)),
+        _disposition("RD-2", "R1", derived_from=(ref("answer", "ANS-2"),)),
+    )
+    assert _ids(current_dispositions(snap)) == ["RD-2"]

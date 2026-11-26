@@ -19,6 +19,10 @@ a seed in history, and a requirement unless it covers a loss scenario in history
 A record that cites no answer stands, and so does a record that cites an answer
 the snapshot does not hold or a table it does not hold. A record that cites no run
 stands as well.
+
+Each answer to the question of a risk adds a disposition of the risk and never
+edits the one before it. The latest disposition of a risk is its current one, and
+the earlier ones are history.
 """
 
 from collections.abc import Callable, Iterable, Iterator
@@ -26,6 +30,7 @@ from typing import Protocol
 
 from asago_stpa.model.base import Record
 from asago_stpa.model.ledger import DeterministicRun, QuestionKey
+from asago_stpa.model.purpose import RiskDisposition
 from asago_stpa.model.requirements import Requirement
 from asago_stpa.model.scenarios import CausalFactor, LossScenario, ScenarioSeed
 from asago_stpa.model.snapshot import Snapshot
@@ -54,6 +59,21 @@ def latest[R: _OfAction](records: Iterable[R], action_id: str) -> R | None:
 def current_table(snap: Snapshot, action_id: str) -> ContextTable | None:
     """The latest context table of the action, or None."""
     return latest(snap.context_tables, action_id)
+
+
+def current_dispositions(snap: Snapshot) -> tuple[RiskDisposition, ...]:
+    """The disposition of each risk that stands: the last one the snapshot holds
+    for it, in snapshot order. The status of a disposition plays no part, so an
+    unresolved disposition replaces a settled one before it, and the other way
+    round.
+
+    A disposition cites the answer that made it. Records keep the order they were
+    added in and `apply` adds the records of the answers in the order it applies
+    them, so the last disposition of a risk comes from its newest answer. A
+    disposition that cites no answer stands by its place in the same way.
+    """
+    newest = {d.risk: d.id for d in snap.risk_dispositions}
+    return tuple(d for d in snap.risk_dispositions if newest[d.risk] == d.id)
 
 
 def _replaced_tables(snap: Snapshot) -> frozenset[str]:
