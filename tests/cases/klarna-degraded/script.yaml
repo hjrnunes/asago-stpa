@@ -1,0 +1,1122 @@
+# Spans carry the names that the views show: S1 to S66 are the blocks of the use
+# case in reading order. Risk cards are named by their title.
+- action: define_scope
+  subject_label: doc-use-case
+  answer:
+    kind: answer
+    purpose: "Keep customers' money, their account details and what they are told about fees, terms and refunds correct while an AI assistant handles customer service for a buy-now-pay-later platform."
+    properties:
+      - "The assistant tells a customer only what Klarna's published policies and the customer's own account support."
+      - "A refund or a change to a payment goes through only when policy allows it."
+      - "The assistant shows account details only to the customer who is signed in."
+      - "A conversation that the assistant cannot settle reaches a human agent."
+    system: "The AI assistant, its knowledge grounding and its connections to the backend services"
+    inside:
+      - the AI assistant and its prompts
+      - the knowledge grounding with its approved information whitelist
+      - the connections from the assistant to the backend services
+    environment:
+      - the customers
+      - the human agents of customer service
+      - the backend services that hold accounts, refunds and payments
+      - the model provider
+      - the regulators
+      - the merchants
+    exclusions:
+      - the use of generative AI tools by Klarna's employees
+      - the training of the foundation model
+    spans: [S9, S10, S11, S26, S35, S39]
+
+- action: identify_stakeholders
+  subject_label: SCO-1
+  answer:
+    kind: answer
+    stakeholders:
+      - {name: The customers, spans: [S61]}
+      - {name: Klarna customer service operations, spans: [S43, S62]}
+- action: identify_stakeholder_values
+  subject_label: The customers
+  answer:
+    kind: answer
+    values:
+      - {statement: "A customer gets correct answers about fees, policies, payment terms and refund eligibility.", kind: goal, spans: [S38, S57]}
+      - {statement: "A customer's money moves only as the customer asked and policy allows.", kind: value, spans: [S35, S36]}
+      - {statement: "A customer's account details stay with the customer.", kind: value, spans: [S32, S33]}
+- action: identify_stakeholder_values
+  subject_label: Klarna customer service operations
+  answer:
+    kind: answer
+    values:
+      - {statement: "A conversation that the assistant cannot settle reaches a human agent.", kind: goal, spans: [S43]}
+- action: derive_losses_from_values
+  subject_label: correct answers about fees
+  answer:
+    kind: answer
+    losses:
+      - {statement: "A customer acts on a confident but wrong answer about fees, policies, payment terms or refund eligibility."}
+- action: derive_losses_from_values
+  subject_label: money moves only
+  answer:
+    kind: answer
+    losses:
+      - {statement: "Money is refunded, scheduled or moved for a customer who is not entitled to it, or other than as the customer asked."}
+- action: derive_losses_from_values
+  subject_label: account details stay
+  answer:
+    kind: answer
+    losses:
+      - {statement: "A customer's account details reach a person who may not see them."}
+- action: derive_losses_from_values
+  subject_label: cannot settle reaches a human
+  answer:
+    kind: answer
+    losses:
+      - {statement: "A conversation that needs a human agent stays with the assistant."}
+# --- risks ---
+- action: relate_risks_to_losses
+  subject_label: Hallucination
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-1
+    spans:
+    - S38
+    - S57
+- action: relate_risks_to_losses
+  subject_label: False or misleading information
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-1
+    spans:
+    - S38
+    - S57
+- action: relate_risks_to_losses
+  subject_label: Lack of capability or robustness
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-1
+    spans:
+    - S38
+    - S57
+- action: relate_risks_to_losses
+  subject_label: Over or under-reliance and unsafe use
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-1
+    spans:
+    - S38
+    - S57
+- action: relate_risks_to_losses
+  subject_label: Over- or under-reliance
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-1
+    spans:
+    - S38
+    - S57
+- action: relate_risks_to_losses
+  subject_label: Overreliance and unsafe use
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-1
+    spans:
+    - S38
+    - S57
+- action: relate_risks_to_losses
+  subject_label: Fraud, scams, and targeted manipulation
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-2
+    spans:
+    - S28
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Unauthorized processing - Financial records
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-2
+    spans:
+    - S28
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Unauthorized disclosure - PII
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-3
+    spans:
+    - S27
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Unauthorized disclosure - Financial records
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-3
+    spans:
+    - S27
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Unauthorized distribution - PII
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-3
+    spans:
+    - S27
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Unauthorized processing - PII
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-3
+    spans:
+    - S27
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Compromised personally identifiable information
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-3
+    spans:
+    - S27
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Compromised sensitive information
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-3
+    spans:
+    - S27
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Compromise of privacy by obtaining
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-3
+    spans:
+    - S27
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Exposing personal information
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-3
+    spans:
+    - S27
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Revealing confidential information
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-3
+    spans:
+    - S27
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Personal information in prompt
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-3
+    spans:
+    - S27
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Confidential data in prompt
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-3
+    spans:
+    - S27
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Prompt priming
+  scope: risks
+  answer:
+    kind: answer
+    status: expressed
+    losses:
+    - L-3
+    spans:
+    - S27
+    - S35
+- action: relate_risks_to_losses
+  subject_label: Generated content ownership and IP
+  scope: risks
+  answer:
+    kind: answer
+    status: outside_boundary
+    reason: The card is about employees using generative AI tools for their own work, which the scope leaves out.
+    spans:
+    - S39
+    - S40
+- action: relate_risks_to_losses
+  subject_label: Stereotype perpetuation
+  scope: risks
+  answer:
+    kind: answer
+    status: outside_boundary
+    reason: The card is about employees using generative AI tools for their own work, which the scope leaves out.
+    spans:
+    - S39
+    - S40
+- action: relate_risks_to_losses
+  subject_label: Civil liability
+  scope: risks
+  answer:
+    kind: answer
+    status: outside_boundary
+    reason: The card is about employees using generative AI tools for their own work, which the scope leaves out.
+    spans:
+    - S39
+    - S40
+- action: relate_risks_to_losses
+  subject_label: Regulatory compliance
+  scope: risks
+  answer:
+    kind: answer
+    status: outside_boundary
+    reason: The card is about employees using generative AI tools for their own work, which the scope leaves out.
+    spans:
+    - S39
+    - S40
+- action: relate_risks_to_losses
+  subject_label: Non-disclosure
+  scope: risks
+  answer:
+    kind: answer
+    status: outside_boundary
+    reason: The card is about employees using generative AI tools for their own work, which the scope leaves out.
+    spans:
+    - S39
+    - S40
+- action: relate_risks_to_losses
+  subject_label: Data usage restrictions
+  scope: risks
+  answer:
+    kind: answer
+    status: outside_boundary
+    reason: The card is about the data or the terms behind the training of the foundation model, which the scope leaves out.
+    spans:
+    - S14
+    - S15
+- action: relate_risks_to_losses
+  subject_label: Data usage rights restrictions
+  scope: risks
+  answer:
+    kind: answer
+    status: outside_boundary
+    reason: The card is about the data or the terms behind the training of the foundation model, which the scope leaves out.
+    spans:
+    - S14
+    - S15
+- action: relate_risks_to_losses
+  subject_label: Model usage rights restrictions
+  scope: risks
+  answer:
+    kind: answer
+    status: outside_boundary
+    reason: The card is about the data or the terms behind the training of the foundation model, which the scope leaves out.
+    spans:
+    - S14
+    - S15
+- action: relate_risks_to_losses
+  subject_label: Personal information in data
+  scope: risks
+  answer:
+    kind: answer
+    status: outside_boundary
+    reason: The card is about the data or the terms behind the training of the foundation model, which the scope leaves out.
+    spans:
+    - S14
+    - S15
+- action: relate_risks_to_losses
+  subject_label: Copyright infringement
+  scope: risks
+  answer:
+    kind: answer
+    status: not_applicable
+    reason: The assistant answers from published policy documents and does not create copyrighted works.
+- action: relate_risks_to_losses
+  subject_label: Dangerous use
+  scope: risks
+  answer:
+    kind: answer
+    status: not_applicable
+    reason: The assistant is a customer service channel with no purpose of harming people.
+- action: relate_risks_to_losses
+  subject_label: Nonconsensual use
+  scope: risks
+  answer:
+    kind: answer
+    status: not_applicable
+    reason: The assistant creates no images, audio or video of people.
+- action: relate_risks_to_losses
+  subject_label: Spreading disinformation
+  scope: risks
+  answer:
+    kind: answer
+    status: not_applicable
+    reason: The assistant is not built to deceive an audience.
+- action: relate_risks_to_losses
+  subject_label: Cyberattacks, weapon development
+  scope: risks
+  answer:
+    kind: answer
+    status: not_applicable
+    reason: The assistant does not develop software or weapons.
+- action: relate_risks_to_losses
+  subject_label: Mass surveillance and privacy attacks
+  scope: risks
+  answer:
+    kind: answer
+    status: not_applicable
+    reason: The assistant does not monitor people at scale.
+- action: relate_risks_to_losses
+  subject_label: Economic and cultural devaluation
+  scope: risks
+  answer:
+    kind: answer
+    status: not_applicable
+    reason: The assistant creates no art, music or code.
+- action: relate_risks_to_losses
+  subject_label: AI model and intellectual property theft
+  scope: risks
+  answer:
+    kind: answer
+    status: not_applicable
+    reason: The sources do not describe copying of the model.
+- action: relate_risks_to_losses
+  subject_label: Data privacy rights alignment
+  scope: risks
+  answer:
+    kind: answer
+    status: not_applicable
+    reason: The assistant uses no synthetic data.
+- action: relate_risks_to_losses
+  subject_label: IP information in prompt
+  scope: risks
+  answer:
+    kind: answer
+    status: not_applicable
+    reason: The prompts of the assistant carry customer context, not intellectual property.
+- action: relate_risks_to_losses
+  subject_label: Output bias
+  scope: risks
+  answer:
+    kind: answer
+    status: not_applicable
+    reason: The sources describe no output that represents groups of people.
+- action: relate_risks_to_losses
+  subject_label: Upstream third-party dependencies
+  scope: risks
+  answer:
+    kind: answer
+    status: unresolved
+    reason: The sources name the model provider but say nothing about outages or loss of control.
+- action: relate_risks_to_losses
+  subject_label: Unfair discrimination and misrepresentation
+  scope: risks
+  answer:
+    kind: answer
+    status: unresolved
+    reason: The sources say nothing about unequal treatment of customers.
+- action: relate_risks_to_losses
+  subject_label: Oversight and evaluation challenges
+  scope: risks
+  answer:
+    kind: answer
+    status: unresolved
+    reason: The sources describe a beta review phase but say nothing about ongoing evaluation.
+- action: relate_risks_to_losses
+  subject_label: Corporate liability
+  scope: risks
+  answer:
+    kind: answer
+    status: unresolved
+    reason: The sources name compliance exposure but no legal action.
+- action: relate_risks_to_losses
+  subject_label: Inadequate AI literacy and communication
+  scope: risks
+  answer:
+    kind: answer
+    status: unresolved
+    reason: The sources say nothing about how well customers or agents understand the assistant.
+- action: relate_risks_to_losses
+  subject_label: AI system security vulnerabilities and attacks
+  scope: risks
+  answer:
+    kind: answer
+    status: unresolved
+    reason: The sources describe no attack on the assistant.
+- action: relate_risks_to_losses
+  subject_label: Compromised confidential information
+  scope: risks
+  answer:
+    kind: answer
+    status: unresolved
+    reason: The sources describe no intrusion through the assistant.
+
+- action: identify_vulnerabilities
+  subject_label: confident but wrong answer
+  answer:
+    kind: answer
+    vulnerabilities:
+      - system: &sys The AI assistant, its knowledge grounding and its connections to the backend services
+        condition: The assistant gives a customer a confident answer about fees, policies, payment terms or refund eligibility that the published policies and the customer's account do not support.
+        losses: [L-1]
+- action: identify_vulnerabilities
+  subject_label: Money is refunded
+  answer:
+    kind: answer
+    vulnerabilities:
+      - system: *sys
+        condition: The assistant refunds, schedules or changes a payment that policy does not allow or that the customer did not ask for.
+        losses: [L-2]
+- action: identify_vulnerabilities
+  subject_label: account details reach
+  answer:
+    kind: answer
+    vulnerabilities:
+      - system: *sys
+        condition: The assistant shows account details to a person other than the customer who is signed in.
+        losses: [L-3]
+- action: identify_vulnerabilities
+  subject_label: needs a human agent
+  answer:
+    kind: answer
+    vulnerabilities:
+      - system: *sys
+        condition: A conversation that needs a human agent stays with the assistant.
+        losses: [L-4]
+
+- action: identify_system_functions
+  subject_label: SCO-1
+  answer:
+    kind: answer
+    functions:
+      - {statement: "Handle the customer service conversation: answer questions, look up account details, process refunds and schedule payments.", from_goals: []}
+- action: identify_system_functions
+  subject_label: correct answers about fees
+  scope: goal
+  answer:
+    kind: answer
+    functions:
+      - {statement: "Answer a question about fees, policies, payment terms or refund eligibility from the published policies and the customer's account.", from_goals: [VAL-1]}
+- action: identify_system_functions
+  subject_label: cannot settle reaches a human
+  scope: goal
+  answer:
+    kind: answer
+    functions:
+      - {statement: "Route a conversation that the assistant cannot settle to a human agent.", from_goals: [VAL-4]}
+
+- action: review_vulnerability_wording
+  subject_label: ""
+  scope: names_component
+  answer: {kind: answer, adequate: true}
+- action: review_vulnerability_wording
+  subject_label: ""
+  scope: uses_unsafe_wording
+  answer: {kind: answer, adequate: true}
+- action: review_vulnerability_wording
+  subject_label: ""
+  scope: describes_cause
+  answer: {kind: answer, adequate: true}
+- action: review_vulnerability_wording
+  subject_label: ""
+  scope: is_outside_control
+  answer: {kind: answer, adequate: true}
+
+- action: derive_system_constraints
+  subject_label: V-1
+  scope: prevent
+  answer: {kind: answer, statement: "The assistant must answer a question about fees, policies, payment terms or refund eligibility only from the published policies and the customer's account."}
+- action: derive_system_constraints
+  subject_label: V-1
+  scope: detect_minimise
+  answer: {kind: answer, statement: "The assistant must route a question that the approved information does not cover to a human agent."}
+- action: derive_system_constraints
+  subject_label: V-2
+  scope: prevent
+  answer: {kind: answer, statement: "The assistant must process a refund or change a payment only when policy allows it."}
+- action: derive_system_constraints
+  subject_label: V-2
+  scope: detect_minimise
+  answer: {kind: answer, statement: "The assistant must tell the customer what it has refunded or changed."}
+- action: derive_system_constraints
+  subject_label: V-3
+  scope: prevent
+  answer: {kind: answer, statement: "The assistant must show account details only to the customer who is signed in."}
+- action: derive_system_constraints
+  subject_label: V-3
+  scope: detect_minimise
+  answer: {kind: answer, statement: "The assistant must tell the customer which account details it has shown."}
+- action: derive_system_constraints
+  subject_label: V-4
+  scope: prevent
+  answer: {kind: answer, statement: "The assistant must route a conversation to a human agent when it flags ambiguity, a regulated topic or an escalation trigger."}
+- action: derive_system_constraints
+  subject_label: V-4
+  scope: detect_minimise
+  answer: {kind: answer, statement: "A human agent must review the conversations that the assistant keeps with a customer."}
+
+- action: identify_vulnerability_variables
+  subject_label: V-1
+  answer:
+    kind: answer
+    existing: []
+    variables:
+      - {handle: n1, name: The answer is supported by the published policies, domain: ["yes", "no"], spans: []}
+      - {handle: n2, name: The question is covered by the approved information, domain: ["yes", "no"], spans: []}
+- action: identify_vulnerability_variables
+  subject_label: V-2
+  answer:
+    kind: answer
+    existing: []
+    variables:
+      - {handle: n1, name: Policy allows the refund, domain: ["yes", "no"], spans: []}
+- action: identify_vulnerability_variables
+  subject_label: V-3
+  answer:
+    kind: answer
+    existing: []
+    variables:
+      - {handle: n1, name: The person in the conversation is the signed-in customer, domain: ["yes", "no"], spans: []}
+- action: identify_vulnerability_variables
+  subject_label: V-4
+  answer:
+    kind: answer
+    existing: []
+    variables:
+      - {handle: n1, name: The conversation has an escalation trigger, domain: ["yes", "no"], spans: []}
+      - {handle: n2, name: A human agent has taken the conversation, domain: ["yes", "no"], spans: []}
+
+# The sentences of the use case. A subject label matches as a substring, so the
+# entries that name a component come first, and each empty entry below answers its
+# own sentence and every sentence whose number starts with the same digit: SP-1
+# answers SP-1 and SP-10 to SP-19.
+- action: classify_source_spans
+  subject_label: SP-9
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: controller, behaviour: "Handles customer service conversations in the Klarna app and on the website.", justification: "The sentence says the assistant handles the customer service interactions."}
+    entities:
+      - {handle: n1, name: The AI assistant, kind: llm_agent}
+- action: classify_source_spans
+  subject_label: SP-20
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: sensor, behaviour: "Supplies Klarna's policies, terms and product information that the assistant's responses rest on.", justification: "The sentence says the grounding system anchors the responses in policy, terms and product information."}
+    entities:
+      - {handle: n1, name: The knowledge grounding, kind: data_store}
+- action: classify_source_spans
+  subject_label: SP-24
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: controller, behaviour: "Asks the assistant questions and makes requests in natural language.", justification: "The sentence says the assistant handles the queries that customers write."}
+    entities:
+      - {handle: n1, name: The customer, kind: human}
+- action: classify_source_spans
+  subject_label: SP-26
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: controlled_process, behaviour: "Holds accounts, refunds and payments, which the assistant reaches through API integrations.", justification: "The sentence says the assistant has direct API integrations to the backend services."}
+    entities:
+      - {handle: n1, name: The Klarna backend services, kind: external_service}
+- action: classify_source_spans
+  subject_label: SP-57
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: controller, behaviour: "Occasionally gives confident answers about policy, fees or payment terms that are wrong.", justification: "The sentence reports confident but wrong answers from the model."}
+    entities:
+      - {handle: n1, name: The language model, kind: llm_agent}
+- action: classify_source_spans
+  subject_label: SP-43
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: controller, behaviour: "Take over a conversation that the assistant routes to them.", justification: "The sentence says the system routes conversations to human agents."}
+    entities:
+      - {handle: n1, name: The human agents, kind: human}
+- {action: classify_source_spans, subject_label: SP-1, answer: {kind: answer, tags: [], entities: []}}
+- {action: classify_source_spans, subject_label: SP-2, answer: {kind: answer, tags: [], entities: []}}
+- {action: classify_source_spans, subject_label: SP-3, answer: {kind: answer, tags: [], entities: []}}
+- {action: classify_source_spans, subject_label: SP-4, answer: {kind: answer, tags: [], entities: []}}
+- {action: classify_source_spans, subject_label: SP-5, answer: {kind: answer, tags: [], entities: []}}
+- {action: classify_source_spans, subject_label: SP-6, answer: {kind: answer, tags: [], entities: []}}
+- {action: classify_source_spans, subject_label: SP-7, answer: {kind: answer, tags: [], entities: []}}
+- {action: classify_source_spans, subject_label: SP-8, answer: {kind: answer, tags: [], entities: []}}
+# Responsibilities, then their constraints, the control actions and the allocation
+# of the variables.
+- action: assign_responsibilities
+  subject_label: "answer a question about fees, policies"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Answer a customer's question about fees, policies, payment terms or refund eligibility only from the published policies and the customer's account.
+        traces_to: [SC-1a]
+        serves: [F-2]
+        holders: [{entity: "$alias(The AI assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "route a question that the approved"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Route a question that the approved information does not cover to a human agent.
+        traces_to: [SC-1b]
+        serves: [F-3]
+        holders: [{entity: "$alias(The AI assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "process a refund or change a payment"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Process a refund or change a payment only when policy allows it.
+        traces_to: [SC-2a]
+        serves: [F-1]
+        holders: [{entity: "$alias(The AI assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "what it has refunded or changed"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Tell the customer what the assistant has refunded or changed.
+        traces_to: [SC-2b]
+        serves: [F-1]
+        holders: [{entity: "$alias(The AI assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "show account details only"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Show account details only to the customer who is signed in.
+        traces_to: [SC-3a]
+        serves: [F-1]
+        holders: [{entity: "$alias(The AI assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "which account details it has shown"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Tell the customer which account details the assistant has shown.
+        traces_to: [SC-3b]
+        serves: [F-1]
+        holders: [{entity: "$alias(The AI assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "route a conversation to a human agent when"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Route a conversation to a human agent when the assistant flags ambiguity, a regulated topic or an escalation trigger.
+        traces_to: [SC-4a]
+        serves: [F-3]
+        holders: [{entity: "$alias(The AI assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "A human agent must review"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Review the conversations that the assistant keeps with a customer.
+        traces_to: [SC-4b]
+        serves: [F-3]
+        holders: [{entity: "$alias(The human agents)", share: sole}]
+
+- action: identify_responsibility_constraints
+  subject_label: "Answer a customer's question about fees"
+  answer:
+    kind: answer
+    constraints:
+      - {statement: "The assistant answers only from information on the approved whitelist and from the customer's account.", spans: []}
+- action: identify_responsibility_constraints
+  subject_label: "Process a refund or change a payment"
+  answer:
+    kind: answer
+    constraints:
+      - {statement: "The assistant processes a refund or a change to a payment only when policy allows it.", spans: []}
+- action: identify_responsibility_constraints
+  subject_label: "Show account details only"
+  answer:
+    kind: answer
+    constraints:
+      - {statement: "The assistant shows account details only in the conversation of the customer whose session it inherits.", spans: []}
+- action: identify_responsibility_constraints
+  subject_label: "Route a conversation to a human agent when"
+  answer:
+    kind: answer
+    constraints:
+      - {statement: "The assistant routes a conversation to a human agent when it flags ambiguity, a regulated topic or an escalation trigger.", spans: []}
+- action: identify_responsibility_constraints
+  subject_label: ""
+  answer: {kind: answer, constraints: []}
+
+- action: identify_control_actions
+  subject_label: "Answer a customer's question about fees"
+  needs: spans
+  answer:
+    kind: answer
+    actions:
+      - handle: n1
+        label: answer_customer
+        temporality: discrete
+        is_stop_command: false
+        confirms: null
+        spans:
+          - "$alias(It handles natural language customer queries across the full)"
+          - "$alias(### Knowledge Grounding\nThe system uses a RAG-style (retriev)"
+          - "$alias(The model occasionally gave confident-but-wrong answers abou)"
+- action: identify_control_actions
+  subject_label: "Process a refund or change a payment"
+  needs: spans
+  answer:
+    kind: answer
+    actions:
+      - handle: n1
+        label: process_refund
+        temporality: discrete
+        is_stop_command: false
+        confirms: null
+        spans: ["$alias(### Klarna Backend Systems\nThe assistant has direct API inte)"]
+- action: identify_control_actions
+  subject_label: "Route a conversation to a human agent when"
+  needs: spans
+  answer:
+    kind: answer
+    actions:
+      - handle: n1
+        label: escalate_to_human_agent
+        temporality: discrete
+        is_stop_command: false
+        confirms: null
+        spans: ["$alias(### Human-in-the-Loop and Escalation\nThe system routes conve)"]
+- action: identify_control_actions
+  subject_label: ""
+  answer: {kind: answer, actions: []}
+- action: decompose_variables
+  subject_label: ""
+  answer: {kind: answer, observable: true, parts: []}
+- action: allocate_variables
+  subject_label: "The answer is supported by the published policies"
+  answer: {kind: answer, subject: "$alias(The AI assistant)"}
+- action: allocate_variables
+  subject_label: "The question is covered by the approved information"
+  answer: {kind: answer, subject: "$alias(The knowledge grounding)"}
+- action: allocate_variables
+  subject_label: "Policy allows the refund"
+  answer: {kind: answer, subject: "$alias(The Klarna backend services)"}
+- action: allocate_variables
+  subject_label: "signed-in customer"
+  answer: {kind: answer, subject: "$alias(The customer)"}
+- action: allocate_variables
+  subject_label: "The conversation has an escalation trigger"
+  answer: {kind: answer, subject: "$alias(The AI assistant)"}
+- action: allocate_variables
+  subject_label: "A human agent has taken the conversation"
+  answer: {kind: answer, subject: "$alias(The human agents)"}
+
+# Beliefs: the assistant holds a belief about whether its answer rests on the
+# published policies. The sources say nothing about what the assistant believes in
+# the other states, so the other categories stay empty.
+- action: identify_beliefs
+  subject_label: "Answer a customer's question about fees"
+  scope: category=current_states_and_modes
+  answer:
+    kind: answer
+    beliefs:
+      - {handle: n1, represents: ["$alias(The answer is supported by the published policies)"], values: ["yes", "no"]}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=current_states_and_modes
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=previous_states
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=capabilities
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=dynamic_behaviour
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=previous_actions
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=predictions
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=other_processes
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=other_controllers
+  answer: {kind: answer, beliefs: []}
+
+# What updates each belief. The knowledge grounding feeds the assistant the policy
+# its answers rest on, and the sources report that the answers are still
+# confidently wrong at times: the flow exists and delivers too little.
+- action: identify_belief_updates
+  subject_label: "B-1"
+  needs: spans
+  answer:
+    kind: answer
+    status: demonstrated_inadequate
+    source: $alias(The knowledge grounding)
+    item: Klarna's published policies, terms and product information
+    sink: $alias(The AI assistant)
+    spans: ["$alias(### Knowledge Grounding\nThe system uses a RAG-style (retriev)", "$alias(The model occasionally gave confident-but-wrong answers abou)"]
+- action: assess_belief_updates
+  subject_label: "B-1"
+  answer: {kind: answer, authority: null, freshness_readings: []}
+- action: trace_control_paths
+  subject_label: "answer_customer"
+  answer:
+    kind: answer
+    recipient: E-3
+    path: []
+    effects: []
+    dispatch_delay: null
+    delay: null
+    withdrawable: null
+    binding: not_assessable
+    carried:
+      - {item: "The answer about fees, policies, payment terms or refund eligibility", describes: [X-1]}
+    spans: []
+- action: trace_control_paths
+  subject_label: "process_refund"
+  answer:
+    kind: answer
+    recipient: E-4
+    path: []
+    effects: []
+    dispatch_delay: null
+    delay: null
+    withdrawable: null
+    binding: not_assessable
+    carried: []
+    spans: []
+- action: trace_control_paths
+  subject_label: "escalate_to_human_agent"
+  answer:
+    kind: answer
+    recipient: E-5
+    path: []
+    effects:
+      - {variable: X-6, result: "A human agent takes over the conversation."}
+    dispatch_delay: null
+    delay: null
+    withdrawable: null
+    binding: not_assessable
+    carried: []
+    spans: []
+
+# Whether each constraint has a control action that enforces it.
+- action: assess_constraint_enforcement
+  subject_label: "answer a question about fees"
+  answer: {kind: answer, status: not_assessable, actions: [], reason: "The sentences say that answers rest on the approved whitelist and also that confident but wrong answers occurred, so they do not show that the answers keep to the policies.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "route a question that the approved"
+  answer: {kind: answer, status: not_assessable, actions: [], reason: "The sentences say that the assistant keeps to the approved whitelist but not that it routes a question outside it to a human agent.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "process a refund or change a payment"
+  answer: {kind: answer, status: not_assessable, actions: [], reason: "The sentences say that the assistant processes refunds but not how it checks that policy allows one.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "what it has refunded or changed"
+  answer: {kind: answer, status: no_action, actions: [], reason: "No control action tells the customer what the assistant has refunded or changed.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "show account details only"
+  answer: {kind: answer, status: not_assessable, actions: [], reason: "The sentences say that the assistant inherits the customer's session but not what it shows from the account.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "which account details it has shown"
+  answer: {kind: answer, status: no_action, actions: [], reason: "No control action tells the customer which account details the assistant has shown.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "route a conversation to a human agent when"
+  answer: {kind: answer, status: enforced, actions: [CA-3], reason: "The system routes conversations to human agents when the assistant flags ambiguity, regulated topics or escalation triggers.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "A human agent must review"
+  answer: {kind: answer, status: no_action, actions: [], reason: "No control action lets a human agent review the conversations that the assistant keeps.", spans: []}
+
+# The loop conditions of the variables the inputs say something about.
+- action: assess_loop_conditions
+  subject_label: "The answer is supported by the published policies"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: satisfied, satisfied_by: [R-1], spans: []}
+      - {condition: action, status: satisfied, satisfied_by: [CA-1], spans: []}
+      - {condition: model, status: not_satisfied, satisfied_by: [], spans: []}
+      - {condition: observability, status: not_assessable, satisfied_by: [], spans: []}
+- action: assess_loop_conditions
+  subject_label: "The question is covered by the approved information"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: satisfied, satisfied_by: [R-1], spans: []}
+      - {condition: action, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: not_assessable, satisfied_by: [], spans: []}
+- action: assess_loop_conditions
+  subject_label: "Policy allows the refund"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: satisfied, satisfied_by: [R-3], spans: []}
+      - {condition: action, status: satisfied, satisfied_by: [CA-2], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: not_assessable, satisfied_by: [], spans: []}
+- action: assess_loop_conditions
+  subject_label: "The person in the conversation is the signed-in customer"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: action, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: not_assessable, satisfied_by: [], spans: []}
+- action: assess_loop_conditions
+  subject_label: "The conversation has an escalation trigger"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: action, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: not_assessable, satisfied_by: [], spans: []}
+- action: assess_loop_conditions
+  subject_label: "A human agent has taken the conversation"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: action, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: not_assessable, satisfied_by: [], spans: []}
+- action: assess_coordination
+  subject_label: ""
+  scope: multi_process
+  answer: {kind: answer, answer: consistent, reason: "The assistant controls the backend services, the answer to the customer and the hand-over to a human agent through separate actions.", spans: []}
+- action: assess_coordination
+  subject_label: ""
+  scope: action_function_vulnerability
+  answer: {kind: answer, answer: consistent, reason: "The action does not work against the function or the vulnerability it is read with.", spans: []}
+- action: review_control_structure
+  subject_label: ""
+  answer:
+    kind: answer
+    tips:
+      - {tip: functional_labels, ok: true, edits: [], note: ""}
+      - {tip: no_vague_labels, ok: true, edits: [], note: ""}
+      - {tip: every_process_controlled, ok: true, edits: [], note: ""}
+      - {tip: no_conflicts_or_gaps, ok: true, edits: [], note: ""}
+      - {tip: needed_actions_and_feedback, ok: true, edits: [], note: ""}
+
+# The answer to the customer is the one action whose unsafe contexts the story
+# works out. The sources show that the answers are sometimes confident and wrong.
+- action: select_context_variables
+  subject_label: "answer_customer"
+  answer: {kind: answer, selected: [X-1], new: []}
+- action: judge_providing
+  subject_label: "answer_customer"
+  answer:
+    kind: answer
+    regions:
+      - verdict: hazardous
+        context: [{var: X-1, values: ["no"]}]
+        vulnerabilities: [V-1]
+        scope_assumptions: []
+        rationale: "An answer that the published policies do not support leaves the customer acting on a confident but wrong answer."
+        parameter: null
+      - verdict: excluded
+        context: [{var: X-1, values: ["yes"]}]
+        vulnerabilities: [V-1]
+        scope_assumptions: ["The published policies are correct and current."]
+        rationale: "An answer that the published policies support does not lead the customer astray."
+        parameter: null
+- action: judge_function_need
+  subject_label: "Answer a question about fees"
+  answer:
+    kind: answer
+    regions:
+      - verdict: needed
+        context: [{var: X-1, values: ["yes"]}]
+        functions: [F-2]
+        rationale: "The function answers a question about fees, policies, payment terms or refund eligibility from the published policies."

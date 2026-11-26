@@ -1,0 +1,30 @@
+# Labels name the records that the expectations talk about, so an expectation
+# keeps working when the engine numbers the records differently.
+
+# The cards whose evidence comes from the passage on employees using generative AI
+# to write internal documents. The scope of the analysis leaves that use out.
+employee_use_cards:
+  table: risks
+  where: {evidence.section: "Representation as the Employee or Company"}
+
+# The flow that carries the published policy to the assistant, from which it builds
+# its reply. The label names the flow by the sentence that reports confident but
+# wrong answers, the sentence that shows the flow falls short.
+reply_flow:
+  table: information_flows
+  where: {evidence.ref: SP-57}
+
+# The customer who receives the assistant's replies.
+customer:
+  table: entities
+  where: {name: The customer}
+
+# The action that processes a refund, the one whose binding the case is about.
+refund_action:
+  table: control_actions
+  where: {label: process_refund}
+
+# The state that a reply rests on: whether the published policies support it.
+reply_support_variable:
+  table: variables
+  where: {name: "The answer is supported by the published policies"}
