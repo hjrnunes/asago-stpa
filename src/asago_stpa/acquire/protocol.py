@@ -14,16 +14,18 @@ from asago_stpa.model.ledger import QuestionKey
 class ChildInfo(Frozen):
     """What the harness knows about one child of a request.
 
-    `child` is the reply key (`c1`, `c2`, ...). `subject_labels` and
-    `restrictions` are harness metadata: they never enter the prompt text.
-    `restrictions` holds (field name, allowed values) pairs that narrow the
-    reply fields of this child.
+    `child` is the reply key (`c1`, `c2`, ...). `subject_labels`,
+    `restrictions` and `widened` are harness metadata: they never enter the
+    prompt text. `restrictions` holds (field name, allowed values) pairs that
+    narrow the reply fields of this child. `widened` lists, in order, the kinds
+    of context that the view of this child was widened with.
     """
 
     child: str
     key: QuestionKey
     subject_labels: tuple[str, ...]
     restrictions: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    widened: tuple[str, ...] = ()
 
 
 class RenderedRequest(Frozen):

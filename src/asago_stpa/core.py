@@ -1960,13 +1960,15 @@ def _child_info(
     restrictions: Mapping[str, Restrictions],
 ) -> tuple[ChildInfo, ...]:
     """What the harness knows of each child: its reply key, question, the labels
-    of its subject and the restrictions on its reply."""
+    of its subject, the restrictions on its reply and the kinds of context its
+    view was widened with."""
     return tuple(
         ChildInfo(
             child=c.name,
             key=c.question.key,
             subject_labels=_labels(snap, c.question),
             restrictions=restrictions[c.name],
+            widened=tuple(sorted(c.widened)),
         )
         for c in asked
     )

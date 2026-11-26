@@ -10,6 +10,11 @@ that has a label. Every child no entry covers gets the same flat `unknown` answe
 a run over a script that is short or empty still ends: each question closes as
 unknown.
 
+An entry may name a kind of context in `needs`. Until the view of the child is
+widened with that kind, the child answers `missing_context` for it, and the
+engine widens the view in the next request; once the view carries the kind, the
+child gets the answer of the entry.
+
 An answer may name an element by its label with a string of the form
 `$alias(<label>)`. The string must fill the whole value; it resolves to the alias
 of the request whose label equals the text exactly. Labels are cut to 60
@@ -39,11 +44,16 @@ class ScriptEntry(Frozen):
     The `scope` must equal the scope of the question. The default, an empty
     scope, answers only a question that has no scope, not a question of every
     scope.
+
+    `needs` names a kind of context, such as `spans`. The entry answers a child
+    only once the view of that child holds the kind; until then the child asks
+    for it. The default asks for nothing.
     """
 
     action: str
     subject_label: str
     scope: str = ""
+    needs: str | None = None
     answer: dict[str, Any]
 
 
@@ -97,6 +107,8 @@ class ScriptedAcquirer:
         entry = next((e for e in self.entries if _matches(e, info)), None)
         if entry is None:
             return dict(UNSCRIPTED)
+        if entry.needs is not None and entry.needs not in info.widened:
+            return {"kind": "missing_context", "needs": entry.needs}
         return _resolved(entry.answer, aliases)
 
     async def acquire(self, request: RenderedRequest) -> Submission:

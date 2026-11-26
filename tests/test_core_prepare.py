@@ -348,6 +348,30 @@ def test_each_child_is_widened_with_what_its_own_question_asked_for(
     assert TOOL_SCHEMA in section(p.user, 1)
     assert LOSSES not in section(p.user, 1)
     assert LOSSES in section(p.user, 2)
+
+
+def test_each_child_reports_the_kinds_its_own_view_was_widened_with(
+    pay_snap_missing_tool_schema,
+):
+    snap = changed(
+        pay_snap_missing_tool_schema,
+        SECOND_KEY,
+        reason=f"{MISSING_CONTEXT}loss_statements",
+    )
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY, SECOND_KEY))
+    assert [info.widened for info in p.child_info] == [
+        ("tool_schema",),
+        ("loss_statements",),
+    ]
+    assert p.rendered().child_info == p.child_info
+
+
+def test_a_child_whose_question_asked_for_nothing_reports_no_kind(
+    pay_snap_missing_tool_schema,
+):
+    snap = changed(pay_snap_missing_tool_schema, CONTEXT_KEY, reason=None)
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY, SECOND_KEY))
+    assert [info.widened for info in p.child_info] == [(), ()]
     assert TOOL_SCHEMA not in section(p.user, 2)
 
 

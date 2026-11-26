@@ -7,6 +7,7 @@ import json
 import pytest
 
 from asago_stpa.acquire.protocol import ChildInfo, RenderedRequest
+from asago_stpa.core import WorkItem, prepare
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.testing.scripted import UNSCRIPTED, ScriptedAcquirer, ScriptEntry
 
@@ -15,10 +16,15 @@ ANSWER = {"kind": "answer", "status": "expressed", "losses": []}
 
 
 def _child(
-    name: str, action: str, subject: str, labels: tuple[str, ...], scope: str = ""
+    name: str,
+    action: str,
+    subject: str,
+    labels: tuple[str, ...],
+    scope: str = "",
+    widened: tuple[str, ...] = (),
 ) -> ChildInfo:
     key = QuestionKey(action=action, subject=subject, scope=scope)
-    return ChildInfo(child=name, key=key, subject_labels=labels)
+    return ChildInfo(child=name, key=key, subject_labels=labels, widened=widened)
 
 
 def _request(
@@ -332,3 +338,107 @@ def test_a_placeholder_whose_label_the_request_lacks_fails_the_whole_reply(
     acq = ScriptedAcquirer((_entry(answer={"losses": ["$alias(Customer)"]}),))
     with pytest.raises(ValueError, match="Customer"):
         _reply(acq, rendered_two_children)
+
+
+# The context an entry asks for.
+
+ASKED = {"kind": "missing_context", "needs": "spans"}
+
+
+def _needing(needs: str | None = "spans", answer: dict | None = None) -> ScriptEntry:
+    return ScriptEntry(
+        action="define_scope",
+        subject_label="use case",
+        needs=needs,
+        answer=ANSWER if answer is None else answer,
+    )
+
+
+def _widened(*kinds: str, aliases: tuple[tuple[str, str], ...] = ()) -> RenderedRequest:
+    """A request of one child whose view was widened with `kinds`."""
+    child = _child(
+        "c1", "define_scope", "doc-use-case", ("the use case",), widened=kinds
+    )
+    return _request((child,), aliases)
+
+
+def test_an_entry_that_needs_a_kind_asks_for_it_while_the_child_lacks_it():
+    reply = _reply(ScriptedAcquirer((_needing(),)), _widened())
+    assert reply == {"c1": ASKED}
+
+
+def test_an_entry_that_needs_a_kind_answers_once_the_child_has_it():
+    reply = _reply(ScriptedAcquirer((_needing(),)), _widened("spans"))
+    assert reply == {"c1": ANSWER}
+
+
+def test_an_entry_asks_again_for_the_kind_while_the_child_has_only_another():
+    reply = _reply(ScriptedAcquirer((_needing(),)), _widened("tool_schema"))
+    assert reply == {"c1": ASKED}
+
+
+def test_an_entry_names_the_kind_it_needs():
+    acq = ScriptedAcquirer((_needing("tool_schema"),))
+    assert _reply(acq, _widened()) == {
+        "c1": {"kind": "missing_context", "needs": "tool_schema"}
+    }
+
+
+def test_other_kinds_in_the_child_do_not_stop_it_answering():
+    reply = _reply(ScriptedAcquirer((_needing(),)), _widened("tool_schema", "spans"))
+    assert reply == {"c1": ANSWER}
+
+
+def test_an_entry_that_needs_nothing_answers_whatever_the_child_has():
+    acq = ScriptedAcquirer((_entry(),))
+    assert _reply(acq, _widened()) == {"c1": ANSWER}
+    assert _reply(acq, _widened("spans")) == {"c1": ANSWER}
+
+
+def test_an_entry_that_needs_a_kind_asks_only_for_the_child_it_matches(
+    rendered_two_children,
+):
+    reply = _reply(ScriptedAcquirer((_needing(),)), rendered_two_children)
+    assert reply == {"c1": ASKED, "c2": UNKNOWN}
+
+
+def test_the_first_matching_entry_asks_though_a_later_one_would_answer():
+    acq = ScriptedAcquirer((_needing(), _entry(answer={"which": "later"})))
+    assert _reply(acq, _widened()) == {"c1": ASKED}
+    assert _reply(acq, _widened("spans")) == {"c1": ANSWER}
+
+
+def test_a_child_that_asks_for_a_kind_resolves_no_placeholder_of_its_answer():
+    entry = _needing(answer={"losses": ["$alias(Customer)"]})
+    acq = ScriptedAcquirer((entry,))
+    assert _reply(acq, _widened()) == {"c1": ASKED}
+    widened = _widened("spans", aliases=(("E-1", "Customer"),))
+    assert _reply(acq, widened) == {"c1": {"losses": ["E-1"]}}
+
+
+def test_a_script_asks_a_real_request_for_its_kind_then_answers(
+    pay_snap_missing_tool_schema,
+):
+    key = QuestionKey(action="select_context_variables", subject="CA-1")
+    item = WorkItem(
+        kind="judgement", action=None, family="judge_control_actions", children=(key,)
+    )
+    asked = tuple(
+        q.model_copy(update={"reason": None}) if q.key == key else q
+        for q in pay_snap_missing_tool_schema.questions
+    )
+    plain = pay_snap_missing_tool_schema.model_copy(update={"questions": asked})
+    answer = {"kind": "answer", "variables": []}
+    entry = ScriptEntry(
+        action="select_context_variables",
+        subject_label="",
+        needs="tool_schema",
+        answer=answer,
+    )
+    acq = ScriptedAcquirer((entry,))
+    before = prepare(plain, item).rendered()
+    after = prepare(pay_snap_missing_tool_schema, item).rendered()
+    assert _reply(acq, before) == {
+        "c1": {"kind": "missing_context", "needs": "tool_schema"}
+    }
+    assert _reply(acq, after) == {"c1": answer}
