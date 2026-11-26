@@ -20,6 +20,11 @@ A record that cites no answer stands, and so does a record that cites an answer
 the snapshot does not hold or a table it does not hold. A record that cites no run
 stands as well.
 
+A claim that cites an answer a later answer to the same question replaced is
+history too: it holds its subject up or down no more, forms no conflict and is no
+claim of its pair. The claim of an answer that is lost for another reason, such as
+a question that waits to be asked again, stands until a later answer replaces it.
+
 Each answer to the question of a risk adds a disposition of the risk and never
 edits the one before it. The latest disposition of a risk is its current one, and
 the earlier ones are history.
@@ -29,7 +34,7 @@ from collections.abc import Callable, Iterable, Iterator
 from typing import Protocol
 
 from asago_stpa.model.base import Record
-from asago_stpa.model.ledger import DeterministicRun, QuestionKey
+from asago_stpa.model.ledger import Answer, DeterministicRun, QuestionKey
 from asago_stpa.model.purpose import RiskDisposition
 from asago_stpa.model.requirements import Requirement
 from asago_stpa.model.scenarios import CausalFactor, LossScenario, ScenarioSeed
@@ -82,10 +87,17 @@ def _replaced_tables(snap: Snapshot) -> frozenset[str]:
     return frozenset(t.id for t in snap.context_tables if newest[t.action] != t.id)
 
 
-def _replaced_answers(snap: Snapshot) -> frozenset[str]:
+def _asked(answer: Answer) -> tuple[str, str, str]:
+    """What an answer answers, as a tuple of strings: the question key itself is a
+    model, and hashing one for every answer on every read is slow."""
+    asked = answer.question
+    return asked.action, asked.subject, asked.scope
+
+
+def history_answers(snap: Snapshot) -> frozenset[str]:
     """The ids of the answers that a later answer to their question replaced."""
-    newest = {answer.question: answer.id for answer in snap.answers}
-    return frozenset(a.id for a in snap.answers if newest[a.question] != a.id)
+    newest = {_asked(answer): answer.id for answer in snap.answers}
+    return frozenset(a.id for a in snap.answers if newest[_asked(a)] != a.id)
 
 
 def _cites_answer(record: Record, answers: frozenset[str]) -> bool:
@@ -93,10 +105,20 @@ def _cites_answer(record: Record, answers: frozenset[str]) -> bool:
     return any(p.kind == "answer" and p.ref in answers for p in record.derived_from)
 
 
+def history_claims(snap: Snapshot) -> frozenset[str]:
+    """The ids of the claims that cite an answer a later answer to the same question
+    replaced. A claim that cites no answer, or an answer the snapshot does not hold,
+    is no history, and neither is the claim of an answer that is lost for another
+    reason: the question of a stale answer waits to be asked again, and until a later
+    answer replaces it, its claims stand."""
+    answers = history_answers(snap)
+    return frozenset(c.id for c in snap.claims if _cites_answer(c, answers))
+
+
 def current_region_judgements(snap: Snapshot) -> tuple[RegionJudgement, ...]:
     """The region judgements that stand: those of a table no later table of its
     action replaced, made by an answer no later answer replaced."""
-    tables, answers = _replaced_tables(snap), _replaced_answers(snap)
+    tables, answers = _replaced_tables(snap), history_answers(snap)
     return tuple(
         j
         for j in snap.region_judgements
@@ -106,7 +128,7 @@ def current_region_judgements(snap: Snapshot) -> tuple[RegionJudgement, ...]:
 
 def current_function_judgements(snap: Snapshot) -> tuple[FunctionJudgement, ...]:
     """The function judgements that stand, as the region judgements do."""
-    tables, answers = _replaced_tables(snap), _replaced_answers(snap)
+    tables, answers = _replaced_tables(snap), history_answers(snap)
     return tuple(
         j
         for j in snap.function_judgements
@@ -321,7 +343,7 @@ def current_conflicts(snap: Snapshot) -> tuple[ControlConflict, ...]:
 def current_assessments(snap: Snapshot) -> tuple[ContextKnowledgeAssessment, ...]:
     """The assessments of what the controller knows that no later answer to their
     question replaced."""
-    answers = _replaced_answers(snap)
+    answers = history_answers(snap)
     return tuple(a for a in snap.context_knowledge if not _cites_answer(a, answers))
 
 

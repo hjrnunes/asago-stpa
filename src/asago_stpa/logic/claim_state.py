@@ -1,9 +1,13 @@
 """Claim states, the conflict lifecycle and resolutions.
 
-Only active claims take part. Known claims on one subject and attribute form a
-graph whose edges are incompatible pairs; each connected group of two or more is
-one conflict. A conflict is open while its claims are still such a group,
-resolved once a resolution names it, and historical when the group has changed.
+Only active claims take part. A claim is no longer active once a resolution
+superseded or withdrew it, or once a later answer to the question that made it
+replaced its answer: the latest answer of a question defines the claims that
+stand, and the claims of the answers before it are history. Known claims on one
+subject and attribute form a graph whose edges are incompatible pairs; each
+connected group of two or more is one conflict. A conflict is open while its
+claims are still such a group, resolved once a resolution names it, and
+historical when the group has changed.
 A conflict never picks a winner: its claims stay active, and the pair has the
 state `conflicting`, until a person resolves it.
 """
@@ -19,6 +23,7 @@ from asago_stpa.logic.compatibility import (
     incompatibility,
     shared_domain,
 )
+from asago_stpa.logic.current import history_claims
 from asago_stpa.logic.graph import connected_components
 from asago_stpa.model.base import ProvenanceRef
 from asago_stpa.model.claims import (
@@ -89,10 +94,16 @@ def _effects(res: ClaimResolution) -> tuple[tuple[str, Standing], ...]:
 def standings(snap: Snapshot) -> tuple[tuple[str, Standing], ...]:
     """Each claim id with its standing, in snapshot order.
 
-    A claim is active unless a resolution superseded or withdrew it.
+    A claim is active unless a resolution superseded or withdrew it, or a later
+    answer to the question that made it replaced its answer, which makes it
+    superseded. A resolution's outcome wins over the replaced answer.
     """
     changed = dict(effect for res in snap.claim_resolutions for effect in _effects(res))
-    return tuple((c.id, changed.get(c.id, "active")) for c in snap.claims)
+    replaced = history_claims(snap)
+    return tuple(
+        (c.id, changed.get(c.id, "superseded" if c.id in replaced else "active"))
+        for c in snap.claims
+    )
 
 
 def _on_pair(snap: Snapshot, subject: str, attribute: str) -> tuple[Claim, ...]:
