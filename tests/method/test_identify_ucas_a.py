@@ -243,6 +243,34 @@ def claim_of(claim_id: str, variable: str, items: set[str], **fields) -> Claim:
     return Claim(**{**defaults, **fields})
 
 
+def in_conflict(snap: Snapshot, variable: str, attribute: str) -> Snapshot:
+    """`snap` with a conflict `CCF-9` on the attribute of the variable."""
+    conflict = ClaimConflict(
+        id="CCF-9",
+        subject=variable,
+        attribute=attribute,
+        claims=(("CL-8", 0), ("CL-9", 0)),
+        overlap=ClaimScope(items=frozenset({"settled"})),
+        rule="single_valued",
+    )
+    return with_added(snap, conflict)
+
+
+def settled(snap: Snapshot) -> Snapshot:
+    """`snap` with a resolution of its conflict `CCF-9`."""
+    resolution = ClaimResolution(
+        id="RES-9",
+        conflict="CCF-9",
+        against=(("CL-8", 0), ("CL-9", 0)),
+        outcome="withdraw",
+        keep=(),
+        new_claims=(),
+        reason="The owner chose.",
+        resolved_by="tester",
+    )
+    return with_added(snap, resolution)
+
+
 def crowded(snap: Snapshot, sizes: dict[str, int]) -> Snapshot:
     """`snap` with a domain of the given size for each variable of `sizes` and a
     selection of those variables for `CA-1`."""
@@ -763,6 +791,23 @@ def test_a_domain_claim_on_another_variable_leaves_the_selection(
     assert reopened(SELECT, pay_snapshot_domained, after) == [False]
 
 
+def test_a_resolution_of_a_domain_conflict_on_a_candidate_reopens_the_selection(
+    pay_snapshot_domained,
+):
+    before = in_conflict(pay_snapshot_domained, "X-1", "domain")
+    assert reopened(SELECT, before, settled(before)) == [True]
+
+
+@pytest.mark.parametrize(
+    ("variable", "attribute"), [("X-3", "domain"), ("X-1", "freshness")]
+)
+def test_a_resolution_of_another_conflict_leaves_the_selection(
+    pay_snapshot_domained, variable, attribute
+):
+    before = in_conflict(pay_snapshot_domained, variable, attribute)
+    assert reopened(SELECT, before, settled(before)) == [False]
+
+
 # The questions: the table.
 
 
@@ -810,6 +855,23 @@ def test_a_domain_claim_on_an_unselected_variable_leaves_the_table(
 ):
     after = with_added(pay_snapshot_selected, claim_of("CL-9", "X-3", {"received"}))
     assert reopened(BUILD, pay_snapshot_selected, after) == [False]
+
+
+def test_a_resolution_of_a_domain_conflict_on_a_selected_variable_reopens_the_table(
+    pay_snapshot_selected,
+):
+    before = in_conflict(pay_snapshot_selected, "X-4", "domain")
+    assert reopened(BUILD, before, settled(before)) == [True]
+
+
+@pytest.mark.parametrize(
+    ("variable", "attribute"), [("X-3", "domain"), ("X-4", "freshness")]
+)
+def test_a_resolution_of_another_conflict_leaves_the_table(
+    pay_snapshot_selected, variable, attribute
+):
+    before = in_conflict(pay_snapshot_selected, variable, attribute)
+    assert reopened(BUILD, before, settled(before)) == [False]
 
 
 def test_a_revised_selected_variable_reopens_the_table(pay_snapshot_selected):

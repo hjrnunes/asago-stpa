@@ -459,12 +459,19 @@ def _domain_reads(
     snap: Snapshot, variables: Iterable[str]
 ) -> tuple[tuple[str, str], ...]:
     """The domain claims of `variables` and the resolutions that settle which of
-    them stand, each as one collection."""
+    them stand, each as one collection. A resolution of a conflict on another
+    variable or attribute moves no domain, so it is not read."""
     held = set(variables)
     domains = (c for c in snap.claims if c.attribute == "domain" and c.subject in held)
+    disputed = {
+        c.id
+        for c in snap.claim_conflicts
+        if c.attribute == "domain" and c.subject in held
+    }
+    settling = (r for r in snap.claim_resolutions if r.conflict in disputed)
     return (
         collection(DOMAIN_CLAIMS, domains),
-        collection("claim_resolutions", snap.claim_resolutions),
+        collection("claim_resolutions", settling),
     )
 
 
