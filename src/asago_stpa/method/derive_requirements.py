@@ -26,7 +26,13 @@ from pydantic import Field, field_validator, model_validator
 from asago_stpa.delta import CandidateDelta
 from asago_stpa.logic.checks import SEVERITIES
 from asago_stpa.logic.claim_state import find_conflicts, standings
-from asago_stpa.logic.current import current_conflicts, current_ucas
+from asago_stpa.logic.current import (
+    current_conflicts,
+    current_requirements,
+    current_scenarios,
+    current_seeds,
+    current_ucas,
+)
 from asago_stpa.logic.trace import trace_requirements
 from asago_stpa.method.common import (
     RUN_REF,
@@ -170,12 +176,12 @@ def _effects_of(snap: Snapshot, action: str) -> tuple[str, ...]:
 
 
 def _cluster(snap: Snapshot, uca: UCA) -> tuple[LossScenario, ...]:
-    """The refined loss scenarios of the seeds derived from the unsafe control
-    action."""
+    """The refined loss scenarios that stand and join a seed derived from the unsafe
+    control action."""
     seeds = {s.id for s in snap.seeds if s.derived_from_uca == uca.id}
     return tuple(
         s
-        for s in snap.loss_scenarios
+        for s in current_scenarios(snap)
         if s.status == "refined" and not seeds.isdisjoint(s.seeds)
     )
 
@@ -267,18 +273,22 @@ def _observability_question(snap: Snapshot, requirement: Requirement) -> Subject
 
 
 def observability_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per requirement. It reads the requirement, its loss scenarios,
-    their unsafe control actions and control actions, the feedback to the
+    """One subject per requirement that stands. It reads the requirement, its loss
+    scenarios, their unsafe control actions and control actions, the feedback to the
     controller, and the claims on what the actions do, how they are bound and how
     fresh the feedback is."""
-    return tuple(_observability_question(snap, r) for r in snap.requirements)
+    return tuple(_observability_question(snap, r) for r in current_requirements(snap))
 
 
 def trace_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject that reads every requirement and the chain behind it, and the
-    conflicts it can touch."""
-    ucas = current_ucas(snap)
-    chain = (*snap.requirements, *snap.loss_scenarios, *snap.seeds, *ucas)
+    """One subject that reads every requirement that stands and the chain behind it,
+    and the conflicts it can touch."""
+    chain = (
+        *current_requirements(snap),
+        *current_scenarios(snap),
+        *current_seeds(snap),
+        *current_ucas(snap),
+    )
     reads = (
         collection("control_conflicts", current_conflicts(snap)),
         collection("claim_conflicts", snap.claim_conflicts),

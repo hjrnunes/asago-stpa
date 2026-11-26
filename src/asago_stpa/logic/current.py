@@ -13,17 +13,21 @@ once more, whether or not their judgements changed, so only the unsafe control
 actions of the newest run of an action stand. An unsafe control action that a later
 step made from a seed stands while the unsafe control action of that seed does.
 
+A seed stands with its unsafe control action. A loss scenario stands unless it joins
+a seed in history, and a requirement unless it covers a loss scenario in history.
+
 A record that cites no answer stands, and so does a record that cites an answer
 the snapshot does not hold or a table it does not hold. A record that cites no run
 stands as well.
 """
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Protocol
 
 from asago_stpa.model.base import Record
 from asago_stpa.model.ledger import DeterministicRun, QuestionKey
-from asago_stpa.model.scenarios import CausalFactor, ScenarioSeed
+from asago_stpa.model.requirements import Requirement
+from asago_stpa.model.scenarios import CausalFactor, LossScenario, ScenarioSeed
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.ucas import (
     UCA,
@@ -182,13 +186,34 @@ def current_seeds(snap: Snapshot) -> tuple[ScenarioSeed, ...]:
     return tuple(s for s in snap.seeds if s.derived_from_uca in standing)
 
 
-def current_factors(snap: Snapshot) -> tuple[CausalFactor, ...]:
-    """The factors that no seed in history carries. A seed is in history when the
-    snapshot holds it and no unsafe control action that stands does. A factor of a
-    seed the snapshot does not hold stands: only the structure check reports it."""
+def _seeds_in_history(snap: Snapshot) -> frozenset[str]:
+    """The ids of the seeds that the snapshot holds and no unsafe control action
+    that stands owns."""
     standing = frozenset(s.id for s in current_seeds(snap))
-    history = frozenset(s.id for s in snap.seeds) - standing
+    return frozenset(s.id for s in snap.seeds) - standing
+
+
+def current_factors(snap: Snapshot) -> tuple[CausalFactor, ...]:
+    """The factors that no seed in history carries. A factor of a seed the snapshot
+    does not hold stands: only the structure check reports it."""
+    history = _seeds_in_history(snap)
     return tuple(f for f in snap.causal_factors if f.seed not in history)
+
+
+def current_scenarios(snap: Snapshot) -> tuple[LossScenario, ...]:
+    """The loss scenarios that join no seed in history. A scenario of a seed the
+    snapshot does not hold stands, and so does a scenario that joins no seed."""
+    history = _seeds_in_history(snap)
+    return tuple(s for s in snap.loss_scenarios if history.isdisjoint(s.seeds))
+
+
+def current_requirements(snap: Snapshot) -> tuple[Requirement, ...]:
+    """The requirements that cover no loss scenario in history. A scenario is in
+    history when the snapshot holds it and it does not stand, so a requirement of a
+    scenario the snapshot does not hold stands, and so does one that covers none."""
+    standing = frozenset(s.id for s in current_scenarios(snap))
+    history = frozenset(s.id for s in snap.loss_scenarios) - standing
+    return tuple(r for r in snap.requirements if history.isdisjoint(r.loss_scenarios))
 
 
 def _newest_runs(snap: Snapshot, history: frozenset[str]) -> frozenset[str]:
@@ -225,24 +250,30 @@ def made_by_runs(
     return frozenset(u.id for u in snap.ucas if any(_cited_runs(u, runs)))
 
 
+def _naming[R: Record](
+    records: Iterable[R], ids: frozenset[str], names: Callable[[R], Iterable[str]]
+) -> frozenset[str]:
+    """The ids of the records that name one of `ids`."""
+    return frozenset(r.id for r in records if not ids.isdisjoint(names(r)))
+
+
 def _with_dependents(snap: Snapshot, ucas: frozenset[str]) -> frozenset[str]:
     """The unsafe control actions and those a step made from their seeds, the seeds
-    of those actions, the loss scenarios that join one of the seeds and the factors
-    of the seeds."""
+    of those actions, the loss scenarios that join one of the seeds, the factors of
+    the seeds and the requirements that cover one of the scenarios."""
     ucas = _with_step_made(snap, ucas)
-    seeds = frozenset(s.id for s in snap.seeds if s.derived_from_uca in ucas)
-    scenarios = frozenset(
-        s.id for s in snap.loss_scenarios if not seeds.isdisjoint(s.seeds)
-    )
-    factors = frozenset(f.id for f in snap.causal_factors if f.seed in seeds)
-    return ucas | seeds | scenarios | factors
+    seeds = _naming(snap.seeds, ucas, lambda s: (s.derived_from_uca,))
+    scenarios = _naming(snap.loss_scenarios, seeds, lambda s: s.seeds)
+    factors = _naming(snap.causal_factors, seeds, lambda f: (f.seed,))
+    requirements = _naming(snap.requirements, scenarios, lambda r: r.loss_scenarios)
+    return ucas | seeds | scenarios | factors | requirements
 
 
 def retired_by(snap: Snapshot, replaced: Iterable[str]) -> frozenset[str]:
     """The ids of the records that become history when the tables and judgements
     among `replaced` do: the unsafe control actions that rest on them, the seeds
-    of those actions, the loss scenarios that join one of the seeds and the
-    factors of the seeds."""
+    of those actions, the loss scenarios that join one of the seeds, the factors
+    of the seeds and the requirements that cover one of the scenarios."""
     return _with_dependents(snap, resting_on(snap, replaced))
 
 
@@ -251,7 +282,8 @@ def retired_by_run(
 ) -> frozenset[str]:
     """The ids of the records that become history when a new run of the action on
     the subject and scope replaces the runs before it: the unsafe control actions
-    they made, with the seeds, loss scenarios and factors that rest on them."""
+    they made, with the seeds, loss scenarios, factors and requirements that rest on
+    them."""
     return _with_dependents(snap, made_by_runs(snap, action, subject, scope))
 
 

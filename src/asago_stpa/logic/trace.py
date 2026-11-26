@@ -20,7 +20,12 @@ from operator import attrgetter
 
 from asago_stpa.logic.availability import unavailable_ids
 from asago_stpa.logic.cubes import intersects
-from asago_stpa.logic.current import current_conflicts, current_ucas
+from asago_stpa.logic.current import (
+    current_conflicts,
+    current_requirements,
+    current_scenarios,
+    current_ucas,
+)
 from asago_stpa.model.base import Record
 from asago_stpa.model.bundle import RiskBranch
 from asago_stpa.model.snapshot import Snapshot
@@ -78,11 +83,11 @@ def _edges(snap: Snapshot) -> Iterator[tuple[Node, Node]]:
         ),
         _fan("vulnerability", "uca", current_ucas(snap), attrgetter("vulnerabilities")),
         _fan("uca", "seed", snap.seeds, lambda seed: (seed.derived_from_uca,)),
-        _fan("seed", "loss_scenario", snap.loss_scenarios, attrgetter("seeds")),
+        _fan("seed", "loss_scenario", current_scenarios(snap), attrgetter("seeds")),
         _fan(
             "loss_scenario",
             "requirement",
-            snap.requirements,
+            current_requirements(snap),
             attrgetter("loss_scenarios"),
         ),
     )
@@ -210,7 +215,8 @@ def trace_requirements(snap: Snapshot) -> tuple[tuple[str, tuple[str, ...]], ...
     A requirement touches a conflict when a UCA behind its loss scenarios and
     the conflict are on one action, share a context and cite one vulnerability.
     Requirements come in snapshot order, and a requirement with no conflict
-    lists none. Nothing here compares the statements of two requirements.
+    lists none. A requirement that covers a loss scenario in history is not traced.
+    Nothing here compares the statements of two requirements.
     """
     return tuple(
         (
@@ -226,5 +232,5 @@ def trace_requirements(snap: Snapshot) -> tuple[tuple[str, tuple[str, ...]], ...
                 )
             ),
         )
-        for requirement in snap.requirements
+        for requirement in current_requirements(snap)
     )

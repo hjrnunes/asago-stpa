@@ -18,6 +18,7 @@ from asago_stpa.logic.availability import (
     reached_conflicts,
     unavailable_ids,
 )
+from asago_stpa.logic.current import current_requirements, current_scenarios
 from asago_stpa.logic.graph import adjacency, node_count, reach
 from asago_stpa.model.base import Frozen, Placeholder, Record
 from asago_stpa.model.bundle import (
@@ -149,11 +150,12 @@ def ids_with_status(scenarios: Iterable[LossScenario], status: str) -> tuple[str
 
 
 def split_scenarios(snap: Snapshot, unavailable: frozenset[str]) -> ScenarioSplit:
-    """Route each loss scenario to `loss_scenarios`, `open`, `not_applicable`
-    or `ineligible`; an unavailable scenario is withheld whatever its status."""
+    """Route each loss scenario that stands to `loss_scenarios`, `open`,
+    `not_applicable` or `ineligible`; an unavailable scenario is withheld whatever
+    its status. A scenario in history is routed nowhere."""
     checked = tuple(
         (item, scenario_ineligibility(snap, item.id, unavailable))
-        for item in snap.loss_scenarios
+        for item in current_scenarios(snap)
     )
     free = tuple(item for item, reason in checked if reason is None)
     blocked = (reason for _, reason in checked if reason is not None)
@@ -217,12 +219,13 @@ def build_handoff(snap: Snapshot, run: RunStatus) -> Handoff:
     """What the analysis offers the test designer, and what it withholds.
 
     Every tuple is sorted by id, and `scenario_facts` holds one entry per
-    offered loss scenario.
+    offered loss scenario. A loss scenario or requirement in history is neither
+    offered nor withheld.
     """
     unavailable = unavailable_ids(snap)
     split = split_scenarios(snap, unavailable)
     offered = frozenset(split.loss_scenarios)
-    ordered = sorted(snap.requirements, key=attrgetter("id"))
+    ordered = sorted(current_requirements(snap), key=attrgetter("id"))
     checked = tuple(
         (item.id, requirement_ineligibility(snap, item.id, offered, unavailable))
         for item in ordered

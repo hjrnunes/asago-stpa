@@ -6,6 +6,7 @@ older table of an action and what rests on it are history.
 """
 
 import pytest
+from history_helpers import requirement
 from logic_helpers import (
     N,
     conflict_citing,
@@ -23,6 +24,8 @@ from asago_stpa.logic.current import (
     current_factors,
     current_function_judgements,
     current_region_judgements,
+    current_requirements,
+    current_scenarios,
     current_seeds,
     current_table,
     current_ucas,
@@ -823,4 +826,164 @@ def test_a_new_derivation_retires_the_unsafe_control_actions_made_from_their_see
         "UCA-2",
         "UCA-5",
         *(f"SD-{n}" for n in (5, 6, 7, 8)),
+    }
+
+
+# The loss scenarios and requirements that stand.
+
+
+def _required(snap: Snapshot) -> Snapshot:
+    """`_caused` with a fourth loss scenario `LS-4` of `SD-99`, which the snapshot
+    lacks, and five requirements. `REQ-1` covers `LS-1`, which joins a seed of `UCA-1`,
+    an action in history, and `REQ-2` covers `LS-2`, which stands. `REQ-3` covers
+    `LS-2` and `LS-3`, which joins `SD-4`, a seed in history, and `SD-5`, one that
+    stands. `REQ-4` covers `LS-9`, which the snapshot lacks, and `REQ-5` covers none."""
+    held = _caused(_seeded(snap))
+    return held.model_copy(
+        update={
+            "loss_scenarios": (*held.loss_scenarios, _scenario("LS-4", "SD-99")),
+            "requirements": (
+                requirement("REQ-1", "LS-1"),
+                requirement("REQ-2", "LS-2"),
+                requirement("REQ-3", "LS-2", "LS-3"),
+                requirement("REQ-4", "LS-9"),
+                requirement("REQ-5"),
+            ),
+        }
+    )
+
+
+def test_a_loss_scenario_stands_unless_it_joins_a_seed_in_history(payments_input):
+    snap = _required(_judged(payments_input))
+    assert _ids(snap.loss_scenarios) == ["LS-1", "LS-2", "LS-3", "LS-4"]
+    assert _ids(current_scenarios(snap)) == ["LS-2", "LS-4"]
+
+
+def test_a_loss_scenario_of_a_seed_that_stands_and_one_in_history_is_history(
+    payments_input,
+):
+    snap = _required(_judged(payments_input))
+    assert "LS-3" in _ids(snap.loss_scenarios)
+    assert "LS-3" not in _ids(current_scenarios(snap))
+
+
+def test_a_loss_scenario_of_a_seed_the_snapshot_lacks_stands(payments_input):
+    snap = _required(_judged(payments_input))
+    assert "SD-99" not in {s.id for s in snap.seeds}
+    assert "LS-4" in _ids(current_scenarios(snap))
+
+
+def test_a_loss_scenario_of_a_seed_of_an_action_the_snapshot_lacks_does_not_stand(
+    payments_input,
+):
+    snap = _required(_judged(payments_input))
+    lost = snap.model_copy(
+        update={"loss_scenarios": (*snap.loss_scenarios, _scenario("LS-5", "SD-13"))}
+    )
+    assert "LS-5" in _ids(lost.loss_scenarios)
+    assert "LS-5" not in _ids(current_scenarios(lost))
+
+
+def test_every_loss_scenario_stands_when_no_seed_is_in_history(payments_input):
+    snap = _caused(_judged(payments_input))
+    assert snap.seeds == ()
+    assert _ids(current_scenarios(snap)) == ["LS-1", "LS-2", "LS-3"]
+
+
+def test_the_loss_scenarios_that_stand_keep_the_order_the_snapshot_holds_them_in(
+    payments_input,
+):
+    snap = _required(_judged(payments_input))
+    reordered = snap.model_copy(update={"loss_scenarios": snap.loss_scenarios[::-1]})
+    assert _ids(current_scenarios(reordered)) == ["LS-4", "LS-2"]
+
+
+def test_a_requirement_stands_unless_it_covers_a_loss_scenario_in_history(
+    payments_input,
+):
+    snap = _required(_judged(payments_input))
+    assert _ids(current_requirements(snap)) == ["REQ-2", "REQ-4", "REQ-5"]
+
+
+def test_a_requirement_of_a_scenario_that_stands_and_one_in_history_is_history(
+    payments_input,
+):
+    snap = _required(_judged(payments_input))
+    (mixed,) = (r for r in snap.requirements if r.id == "REQ-3")
+    assert set(mixed.loss_scenarios) == {"LS-2", "LS-3"}
+    assert "REQ-3" not in _ids(current_requirements(snap))
+
+
+def test_a_requirement_of_a_scenario_the_snapshot_lacks_or_of_none_stands(
+    payments_input,
+):
+    snap = _required(_judged(payments_input))
+    assert "LS-9" not in _ids(snap.loss_scenarios)
+    assert {"REQ-4", "REQ-5"} <= set(_ids(current_requirements(snap)))
+
+
+def test_every_requirement_stands_when_no_loss_scenario_is_in_history(payments_input):
+    snap = _required(_judged(payments_input)).model_copy(update={"seeds": ()})
+    assert _ids(current_requirements(snap)) == [f"REQ-{n}" for n in range(1, 6)]
+
+
+def test_the_requirements_that_stand_keep_the_order_the_snapshot_holds_them_in(
+    payments_input,
+):
+    snap = _required(_judged(payments_input))
+    reordered = snap.model_copy(update={"requirements": snap.requirements[::-1]})
+    assert _ids(current_requirements(reordered)) == ["REQ-5", "REQ-4", "REQ-2"]
+
+
+def test_a_judgement_retires_the_requirements_of_the_scenarios_it_retires(
+    payments_input,
+):
+    snap = _required(_judged(payments_input))
+    assert retired_by(snap, ["RJ-1"]) == {
+        "UCA-1",
+        *(f"SD-{n}" for n in (1, 2, 3, 4)),
+        "LS-1",
+        "LS-3",
+        "FAC-1",
+        "REQ-1",
+        "REQ-3",
+    }
+
+
+def test_a_table_retires_the_requirements_of_the_scenarios_of_its_actions(
+    payments_input,
+):
+    snap = _required(_judged(payments_input))
+    assert retired_by(snap, ["CT-3"]) == {
+        "UCA-2",
+        *(f"SD-{n}" for n in (5, 6, 7, 8)),
+        "LS-2",
+        "LS-3",
+        "FAC-2",
+        "REQ-2",
+        "REQ-3",
+    }
+
+
+def test_a_new_derivation_retires_the_requirements_of_the_scenarios_it_retires(
+    payments_input,
+):
+    snap = _required(_judged(payments_input))
+    made = tuple(
+        u.model_copy(update={"derived_from": (ref("deterministic", "DR-1"),)})
+        if u.id == "UCA-1"
+        else u
+        for u in snap.ucas
+    )
+    held = snap.model_copy(
+        update={"deterministic_runs": (_derive_run("DR-1"),), "ucas": made}
+    )
+    assert retired_by_run(held, "derive_ucas", "CA-1") == {
+        "UCA-1",
+        *(f"SD-{n}" for n in (1, 2, 3, 4)),
+        "LS-1",
+        "LS-3",
+        "FAC-1",
+        "REQ-1",
+        "REQ-3",
     }
