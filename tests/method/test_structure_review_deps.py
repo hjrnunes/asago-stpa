@@ -35,6 +35,7 @@ from asago_stpa.model.snapshot import TABLES, Snapshot, get, with_added, with_re
 from asago_stpa.resolve import ResolutionEntry, resolve
 from asago_stpa.runner import resume
 from asago_stpa.testing.scripted import UNSCRIPTED
+from asago_stpa.views.project import _STRUCTURE as _SHOWN
 
 ENFORCEMENT = "assess_constraint_enforcement"
 COORDINATION = "assess_coordination"
@@ -56,6 +57,22 @@ STRUCTURE = (
     "responsibility_constraints",
     "control_actions",
     "control_flows",
+)
+# The tables of the control structure that the reviewer sees, in the order it sees
+# them: the six above and the variables, beliefs and information the review reads
+# but does not revise.
+REVIEWED = (
+    "entities",
+    "responsibilities",
+    "allocations",
+    "responsibility_constraints",
+    "variables",
+    "beliefs",
+    "control_actions",
+    "control_flows",
+    "information_items",
+    "information_flows",
+    "belief_updates",
 )
 RENAME = {"element": "CA-1", "field": "label", "value": "pay_it"}
 SINK = {"element": "E-9", "field": "name", "value": "the sink"}
@@ -103,7 +120,7 @@ def _coordination_reads(
 
 
 def _review_reads(snap: Snapshot) -> QuestionDeps:
-    return deps(snap, tuple(r for name in STRUCTURE for r in getattr(snap, name)))
+    return deps(snap, tuple(r for name in REVIEWED for r in getattr(snap, name)))
 
 
 def _names(reads: QuestionDeps, prefix: str) -> list[str]:
@@ -250,10 +267,45 @@ def test_a_review_note_reads_the_structure_the_review_read(pay_snapshot_controll
         "R-2",
         "RAL-1",
         "RAL-2",
+        "X-1",
+        "X-2",
+        "X-3",
+        "X-4",
+        "B-1",
+        "B-2",
         "CA-1",
         "CF-1",
+        "II-1",
+        "II-2",
+        "IF-1",
+        "IF-2",
+        "BU-1",
+        "BU-2",
     ]
     assert found.dependencies.sources
+
+
+def test_the_review_reads_every_table_the_reviewer_sees():
+    assert REVIEWED == _SHOWN
+
+
+def test_the_review_subject_reads_the_tables_the_reviewer_sees(
+    pay_snapshot_controllers,
+):
+    snap = pay_snapshot_controllers
+    subject = _subject(REVIEW, snap, "control_structure")
+    assert subject.deps == _review_reads(snap)
+    shown = {r.id for name in REVIEWED for r in getattr(snap, name)}
+    assert {record for record, _ in subject.deps.records} == shown
+
+
+def test_the_revisions_read_only_the_records_a_review_may_revise(
+    pay_snapshot_reviewed,
+):
+    snap = pay_snapshot_reviewed
+    subject = _subject(REVISIONS, snap, "structure_revisions")
+    revisable = {r.id for name in STRUCTURE for r in getattr(snap, name)}
+    assert {record for record, _ in subject.deps.records} == revisable
 
 
 def test_every_note_of_a_review_reads_the_same_structure_and_its_own_note(
@@ -803,12 +855,34 @@ def test_editing_a_record_of_the_structure_stales_the_review_note(
     assert _statuses(after) == {(NOTE, ()): "stale"}
 
 
-def test_a_record_the_review_did_not_read_leaves_its_note_open(
-    pay_snapshot_controllers,
+@pytest.mark.parametrize(
+    ("item_id", "fields"),
+    [
+        ("X-1", {"name": "the amount"}),
+        ("B-1", {"category": "previous_states"}),
+        ("II-1", {"label": "the invoice total"}),
+        ("IF-1", {"role": "proposed"}),
+        ("BU-1", {"belief": "B-2"}),
+    ],
+)
+def test_editing_a_record_the_reviewer_sees_stales_the_review_and_its_note(
+    pay_snapshot_controllers, item_id, fields
 ):
     snap = _reviewed(pay_snapshot_controllers)
-    after = apply(snap, _adding(snap, _copy_of(snap, "B-1")))
+    assert all(getattr(get(snap, item_id), name) != v for name, v in fields.items())
+    after = apply(snap, _editing(snap, item_id, **fields))
+    assert _statuses(after) == {(NOTE, ()): "stale"}
+    assert [q.status for q in after.questions] == ["stale"]
+
+
+@pytest.mark.parametrize("item_id", ["L-1", "V-1", "F-1", "SC-1a"])
+def test_a_record_the_reviewer_does_not_see_leaves_the_review_and_its_note_open(
+    pay_snapshot_controllers, item_id
+):
+    snap = _reviewed(pay_snapshot_controllers)
+    after = apply(snap, _adding(snap, _copy_of(snap, item_id)))
     assert _statuses(after) == {(NOTE, ()): "open"}
+    assert [q.status for q in after.questions] == ["answered"]
 
 
 def _moved_on(snap: Snapshot) -> Snapshot:

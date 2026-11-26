@@ -268,6 +268,29 @@ def _structure_records(snap: Snapshot) -> tuple[Record, ...]:
     )
 
 
+# The tables of the control structure that the reviewer sees, in the order it
+# sees them. The review reads the variables, beliefs and information it may not
+# revise, because a note about them is wrong once any of them moves.
+REVIEWED = (
+    "entities",
+    "responsibilities",
+    "allocations",
+    "responsibility_constraints",
+    "variables",
+    "beliefs",
+    "control_actions",
+    "control_flows",
+    "information_items",
+    "information_flows",
+    "belief_updates",
+)
+
+
+def _reviewed_records(snap: Snapshot) -> tuple[Record, ...]:
+    """The records the reviewer sees."""
+    return tuple(r for table in REVIEWED for r in getattr(snap, table))
+
+
 # The tables a run writes to. A check that read them would run again after every
 # run, so the check of the structure leaves them out.
 _WRITTEN_BY_RUNS = frozenset({"findings", "answers", "deterministic_runs"})
@@ -409,13 +432,12 @@ def check_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
 
 def review_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject that reads every record the review may revise, at its
-    revision."""
+    """One subject that reads every record the reviewer sees, at its revision."""
     return (
         Subject(
             key=STRUCTURE_KEY,
             subjects=(),
-            deps=deps(snap, _structure_records(snap)),
+            deps=deps(snap, _reviewed_records(snap)),
         ),
     )
 

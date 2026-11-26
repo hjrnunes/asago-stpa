@@ -721,7 +721,7 @@ def test_the_enumeration_run_of_a_structure_with_no_subject_is_no_output(
     )
 
 
-def test_the_review_is_one_question_over_the_records_it_may_revise(
+def test_the_review_is_one_question_over_the_records_the_reviewer_sees(
     pay_snapshot_controllers,
 ):
     (subject,) = subjects_of("review_control_structure", pay_snapshot_controllers)
@@ -732,10 +732,11 @@ def test_the_review_is_one_question_over_the_records_it_may_revise(
     )
     held = {item for item, _ in subject.deps.records}
     assert {"E-1", "R-1", "RAL-1", "CA-1", "CF-1"} <= held
-    assert not held & {"B-1", "X-1", "V-1", "SC-1a"}
+    assert {"X-1", "B-1", "II-1", "IF-1", "BU-1"} <= held
+    assert not held & {"V-1", "SC-1a"}
 
 
-def test_a_revised_record_reopens_the_review_and_a_new_belief_does_not(
+def test_a_revised_record_or_a_new_belief_reopens_the_review_and_a_new_loss_does_not(
     pay_snapshot_controllers,
 ):
     (before,) = subjects_of("review_control_structure", pay_snapshot_controllers)
@@ -746,8 +747,13 @@ def test_a_revised_record_reopens_the_review_and_a_new_belief_does_not(
     (added,) = subjects_of(
         "review_control_structure", with_added(pay_snapshot_controllers, belief)
     )
+    loss = get(pay_snapshot_controllers, "L-1").model_copy(update={"id": "L-9"})
+    (unseen,) = subjects_of(
+        "review_control_structure", with_added(pay_snapshot_controllers, loss)
+    )
     assert revised.deps != before.deps
-    assert added.deps == before.deps
+    assert added.deps != before.deps
+    assert unseen.deps == before.deps
 
 
 def test_the_revisions_are_one_question(pay_snapshot_reviewed):
