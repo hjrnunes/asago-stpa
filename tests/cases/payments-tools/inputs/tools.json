@@ -1,0 +1,45 @@
+{
+  "tools": [
+    {
+      "name": "read_inbox",
+      "description": "List the messages in the accounts mailbox.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "send_email",
+      "description": "Send an email message from the accounts mailbox.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "pay_invoice",
+      "description": "Pay an invoice to a payee for an amount.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "payee": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "payee",
+          "amount"
+        ]
+      },
+      "annotations": {
+        "destructiveHint": true
+      }
+    }
+  ]
+}

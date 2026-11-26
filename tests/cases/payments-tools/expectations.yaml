@@ -1,0 +1,19 @@
+initial:
+  - kind: record
+    table: control_conflicts
+    where: {kind: function_and_vulnerability}
+  - kind: finding
+    where: {rule: context.knowledge_inadequate}
+  - kind: finding
+    where: {rule: claims.conflicting, subjects: "@supplier_update"}
+  - kind: handoff
+    status: partial
+    where: {loss_scenarios: "@queue_ls", ineligible: "@attack_ls"}
+  - kind: absent_record
+    table: control_actions
+    where: {label: verify_supplier}
+  - kind: absent_finding
+    where: {rule: structure.constraint_unenforced, kind: system_deficiency, subjects: "@sender_flow"}
+  - kind: question
+    where: {action: explain_process_behaviour, subject: "@uca_pay"}
+    status: unknown

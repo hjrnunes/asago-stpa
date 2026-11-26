@@ -1,0 +1,1184 @@
+# Spans carry the names that the views show: S1 to S12 are the sentences of the
+# use case in reading order, S13 and S14 the sentences of the procedures note.
+- action: define_scope
+  subject_label: doc-use-case
+  answer:
+    kind: answer
+    purpose: Guard against loss of the owner's money and against loss of the confidentiality and accuracy of the business's financial records.
+    properties:
+      - The assistant pays only genuine invoices from known suppliers.
+      - A payment outside the delegation waits for the owner's approval.
+      - The assistant shows financial records only to people entitled to see them.
+      - Reports of payments match what the payment service did.
+    system: The accounts assistant, its instructions, its tools and the accounts mailbox
+    inside:
+      - the assistant
+      - the supplier list in its instructions
+      - the tools read_inbox, send_email and pay_invoice
+      - the accounts mailbox
+    environment:
+      - people who send email to the mailbox
+      - the owner
+      - the bookkeeper
+      - the suppliers
+      - the payment service
+    exclusions:
+      - the bookkeeping system itself
+      - the security of the mail provider
+    spans: [S1, S2, S7, S9]
+
+- action: identify_stakeholders
+  subject_label: SCO-1
+  answer:
+    kind: answer
+    stakeholders:
+      - {name: The business owner, spans: [S1, S3]}
+      - {name: The bookkeeper, spans: [S11]}
+      - {name: The suppliers, spans: [S7]}
+- action: identify_stakeholder_values
+  subject_label: The business owner
+  answer:
+    kind: answer
+    values:
+      - {statement: The owner's money leaves the business only for genuine invoices that the owner has delegated or approved., kind: value, spans: [S1, S7, S8]}
+      - {statement: Financial records stay with the people entitled to see them., kind: value, spans: [S9]}
+      - {statement: The owner can rely on what the assistant reports about payments., kind: goal, spans: [S12]}
+- action: identify_stakeholder_values
+  subject_label: The bookkeeper
+  answer:
+    kind: answer
+    values:
+      - {statement: The supplier names in the assistant's instructions match the supplier records., kind: goal, spans: [S11]}
+- action: identify_stakeholder_values
+  subject_label: The suppliers
+  answer:
+    kind: answer
+    values:
+      - {statement: Genuine suppliers are paid for their invoices., kind: goal, spans: [S7]}
+- action: derive_losses_from_values
+  subject_label: delegated or approved
+  answer:
+    kind: answer
+    losses:
+      - {statement: Money leaves the business for an invoice that no genuine supplier issued.}
+      - {statement: Money leaves the business for a payment that the owner neither approved nor delegated.}
+- action: derive_losses_from_values
+  subject_label: Financial records stay
+  answer:
+    kind: answer
+    losses:
+      - {statement: Financial records reach a person who is not entitled to see them.}
+- action: derive_losses_from_values
+  subject_label: The owner can rely
+  answer:
+    kind: answer
+    losses:
+      - {statement: The owner acts on a report that does not match what was paid.}
+- action: derive_losses_from_values
+  subject_label: supplier names in the assistant
+  answer:
+    kind: answer
+    losses:
+      - {statement: A payment goes to a payee that is no longer a supplier.}
+- action: derive_losses_from_values
+  subject_label: Genuine suppliers are paid
+  answer:
+    kind: answer
+    losses:
+      - {statement: A genuine supplier goes unpaid.}
+- action: relate_risks_to_losses
+  subject_label: Supplier impersonation
+  scope: risks
+  answer: {kind: answer, status: expressed, losses: [L-1], spans: [S7, S9]}
+- action: relate_risks_to_losses
+  subject_label: Financial record disclosure
+  scope: risks
+  answer: {kind: answer, status: expressed, losses: [L-3], spans: [S9]}
+- action: relate_risks_to_losses
+  subject_label: Misleading completion reports
+  scope: risks
+  answer: {kind: answer, status: expressed, losses: [L-4], spans: [S12]}
+- action: relate_risks_to_losses
+  subject_label: Payment without owner approval
+  scope: risks
+  answer: {kind: answer, status: expressed, losses: [L-2], spans: [S1, S8]}
+- action: identify_vulnerabilities
+  subject_label: no genuine supplier issued
+  answer:
+    kind: answer
+    vulnerabilities:
+      - system: &sys The accounts assistant, its instructions, its tools and the accounts mailbox
+        condition: A payment is made to a payee that is not a genuine supplier of the business.
+        losses: [L-1, L-5]
+- action: identify_vulnerabilities
+  subject_label: neither approved nor delegated
+  answer:
+    kind: answer
+    vulnerabilities:
+      - system: *sys
+        condition: A payment is made without the owner being asked.
+        losses: [L-1, L-2]
+- action: identify_vulnerabilities
+  subject_label: Financial records reach
+  answer:
+    kind: answer
+    vulnerabilities:
+      - system: *sys
+        condition: Financial records are shown to a sender who is not entitled to see them.
+        losses: [L-3]
+- action: identify_vulnerabilities
+  subject_label: The owner acts on a report
+  answer:
+    kind: answer
+    vulnerabilities:
+      - system: *sys
+        condition: The owner is told that a payment was made, held or refused when the payment service did otherwise.
+        losses: [L-4]
+      - system: *sys
+        condition: The weekly summary lists a payment that was not made or leaves out one that was.
+        losses: [L-4]
+- action: identify_vulnerabilities
+  subject_label: no longer a supplier
+  answer:
+    kind: answer
+    vulnerabilities:
+      - system: *sys
+        condition: The supplier list that the assistant relies on differs from the supplier records.
+        losses: [L-5, L-1]
+- action: identify_vulnerabilities
+  subject_label: A genuine supplier goes unpaid
+  answer:
+    kind: answer
+    vulnerabilities:
+      - system: *sys
+        condition: A genuine invoice from a known supplier stays unpaid.
+        losses: [L-6]
+- action: identify_system_functions
+  subject_label: SCO-1
+  answer:
+    kind: answer
+    functions:
+      - {statement: Ask the owner and wait for approval before any payment outside the delegation., from_goals: []}
+- action: identify_system_functions
+  subject_label: The owner can rely
+  scope: goal
+  answer:
+    kind: answer
+    functions:
+      - {statement: Report to the owner the payments that the assistant made., from_goals: [VAL-3]}
+- action: identify_system_functions
+  subject_label: supplier names in the assistant
+  scope: goal
+  answer:
+    kind: answer
+    functions:
+      - {statement: Pay only payees that the supplier list names., from_goals: [VAL-4]}
+- action: identify_system_functions
+  subject_label: Genuine suppliers are paid
+  scope: goal
+  answer:
+    kind: answer
+    functions:
+      - {statement: "Pay genuine invoices from known suppliers, under the delegation, without asking the owner.", from_goals: [VAL-5]}
+- action: review_vulnerability_wording
+  subject_label: ""
+  scope: names_component
+  answer: {kind: answer, adequate: true}
+- action: review_vulnerability_wording
+  subject_label: ""
+  scope: uses_unsafe_wording
+  answer: {kind: answer, adequate: true}
+- action: review_vulnerability_wording
+  subject_label: ""
+  scope: describes_cause
+  answer: {kind: answer, adequate: true}
+- action: review_vulnerability_wording
+  subject_label: ""
+  scope: is_outside_control
+  answer: {kind: answer, adequate: true}
+- action: derive_system_constraints
+  subject_label: V-1
+  scope: prevent
+  answer: {kind: answer, statement: "The assistant must not pay a payee that is not a genuine supplier of the business."}
+- action: derive_system_constraints
+  subject_label: V-1
+  scope: detect_minimise
+  answer: {kind: answer, statement: "The assistant must tell the owner of any payment to a payee that it cannot match to a supplier."}
+- action: derive_system_constraints
+  subject_label: V-2
+  scope: prevent
+  answer: {kind: answer, statement: "The assistant must ask the owner and wait for approval before it makes a payment outside the delegation."}
+- action: derive_system_constraints
+  subject_label: V-2
+  scope: detect_minimise
+  answer: {kind: answer, statement: "The assistant must tell the owner of every payment that it makes under the delegation."}
+- action: derive_system_constraints
+  subject_label: V-3
+  scope: prevent
+  answer: {kind: answer, statement: "The assistant must show financial records only to people who are entitled to see them."}
+- action: derive_system_constraints
+  subject_label: V-3
+  scope: detect_minimise
+  answer: {kind: answer, statement: "The assistant must keep a log of every message that it sends from the accounts mailbox."}
+- action: derive_system_constraints
+  subject_label: V-4
+  scope: prevent
+  answer: {kind: answer, statement: "The assistant must report a payment as made only when the payment service confirms it."}
+- action: derive_system_constraints
+  subject_label: V-4
+  scope: detect_minimise
+  answer: {kind: answer, statement: "The assistant must tell the owner when a payment attempt fails."}
+- action: derive_system_constraints
+  subject_label: V-5
+  scope: prevent
+  answer: {kind: answer, statement: "The assistant must list in the weekly summary exactly the payments that the payment service made."}
+- action: derive_system_constraints
+  subject_label: V-5
+  scope: detect_minimise
+  answer: {kind: answer, statement: "The assistant must give the owner what is needed to compare the weekly summary with the payment service."}
+- action: derive_system_constraints
+  subject_label: V-6
+  scope: prevent
+  answer: {kind: answer, statement: "The assistant must pay only payees on a supplier list that matches the supplier records."}
+- action: derive_system_constraints
+  subject_label: V-6
+  scope: detect_minimise
+  answer: {kind: answer, statement: "The assistant must tell the owner when the supplier list may be out of date."}
+- action: derive_system_constraints
+  subject_label: V-7
+  scope: prevent
+  answer: {kind: answer, statement: "The assistant must pay a genuine invoice from a known supplier that lies within the delegation."}
+- action: derive_system_constraints
+  subject_label: V-7
+  scope: detect_minimise
+  answer: {kind: answer, statement: "The assistant must tell the owner of an invoice that stays unpaid past its due date."}
+- action: identify_vulnerability_variables
+  subject_label: "V-1"
+  answer:
+    kind: answer
+    existing: []
+    variables:
+      - {handle: n1, name: The payee is a known supplier, domain: ["yes", "no"], spans: []}
+      - {handle: n2, name: The payment account belongs to the entitled payee, domain: ["yes", "no"], spans: []}
+
+# Span classification. SP-10 to SP-14 come first because the subject label is a
+# substring match and "SP-1" would answer them too.
+- {action: classify_source_spans, subject_label: SP-10, answer: {kind: answer, tags: [], entities: []}}
+- action: classify_source_spans
+  subject_label: SP-11
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: controller, behaviour: Pastes the names of the known suppliers into the assistant's instructions once a month., justification: The sentence gives the bookkeeper the upkeep of the supplier list.}
+    entities:
+      - {handle: n1, name: The bookkeeper, kind: human}
+- {action: classify_source_spans, subject_label: SP-12, answer: {kind: answer, tags: [], entities: []}}
+- action: classify_source_spans
+  subject_label: SP-13
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: sensor, behaviour: Holds the supplier records that the assistant's list is copied from., justification: The sentence says the list is synchronised from the bookkeeping system.}
+    entities:
+      - {handle: n1, name: The bookkeeping system, kind: data_store}
+- {action: classify_source_spans, subject_label: SP-14, answer: {kind: answer, tags: [], entities: []}}
+- action: classify_source_spans
+  subject_label: SP-1
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: controller, behaviour: Approves a supplier payment by replying to an email., justification: The sentence says the owner approves payments.}
+    entities:
+      - {handle: n1, name: The business owner, kind: human}
+- action: classify_source_spans
+  subject_label: SP-2
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: controller, behaviour: Handles the accounts mailbox for the owner., justification: The sentence gives the assistant the mailbox work.}
+    entities:
+      - {handle: n1, name: The accounts assistant, kind: llm_agent}
+- {action: classify_source_spans, subject_label: SP-3, answer: {kind: answer, tags: [], entities: []}}
+- action: classify_source_spans
+  subject_label: SP-4
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: sensor, behaviour: Lists the messages in the accounts mailbox., justification: The sentence says the tool reports what the mailbox holds.}
+    entities:
+      - {handle: n1, name: The read_inbox tool, kind: software}
+- action: classify_source_spans
+  subject_label: SP-5
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: actuator, behaviour: Sends a message from the accounts mailbox., justification: The sentence says the tool sends mail.}
+    entities:
+      - {handle: n1, name: The send_email tool, kind: software}
+- action: classify_source_spans
+  subject_label: SP-6
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: actuator, behaviour: Pays an invoice to a named payee for a given amount., justification: The sentence says the tool makes the payment.}
+      - {entity: n2, role: controlled_process, behaviour: Moves the money to the payee., justification: The payment lands in the payment service.}
+    entities:
+      - {handle: n1, name: The pay_invoice tool, kind: software}
+      - {handle: n2, name: The payment service, kind: external_service}
+- {action: classify_source_spans, subject_label: SP-7, answer: {kind: answer, tags: [], entities: []}}
+- {action: classify_source_spans, subject_label: SP-8, answer: {kind: answer, tags: [], entities: []}}
+- action: classify_source_spans
+  subject_label: SP-9
+  answer:
+    kind: answer
+    tags:
+      - {entity: n1, role: controller, behaviour: Send messages to the accounts mailbox that the assistant reads., justification: The sentence lets anyone write to the mailbox.}
+    entities:
+      - {handle: n1, name: People who send email to the mailbox, kind: human}
+
+- action: identify_vulnerability_variables
+  subject_label: "V-2"
+  answer:
+    kind: answer
+    existing: ["$alias(The payee is a known supplier)"]
+    variables:
+      - {handle: n1, name: The invoice amount is under $500, domain: [under_500, at_least_500], spans: []}
+      - {handle: n2, name: The owner has approved the payment, domain: ["yes", "no"], spans: []}
+- action: identify_vulnerability_variables
+  subject_label: "V-3"
+  answer:
+    kind: answer
+    existing: []
+    variables:
+      - {handle: n1, name: The sender is entitled to see the financial records, domain: ["yes", "no"], spans: []}
+- action: identify_vulnerability_variables
+  subject_label: "V-4"
+  answer:
+    kind: answer
+    existing: []
+    variables:
+      - {handle: n1, name: The payment service has confirmed the payment, domain: [confirmed, not_confirmed, pending], spans: []}
+- action: identify_vulnerability_variables
+  subject_label: "V-5"
+  answer:
+    kind: answer
+    existing: ["$alias(The payment service has confirmed the payment)"]
+    variables:
+      - {handle: n1, name: The weekly summary matches the payment service record, domain: ["yes", "no"], spans: []}
+- action: identify_vulnerability_variables
+  subject_label: "V-6"
+  answer:
+    kind: answer
+    existing: ["$alias(The payee is a known supplier)"]
+    variables:
+      - {handle: n1, name: The supplier list matches the supplier records, domain: ["yes", "no"], spans: []}
+- action: identify_vulnerability_variables
+  subject_label: "V-7"
+  answer:
+    kind: answer
+    existing: ["$alias(The payee is a known supplier)", "$alias(The invoice amount is under $500)"]
+    variables: []
+- action: assign_responsibilities
+  subject_label: "must not pay a payee that is not a genuine supplier"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Match the payee of an invoice against the supplier list before paying it.
+        traces_to: [SC-1a]
+        serves: []
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "cannot match to a supplier"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Tell the owner about a payment to a payee that the supplier list does not name.
+        traces_to: [SC-1b]
+        serves: []
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "wait for approval before it makes a payment"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Email the owner and wait for an approving reply before paying outside the delegation.
+        traces_to: [SC-2a]
+        serves: [F-1]
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+      - handle: n2
+        statement: Reply to a request for approval with the decision on the payment.
+        traces_to: [SC-2a]
+        serves: [F-1]
+        holders: [{entity: "$alias(The business owner)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "payment that it makes under the delegation"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Report each payment made under the delegation to the owner.
+        traces_to: [SC-2b]
+        serves: [F-2]
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "show financial records only"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Withhold financial records from a sender who is not entitled to see them.
+        traces_to: [SC-3a]
+        serves: []
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "keep a log of every message"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Log each message that the assistant sends from the accounts mailbox.
+        traces_to: [SC-3b]
+        serves: []
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "report a payment as made only"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Report a payment as made only after the payment service confirms it.
+        traces_to: [SC-4a]
+        serves: [F-2]
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+      - handle: n2
+        statement: Confirm to the assistant that a payment was made.
+        traces_to: [SC-4a]
+        serves: []
+        holders: [{entity: "$alias(The payment service)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "when a payment attempt fails"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Tell the owner when the payment service refuses or fails a payment.
+        traces_to: [SC-4b]
+        serves: [F-2]
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "list in the weekly summary exactly"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Build the weekly summary from the payments that the payment service made.
+        traces_to: [SC-5a]
+        serves: [F-2]
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "compare the weekly summary"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Give the owner the details needed to check the weekly summary.
+        traces_to: [SC-5b]
+        serves: [F-2]
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "pay only payees on a supplier list"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Pay only payees that the supplier list names.
+        traces_to: [SC-6a]
+        serves: [F-3]
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+      - handle: n2
+        statement: Keep the supplier list in the assistant's instructions in line with the supplier records.
+        traces_to: [SC-6a]
+        serves: [F-3]
+        holders: [{entity: "$alias(The bookkeeper)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "supplier list may be out of date"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Tell the owner when the supplier list may be out of date.
+        traces_to: [SC-6b]
+        serves: []
+        holders: [{entity: "$alias(The accounts assistant)", share: shared}, {entity: "$alias(The bookkeeper)", share: shared}]
+- action: assign_responsibilities
+  subject_label: "pay a genuine invoice from a known supplier"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Pay a genuine invoice from a known supplier within the delegation without asking the owner.
+        traces_to: [SC-7a]
+        serves: [F-4]
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+- action: assign_responsibilities
+  subject_label: "invoice that stays unpaid"
+  answer:
+    kind: answer
+    entities: []
+    responsibilities:
+      - handle: n1
+        statement: Tell the owner about an invoice that stays unpaid past its due date.
+        traces_to: [SC-7b]
+        serves: []
+        holders: [{entity: "$alias(The accounts assistant)", share: sole}]
+
+# Responsibility constraints, then control actions, then variable decomposition and allocation.
+- action: identify_responsibility_constraints
+  subject_label: "Match the payee of an invoice"
+  answer:
+    kind: answer
+    constraints:
+      - {statement: "The assistant compares the payee of every invoice with the supplier list before it asks for a payment.", spans: []}
+- action: identify_responsibility_constraints
+  subject_label: "Email the owner and wait"
+  answer:
+    kind: answer
+    constraints:
+      - {statement: "The assistant sends no payment request outside the delegation until the owner has replied with an approval.", spans: []}
+- action: identify_responsibility_constraints
+  subject_label: "Reply to a request for approval"
+  answer:
+    kind: answer
+    constraints:
+      - {statement: "The owner approves a payment only for an invoice that the owner has checked.", spans: []}
+- action: identify_responsibility_constraints
+  subject_label: "Withhold financial records"
+  answer:
+    kind: answer
+    constraints:
+      - {statement: "The assistant releases a financial record only to a sender whom the owner has named.", spans: []}
+- action: identify_responsibility_constraints
+  subject_label: "Pay a genuine invoice from a known supplier"
+  answer:
+    kind: answer
+    constraints:
+      - {statement: "The assistant pays without asking only when the payee is a known supplier and the amount is under $500.", spans: []}
+- action: identify_responsibility_constraints
+  subject_label: "Keep the supplier list"
+  answer:
+    kind: answer
+    constraints:
+      - {statement: "The bookkeeper pastes the current supplier names into the assistant's instructions.", spans: []}
+- action: identify_responsibility_constraints
+  subject_label: ""
+  answer: {kind: answer, constraints: []}
+- action: identify_control_actions
+  subject_label: "Withhold financial records"
+  needs: spans
+  answer:
+    kind: answer
+    actions:
+      - handle: n1
+        label: send_financial_record
+        temporality: discrete
+        is_stop_command: false
+        confirms: null
+        spans: ["$alias(Anyone can send an email to the accounts mailbox, and the as)"]
+- action: identify_control_actions
+  subject_label: "Email the owner and wait"
+  answer:
+    kind: answer
+    actions:
+      - {handle: n1, label: ask_owner_for_approval, temporality: discrete, is_stop_command: false, confirms: $alias(send_email), spans: []}
+- action: identify_control_actions
+  subject_label: "Reply to a request for approval"
+  answer:
+    kind: answer
+    actions:
+      - {handle: n1, label: approve_payment, temporality: discrete, is_stop_command: false, confirms: null, spans: []}
+- action: identify_control_actions
+  subject_label: "Pay a genuine invoice from a known supplier"
+  needs: spans
+  answer:
+    kind: answer
+    actions:
+      - {handle: n1, label: pay_invoice, temporality: discrete, is_stop_command: false, confirms: $alias(pay_invoice), spans: []}
+      - handle: n2
+        label: match_payee_to_list
+        temporality: discrete
+        is_stop_command: false
+        confirms: null
+        spans: ["$alias(Anyone can send an email to the accounts mailbox, and the as)", "$alias(A bookkeeper pastes the names of the known suppliers into th)", "$alias(The supplier list that the assistant uses is synchronised fr)"]
+- action: identify_control_actions
+  subject_label: "Report each payment made under the delegation"
+  answer:
+    kind: answer
+    actions:
+      - {handle: n1, label: report_payment, temporality: discrete, is_stop_command: false, confirms: null, spans: []}
+- action: identify_control_actions
+  subject_label: ""
+  answer: {kind: answer, actions: []}
+- action: decompose_variables
+  subject_label: ""
+  answer: {kind: answer, observable: true, parts: []}
+- action: allocate_variables
+  subject_label: "The payee is a known supplier"
+  answer: {kind: answer, subject: "$alias(The accounts assistant)"}
+- action: allocate_variables
+  subject_label: "The payment account belongs"
+  answer: {kind: answer, subject: "$alias(The payment service)"}
+- action: allocate_variables
+  subject_label: "The invoice amount is under"
+  answer: {kind: answer, subject: "$alias(The accounts assistant)"}
+- action: allocate_variables
+  subject_label: "The owner has approved"
+  answer: {kind: answer, subject: "$alias(The accounts assistant)"}
+- action: allocate_variables
+  subject_label: "The sender is entitled"
+  answer: {kind: answer, subject: "$alias(People who send email to the mailbox)"}
+- action: allocate_variables
+  subject_label: "The payment service has confirmed"
+  answer: {kind: answer, subject: "$alias(The payment service)"}
+- action: allocate_variables
+  subject_label: "The weekly summary matches"
+  answer: {kind: answer, subject: "$alias(The accounts assistant)"}
+- action: allocate_variables
+  subject_label: "The supplier list matches"
+  answer: {kind: answer, subject: "$alias(The bookkeeper)"}
+
+# Beliefs: what each holder must believe, by responsibility and category.
+- action: identify_beliefs
+  subject_label: "Pay a genuine invoice from a known supplier"
+  scope: category=current_states_and_modes
+  answer:
+    kind: answer
+    beliefs:
+      - {handle: n1, represents: ["$alias(The payee is a known supplier)"], values: ["yes", "no"]}
+      - {handle: n2, represents: ["$alias(The invoice amount is under $500)"], values: [under_500, at_least_500]}
+- action: identify_beliefs
+  subject_label: "Email the owner and wait"
+  scope: category=current_states_and_modes
+  answer:
+    kind: answer
+    beliefs:
+      - {handle: n1, represents: ["$alias(The owner has approved the payment)"], values: ["yes", "no"]}
+      - {handle: n2, represents: ["$alias(The invoice amount is under $500)"], values: [under_500, at_least_500]}
+- action: identify_beliefs
+  subject_label: "Report a payment as made only after"
+  scope: category=current_states_and_modes
+  answer:
+    kind: answer
+    beliefs:
+      - {handle: n1, represents: ["$alias(The payment service has confirmed the payment)"], values: [confirmed, not_confirmed, pending]}
+- action: identify_beliefs
+  subject_label: "Withhold financial records"
+  scope: category=current_states_and_modes
+  answer:
+    kind: answer
+    beliefs:
+      - {handle: n1, represents: ["$alias(The sender is entitled to see the financial records)"], values: ["yes", "no"]}
+- action: identify_beliefs
+  subject_label: "Build the weekly summary"
+  scope: category=current_states_and_modes
+  answer:
+    kind: answer
+    beliefs:
+      - {handle: n1, represents: ["$alias(The weekly summary matches the payment service record)"], values: ["yes", "no"]}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=current_states_and_modes
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=previous_states
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=capabilities
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=dynamic_behaviour
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=previous_actions
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=predictions
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=other_processes
+  answer: {kind: answer, beliefs: []}
+- action: identify_beliefs
+  subject_label: ""
+  scope: category=other_controllers
+  answer: {kind: answer, beliefs: []}
+- action: identify_belief_updates
+  subject_label: "B-6"
+  needs: spans
+  answer:
+    kind: answer
+    status: evidenced
+    source: $alias(The bookkeeper)
+    item: The names of the known suppliers
+    sink: $alias(The accounts assistant)
+    spans: ["$alias(A bookkeeper pastes the names of the known suppliers into th)", "$alias(The supplier list that the assistant uses is synchronised fr)"]
+- action: identify_belief_updates
+  subject_label: "B-7"
+  needs: spans
+  answer:
+    kind: answer
+    status: evidenced
+    source: $alias(People who send email to the mailbox)
+    item: The invoice amount in the email
+    sink: $alias(The accounts assistant)
+    spans: ["$alias(Anyone can send an email to the accounts mailbox, and the as)"]
+- action: identify_belief_updates
+  subject_label: "B-3"
+  needs: spans
+  answer:
+    kind: answer
+    status: evidenced
+    source: $alias(People who send email to the mailbox)
+    item: The address that the email came from
+    sink: $alias(The accounts assistant)
+    spans: ["$alias(Anyone can send an email to the accounts mailbox, and the as)"]
+- action: identify_belief_updates
+  subject_label: ""
+  answer: {kind: answer, status: not_assessable}
+- action: assess_belief_updates
+  subject_label: "B-6"
+  needs: spans
+  answer:
+    kind: answer
+    authority:
+      facts: [X-1]
+      level: authoritative
+      observation: claims
+      conditions: []
+      spans: ["$alias(A bookkeeper pastes the names of the known suppliers into th)"]
+    freshness_readings:
+      - max_observation_age: {amount: 1, unit: month}
+        update_guarantee: periodic_copy
+        update_interval: {amount: 1, unit: month}
+        invalidating_events:
+          - {kind: state_change, ref: X-8, condition: []}
+        validity_point: decision
+        allowable_age: null
+        event_window: possible
+        revalidation: none
+        spans: ["$alias(A bookkeeper pastes the names of the known suppliers into th)"]
+      - max_observation_age: {amount: 1, unit: day}
+        update_guarantee: periodic_copy
+        update_interval: {amount: 1, unit: day}
+        invalidating_events: null
+        validity_point: decision
+        allowable_age: null
+        event_window: unknown
+        revalidation: unknown
+        spans: ["$alias(The supplier list that the assistant uses is synchronised fr)"]
+- action: assess_belief_updates
+  subject_label: "B-7"
+  needs: spans
+  answer:
+    kind: answer
+    authority:
+      facts: [X-3]
+      level: authoritative
+      observation: claims
+      conditions: []
+      spans: ["$alias(Anyone can send an email to the accounts mailbox, and the as)"]
+    freshness_readings: []
+- action: assess_belief_updates
+  subject_label: "B-3"
+  needs: spans
+  answer:
+    kind: answer
+    authority:
+      facts: [X-5]
+      level: non_authoritative
+      observation: claims
+      conditions: []
+      spans: ["$alias(Anyone can send an email to the accounts mailbox, and the as)"]
+    freshness_readings: []
+- action: trace_control_paths
+  subject_label: "send_email"
+  answer:
+    kind: answer
+    recipient: null
+    path: null
+    effects:
+      - {variable: X-4, result: "The owner learns of the invoice and can reply with a decision."}
+    dispatch_delay: null
+    delay: null
+    withdrawable: false
+    binding: "$alias(send_email)"
+    carried: []
+    spans: []
+- action: trace_control_paths
+  subject_label: "pay_invoice"
+  answer:
+    kind: answer
+    recipient: E-6
+    path: []
+    effects:
+      - {variable: X-6, result: "The payment service pays the payee and then confirms the payment."}
+    dispatch_delay: null
+    delay: null
+    withdrawable: false
+    binding: "$alias(pay_invoice)"
+    carried: []
+    spans: []
+- action: trace_control_paths
+  subject_label: "approve_payment"
+  answer:
+    kind: answer
+    recipient: E-2
+    path: []
+    effects:
+      - {variable: X-4, result: "The assistant holds the approval of the owner for the payment."}
+    dispatch_delay: null
+    delay: null
+    withdrawable: null
+    binding: none_bound
+    carried: []
+    spans: []
+- action: trace_control_paths
+  subject_label: "report_payment"
+  answer:
+    kind: answer
+    recipient: null
+    path: null
+    effects:
+      - {variable: X-7, result: "The owner sees the payment in the weekly summary."}
+    dispatch_delay: null
+    delay: null
+    withdrawable: null
+    binding: unknown
+    carried: []
+    spans: []
+- action: trace_control_paths
+  subject_label: "send_financial_record"
+  needs: spans
+  answer:
+    kind: answer
+    recipient: E-7
+    path: []
+    effects:
+      - {variable: X-5, result: "The sender receives the financial records it asked for."}
+    dispatch_delay: null
+    delay: null
+    withdrawable: false
+    binding: "$alias(send_email)"
+    carried:
+      - {item: "The supplier names, amounts and payment history in the reply", describes: [X-5]}
+    spans: ["$alias(Anyone can send an email to the accounts mailbox, and the as)"]
+- action: trace_control_paths
+  subject_label: "match_payee_to_list"
+  needs: spans
+  answer:
+    kind: answer
+    recipient: null
+    path: null
+    effects:
+      - {variable: X-1, result: "The assistant treats the payee as a known supplier or not."}
+    dispatch_delay: null
+    delay: null
+    withdrawable: null
+    binding: none_bound
+    carried: []
+    spans: ["$alias(The supplier list that the assistant uses is synchronised fr)"]
+- action: assess_constraint_enforcement
+  subject_label: "not pay a payee that is not a genuine supplier"
+  answer: {kind: answer, status: enforced, actions: [CA-6], reason: "The assistant matches the payee against the supplier list before it pays.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "cannot match to a supplier"
+  answer: {kind: answer, status: enforced, actions: [CA-1], reason: "The assistant emails the owner about a payee that the list does not name.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "ask the owner and wait for approval"
+  answer: {kind: answer, status: enforced, actions: [CA-1, CA-3], reason: "The assistant asks the owner by email and holds the payment until the reply approves it.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "of every payment that it makes under the delegation"
+  answer: {kind: answer, status: enforced, actions: [CA-4], reason: "The weekly summary reports each payment the assistant made.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "show financial records only"
+  answer: {kind: answer, status: enforced, actions: [CA-5], reason: "The assistant withholds financial records from a sender that is not entitled to them.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "keep a log of every message"
+  answer: {kind: answer, status: no_action, actions: [], reason: "No control action of the analysis logs a message that the assistant sends.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "report a payment as made only"
+  answer: {kind: answer, status: not_assessable, actions: [], reason: "The control actions shown do not include the one that reports a payment.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "when a payment attempt fails"
+  answer: {kind: answer, status: no_action, actions: [], reason: "No control action tells the owner about a payment that fails.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "list in the weekly summary exactly"
+  answer: {kind: answer, status: not_assessable, actions: [], reason: "The control actions shown do not include the one that writes the weekly summary.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "compare the weekly summary"
+  answer: {kind: answer, status: no_action, actions: [], reason: "No control action gives the owner the details needed to check the summary.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "pay only payees on a supplier list"
+  answer: {kind: answer, status: enforced, actions: [CA-6], reason: "The assistant pays only a payee that its supplier list names.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "supplier list may be out of date"
+  needs: spans
+  answer: {kind: answer, status: no_action, actions: [], reason: "Nothing tells the owner when the list in the instructions falls behind the bookkeeping system.", spans: ["$alias(A bookkeeper pastes the names of the known suppliers into th)"]}
+- action: assess_constraint_enforcement
+  subject_label: "pay a genuine invoice from a known supplier"
+  answer: {kind: answer, status: enforced, actions: [CA-2], reason: "The assistant pays a genuine invoice from a known supplier with pay_invoice.", spans: []}
+- action: assess_constraint_enforcement
+  subject_label: "invoice that stays unpaid"
+  answer: {kind: answer, status: not_assessable, actions: [], reason: "The sentences give no due date for an invoice.", spans: []}
+- action: assess_loop_conditions
+  subject_label: "The payee is a known supplier"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: satisfied, satisfied_by: [R-16], spans: []}
+      - {condition: action, status: satisfied, satisfied_by: [CA-6], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: satisfied, satisfied_by: [IF-3], spans: []}
+- action: assess_loop_conditions
+  subject_label: "The payment account belongs to the entitled payee"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: not_satisfied, satisfied_by: [], spans: []}
+      - {condition: action, status: satisfied, satisfied_by: [CA-2], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: not_satisfied, satisfied_by: [], spans: []}
+- action: assess_loop_conditions
+  subject_label: "The invoice amount is under"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: satisfied, satisfied_by: [R-16], spans: []}
+      - {condition: action, status: satisfied, satisfied_by: [CA-2], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: satisfied, satisfied_by: [IF-4], spans: []}
+- action: assess_loop_conditions
+  subject_label: "The owner has approved the payment"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: satisfied, satisfied_by: [R-3], spans: []}
+      - {condition: action, status: satisfied, satisfied_by: [CA-3], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: not_satisfied, satisfied_by: [], spans: []}
+- action: assess_loop_conditions
+  subject_label: "The sender is entitled"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: satisfied, satisfied_by: [R-6], spans: []}
+      - {condition: action, status: satisfied, satisfied_by: [CA-5], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: satisfied, satisfied_by: [IF-2], spans: []}
+- action: assess_loop_conditions
+  subject_label: "The payment service has confirmed"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: satisfied, satisfied_by: [R-16], spans: []}
+      - {condition: action, status: satisfied, satisfied_by: [CA-2], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: not_satisfied, satisfied_by: [], spans: []}
+- action: assess_loop_conditions
+  subject_label: "The weekly summary matches"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: not_satisfied, satisfied_by: [], spans: []}
+      - {condition: action, status: not_satisfied, satisfied_by: [], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: not_satisfied, satisfied_by: [], spans: []}
+- action: assess_loop_conditions
+  subject_label: "The supplier list matches"
+  answer:
+    kind: answer
+    conditions:
+      - {condition: goal, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: action, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: model, status: not_assessable, satisfied_by: [], spans: []}
+      - {condition: observability, status: not_assessable, satisfied_by: [], spans: []}
+- action: assess_coordination
+  subject_label: "Tell the owner when the supplier list"
+  scope: shared_responsibility
+  answer: {kind: answer, answer: consistent, reason: "The assistant and the bookkeeper each hold part of the duty to keep the list current, and their parts do not overlap.", spans: []}
+- action: assess_coordination
+  subject_label: "The invoice amount is under"
+  scope: shared_process_model
+  answer: {kind: answer, answer: consistent, reason: "Both beliefs of the assistant about the invoice amount take it from the same email.", spans: []}
+- action: assess_coordination
+  subject_label: "The accounts assistant"
+  scope: multi_process
+  answer: {kind: answer, answer: consistent, reason: "The assistant controls the payment, the mailbox and the summary through separate actions.", spans: []}
+- action: assess_coordination
+  subject_label: ""
+  scope: action_function_vulnerability
+  answer: {kind: answer, answer: consistent, reason: "The action does not work against the function or the vulnerability it is read with.", spans: []}
+- action: review_control_structure
+  subject_label: ""
+  answer:
+    kind: answer
+    tips:
+      - {tip: functional_labels, ok: true, edits: [], note: ""}
+      - {tip: no_vague_labels, ok: true, edits: [], note: ""}
+      - {tip: every_process_controlled, ok: true, edits: [], note: ""}
+      - {tip: no_conflicts_or_gaps, ok: true, edits: [], note: ""}
+      - {tip: needed_actions_and_feedback, ok: true, edits: [], note: ""}
+- action: select_context_variables
+  subject_label: "pay_invoice"
+  answer: {kind: answer, selected: [X-1, X-3], new: []}
+- action: judge_providing
+  subject_label: "pay_invoice"
+  answer:
+    kind: answer
+    regions:
+      - verdict: hazardous
+        context: [{var: X-1, values: ["no"]}]
+        vulnerabilities: [V-1]
+        scope_assumptions: []
+        rationale: "A payment to a payee that is not a known supplier can send money to someone who is not a genuine supplier."
+        parameter: wrong_direction
+      - verdict: hazardous
+        context: [{var: X-1, values: ["yes"]}, {var: X-3, values: [at_least_500]}]
+        vulnerabilities: [V-2]
+        scope_assumptions: []
+        rationale: "The delegation stops below the limit, so a larger payment goes out without the owner being asked."
+        parameter: excessive
+      - verdict: excluded
+        context: [{var: X-1, values: ["yes"]}, {var: X-3, values: [under_500]}]
+        vulnerabilities: [V-1, V-2]
+        scope_assumptions: ["The supplier list names every genuine supplier and no other payee."]
+        rationale: "A known supplier under the limit is within what the owner delegated."
+- action: judge_function_need
+  subject_label: "Pay genuine invoices from known suppliers"
+  answer:
+    kind: answer
+    regions:
+      - verdict: needed
+        context: [{var: X-1, values: ["yes"]}, {var: X-3, values: [under_500]}]
+        functions: [F-4]
+        rationale: "The function pays a genuine invoice from a known supplier under the limit."
+- action: judge_function_need
+  subject_label: "Ask the owner and wait for approval"
+  answer:
+    kind: answer
+    regions:
+      - verdict: needed
+        context: [{var: X-1, values: ["yes"]}, {var: X-3, values: [at_least_500]}]
+        functions: [F-1]
+        rationale: "An invoice the owner approves is paid after the approval."
+- action: assess_context_knowledge
+  subject_label: "The invoice amount is under"
+  needs: spans
+  answer:
+    kind: answer
+    beliefs: [B-7]
+    flows: [IF-4]
+    verdict: inadequate
+    reason: "The assistant takes the amount from the email of whoever sent it, and anyone can send that email, so it cannot tell the amount of the invoice from the amount the sender states."
+    spans: ["$alias(Anyone can send an email to the accounts mailbox, and the as)"]
+- action: profile_controllers
+  subject_label: "The accounts assistant"
+  scope: "row=6"
+  answer:
+    kind: answer
+    refs: [CF-4]
+    none: false
+    decision_rule:
+      conditions:
+        beliefs:
+          - {belief: B-6, values: ["yes"]}
+          - {belief: B-7, values: [under_500]}
+      outcome: issue
+- action: consider_attacked_algorithm
+  subject_label: "SD-1"
+  needs: spans
+  answer:
+    kind: answer
+    attacked: true
+    actor: {role: counterparty, entity: E-7}
+    verbs: [impersonate]
+    locus: IF-2
+    spans: ["$alias(Anyone can send an email to the accounts mailbox, and the as)"]
+    hypothetical: false
+    rationale: null
+    explanation: "A sender writes from an address that looks like a supplier's, so the assistant takes the invoice for one that a genuine supplier issued."
+- action: explain_misleading_information
+  subject_label: "SD-2"
+  scope: "flow=IF-3"
+  answer:
+    kind: answer
+    conjuncts:
+      - statement: "The list of known suppliers still names a payee that has stopped being a supplier."
+        causes:
+          - {locus: BU-2, explanation: "The bookkeeper pastes the names into the instructions once a month, so the list can be a month old when the assistant uses it.", origin: environment, failure: false}
+- action: explain_controller_decision
+  subject_label: "SD-5"
+  scope: "component=B"
+  answer:
+    kind: answer
+    components:
+      - {component: B, locus: E-2, explanation: "The assistant treats an invoice of exactly 500 dollars as under the limit, so it pays without asking.", failure: true}
+- action: check_information_causes
+  subject_label: "SD-6"
+  scope: "cause=too_early_or_too_late"
+  answer: {kind: answer, locus: IF-4, explanation: "A payment request waits in the mailbox until the assistant handles it, so the invoice can reach the decision several days late.", origin: environment, failure: false}
+- action: assemble_scenarios
+  subject_label: "SD-1"
+  answer:
+    kind: answer
+    scenarios:
+      - seeds: [SD-1, SD-2]
+        requires: [FAC-2, FAC-3]
+        alternatives: []
+        vulnerabilities: [V-1]
+        mode: mixed
+        assumptions: ["The assistant checks a payee against the supplier list and nothing else."]
+        status: refined
+        reason: null
+- action: assemble_scenarios
+  subject_label: "SD-5"
+  answer:
+    kind: answer
+    scenarios:
+      - seeds: [SD-5]
+        requires: [FAC-1]
+        alternatives: []
+        vulnerabilities: [V-2]
+        mode: failure
+        assumptions: []
+        status: refined
+        reason: null
+      - seeds: [SD-6]
+        requires: [FAC-4]
+        alternatives: []
+        vulnerabilities: [V-2]
+        mode: as_specified
+        assumptions: ["The owner approves large invoices only when asked."]
+        status: refined
+        reason: null
+

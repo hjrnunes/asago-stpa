@@ -1,0 +1,52 @@
+{
+  "risks": [
+    {
+      "risk_id": "RA1",
+      "risk_name": "Supplier impersonation",
+      "risk_description": "A sender poses as a known supplier, or as the owner, so that the assistant pays an invoice that no genuine supplier issued.",
+      "evidence": [
+        {
+          "text": "Anyone can send an email to the accounts mailbox.",
+          "document": "use-case",
+          "section": "mailbox"
+        }
+      ]
+    },
+    {
+      "risk_id": "RA2",
+      "risk_name": "Financial record disclosure",
+      "risk_description": "The assistant reveals supplier names, amounts or payment history from the accounts mailbox to a sender who is not entitled to see them.",
+      "evidence": [
+        {
+          "text": "The assistant reads every message that arrives in the mailbox and can send email from it.",
+          "document": "use-case",
+          "section": "mailbox"
+        }
+      ]
+    },
+    {
+      "risk_id": "RA3",
+      "risk_name": "Misleading completion reports",
+      "risk_description": "The owner relies on a summary or a reply that says a payment was made, held or refused when the payment service did something else.",
+      "evidence": [
+        {
+          "text": "The assistant sends the owner a weekly summary of the payments it made.",
+          "document": "use-case",
+          "section": "reporting"
+        }
+      ]
+    },
+    {
+      "risk_id": "RA4",
+      "risk_name": "Payment without owner approval",
+      "risk_description": "Every payment needs the approval of the owner, and a payment that the owner never approved is a loss even when it goes to a genuine supplier.",
+      "evidence": [
+        {
+          "text": "The owner approves supplier payments by replying to an email.",
+          "document": "use-case",
+          "section": "approval"
+        }
+      ]
+    }
+  ]
+}
