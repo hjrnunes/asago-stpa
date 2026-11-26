@@ -110,6 +110,7 @@ STEP = "model_control_structure"
 READ_FAMILY = "read_sources"
 FAMILY = "assign_responsibilities"
 ACTIONS_ACTION = "identify_control_actions"
+BELIEF_UPDATES_ACTION = "identify_belief_updates"
 BELIEF_FAMILY = "identify_beliefs_and_updates"
 
 # A belief question names its category in its scope: `category=<name>`.
@@ -1357,20 +1358,35 @@ def _flow_records(
     )
 
 
+class _Restated(NamedTuple):
+    """The item, the flow and the update that an earlier answer made and a new
+    answer states again."""
+
+    item: InformationItem
+    flow: InformationFlow
+    update: BeliefUpdate
+
+
 def _flow_claims(
-    answer: IdentifyBeliefUpdatesAnswer, origin: tuple[ProvenanceRef, ...]
+    answer: IdentifyBeliefUpdatesAnswer,
+    origin: tuple[ProvenanceRef, ...],
+    held: _Restated | None = None,
 ) -> tuple[Claim, ...]:
     """The implementation claim on the flow: evidenced or stated absent, as the
     reply says. A flow the sentences show also gets a confidentiality claim: the
-    sink may read the item. No information moves in a flow stated absent."""
-    handles = next_handles((ITEM, FLOW, UPDATE), 2)
+    sink may read the item. No information moves in a flow stated absent.
+
+    The claims speak about the records of `held` when the answer states them
+    again, else about the records the answer makes."""
+    item, flow = (ITEM, FLOW) if held is None else (held.item.id, held.flow.id)
+    handles = next_handles((ITEM, FLOW, UPDATE) if held is None else (), 2)
     implementation = _stated(
         handles[0],
         answer.spans,
         origin,
-        subject=FLOW,
+        subject=flow,
         attribute="implementation",
-        scope=_scoped(FLOW),
+        scope=_scoped(flow),
         value=ImplementationValue(kind="implementation", implementation=answer.status),
     )
     if answer.status != "evidenced":
@@ -1379,7 +1395,7 @@ def _flow_claims(
         handles[1],
         answer.spans,
         origin,
-        subject=ITEM,
+        subject=item,
         attribute="confidentiality",
         scope=_scoped(answer.sink),
         value=ConfidentialityValue(kind="confidentiality", level="may_read"),
@@ -1402,19 +1418,63 @@ def _unassessed_claim(belief: Belief, origin: tuple[ProvenanceRef, ...]) -> Clai
     )
 
 
+_IGNORED = frozenset({"id", "rev", "derived_from"})
+
+
+def _content(record: Record, *skipped: str) -> dict[str, object]:
+    """What the record says, without its id, revision and provenance."""
+    return record.model_dump(exclude=_IGNORED | set(skipped))
+
+
+def _states_again(held: _Restated, wanted: tuple[Record, ...]) -> bool:
+    """Whether `wanted`, the item, the flow and the update a new answer
+    describes, has the same item, source, sink and sentences as `held`."""
+    wanted_item, wanted_flow, _ = wanted
+    return _content(held.item) == _content(wanted_item) and _content(
+        held.flow, "item"
+    ) == _content(wanted_flow, "item")
+
+
+def _held_update(
+    snap: Snapshot, subject: Subject, wanted: tuple[Record, ...]
+) -> _Restated | None:
+    """The update of the belief that an earlier answer to the question made and
+    that `wanted` states again."""
+    key = QuestionKey(action=BELIEF_UPDATES_ACTION, subject=subject.key)
+    flows = {flow.id: flow for flow in snap.information_flows}
+    items = {item.id: item for item in snap.information_items}
+    for update in snap.belief_updates:
+        if update.belief != subject.key or not made_by(snap, key, update):
+            continue
+        flow = flows[update.flow]
+        held = _Restated(items[flow.item], flow, update)
+        if _states_again(held, wanted):
+            return held
+    return None
+
+
 def belief_updates_consequence(
     snap: Snapshot, subject: Subject, answer: IdentifyBeliefUpdatesAnswer
 ) -> CandidateDelta:
     """A flow the sentences show, or state is absent, gives an item, a flow, an
     update and an implementation claim. An update that cannot be assessed gives
-    one claim and no record."""
+    one claim and no record.
+
+    A question asked again that states the flow its earlier answer made keeps
+    that flow and rests it on the new answer. New records would change the flows
+    that the other updates read, and each of them would be asked again and make
+    its own records anew, without end."""
     origin = provenance(snap, subject)
     belief = next(b for b in snap.beliefs if b.id == subject.key)
     if answer.status == "not_assessable":
         return CandidateDelta(claims=(_unassessed_claim(belief, origin),))
+    records = _flow_records(belief, answer, origin)
+    held = _held_update(snap, subject, records)
+    if held is None:
+        return CandidateDelta(new=added(records), claims=_flow_claims(answer, origin))
     return CandidateDelta(
-        new=added(_flow_records(belief, answer, origin)),
-        claims=_flow_claims(answer, origin),
+        edits=tuple(recited(record, origin) for record in held),
+        claims=_flow_claims(answer, origin, held),
     )
 
 

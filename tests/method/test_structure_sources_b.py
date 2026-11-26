@@ -11,7 +11,7 @@ from typing import get_args
 import pytest
 from contract.builders import payments_complete
 from manifest import ACTION_MANIFEST
-from method_helpers import apply_one, consequence_of, settle
+from method_helpers import apply_edits, apply_one, consequence_of, settle
 from ownership import OWNERSHIP_CREATES, OWNERSHIP_REVISES
 from pydantic import ValidationError
 
@@ -927,6 +927,129 @@ def test_the_update_settles_into_the_snapshot(pay_snapshot_held_beliefs):
     claims = {c.attribute: c for c in after.claims}
     assert claims["implementation"].subject == "IF-1"
     assert claims["confidentiality"].subject == "II-1"
+
+
+def asked_for_update(snap: Snapshot, payload: dict, key: str = "B-1") -> Snapshot:
+    """`snap` after the answer `ANS-1` to the question about the belief `key` gave
+    `payload`: the records and claims it made cite that answer."""
+    subject = pick("identify_belief_updates", snap, key)
+    delta = run("identify_belief_updates", snap, payload, subject)
+    _, made = settle(snap, delta)
+    answer = Answer(
+        id="ANS-1",
+        question=QuestionKey(action="identify_belief_updates", subject=key),
+        request_id="req-1",
+        content_digest="digest-1",
+        payload_json=json.dumps(payload),
+        premises=subject.deps,
+    )
+    cites = ProvenanceRef(kind="answer", ref="ANS-1", rev=0)
+    held = tuple(
+        record.model_copy(
+            update={
+                "derived_from": tuple(
+                    cites if ref == ANSWER_REF else ref for ref in record.derived_from
+                )
+            }
+        )
+        for record in made
+    )
+    return with_added(snap, answer, *held)
+
+
+def asked_again(snap: Snapshot, payload: dict, key: str = "B-1") -> CandidateDelta:
+    """The delta of the question about the belief `key` asked again on `snap`."""
+    subject = pick("identify_belief_updates", snap, key)
+    return run("identify_belief_updates", snap, payload, subject)
+
+
+def test_an_update_asked_again_with_the_same_flow_makes_no_new_records(
+    pay_snapshot_held_beliefs,
+):
+    snap = asked_for_update(pay_snapshot_held_beliefs, update_answer())
+    delta = asked_again(snap, update_answer())
+    assert (delta.new, delta.findings) == ((), ())
+    assert [edit.id for edit in delta.edits] == ["II-1", "IF-1", "BU-1"]
+    assert {tuple(name for name, _ in edit.fields) for edit in delta.edits} == {
+        ("derived_from",)
+    }
+
+
+def test_an_update_asked_again_rests_on_the_new_answer(pay_snapshot_held_beliefs):
+    snap = asked_for_update(pay_snapshot_held_beliefs, update_answer())
+    (item,) = snap.information_items
+    assert item.derived_from[0].ref == "ANS-1"
+    after = apply_edits(snap, asked_again(snap, update_answer()).edits)
+    held = (*after.information_items, *after.information_flows, *after.belief_updates)
+    assert [record.rev for record in held] == [1, 1, 1]
+    assert {record.derived_from for record in held} == {(ANSWER_REF, read_of("B-1"))}
+
+
+def test_an_update_asked_again_states_its_claims_on_the_records_it_holds(
+    pay_snapshot_held_beliefs,
+):
+    snap = asked_for_update(pay_snapshot_held_beliefs, update_answer())
+    delta = asked_again(snap, update_answer())
+    claims = {c.attribute: c for c in delta.claims}
+    assert [c.attribute for c in delta.claims] == ["implementation", "confidentiality"]
+    assert (claims["implementation"].subject, claims["implementation"].scope.items) == (
+        "IF-1",
+        frozenset({"IF-1"}),
+    )
+    assert (
+        claims["confidentiality"].subject,
+        claims["confidentiality"].scope.items,
+    ) == ("II-1", frozenset({"E-2"}))
+    assert len({c.id for c in delta.claims}) == 2
+    assert {c.derived_from for c in delta.claims} == {(ANSWER_REF, read_of("B-1"))}
+
+
+def test_an_update_asked_again_as_a_stated_absence_keeps_the_flow(
+    pay_snapshot_held_beliefs,
+):
+    snap = asked_for_update(pay_snapshot_held_beliefs, update_answer())
+    delta = asked_again(snap, update_answer(status="stated_absent"))
+    assert delta.new == ()
+    assert [edit.id for edit in delta.edits] == ["II-1", "IF-1", "BU-1"]
+    (claim,) = delta.claims
+    assert (claim.subject, claim.attribute) == ("IF-1", "implementation")
+    assert claim.value == ImplementationValue(
+        kind="implementation", implementation="stated_absent"
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"sink": "E-3"}, {"source": "E-3"}, {"item": "invoice amounts"}, {"spans": []}],
+)
+def test_an_update_asked_again_with_another_flow_makes_a_new_one(
+    pay_snapshot_held_beliefs, change
+):
+    snap = asked_for_update(pay_snapshot_held_beliefs, update_answer())
+    again = update_answer(**change)
+    if change == {"spans": []}:
+        again = update_answer(spans=["SP-5"])
+    delta = asked_again(snap, again)
+    assert [type(n.record) for n in delta.new] == [
+        InformationItem,
+        InformationFlow,
+        BeliefUpdate,
+    ]
+    assert delta.edits == ()
+
+
+def test_an_update_asked_again_after_an_unassessed_answer_makes_the_flow(
+    pay_snapshot_held_beliefs,
+):
+    snap = asked_for_update(pay_snapshot_held_beliefs, UNASSESSED)
+    delta = asked_again(snap, update_answer())
+    assert len(delta.new) == 3 and delta.edits == ()
+
+
+def test_an_update_of_another_belief_is_not_the_one_held(pay_snapshot_held_beliefs):
+    snap = asked_for_update(pay_snapshot_held_beliefs, update_answer(), "B-1")
+    delta = asked_again(snap, update_answer(), "B-2")
+    assert len(delta.new) == 3 and delta.edits == ()
 
 
 # The shape of the path, profile and assessment specs.
