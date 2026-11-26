@@ -28,6 +28,7 @@ from asago_stpa.method.spec import ActionSpec, Subject
 from asago_stpa.model.base import ProvenanceRef
 from asago_stpa.model.claims import Claim, ClaimScope, ControlledByValue
 from asago_stpa.model.findings import Finding
+from asago_stpa.model.ledger import Answer, QuestionKey
 from asago_stpa.model.purpose import SystemFunction, Vulnerability
 from asago_stpa.model.snapshot import Snapshot, with_added, with_replaced
 from asago_stpa.model.structure import Variable
@@ -1130,11 +1131,182 @@ def test_a_reply_that_adds_nothing_new_leaves_the_vulnerability_alone(
     assert (delta.new, delta.claims, delta.edits) == ((), (), ())
 
 
+def asked_for_variables(snap: Snapshot, *variables: dict, existing=()) -> Snapshot:
+    """`snap` after the answer `ANS-1` to the question about `V-1` named
+    `variables`: the variables and their domain claims cite that answer, and
+    `V-1` links the variables."""
+    payload = variables_payload(*variables, existing=existing)
+    subject = subjects_of("identify_vulnerability_variables", snap)[0]
+    _, made = settle(snap, run("identify_vulnerability_variables", snap, payload))
+    answer = Answer(
+        id="ANS-1",
+        question=QuestionKey(
+            action="identify_vulnerability_variables", subject=subject.key
+        ),
+        request_id="req-1",
+        content_digest="digest-1",
+        payload_json=json.dumps(payload),
+        premises=subject.deps,
+    )
+    cites = ProvenanceRef(kind="answer", ref="ANS-1", rev=0)
+    held = tuple(
+        record.model_copy(
+            update={
+                "derived_from": tuple(
+                    cites if ref == ANSWER_REF else ref for ref in record.derived_from
+                )
+            }
+        )
+        for record in made
+    )
+    (vulnerability,) = (v for v in snap.vulnerabilities if v.id == subject.key)
+    named = tuple(r.id for r in made if isinstance(r, Variable))
+    linked = vulnerability.model_copy(
+        update={"rev": vulnerability.rev + 1, "about": (*vulnerability.about, *named)}
+    )
+    return with_replaced(with_added(snap, answer, *held), linked)
+
+
+def answers_cited(snap: Snapshot, record_id: str) -> list[str]:
+    """The answers that the variable or claim rests on."""
+    record = next(r for r in (*snap.variables, *snap.claims) if r.id == record_id)
+    return [ref.ref for ref in record.derived_from if ref.kind == "answer"]
+
+
 def test_variables_settle_under_canonical_ids(pay_snapshot_constraints):
     delta = run("identify_vulnerability_variables", pay_snapshot_constraints)
     after, (variable, claim) = settle(pay_snapshot_constraints, delta)
     assert (variable.id, claim.id, claim.subject) == ("X-1", "CL-1", "X-1")
     assert after.variables == (variable,) and after.claims == (claim,)
+
+
+def test_variables_asked_again_with_the_same_names_make_nothing_new(
+    pay_snapshot_constraints,
+):
+    snap = asked_for_variables(
+        pay_snapshot_constraints, new_variable("n1"), new_variable("n2")
+    )
+    delta = run(
+        "identify_vulnerability_variables",
+        snap,
+        variables_payload(new_variable("n2"), new_variable("n1")),
+    )
+    assert (delta.new, delta.claims, delta.findings) == ((), (), ())
+    assert [edit.id for edit in delta.edits] == ["X-1", "X-2", "CL-1", "CL-2"]
+    assert {tuple(name for name, _ in edit.fields) for edit in delta.edits} == {
+        ("derived_from",)
+    }
+
+
+def test_variables_asked_again_rest_on_the_new_answer(pay_snapshot_constraints):
+    snap = asked_for_variables(pay_snapshot_constraints, new_variable("n1"))
+    delta = run(
+        "identify_vulnerability_variables", snap, variables_payload(new_variable("n1"))
+    )
+    after = apply_edits(snap, delta.edits)
+    origin = (
+        ANSWER_REF,
+        ProvenanceRef(kind="record", ref="V-1", rev=1),
+        ProvenanceRef(kind="record", ref="SC-1a", rev=0),
+        ProvenanceRef(kind="record", ref="SC-1b", rev=0),
+    )
+    (variable,) = after.variables
+    (claim,) = after.claims
+    assert (variable.rev, claim.rev) == (1, 1)
+    assert variable.derived_from == claim.derived_from == origin
+    assert after.vulnerabilities[0].about == ("X-1",)
+    assert (claim.scope, claim.evidence) == (snap.claims[0].scope, ())
+
+
+@pytest.mark.parametrize("name", ["STATE n1", "  state   n1 ", "State\tN1"])
+def test_variables_asked_again_match_a_name_by_its_words_not_its_case(
+    name, pay_snapshot_constraints
+):
+    snap = asked_for_variables(pay_snapshot_constraints, new_variable("n1"))
+    again = new_variable("n1") | {"name": name}
+    delta = run("identify_vulnerability_variables", snap, variables_payload(again))
+    assert (delta.new, delta.claims) == ((), ())
+    assert [edit.id for edit in delta.edits] == ["X-1", "CL-1"]
+
+
+def test_variables_asked_again_add_only_the_one_that_is_new(pay_snapshot_constraints):
+    snap = asked_for_variables(
+        pay_snapshot_constraints, new_variable("n1"), new_variable("n2")
+    )
+    fresh = new_variable("n3") | {"name": "the owner is away"}
+    delta = run(
+        "identify_vulnerability_variables",
+        snap,
+        variables_payload(new_variable("n1"), fresh),
+    )
+    (new,) = delta.new
+    (claim,) = delta.claims
+    assert (new.handle, new.record.name) == ("n3", "the owner is away")
+    assert (claim.id, claim.subject) == ("n4", "n3")
+    assert delta.edits[0] == Edit(
+        id="V-1", rev=1, fields=(("about", canonical(["X-1", "n3"])),)
+    )
+    assert [edit.id for edit in delta.edits[1:]] == ["X-1", "CL-1"]
+
+
+def test_variables_asked_again_drop_the_ones_the_answer_no_longer_names(
+    pay_snapshot_constraints,
+):
+    snap = asked_for_variables(
+        pay_snapshot_constraints, new_variable("n1"), new_variable("n2")
+    )
+    delta = run(
+        "identify_vulnerability_variables", snap, variables_payload(new_variable("n2"))
+    )
+    after = apply_edits(snap, delta.edits)
+    assert after.vulnerabilities[0].about == ("X-2",)
+    assert [answers_cited(after, i) for i in ("X-2", "CL-2")] == [["n0"], ["n0"]]
+    assert [answers_cited(after, i) for i in ("X-1", "CL-1")] == [["ANS-1"], ["ANS-1"]]
+
+
+def test_variables_asked_again_keep_the_links_of_other_variables_and_merge_existing(
+    pay_snapshot_variables,
+):
+    snap = asked_for_variables(
+        pay_snapshot_variables, new_variable("n1"), new_variable("n2")
+    )
+    assert snap.vulnerabilities[0].about == ("X-1", "X-5", "X-6")
+    delta = run(
+        "identify_vulnerability_variables",
+        snap,
+        variables_payload(new_variable("n1"), existing=("X-3", "X-6")),
+    )
+    after = apply_edits(snap, delta.edits)
+    assert after.vulnerabilities[0].about == ("X-1", "X-3", "X-6", "X-5")
+    assert answers_cited(after, "X-6") == ["n0"]
+    assert answers_cited(after, "X-3") == []
+
+
+def test_variables_asked_again_keep_one_the_answer_lists_as_existing(
+    pay_snapshot_constraints,
+):
+    snap = asked_for_variables(pay_snapshot_constraints, new_variable("n1"))
+    delta = run(
+        "identify_vulnerability_variables",
+        snap,
+        variables_payload(existing=("X-1",)),
+    )
+    assert delta.new == ()
+    assert [edit.id for edit in delta.edits] == ["X-1", "CL-1"]
+
+
+def test_a_variable_that_no_answer_to_the_question_made_is_not_matched(
+    pay_snapshot_variables,
+):
+    held = pay_snapshot_variables.variables[0]
+    twin = new_variable("n1") | {"name": held.name}
+    delta = run(
+        "identify_vulnerability_variables",
+        pay_snapshot_variables,
+        variables_payload(twin),
+    )
+    assert [n.handle for n in delta.new] == ["n1"]
+    assert [edit.id for edit in delta.edits] == ["V-1"]
 
 
 def test_domains_outside_two_to_four_are_accepted_and_flagged_by_the_check(

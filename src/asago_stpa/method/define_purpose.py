@@ -53,6 +53,7 @@ from asago_stpa.model.base import (
     VarId,
 )
 from asago_stpa.model.findings import Finding
+from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.purpose import (
     Loss,
     RiskDisposition,
@@ -71,6 +72,7 @@ THESIS = "Thomas thesis"
 FAMILY = "define_purpose"
 VULNERABILITY_FAMILY = "identify_vulnerabilities"
 VARIABLE_FAMILY = "identify_variables"
+VARIABLES_ACTION = "identify_vulnerability_variables"
 # The scope tag of the question about one risk card.
 RISK_SCOPE = "risks"
 TRACING_KEY = "risks_and_losses"
@@ -686,24 +688,101 @@ def _system_variable(item: NewVariable, origin: tuple[ProvenanceRef, ...]) -> Va
     )
 
 
+def _words(name: str) -> str:
+    """The name's words in lower case, so two spellings of a name compare equal."""
+    return " ".join(name.split()).casefold()
+
+
+def _made_before(snap: Snapshot, subject: Subject) -> tuple[Variable, ...]:
+    """The variables that earlier answers to the question about the vulnerability
+    made."""
+    key = QuestionKey(action=VARIABLES_ACTION, subject=subject.key, scope=subject.scope)
+    answers = {answer.id for answer in snap.answers if answer.question == key}
+    return tuple(
+        variable
+        for variable in snap.variables
+        if any(r.kind == "answer" and r.ref in answers for r in variable.derived_from)
+    )
+
+
+def _kept(
+    earlier: tuple[Variable, ...], answer: IdentifyVulnerabilityVariablesAnswer
+) -> tuple[Variable, ...]:
+    """The earlier variables the answer names again, by id or by name."""
+    named = {_words(item.name) for item in answer.variables}
+    return tuple(
+        variable
+        for variable in earlier
+        if variable.id in answer.existing or _words(variable.name) in named
+    )
+
+
+def _fresh(
+    earlier: tuple[Variable, ...], answer: IdentifyVulnerabilityVariablesAnswer
+) -> tuple[NewVariable, ...]:
+    """The variables the answer declares that no earlier answer made, by name."""
+    held = {_words(variable.name) for variable in earlier}
+    return tuple(item for item in answer.variables if _words(item.name) not in held)
+
+
+def _links(
+    vulnerability: Vulnerability,
+    earlier: tuple[Variable, ...],
+    answer: IdentifyVulnerabilityVariablesAnswer,
+    kept: tuple[Variable, ...],
+    handles: list[str],
+) -> tuple[str, ...]:
+    """What the vulnerability is about: what it was, less the earlier variables,
+    plus the existing variables, the kept ones and the new ones."""
+    gone = {variable.id for variable in earlier}
+    return merged(
+        (linked for linked in vulnerability.about if linked not in gone),
+        answer.existing,
+        (variable.id for variable in kept),
+        handles,
+    )
+
+
+def _recited(
+    snap: Snapshot, kept: tuple[Variable, ...], origin: tuple[ProvenanceRef, ...]
+) -> tuple[Edit, ...]:
+    """An edit for each kept variable and each of its domain claims that makes it
+    rest on the new answer."""
+    ids = {variable.id for variable in kept}
+    claims = (c for c in snap.claims if c.subject in ids and c.attribute == "domain")
+    return tuple(recited(record, origin) for record in (*kept, *claims))
+
+
 def variables_consequence(
     snap: Snapshot, subject: Subject, answer: IdentifyVulnerabilityVariablesAnswer
 ) -> CandidateDelta:
     """Each new variable comes with a domain claim, filed under a handle after
     the highest the reply declares. The vulnerability gains every variable the
-    reply names."""
+    reply names.
+
+    A question asked again can name a variable that an earlier answer to it made.
+    That variable stays, with the domain it has, and rests on the new answer: a
+    superseded answer leaves what it made unavailable. A variable the new answer
+    leaves out ceases to be linked to the vulnerability.
+    """
     origin = provenance(snap, subject)
-    handles = [item.handle for item in answer.variables]
-    claim_handles = next_handles(handles, len(handles))
     vulnerability = _held(snap.vulnerabilities, subject.key)
-    about = merged(vulnerability.about, answer.existing, handles)
+    earlier = _made_before(snap, subject)
+    kept = _kept(earlier, answer)
+    fresh = _fresh(earlier, answer)
+    handles = [item.handle for item in fresh]
+    claim_handles = next_handles(handles, len(handles))
+    about = _links(vulnerability, earlier, answer, kept, handles)
     return CandidateDelta(
-        new=added(_system_variable(item, origin) for item in answer.variables),
+        new=added(_system_variable(item, origin) for item in fresh),
         claims=tuple(
             domain_claim(handle, item.handle, item.domain, item.spans, origin)
-            for handle, item in zip(claim_handles, answer.variables, strict=True)
+            for handle, item in zip(claim_handles, fresh, strict=True)
         ),
-        edits=revision_of(vulnerability, (("about", about),)),
+        edits=(
+            *revision_of(vulnerability, (("about", about),)),
+            *_recited(snap, kept, origin),
+        ),
     )
 
 
@@ -1093,7 +1172,7 @@ IDENTIFY_SYSTEM_FUNCTIONS = ActionSpec(
 )
 
 IDENTIFY_VULNERABILITY_VARIABLES = ActionSpec(
-    name="identify_vulnerability_variables",
+    name=VARIABLES_ACTION,
     title="Name the system states that bear on one vulnerability and its constraints",
     renamed_from=("P11",),
     step="define_purpose",
@@ -1129,7 +1208,7 @@ IDENTIFY_VULNERABILITY_VARIABLES = ActionSpec(
     answer=AnswerSchema(content=IdentifyVulnerabilityVariablesAnswer),
     consequence=variables_consequence,
     creates=("Variable", "Claim"),
-    revises=("Vulnerability",),
+    revises=("Vulnerability", "Variable", "Claim"),
     requires=("derive_system_constraints",),
     gates=("check_variable_hierarchy",),
     stop_when="The enumerator yields no new subject: every vulnerability with "

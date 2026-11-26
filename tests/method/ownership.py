@@ -103,7 +103,9 @@ OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
     "review_vulnerability_wording": frozenset({"Vulnerability"}),
     "derive_system_constraints": frozenset({"SystemConstraint"}),
     "identify_system_functions": frozenset(),
-    "identify_vulnerability_variables": frozenset({"Vulnerability"}),
+    "identify_vulnerability_variables": frozenset(
+        {"Vulnerability", "Variable", "Claim"}
+    ),
     "decompose_variables": frozenset({"Variable"}),
     "check_variable_hierarchy": frozenset(),
     "segment_sources": frozenset(),
