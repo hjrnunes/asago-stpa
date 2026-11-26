@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 from asago_stpa.core import (
     StaleBase,
+    _cites_edits,
     _sole,
     add_outputs,
     allocate_handles,
@@ -41,7 +42,7 @@ from asago_stpa.core import (
 )
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
 from asago_stpa.ids import next_ids
-from asago_stpa.logic.availability import ref_satisfied
+from asago_stpa.logic.availability import ref_satisfied, unavailable_ids
 from asago_stpa.logic.checks import (
     check_risk_loss_tracing,
     check_scenario_grounding,
@@ -202,6 +203,92 @@ def test_answer_is_not_staled_by_its_own_revision(snap_vuln_review, delta_rewrit
     assert after.vulnerabilities[0].condition.endswith("without approval.")
     assert ("V-1", 1) in q.deps.records
     assert after.answers[0].premises == q.deps
+
+
+def test_an_answer_that_edits_a_record_stays_available(
+    snap_vuln_review, delta_rewrite_vuln
+):
+    after = apply(snap_vuln_review, delta_rewrite_vuln)
+    (answer,) = after.answers
+    (finding,) = after.findings
+    assert [(p.ref, p.rev) for p in answer.derived_from] == [("V-1", 1)]
+    assert not {answer.id, finding.id, "V-1"} & unavailable_ids(after)
+
+
+def test_an_answer_that_edited_a_record_goes_stale_when_the_record_moves_on(
+    snap_vuln_review, delta_rewrite_vuln
+):
+    after = apply(snap_vuln_review, delta_rewrite_vuln)
+    (vulnerability,) = (v for v in after.vulnerabilities if v.id == "V-1")
+    moved = with_replaced(
+        after, vulnerability.model_copy(update={"rev": vulnerability.rev + 1})
+    )
+    assert {after.answers[0].id, after.findings[0].id} <= unavailable_ids(moved)
+
+
+def test_the_records_of_a_delta_cite_a_record_it_edits_at_the_revision_it_makes():
+    read = ProvenanceRef(kind="record", ref="V-1", rev=0)
+    other_revision = ProvenanceRef(kind="record", ref="V-1", rev=3)
+    other_record = ProvenanceRef(kind="record", ref="V-2", rev=0)
+    same_name = ProvenanceRef(kind="answer", ref="V-1", rev=0)
+    cited = (read, other_revision, other_record, same_name)
+    finding = Finding(
+        id="n1",
+        rule="structure.review_note",
+        kind="review",
+        severity="info",
+        subjects=(),
+        derived_from=cited,
+        status="open",
+        message="Look.",
+    )
+    delta = CandidateDelta(
+        new=(
+            NewRecord(
+                handle="n2",
+                record=Loss(
+                    id="n2",
+                    statement="s",
+                    from_values=(),
+                    from_risks=(),
+                    derived_from=cited,
+                ),
+            ),
+        ),
+        claims=(
+            freshness_claim("n3", "polled", "day").model_copy(
+                update={"derived_from": cited}
+            ),
+        ),
+        findings=(finding,),
+        runs=(_run("n4", *cited),),
+        edits=(Edit(id="V-1", rev=0, fields=()),),
+    )
+    done = _cites_edits(delta)
+    moved = (
+        ProvenanceRef(kind="record", ref="V-1", rev=1),
+        other_revision,
+        other_record,
+        same_name,
+    )
+    assert done.new[0].record.derived_from == moved
+    assert done.new[0].handle == "n2"
+    assert done.claims[0].derived_from == moved
+    assert done.findings[0].derived_from == moved
+    assert done.runs[0].derived_from == moved
+    assert done.edits == delta.edits
+
+
+def test_a_delta_with_no_edit_keeps_what_its_records_cite():
+    read = ProvenanceRef(kind="record", ref="V-1", rev=0)
+    delta = CandidateDelta(
+        claims=(
+            freshness_claim("n1", "polled", "day").model_copy(
+                update={"derived_from": (read,)}
+            ),
+        ),
+    )
+    assert _cites_edits(delta) == delta
 
 
 def test_an_edit_moves_the_questions_that_read_the_record(

@@ -837,8 +837,44 @@ def _canonical_choices(
 
 
 def _edit_refs(edits: Iterable[Edit]) -> tuple[ProvenanceRef, ...]:
-    """The records an answer revised, at the revisions it read."""
-    return tuple(ProvenanceRef(kind="record", ref=e.id, rev=e.rev) for e in edits)
+    """The records an answer revised, at the revisions its edits make. The
+    answer rests on those revisions: it stays available until another step moves
+    the record on, and never goes stale through its own edit."""
+    return tuple(ProvenanceRef(kind="record", ref=e.id, rev=e.rev + 1) for e in edits)
+
+
+def _moved_on(ref: ProvenanceRef, revised: Mapping[str, int]) -> ProvenanceRef:
+    """The reference at the revision an edit makes, when it names a record at the
+    revision the edit changes."""
+    if ref.kind == "record" and revised.get(ref.ref) == ref.rev:
+        return ref.model_copy(update={"rev": ref.rev + 1})
+    return ref
+
+
+def _cites_edits(delta: CandidateDelta) -> CandidateDelta:
+    """The delta whose records cite each record it edits at the revision the edit
+    makes.
+
+    A consequence cites the records it read, and an edit moves one of them on. A
+    record that kept the revision before the edit would be stale on arrival, and
+    everything that rests on it unavailable. Edits cite nothing themselves.
+    """
+    revised = {edit.id: edit.rev for edit in delta.edits}
+
+    def moved[R: Record](record: R) -> R:
+        refs = tuple(_moved_on(ref, revised) for ref in record.derived_from)
+        return record.model_copy(update={"derived_from": refs})
+
+    return delta.model_copy(
+        update={
+            "new": tuple(
+                NewRecord(handle=n.handle, record=moved(n.record)) for n in delta.new
+            ),
+            "claims": tuple(map(moved, delta.claims)),
+            "findings": tuple(map(moved, delta.findings)),
+            "runs": tuple(map(moved, delta.runs)),
+        }
+    )
 
 
 def _shifted(
@@ -849,7 +885,8 @@ def _shifted(
     handles = _handles_of(raw)
     mapping = {handle: f"n{used + n}" for n, handle in enumerate(handles, 1)}
     answer = f"n{used + len(handles) + 1}"
-    return _renamed_delta(snap, raw, _swap(mapping), {"answer": answer}), answer
+    renamed = _renamed_delta(snap, raw, _swap(mapping), {"answer": answer})
+    return _cites_edits(renamed), answer
 
 
 def answer_outcome(

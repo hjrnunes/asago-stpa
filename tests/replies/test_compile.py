@@ -1526,11 +1526,13 @@ def test_a_rewrite_becomes_an_edit_that_the_answer_cites(vuln_review):
     assert (edit.id, edit.rev) == ("V-1", 0)
     (answer,) = delta.answers
     cited = [(p.kind, p.ref, p.rev) for p in answer.derived_from]
-    assert cited == [("record", "V-1", 0)]
+    assert cited == [("record", "V-1", 1)]
     (finding,) = delta.findings
     assert finding.rule == "purpose.wording_review"
     cited = [p.ref for p in finding.derived_from if p.kind == "answer"]
     assert cited == [answer.id]
+    read = [(p.ref, p.rev) for p in finding.derived_from if p.kind == "record"]
+    assert read == [("V-1", 1)]
 
 
 def test_children_that_name_actors_get_distinct_actors(attack_pair):
