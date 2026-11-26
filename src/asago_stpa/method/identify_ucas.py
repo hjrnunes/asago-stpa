@@ -43,6 +43,7 @@ id inside its dependencies.
 """
 
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable
 from typing import Annotated, Literal, NamedTuple, Self
 
@@ -1181,33 +1182,60 @@ def _correction(table_id: str, disputes: Iterable[_Contradiction]) -> str:
     )
 
 
-def _corrections_had(snap: Snapshot, key: QuestionKey) -> int:
-    """The corrections the question has had, none while the ledger holds no row."""
-    return next((q.attempts for q in snap.questions if q.key == key), 0)
+def _sent_back(snap: Snapshot, table: ContextTable, run: DeterministicRun) -> set[str]:
+    """The judging actions that the check of `run` sent back on `table`: those
+    that gave a type which the judgements the run read dispute. The run read each
+    judgement at the revision its dependencies name."""
+    read = set(run.deps.records)
+    held = tuple(j for j in snap.region_judgements if (j.id, j.rev) in read)
+    return {JUDGE_OF[d.type] for d in _contradicted(contradictions(table, held))}
+
+
+def _checks_of(snap: Snapshot, table: ContextTable) -> tuple[DeterministicRun, ...]:
+    """The runs of the contradiction check that read `table`, oldest first."""
+    return tuple(
+        run
+        for run in snap.deterministic_runs
+        if run.action == CONTRADICTORY_ACTION
+        and run.subject == table.action
+        and any(item == table.id for item, _ in run.deps.records)
+    )
+
+
+def _corrections_had(snap: Snapshot, table: ContextTable) -> Counter[str]:
+    """How many corrections each judging action has had on `table`: the runs of
+    the check that read the table and sent the action back. An invalid reply is
+    no correction of the check, and neither is a correction on an older table. A
+    run that the bound kept from reopening a question still counts, which cannot
+    reopen it."""
+    return Counter(
+        judge
+        for run in _checks_of(snap, table)
+        for judge in _sent_back(snap, table, run)
+    )
 
 
 def _reopened(
     snap: Snapshot,
-    action_id: str,
-    table_id: str,
+    table: ContextTable,
     disputes: Iterable[_Contradiction],
     max_corrections: int,
 ) -> tuple[QuestionUpdate, ...]:
     """One update for each judging action that gave a disputed type, reopening
-    its question for the action. Each reopening is a correction, and a question
-    that has had `max_corrections` of them stays answered."""
+    its question for the action. Each reopening is a correction on the table, and
+    a question that has had `max_corrections` of them on it stays answered."""
     by_judge: dict[str, list[_Contradiction]] = {}
     for dispute in disputes:
         by_judge.setdefault(JUDGE_OF[dispute.type], []).append(dispute)
-    keys = {j: QuestionKey(action=j, subject=action_id) for j in by_judge}
+    had = _corrections_had(snap, table)
     return tuple(
         QuestionUpdate(
-            key=keys[judge],
+            key=QuestionKey(action=judge, subject=table.action),
             status="open",
-            correction=_correction(table_id, group),
+            correction=_correction(table.id, group),
         )
         for judge, group in by_judge.items()
-        if _corrections_had(snap, keys[judge]) < max_corrections
+        if had[judge] < max_corrections
     )
 
 
@@ -1219,8 +1247,10 @@ def contradiction_consequence(
 ) -> CandidateDelta:
     """One finding for each type and vulnerability that regions judge both
     hazardous and excluded, and the reopened questions of the judging actions.
-    A question reopens at most `max_corrections` times; after that the finding
-    stays open for a person."""
+    A question reopens at most `max_corrections` times for one table; after that
+    the finding stays open for a person. The runs of this check that read the table
+    count the corrections, so a reply that was invalid does not, and a new table
+    starts at none."""
     table = _table_of(snap, subject)
     disputes = _contradicted(contradictions(table, judgements_on(snap, table)))
     findings = tuple(
@@ -1237,9 +1267,7 @@ def contradiction_consequence(
     )
     return CandidateDelta(
         findings=findings,
-        question_updates=_reopened(
-            snap, table.action, table.id, disputes, max_corrections
-        ),
+        question_updates=_reopened(snap, table, disputes, max_corrections),
     )
 
 
