@@ -17,6 +17,7 @@ from manifest import ACTION_MANIFEST, cases_for
 from method_helpers import (
     apply_one,
     consequence_of,
+    restated,
     settle,
     settle_deterministic_for_tests,
 )
@@ -275,9 +276,8 @@ def attack_answer(name: str, **fields) -> dict:
 def bump(snap: Snapshot, item_id: str, **changes) -> Snapshot:
     """snap with the record item_id replaced by its next revision."""
     current = get(snap, item_id)
-    return with_replaced(
-        snap, current.model_copy(update={"rev": current.rev + 1, **changes})
-    )
+    revised = {"rev": current.rev + 1, **(changes or restated(current))}
+    return with_replaced(snap, current.model_copy(update=revised))
 
 
 def reopened(name: str, before: Snapshot, after: Snapshot) -> list[bool]:

@@ -551,6 +551,43 @@ def test_change_of_names_the_pair_of_an_edited_claim():
     assert change.collections == {"claims"}
 
 
+def test_change_of_names_only_the_record_of_an_edit_that_cites_again(snap_vuln_review):
+    edit = Edit(id="V-1", rev=0, fields=(("derived_from", "[]"),))
+    change = change_of(snap_vuln_review, CandidateDelta(edits=(edit,)))
+    assert change.records == {"V-1"}
+    assert change.collections == frozenset()
+    assert change.claim_pairs == frozenset()
+
+
+def test_change_of_names_the_table_of_an_edit_that_changes_a_field_as_it_cites(
+    snap_vuln_review,
+):
+    fields = (("condition", '"x"'), ("derived_from", "[]"))
+    edit = Edit(id="V-1", rev=0, fields=fields)
+    change = change_of(snap_vuln_review, CandidateDelta(edits=(edit,)))
+    assert change.records == {"V-1"}
+    assert change.collections == {"vulnerabilities"}
+
+
+def test_change_of_names_only_the_record_of_a_claim_that_an_edit_cites_again():
+    snap = with_added(payments_complete().snapshot, access_claim("CL-1", "A-1"))
+    edit = Edit(id="CL-1", rev=0, fields=(("derived_from", "[]"),))
+    change = change_of(snap, CandidateDelta(edits=(edit,)))
+    assert change.records == {"CL-1"}
+    assert change.claim_pairs == frozenset()
+    assert change.collections == frozenset()
+
+
+def test_change_of_keeps_the_table_of_an_edit_that_changes_beside_one_that_cites():
+    snap = with_added(payments_complete().snapshot, access_claim("CL-1", "A-1"))
+    cites = Edit(id="V-1", rev=0, fields=(("derived_from", "[]"),))
+    changes = Edit(id="CL-1", rev=0, fields=(("polarity", '"denies"'),))
+    change = change_of(snap, CandidateDelta(edits=(cites, changes)))
+    assert change.records == {"V-1", "CL-1"}
+    assert change.collections == {"claims"}
+    assert change.claim_pairs == {"IF-1|access"}
+
+
 def test_change_of_ignores_an_edit_of_a_record_the_snapshot_lacks():
     snap = payments_complete().snapshot
     edit = Edit(id="V-404", rev=0, fields=(("condition", '"x"'),))
@@ -927,6 +964,32 @@ def test_a_question_that_read_what_the_delta_adds_goes_stale(snap, delta_three_a
     held = {q.key: q for q in after.questions}
     assert held[reader.key].status == "stale"
     assert held[other.key].status == "answered"
+
+
+def test_an_edit_that_cites_again_moves_the_readers_of_the_record_only(
+    snap_vuln_review,
+):
+    def reader(subject, deps):
+        return Question(
+            key=QuestionKey(action="define_scope", subject=subject),
+            status="answered",
+            deps=deps,
+            subjects=(),
+            template_hash="t",
+        )
+
+    of_table = reader(
+        "doc-table", QuestionDeps(collections=(("vulnerabilities", "x"),))
+    )
+    of_record = reader("doc-record", QuestionDeps(records=(("V-1", 0),)))
+    snap = snap_vuln_review.model_copy(
+        update={"questions": (*snap_vuln_review.questions, of_table, of_record)}
+    )
+    edit = Edit(id="V-1", rev=0, fields=(("derived_from", "[]"),))
+    after = apply(snap, CandidateDelta(base_rev=snap.rev, edits=(edit,)))
+    held = {q.key: q.status for q in after.questions}
+    assert held[of_table.key] == "answered"
+    assert held[of_record.key] == "stale"
 
 
 def test_a_question_that_read_a_claim_pair_goes_stale():

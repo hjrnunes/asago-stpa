@@ -19,6 +19,7 @@ from manifest import ACTION_MANIFEST, cases_for
 from method_helpers import (
     apply_one,
     consequence_of,
+    restated,
     settle,
     settle_deterministic_for_tests,
 )
@@ -216,9 +217,8 @@ def read_of(item_id: str, rev: int = 0) -> ProvenanceRef:
 def bump(snap: Snapshot, item_id: str, **changes) -> Snapshot:
     """`snap` with the record `item_id` replaced by its next revision."""
     current = get(snap, item_id)
-    return with_replaced(
-        snap, current.model_copy(update={"rev": current.rev + 1, **changes})
-    )
+    revised = {"rev": current.rev + 1, **(changes or restated(current))}
+    return with_replaced(snap, current.model_copy(update=revised))
 
 
 def reopened(name: str, before: Snapshot, after: Snapshot) -> list[bool]:
@@ -867,11 +867,13 @@ def test_a_record_off_the_chain_leaves_the_question(
     assert reopened(name, pay_snapshot_rendered, after) == [False, False, False]
 
 
-@pytest.mark.parametrize("changed", ["B-2", "BU-2"])
+@pytest.mark.parametrize(
+    ("changed", "change"), [("B-2", {}), ("BU-2", {"flow": "IF-9"})]
+)
 def test_a_belief_or_an_update_off_the_chain_reopens_the_check(
-    changed, pay_snapshot_rendered
+    changed, change, pay_snapshot_rendered
 ):
-    after = bump(pay_snapshot_rendered, changed)
+    after = bump(pay_snapshot_rendered, changed, **change)
     reopens = reopened(CHECK_KNOWLEDGE, pay_snapshot_rendered, after)
     assert reopens == [True, True, True]
     assert reopened(ASSESS, pay_snapshot_rendered, after) == [False, False, False]

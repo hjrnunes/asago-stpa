@@ -111,6 +111,16 @@ def test_a_collection_digest_changes_when_an_item_changes(pay_snapshot_values):
     )
 
 
+def test_a_collection_digest_ignores_the_revision_and_the_provenance_of_an_item(
+    pay_snapshot_values,
+):
+    (value,) = pay_snapshot_values.values
+    before = collection("values", (value,))
+    cited = ProvenanceRef(kind="answer", ref="ANS-9", rev=0)
+    moved = value.model_copy(update={"rev": value.rev + 1, "derived_from": (cited,)})
+    assert collection("values", (moved,)) == before
+
+
 def test_a_collection_name_does_not_change_the_digest(pay_snapshot_values):
     first = collection("values", pay_snapshot_values.values)
     second = collection("goals", pay_snapshot_values.values)

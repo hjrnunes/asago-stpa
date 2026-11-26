@@ -38,10 +38,19 @@ def documents(snap: Snapshot) -> tuple[SourceDocument, ...]:
     return (snap.input.use_case, *snap.input.supporting_sources)
 
 
+# What a record says about where it came from, which no question reads as content.
+PROVENANCE_FIELDS = frozenset({"rev", "derived_from"})
+
+
 def collection(name: str, items: Iterable[BaseModel]) -> tuple[str, str]:
     """A named collection and the digest of its items, so a change reopens
-    every question that read it."""
-    return (name, sha256_json([item.model_dump(mode="json") for item in items]))
+    every question that read it.
+
+    The digest leaves out the revision and the provenance of each item: citing an
+    item again changes neither what it says nor what a question sees of it.
+    """
+    shown = [item.model_dump(mode="json", exclude=PROVENANCE_FIELDS) for item in items]
+    return (name, sha256_json(shown))
 
 
 def deps(

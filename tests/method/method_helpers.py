@@ -85,6 +85,29 @@ def consequence_of(
 _HANDLE = TypeAdapter(Handle)
 
 
+# The fields in which a record says something a reader sees, in the order tried.
+_TEXT_FIELDS = ("statement", "label", "name", "condition", "rationale", "explanation")
+_CHOICE_FIELDS = {"basis": "assumption", "role": "proposed"}
+
+
+def restated(record: Record) -> dict[str, object]:
+    """The change to `record` that alters what a reader sees of it: its first
+    field of text made longer, else a choice that it makes set to another. A
+    record with neither stays as it is, and a test names the change itself.
+
+    A revision that changes nothing but its number and its provenance reopens no
+    question, so a test of a reopening revises the record this way.
+    """
+    fields = type(record).model_fields
+    for name in _TEXT_FIELDS:
+        if name in fields and isinstance(getattr(record, name), str):
+            return {name: f"{getattr(record, name)} (revised)"}
+    for name, other in _CHOICE_FIELDS.items():
+        if name in fields and getattr(record, name) != other:
+            return {name: other}
+    return {}
+
+
 def _is_handle(item_id: str) -> bool:
     try:
         _HANDLE.validate_python(item_id)

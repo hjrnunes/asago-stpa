@@ -10,6 +10,7 @@ from manifest import ACTION_MANIFEST, cases_for
 from method_helpers import (
     apply_one,
     consequence_of,
+    restated,
     settle_deterministic_for_tests,
 )
 from ownership import OWNERSHIP_CREATES, OWNERSHIP_REVISES
@@ -175,8 +176,8 @@ def bump(snap: Snapshot, item_id: str, **changes) -> Snapshot:
         for r in table
         if r.id == item_id
     )
-    changed = current.model_copy(update={"rev": current.rev + 1, **changes})
-    return with_replaced(snap, changed)
+    revised = {"rev": current.rev + 1, **(changes or restated(current))}
+    return with_replaced(snap, current.model_copy(update=revised))
 
 
 def confirm_answer(tool: str, **item) -> dict:

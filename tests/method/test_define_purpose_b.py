@@ -17,6 +17,7 @@ from method_helpers import (
 from ownership import OWNERSHIP_CREATES, OWNERSHIP_REVISES
 from pydantic import ValidationError
 
+from asago_stpa.core import apply
 from asago_stpa.delta import Edit
 from asago_stpa.ids import constraint_id
 from asago_stpa.logic.judgements import canonical
@@ -25,10 +26,10 @@ from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.registry import ACTION_SPECS, by_name, spec_digest
 from asago_stpa.method.spec import ActionSpec, Subject
-from asago_stpa.model.base import ProvenanceRef
+from asago_stpa.model.base import ProvenanceRef, QuestionDeps
 from asago_stpa.model.claims import Claim, ClaimScope, ControlledByValue
 from asago_stpa.model.findings import Finding
-from asago_stpa.model.ledger import Answer, QuestionKey
+from asago_stpa.model.ledger import Answer, Question, QuestionKey
 from asago_stpa.model.purpose import SystemFunction, Vulnerability
 from asago_stpa.model.snapshot import Snapshot, with_added, with_replaced
 from asago_stpa.model.structure import Variable
@@ -1216,6 +1217,37 @@ def test_variables_asked_again_rest_on_the_new_answer(pay_snapshot_constraints):
     assert variable.derived_from == claim.derived_from == origin
     assert after.vulnerabilities[0].about == ("X-1",)
     assert (claim.scope, claim.evidence) == (snap.claims[0].scope, ())
+
+
+def test_variables_asked_again_leave_the_question_of_another_vulnerability_settled(
+    pay_snapshot_constraints,
+):
+    snap = asked_for_variables(pay_snapshot_constraints, new_variable("n1"))
+    asked = QuestionKey(action="identify_vulnerability_variables", subject="V-1")
+    other = subjects_of("identify_vulnerability_variables", snap)[1]
+    sibling = Question(
+        key=QuestionKey(action=asked.action, subject=other.key),
+        status="answered",
+        answer="ANS-2",
+        deps=other.deps,
+        subjects=other.subjects,
+        template_hash="t",
+    )
+    snap = snap.model_copy(update={"questions": (*snap.questions, sibling)})
+    delta = run(
+        "identify_vulnerability_variables", snap, variables_payload(new_variable("n1"))
+    )
+    reply = Answer(
+        id="n1",
+        question=asked,
+        request_id="req-2",
+        content_digest="digest-2",
+        payload_json="{}",
+        premises=QuestionDeps(),
+    )
+    delta = delta.model_copy(update={"base_rev": snap.rev, "answers": (reply,)})
+    held = {q.key: q.status for q in apply(snap, delta).questions}
+    assert held[sibling.key] == "answered"
 
 
 @pytest.mark.parametrize("name", ["STATE n1", "  state   n1 ", "State\tN1"])

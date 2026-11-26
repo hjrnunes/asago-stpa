@@ -1209,20 +1209,40 @@ def _tables(records: Iterable[Record]) -> frozenset[str]:
     return frozenset(name for r in records for name, kind in TABLES if type(r) is kind)
 
 
+def _changed(snap: Snapshot, delta: CandidateDelta) -> tuple[Record, ...]:
+    """The records the delta edits in more than their provenance.
+
+    An edit that only cites the records again alters nothing a reader sees, so
+    it moves no table and no claim pair.
+    """
+    edits = tuple(
+        edit
+        for edit in delta.edits
+        if any(name != "derived_from" for name, _ in edit.fields)
+    )
+    return _edited(snap, delta.model_copy(update={"edits": edits}))
+
+
 def change_of(snap: Snapshot, delta: CandidateDelta) -> Change:
     """What an allocated delta changes, in the terms a question's dependencies
     use: the new and edited records, the subject and attribute of each new or
     edited claim, and the tables they sit in. It adds what the delta itself
-    says it changes."""
+    says it changes.
+
+    An edit that only changes the provenance of a record names the record but
+    neither its table nor its claim pair, so a question that read the table
+    stays settled when its siblings cite what they made again.
+    """
     made = tuple(new.record for new in delta.new)
     edited = _edited(snap, delta)
-    claims = (*delta.claims, *(r for r in edited if isinstance(r, Claim)))
+    altered = _changed(snap, delta)
+    claims = (*delta.claims, *(r for r in altered if isinstance(r, Claim)))
     return _union(
         (
             Change(
                 records=frozenset(r.id for r in (*made, *edited)),
                 claim_pairs=frozenset(f"{c.subject}|{c.attribute}" for c in claims),
-                collections=_tables((*made, *claims, *edited)),
+                collections=_tables((*made, *claims, *altered)),
             ),
             delta.change,
         )
