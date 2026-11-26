@@ -8,6 +8,7 @@ import pytest
 from contract.builders import payments_complete
 from manifest import ACTION_MANIFEST, cases_for
 from method_helpers import (
+    apply_edits,
     apply_one,
     consequence_of,
     settle,
@@ -942,6 +943,48 @@ def test_a_constraint_states_the_answer_verbatim(pay_snapshot_vulns):
     )
     assert delta.new[0].record.statement == "If it happens, tell the owner."
     assert delta.new[0].record.form == "detect_minimise"
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_constraint_asked_again_revises_the_one_it_made(
+    form, pay_snapshot_constraints
+):
+    snap = pay_snapshot_constraints
+    held = next(c for c in snap.system_constraints if c.form == form)
+    (vulnerability,) = held.vulnerabilities
+    subject = pick("derive_system_constraints", snap, vulnerability, form)
+    delta = named("derive_system_constraints").consequence(
+        snap, subject, constraint_answer("Ask the owner before any payment.")
+    )
+    assert (delta.new, delta.claims, delta.findings) == ((), (), ())
+    (edit,) = delta.edits
+    assert (edit.id, edit.rev) == (held.id, held.rev)
+    assert [name for name, _ in edit.fields] == ["statement", "derived_from"]
+    revised = next(
+        c for c in apply_edits(snap, delta.edits).system_constraints if c.id == held.id
+    )
+    assert revised.rev == held.rev + 1
+    assert revised.statement == "Ask the owner before any payment."
+    assert revised.derived_from == (
+        ANSWER_REF,
+        ProvenanceRef(kind="record", ref=vulnerability, rev=0),
+    )
+    assert (revised.vulnerabilities, revised.form) == (held.vulnerabilities, form)
+
+
+def test_a_constraint_asked_again_with_the_same_statement_cites_the_new_answer(
+    pay_snapshot_constraints,
+):
+    snap = pay_snapshot_constraints
+    held = snap.system_constraints[0]
+    subject = pick(
+        "derive_system_constraints", snap, held.vulnerabilities[0], held.form
+    )
+    delta = named("derive_system_constraints").consequence(
+        snap, subject, constraint_answer(held.statement)
+    )
+    (edit,) = delta.edits
+    assert [name for name, _ in edit.fields] == ["derived_from"]
 
 
 def test_constraints_on_the_payments_snapshot_apply_under_their_own_ids():

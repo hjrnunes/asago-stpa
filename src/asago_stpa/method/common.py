@@ -160,17 +160,44 @@ def merged(*groups: Iterable[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(item for group in groups for item in group))
 
 
+def _altered(
+    record: Record, changes: Iterable[tuple[str, object]]
+) -> tuple[tuple[str, str], ...]:
+    """The fields of `changes` whose value differs from `record`'s, as canonical
+    JSON."""
+    return tuple(
+        (name, canonical(value))
+        for name, value in changes
+        if getattr(record, name) != value
+    )
+
+
 def revision_of(
     record: Record, changes: Iterable[tuple[str, object]]
 ) -> tuple[Edit, ...]:
     """The one edit that sets each field `changes` alters on `record`, or no
     edit when nothing changes."""
-    fields = tuple(
-        (name, canonical(value))
-        for name, value in changes
-        if getattr(record, name) != value
-    )
+    fields = _altered(record, changes)
     return (Edit(id=record.id, rev=record.rev, fields=fields),) if fields else ()
+
+
+def recited(
+    record: Record,
+    origin: tuple[ProvenanceRef, ...],
+    changes: Iterable[tuple[str, object]] = (),
+) -> Edit:
+    """The edit that makes `record` rest on `origin`, the answer that states it
+    again and what that answer read, and that sets each field `changes` alters.
+
+    Every new answer to a question supersedes the one before, so a record that
+    the earlier answer made goes unavailable until a later answer cites it.
+    """
+    cited = canonical([ref.model_dump(mode="json") for ref in origin])
+    return Edit(
+        id=record.id,
+        rev=record.rev,
+        fields=(*_altered(record, changes), ("derived_from", cited)),
+    )
 
 
 def cited_by_run(findings: Iterable[Finding]) -> tuple[Finding, ...]:

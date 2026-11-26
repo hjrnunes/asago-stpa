@@ -36,6 +36,7 @@ from asago_stpa.method.common import (
     numbered,
     per_record,
     provenance,
+    recited,
     revision_of,
     template_path,
 )
@@ -62,7 +63,7 @@ from asago_stpa.model.purpose import (
     Value,
     Vulnerability,
 )
-from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.model.snapshot import Snapshot, find
 from asago_stpa.model.structure import Variable
 
 SOURCE = "STPA Handbook"
@@ -639,13 +640,19 @@ def constraint_consequence(
     snap: Snapshot, subject: Subject, answer: DeriveSystemConstraintsAnswer
 ) -> CandidateDelta:
     """The id follows the vulnerability and the form the question names, so it
-    is no handle."""
+    is no handle. A question asked again revises the constraint it made: the new
+    answer states it and the constraint rests on that answer."""
+    origin = provenance(snap, subject)
+    held = find(snap, constraint_id(subject.key, subject.scope))
+    if held is not None:
+        changes = (("statement", answer.statement),)
+        return CandidateDelta(edits=(recited(held, origin, changes),))
     constraint = SystemConstraint(
         id=constraint_id(subject.key, subject.scope),
         vulnerabilities=(subject.key,),
         form=subject.scope,
         statement=answer.statement,
-        derived_from=provenance(snap, subject),
+        derived_from=origin,
     )
     return CandidateDelta(new=added((constraint,)))
 
@@ -1041,7 +1048,7 @@ DERIVE_SYSTEM_CONSTRAINTS = ActionSpec(
     answer=AnswerSchema(content=DeriveSystemConstraintsAnswer),
     consequence=constraint_consequence,
     creates=("SystemConstraint",),
-    revises=(),
+    revises=("SystemConstraint",),
     requires=("identify_vulnerabilities", "review_vulnerability_wording"),
     gates=(),
     stop_when="The enumerator yields no new subject: every vulnerability has a "

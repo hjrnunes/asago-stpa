@@ -1,6 +1,7 @@
 """Tests for the helpers every step module shares."""
 
 import hashlib
+import json
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -25,6 +26,7 @@ from asago_stpa.method.common import (
     per_record,
     provenance,
     read_ref,
+    recited,
     revision_of,
     template_path,
 )
@@ -381,6 +383,33 @@ def test_revision_of_with_no_change_makes_no_edit():
     record = vulnerability()
     assert revision_of(record, (("system", "The assistant"), ("about", ("X-1",)))) == ()
     assert revision_of(record, ()) == ()
+
+
+def test_recited_makes_the_record_rest_on_the_origin():
+    origin = (ANSWER_REF, ProvenanceRef(kind="record", ref="L-1", rev=3))
+    (edit,) = (recited(vulnerability(), origin),)
+    assert (edit.id, edit.rev) == ("V-1", 2)
+    assert [name for name, _ in edit.fields] == ["derived_from"]
+    assert json.loads(dict(edit.fields)["derived_from"]) == [
+        {"kind": "answer", "ref": "n0", "rev": 0},
+        {"kind": "record", "ref": "L-1", "rev": 3},
+    ]
+
+
+def test_recited_sets_the_changed_fields_before_the_provenance():
+    edit = recited(
+        vulnerability(),
+        (ANSWER_REF,),
+        (("system", "The payer"), ("about", ("X-1",))),
+    )
+    assert [name for name, _ in edit.fields] == ["system", "derived_from"]
+    assert dict(edit.fields)["system"] == '"The payer"'
+
+
+def test_recited_sets_the_provenance_even_when_nothing_else_changes():
+    record = vulnerability()
+    edit = recited(record, record.derived_from, (("system", record.system),))
+    assert [name for name, _ in edit.fields] == ["derived_from"]
 
 
 # Findings of a run.
