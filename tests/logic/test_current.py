@@ -12,6 +12,7 @@ from logic_helpers import (
     conflict_run,
     needs,
     plain_table,
+    ref,
     region,
     snap_with,
     uca,
@@ -27,14 +28,17 @@ from asago_stpa.logic.current import (
     current_ucas,
     judgements_on,
     latest,
+    made_by_runs,
     needs_on,
     resting_on,
     retired_by,
+    retired_by_run,
 )
 from asago_stpa.logic.seeds import seed_scenarios
+from asago_stpa.model.ledger import DeterministicRun
 from asago_stpa.model.scenarios import CausalFactor, LossScenario
 from asago_stpa.model.snapshot import Snapshot
-from asago_stpa.model.ucas import RegionJudgement
+from asago_stpa.model.ucas import UCA, RegionJudgement
 
 
 def _on(judgement: RegionJudgement, table: str) -> RegionJudgement:
@@ -527,3 +531,296 @@ def test_a_judgement_retires_no_seed_of_an_action_that_rests_on_none_of_them(
     snap = _caused(_seeded(_judged(payments_input)))
     gone = retired_by(snap, ["RJ-1", "RJ-2", "RJ-3"])
     assert {"UCA-3", "SD-9", "FAC-3", "FAC-5"}.isdisjoint(gone)
+
+
+# The unsafe control actions of the newest derivation of an action stand.
+
+
+def _derive_run(run_id: str, **fields) -> DeterministicRun:
+    """A run of the derivation of the unsafe control actions of `CA-1`."""
+    return conflict_run(run_id).model_copy(update={"action": "derive_ucas", **fields})
+
+
+def _made_by(run_id: str, number: str) -> UCA:
+    """An unsafe control action that cites the run and `RJ-3`, a judgement that
+    stands."""
+    return uca(
+        "provided",
+        id=number,
+        from_judgements=("RJ-3",),
+        derived_from=(ref("deterministic", run_id),),
+    )
+
+
+def _derived(snap: Snapshot, runs, made) -> Snapshot:
+    """`snap` with the runs and the unsafe control actions of the pairs (id, run)."""
+    held = tuple(_made_by(run, number) for number, run in made)
+    return snap.model_copy(update={"deterministic_runs": runs, "ucas": held})
+
+
+def test_only_the_ucas_of_the_newest_derivation_of_an_action_stand(payments_input):
+    runs = (_derive_run("DR-1"), _derive_run("DR-2"))
+    made = (("UCA-1", "DR-1"), ("UCA-2", "DR-1"), ("UCA-3", "DR-2"), ("UCA-4", "DR-2"))
+    snap = _derived(_judged(payments_input), runs, made)
+    assert _ids(current_ucas(snap)) == ["UCA-3", "UCA-4"]
+
+
+def test_a_derivation_that_made_nothing_retires_the_ucas_of_the_run_before(
+    payments_input,
+):
+    runs = (_derive_run("DR-1"), _derive_run("DR-2"))
+    snap = _derived(_judged(payments_input), runs, (("UCA-1", "DR-1"),))
+    assert current_ucas(snap) == ()
+
+
+def test_the_ucas_of_a_derivation_stand_when_the_run_before_made_none(payments_input):
+    runs = (_derive_run("DR-1"), _derive_run("DR-2"))
+    snap = _derived(_judged(payments_input), runs, (("UCA-1", "DR-2"),))
+    assert _ids(current_ucas(snap)) == ["UCA-1"]
+
+
+def test_the_ucas_of_the_only_derivation_of_an_action_stand(payments_input):
+    runs = (_derive_run("DR-1"),)
+    snap = _derived(_judged(payments_input), runs, (("UCA-1", "DR-1"),))
+    assert _ids(current_ucas(snap)) == ["UCA-1"]
+
+
+def test_a_derivation_of_another_action_leaves_the_ucas_of_an_action_standing(
+    payments_input,
+):
+    runs = (_derive_run("DR-1"), _derive_run("DR-2", subject="CA-2"))
+    made = (("UCA-1", "DR-1"), ("UCA-2", "DR-2"))
+    snap = _derived(_judged(payments_input), runs, made)
+    assert _ids(current_ucas(snap)) == ["UCA-1", "UCA-2"]
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        {"action": "check_control_conflicts"},
+        {"scope": "another"},
+        {"subject": "CA-2"},
+    ],
+)
+def test_a_later_run_of_another_check_subject_or_scope_retires_no_uca(
+    payments_input, later
+):
+    runs = (_derive_run("DR-1"), _derive_run("DR-2", **later))
+    snap = _derived(_judged(payments_input), runs, (("UCA-1", "DR-1"),))
+    assert _ids(current_ucas(snap)) == ["UCA-1"]
+
+
+def test_an_unsafe_control_action_that_cites_no_run_the_snapshot_holds_stands(
+    payments_input,
+):
+    """`UCA-1` cites none, `UCA-2` a run the snapshot lacks, `UCA-3` a record that
+    bears the id of `DR-1` without being a run and `UCA-4` the run `DR-2`, which
+    stands."""
+    cited = (
+        (),
+        (ref("deterministic", "DR-9"),),
+        (ref("record", "DR-1"),),
+        (ref("deterministic", "DR-2"),),
+    )
+    held = tuple(
+        uca("provided", id=f"UCA-{n}", from_judgements=("RJ-3",), derived_from=c)
+        for n, c in enumerate(cited, 1)
+    )
+    runs = (_derive_run("DR-1"), _derive_run("DR-2"))
+    snap = _judged(payments_input).model_copy(
+        update={"deterministic_runs": runs, "ucas": held}
+    )
+    assert _ids(current_ucas(snap)) == ["UCA-1", "UCA-2", "UCA-3", "UCA-4"]
+
+
+def test_an_unsafe_control_action_that_cites_a_run_before_among_others_does_not_stand(
+    payments_input,
+):
+    both = uca(
+        "provided",
+        id="UCA-1",
+        from_judgements=("RJ-3",),
+        derived_from=(ref("deterministic", "DR-2"), ref("deterministic", "DR-1")),
+    )
+    runs = (_derive_run("DR-1"), _derive_run("DR-2"))
+    snap = _judged(payments_input).model_copy(
+        update={"deterministic_runs": runs, "ucas": (both,)}
+    )
+    assert current_ucas(snap) == ()
+
+
+def test_a_uca_of_the_newest_run_on_a_judgement_before_does_not_stand(
+    payments_input,
+):
+    held = uca(
+        "provided",
+        id="UCA-1",
+        from_judgements=("RJ-1",),
+        derived_from=(ref("deterministic", "DR-2"),),
+    )
+    runs = (_derive_run("DR-1"), _derive_run("DR-2"))
+    snap = _judged(payments_input).model_copy(
+        update={"deterministic_runs": runs, "ucas": (held,)}
+    )
+    assert current_ucas(snap) == ()
+
+
+# The unsafe control actions that a run of the derivation made.
+
+
+def _two_derivations(snap: Snapshot) -> Snapshot:
+    """`snap` after the derivation of `CA-1` ran twice and the one of `CA-2` once:
+    `UCA-1` and `UCA-2` come from `DR-1`, `UCA-3` from `DR-2` and `UCA-4` from
+    `DR-3`. `UCA-5` cites no run."""
+    runs = (
+        _derive_run("DR-1"),
+        _derive_run("DR-2"),
+        _derive_run("DR-3", subject="CA-2"),
+    )
+    made = (("UCA-1", "DR-1"), ("UCA-2", "DR-1"), ("UCA-3", "DR-2"), ("UCA-4", "DR-3"))
+    free = uca("provided", id="UCA-5", from_judgements=("RJ-3",))
+    held = (*(_made_by(run, number) for number, run in made), free)
+    return snap.model_copy(update={"deterministic_runs": runs, "ucas": held})
+
+
+def test_the_ucas_the_runs_of_an_action_made_are_those_that_cite_one_of_them(
+    payments_input,
+):
+    snap = _two_derivations(_judged(payments_input))
+    assert made_by_runs(snap, "derive_ucas", "CA-1") == {"UCA-1", "UCA-2", "UCA-3"}
+    assert made_by_runs(snap, "derive_ucas", "CA-2") == {"UCA-4"}
+
+
+def test_no_uca_was_made_by_a_run_of_another_action_subject_or_scope(payments_input):
+    snap = _two_derivations(_judged(payments_input))
+    assert made_by_runs(snap, "check_control_conflicts", "CA-1") == frozenset()
+    assert made_by_runs(snap, "derive_ucas", "CA-9") == frozenset()
+    assert made_by_runs(snap, "derive_ucas", "CA-1", "another") == frozenset()
+
+
+def test_the_ucas_a_run_made_include_those_that_do_not_stand(payments_input):
+    snap = _two_derivations(_judged(payments_input))
+    assert _ids(current_ucas(snap)) == ["UCA-3", "UCA-4", "UCA-5"]
+    assert {"UCA-1", "UCA-2"} <= made_by_runs(snap, "derive_ucas", "CA-1")
+
+
+def test_a_new_run_retires_only_what_the_runs_of_its_scope_made(payments_input):
+    snap = _two_derivations(_judged(payments_input))
+    scoped = _derive_run("DR-4", scope="another")
+    held = snap.model_copy(
+        update={
+            "deterministic_runs": (*snap.deterministic_runs, scoped),
+            "ucas": (*snap.ucas, _made_by("DR-4", "UCA-6")),
+        }
+    )
+    assert retired_by_run(held, "derive_ucas", "CA-1", "another") == {"UCA-6"}
+    assert retired_by_run(held, "derive_ucas", "CA-1") == {"UCA-1", "UCA-2", "UCA-3"}
+
+
+# An unsafe control action that a later step made from a seed.
+
+
+def _step_made(snap: Snapshot) -> Snapshot:
+    """The seeded snapshot (`UCA-1` on `RJ-1`, which is history, `UCA-2` on `RJ-3`,
+    which stands, `UCA-3` on none) and the unsafe control actions that an answer
+    made from the seeds, each on no judgement. `UCA-4` cites the seed `SD-1` of
+    `UCA-1` and `UCA-5` the seed `SD-5` of `UCA-2`. `UCA-6` cites `SD-17`, a seed of
+    `UCA-4`. `UCA-7` cites `SD-1` as an answer and `UCA-8` the judgement `RJ-1`.
+    `UCA-10` cites `SD-13`, a seed of `UCA-9`, which the snapshot lacks."""
+    base = _seeded(snap)
+    answer = ref("answer", "ANS-1")
+    cited = (
+        ("UCA-4", (answer, ref("record", "SD-1"), ref("record", "B-1"))),
+        ("UCA-5", (answer, ref("record", "SD-5"))),
+        ("UCA-6", (answer, ref("record", "SD-17"))),
+        ("UCA-7", (ref("answer", "SD-1"),)),
+        ("UCA-8", (answer, ref("record", "RJ-1"))),
+        ("UCA-10", (answer, ref("record", "SD-13"))),
+    )
+    made = tuple(
+        uca("provided", id=n, from_judgements=(), derived_from=c) for n, c in cited
+    )
+    seeds = seed_scenarios(made[0], N, (), None, 17)
+    return base.model_copy(
+        update={"ucas": (*base.ucas, *made), "seeds": (*base.seeds, *seeds)}
+    )
+
+
+def test_an_unsafe_control_action_made_from_a_seed_of_one_in_history_is_history(
+    payments_input,
+):
+    snap = _step_made(_judged(payments_input))
+    assert "UCA-4" in _ids(snap.ucas)
+    assert "UCA-4" not in _ids(current_ucas(snap))
+
+
+def test_an_unsafe_control_action_made_from_a_seed_of_one_that_stands_stands(
+    payments_input,
+):
+    snap = _step_made(_judged(payments_input))
+    assert "UCA-5" in _ids(current_ucas(snap))
+
+
+def test_an_unsafe_control_action_made_from_a_seed_of_a_step_made_one_follows_it(
+    payments_input,
+):
+    snap = _step_made(_judged(payments_input))
+    assert "UCA-6" in _ids(snap.ucas)
+    assert "UCA-6" not in _ids(current_ucas(snap))
+
+
+def test_only_a_record_reference_to_a_seed_makes_a_uca_rest_on_the_seed(
+    payments_input,
+):
+    snap = _step_made(_judged(payments_input))
+    assert {"UCA-7", "UCA-8"} <= set(_ids(current_ucas(snap)))
+
+
+def test_a_uca_made_from_a_seed_of_one_the_snapshot_lacks_stands(payments_input):
+    snap = _step_made(_judged(payments_input))
+    assert "UCA-9" not in _ids(snap.ucas)
+    assert "UCA-10" in _ids(current_ucas(snap))
+
+
+def test_the_unsafe_control_actions_that_stand_are_those_no_history_reaches(
+    payments_input,
+):
+    snap = _step_made(_judged(payments_input))
+    assert _ids(current_ucas(snap)) == [f"UCA-{n}" for n in (2, 3, 5, 7, 8, 10)]
+
+
+def test_the_seeds_of_a_step_made_unsafe_control_action_in_history_do_not_stand(
+    payments_input,
+):
+    snap = _step_made(_judged(payments_input))
+    later = {f"SD-{n}" for n in (17, 18, 19, 20)}
+    assert later <= {s.id for s in snap.seeds}
+    assert later.isdisjoint(_ids(current_seeds(snap)))
+
+
+def test_a_judgement_retires_the_unsafe_control_actions_made_from_their_seeds(
+    payments_input,
+):
+    snap = _step_made(_judged(payments_input))
+    gone = retired_by(snap, ["RJ-1"])
+    assert {"UCA-1", "UCA-4", "UCA-6"} <= gone
+    assert {f"SD-{n}" for n in (17, 18, 19, 20)} <= gone
+    assert {"UCA-5", "UCA-7", "UCA-8", "UCA-10"}.isdisjoint(gone)
+
+
+def test_a_new_derivation_retires_the_unsafe_control_actions_made_from_their_seeds(
+    payments_input,
+):
+    snap = _step_made(_judged(payments_input))
+    derived = snap.ucas[1].model_copy(
+        update={"derived_from": (ref("deterministic", "DR-1"),)}
+    )
+    ucas = tuple(derived if u.id == "UCA-2" else u for u in snap.ucas)
+    held = snap.model_copy(
+        update={"deterministic_runs": (_derive_run("DR-1"),), "ucas": ucas}
+    )
+    assert retired_by_run(held, "derive_ucas", "CA-1") == {
+        "UCA-2",
+        "UCA-5",
+        *(f"SD-{n}" for n in (5, 6, 7, 8)),
+    }

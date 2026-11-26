@@ -67,6 +67,7 @@ from asago_stpa.logic.current import (
     made_by,
     needs_on,
     retired_by,
+    retired_by_run,
 )
 from asago_stpa.logic.judgements import (
     contradictions,
@@ -1340,9 +1341,15 @@ def unassessed_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
 
 def derive_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     """The unsafe control actions the hazardous cells minimise to, with no
-    statement yet."""
+    statement yet. The run replaces the runs of the action before it, so the unsafe
+    control actions they made, with their seeds, loss scenarios and factors, become
+    history."""
     table, judgements, cells = _expanded(snap, subject)
-    return CandidateDelta(new=_by_the_run(derive_uca_drafts(table, cells, judgements)))
+    retired = retired_by_run(snap, DERIVE_ACTION, subject.key, subject.scope)
+    return CandidateDelta(
+        new=_by_the_run(derive_uca_drafts(table, cells, judgements)),
+        change=Change(retired=retired),
+    )
 
 
 def _words(label: str) -> str:

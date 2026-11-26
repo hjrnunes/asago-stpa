@@ -997,11 +997,11 @@ def _made_by(outputs: dict[str, frozenset[str]], record: Record) -> bool:
 
 def hand_off_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per element of the structure and per unsafe control action
-    that an answer or a run of this step made, the elements first. It reads the
-    element."""
+    that stands and that an answer or a run of this step made, the elements first.
+    It reads the element."""
     outputs = _step_outputs(snap)
     elements = (r for table in STRUCTURE_TABLES for r in getattr(snap, table))
-    handed = tuple(r for r in (*elements, *snap.ucas) if _made_by(outputs, r))
+    handed = tuple(r for r in (*elements, *current_ucas(snap)) if _made_by(outputs, r))
     return tuple(
         Subject(
             key=record.id,

@@ -207,7 +207,7 @@ def _answered_twice(tabled: Snapshot) -> Snapshot:
     snap = answered(judged(tabled), "judge_not_providing", "CA-1", regions=[both])
     snap = settled_through(snap, SEEDING)
     held = with_added(
-        snap, _unrelated(), _stray("FAC-1", "SD-3"), _stray("FAC-2", "SD-7")
+        snap, _unrelated(), _stray("FAC-1", "SD-7"), _stray("FAC-2", "SD-3")
     )
     return checked(held, GROUNDING)
 
@@ -216,7 +216,7 @@ def test_a_new_answer_stales_the_grounding_findings_about_the_factors_it_retires
     pay_snapshot_tabled,
 ):
     snap = _answered_twice(pay_snapshot_tabled)
-    assert {u.id for u in current_ucas(snap)} == {"UCA-1", "UCA-2", "UCA-3"}
+    assert {u.id for u in current_ucas(snap)} == {"UCA-2", "UCA-3"}
     assert _subjects(snap) == [("FAC-1",), ("FAC-2",)]
     (replaced,) = _ids(snap, "FAC-1")
     (kept,) = _ids(snap, "FAC-2")

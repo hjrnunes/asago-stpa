@@ -8,15 +8,21 @@ and the latest answer to a question defines the judgements and assessments of
 that question. A judgement stands while its table and its answer do. A check, a
 derivation and a view read the records that stand and nothing else.
 
+A derivation that runs again makes the unsafe control actions of the run before
+once more, whether or not their judgements changed, so only the unsafe control
+actions of the newest run of an action stand. An unsafe control action that a later
+step made from a seed stands while the unsafe control action of that seed does.
+
 A record that cites no answer stands, and so does a record that cites an answer
-the snapshot does not hold or a table it does not hold.
+the snapshot does not hold or a table it does not hold. A record that cites no run
+stands as well.
 """
 
 from collections.abc import Iterable, Iterator
 from typing import Protocol
 
 from asago_stpa.model.base import Record
-from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.model.ledger import DeterministicRun, QuestionKey
 from asago_stpa.model.scenarios import CausalFactor, ScenarioSeed
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.ucas import (
@@ -105,10 +111,68 @@ def _history(snap: Snapshot) -> frozenset[str]:
     return _replaced_tables(snap) | (judged - standing)
 
 
+def _run_key(run: DeterministicRun) -> tuple[str, str, str]:
+    """What a run answers for: its action, its subject and its scope."""
+    return run.action, run.subject, run.scope
+
+
+def _superseded_runs(snap: Snapshot) -> frozenset[str]:
+    """The ids of the runs that a later run of their action, subject and scope
+    replaced."""
+    newest = {_run_key(run): run.id for run in snap.deterministic_runs}
+    return frozenset(
+        run.id for run in snap.deterministic_runs if newest[_run_key(run)] != run.id
+    )
+
+
+def _cited_runs(record: Record, runs: frozenset[str]) -> Iterator[str]:
+    """The ids of the runs among `runs` that the record cites."""
+    for cited in record.derived_from:
+        if cited.kind == "deterministic" and cited.ref in runs:
+            yield cited.ref
+
+
+def _unstanding(snap: Snapshot) -> frozenset[str]:
+    """The ids of the unsafe control actions derived from a judgement in history,
+    or made by a run that a later run of the same derivation replaced."""
+    history, superseded = _history(snap), _superseded_runs(snap)
+    return frozenset(
+        u.id
+        for u in snap.ucas
+        if not history.isdisjoint(u.from_judgements) or any(_cited_runs(u, superseded))
+    )
+
+
+def _seeded_from(snap: Snapshot, uca: UCA) -> frozenset[str]:
+    """The ids of the unsafe control actions that own the seeds the unsafe control
+    action cites."""
+    owners = {s.id: s.derived_from_uca for s in snap.seeds}
+    return frozenset(
+        owners[cited.ref]
+        for cited in uca.derived_from
+        if cited.kind == "record" and cited.ref in owners
+    )
+
+
+def _with_step_made(snap: Snapshot, gone: frozenset[str]) -> frozenset[str]:
+    """The ids in `gone` and of the unsafe control actions that a step made from a
+    seed of one of them, and from a seed of those in turn. An unsafe control action
+    comes after the one that owns the seed it cites, so one pass in order finds
+    them all."""
+    reached = set(gone)
+    for uca in snap.ucas:
+        if not _seeded_from(snap, uca).isdisjoint(reached):
+            reached.add(uca.id)
+    return frozenset(reached)
+
+
 def current_ucas(snap: Snapshot) -> tuple[UCA, ...]:
-    """The unsafe control actions derived from judgements that stand."""
-    history = _history(snap)
-    return tuple(u for u in snap.ucas if history.isdisjoint(u.from_judgements))
+    """The unsafe control actions that stand: those derived from judgements that
+    stand by the newest run of their action, and those a later step made from their
+    seeds. A run over judgements that did not change makes the unsafe control
+    actions of the run before again, so only the newest run counts."""
+    gone = _with_step_made(snap, _unstanding(snap))
+    return tuple(u for u in snap.ucas if u.id not in gone)
 
 
 def current_seeds(snap: Snapshot) -> tuple[ScenarioSeed, ...]:
@@ -127,19 +191,12 @@ def current_factors(snap: Snapshot) -> tuple[CausalFactor, ...]:
     return tuple(f for f in snap.causal_factors if f.seed not in history)
 
 
-def _cited_runs(conflict: ControlConflict, runs: frozenset[str]) -> Iterator[str]:
-    """The ids of the runs among `runs` that the conflict cites."""
-    for cited in conflict.derived_from:
-        if cited.kind == "deterministic" and cited.ref in runs:
-            yield cited.ref
-
-
 def _newest_runs(snap: Snapshot, history: frozenset[str]) -> frozenset[str]:
     """The ids of the newest run of each action, subject and scope that read no
     record in `history`. A run that read one is no answer for its subject any
     more, and an older run is the answer that stands."""
     newest = {
-        (run.action, run.subject, run.scope): run.id
+        _run_key(run): run.id
         for run in snap.deterministic_runs
         if history.isdisjoint(record for record, _ in run.deps.records)
     }
@@ -155,18 +212,47 @@ def resting_on(snap: Snapshot, replaced: Iterable[str]) -> frozenset[str]:
     return frozenset(u.id for u in snap.ucas if not cited.isdisjoint(u.from_judgements))
 
 
-def retired_by(snap: Snapshot, replaced: Iterable[str]) -> frozenset[str]:
-    """The ids of the records that become history when the tables and judgements
-    among `replaced` do: the unsafe control actions that rest on them, the seeds
-    of those actions, the loss scenarios that join one of the seeds and the
-    factors of the seeds."""
-    ucas = resting_on(snap, replaced)
+def made_by_runs(
+    snap: Snapshot, action: str, subject: str, scope: str = ""
+) -> frozenset[str]:
+    """The ids of the unsafe control actions that the runs of the action on the
+    subject and scope made, whether or not they stand."""
+    runs = frozenset(
+        run.id
+        for run in snap.deterministic_runs
+        if _run_key(run) == (action, subject, scope)
+    )
+    return frozenset(u.id for u in snap.ucas if any(_cited_runs(u, runs)))
+
+
+def _with_dependents(snap: Snapshot, ucas: frozenset[str]) -> frozenset[str]:
+    """The unsafe control actions and those a step made from their seeds, the seeds
+    of those actions, the loss scenarios that join one of the seeds and the factors
+    of the seeds."""
+    ucas = _with_step_made(snap, ucas)
     seeds = frozenset(s.id for s in snap.seeds if s.derived_from_uca in ucas)
     scenarios = frozenset(
         s.id for s in snap.loss_scenarios if not seeds.isdisjoint(s.seeds)
     )
     factors = frozenset(f.id for f in snap.causal_factors if f.seed in seeds)
     return ucas | seeds | scenarios | factors
+
+
+def retired_by(snap: Snapshot, replaced: Iterable[str]) -> frozenset[str]:
+    """The ids of the records that become history when the tables and judgements
+    among `replaced` do: the unsafe control actions that rest on them, the seeds
+    of those actions, the loss scenarios that join one of the seeds and the
+    factors of the seeds."""
+    return _with_dependents(snap, resting_on(snap, replaced))
+
+
+def retired_by_run(
+    snap: Snapshot, action: str, subject: str, scope: str = ""
+) -> frozenset[str]:
+    """The ids of the records that become history when a new run of the action on
+    the subject and scope replaces the runs before it: the unsafe control actions
+    they made, with the seeds, loss scenarios and factors that rest on them."""
+    return _with_dependents(snap, made_by_runs(snap, action, subject, scope))
 
 
 def current_conflicts(snap: Snapshot) -> tuple[ControlConflict, ...]:

@@ -19,32 +19,37 @@ from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.views.project import view_ids
 
 
-def answered(snap: Snapshot, name: str, subject: str, **reply: Any) -> Snapshot:
+def answered(
+    snap: Snapshot, name: str, subject: str, scope: str = "", **reply: Any
+) -> Snapshot:
     """`snap` after the engine compiled and applied `reply` to the question of the
-    action `name` about `subject`.
+    action `name` about `subject`, in `scope` when the action asks one question
+    for each.
 
     A question the ledger already holds keeps its entry, with its attempts, and
     one it lacks is opened. `reply` names the ids of `snap`; the call turns them
     into the aliases the request showed. Each call is a new request.
     """
-    key = QuestionKey(action=name, subject=subject)
+    key = QuestionKey(action=name, subject=subject, scope=scope)
     held = {q.key: q for q in snap.questions}
     opened = snap if key in held else h.open_rows(snap, name)
-    child = child_of(opened, name, subject)
+    child = child_of(opened, name, subject, scope)
     names = _names(opened, key)
     request = f"req-{len(snap.answers) + 1}"
     case = case_of(opened, (child,), aliases=names, request_id=request)
     kept = tuple(held.get(q.key, q) for q in case.snap.questions)
     ledger = case.snap.model_copy(update={"questions": kept})
-    wire = reply_of(opened, name, subject, **reply)
+    wire = reply_of(opened, name, subject, scope, **reply)
     return apply(ledger, delta_of(case._replace(snap=ledger), {child.child: wire}))
 
 
-def reply_of(snap: Snapshot, name: str, subject: str, **reply: Any) -> dict[str, Any]:
+def reply_of(
+    snap: Snapshot, name: str, subject: str, scope: str = "", **reply: Any
+) -> dict[str, Any]:
     """The flat child that answers the question of the action `name` about
-    `subject` as a model writes it: `reply` names the ids of `snap`, the child the
-    aliases the request shows."""
-    key = QuestionKey(action=name, subject=subject)
+    `subject` in `scope` as a model writes it: `reply` names the ids of `snap`,
+    the child the aliases the request shows."""
+    key = QuestionKey(action=name, subject=subject, scope=scope)
     wire = _aliased(reply, _aliases(_names(snap, key)))
     return flat_of(key, kind="answer", **wire)
 
