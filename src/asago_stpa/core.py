@@ -1439,13 +1439,28 @@ def _outputs(raw: CandidateDelta) -> tuple[str, ...]:
     )
 
 
+def _after_edits(deps: QuestionDeps, edits: Iterable[Edit]) -> QuestionDeps:
+    """The reads of a run with each record at the revision its own edits make, so
+    the run rests on the records it revised and never goes stale through its own
+    edit, as an answer does not (`_edit_refs`)."""
+    revised = {edit.id: edit.rev for edit in edits}
+    moved = tuple(
+        (item, rev + 1 if revised.get(item) == rev else rev)
+        for item, rev in deps.records
+    )
+    return deps.model_copy(update={"records": moved})
+
+
 def recorded_run(
     spec: ActionSpec, subject: Subject, raw: CandidateDelta
 ) -> DeterministicRun:
     """The run that records `spec` on `subject`, whose consequence returned
     `raw`: a free handle, what the subject read, and `produced` with the ids of
     its output when the consequence added or revised anything, `no_output`
-    when it added nothing. A revision of a record counts as output."""
+    when it added nothing. A revision of a record counts as output. The run
+    rests on the records it read at the revision its own edits make; its input
+    digest is the digest of what it read, so the run that comes after an edit
+    reads the record again."""
     outputs = _outputs(raw)
     findings = tuple(f.id for f in raw.findings)
     return DeterministicRun(
@@ -1453,7 +1468,7 @@ def recorded_run(
         action=spec.name,
         subject=subject.key,
         scope=subject.scope,
-        deps=subject.deps,
+        deps=_after_edits(subject.deps, raw.edits),
         input_digest=deps_digest(subject.deps),
         outcome="produced" if outputs or findings else "no_output",
         outputs=outputs,

@@ -1164,6 +1164,51 @@ def test_the_outputs_of_a_run_list_records_then_claims_then_edits():
     assert run.id == "n3"
 
 
+def test_a_run_rests_on_the_revision_its_own_edit_makes():
+    deps = QuestionDeps(records=(("UCA-1", 0), ("UCA-2", 3)))
+    subject = Subject(key="K", scope="s", subjects=(), deps=deps)
+    edits = (Edit(id="UCA-1", rev=0, fields=()), Edit(id="UCA-3", rev=0, fields=()))
+    run = recorded_run(by_name("check_structure"), subject, CandidateDelta(edits=edits))
+    assert run.deps.records == (("UCA-1", 1), ("UCA-2", 3))
+    assert run.input_digest == deps_digest(deps)
+
+
+def test_a_run_keeps_a_read_that_an_edit_of_another_revision_leaves_alone():
+    deps = QuestionDeps(records=(("UCA-1", 2),))
+    subject = Subject(key="K", scope="s", subjects=(), deps=deps)
+    edit = Edit(id="UCA-1", rev=3, fields=())
+    run = recorded_run(
+        by_name("check_structure"), subject, CandidateDelta(edits=(edit,))
+    )
+    assert run.deps == deps
+
+
+def test_a_run_that_edits_nothing_keeps_what_it_read():
+    deps = QuestionDeps(
+        claims=frozenset({"a|b"}), records=(("UCA-1", 0),), spec_digest="s"
+    )
+    subject = Subject(key="K", scope="s", subjects=(), deps=deps)
+    assert (
+        recorded_run(by_name("check_structure"), subject, CandidateDelta()).deps == deps
+    )
+
+
+def test_a_run_moves_only_the_records_it_read_and_nothing_else_of_its_reads():
+    deps = QuestionDeps(
+        claims=frozenset({"a|b"}),
+        records=(("UCA-1", 0),),
+        collections=(("c", "d"),),
+        spec_digest="s",
+        sources=(("S-1", "x"),),
+    )
+    subject = Subject(key="K", scope="s", subjects=(), deps=deps)
+    edit = Edit(id="UCA-1", rev=0, fields=())
+    run = recorded_run(
+        by_name("check_structure"), subject, CandidateDelta(edits=(edit,))
+    )
+    assert run.deps == deps.model_copy(update={"records": (("UCA-1", 1),)})
+
+
 def test_a_run_takes_the_handle_after_the_highest_one_the_delta_uses():
     claim = h.context_claims()[0].model_copy(update={"id": "n3"})
     new = h.risk_disposition_delta(h.bundle()).new

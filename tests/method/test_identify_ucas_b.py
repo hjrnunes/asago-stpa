@@ -25,8 +25,10 @@ from method_helpers import (
 )
 from ownership import OWNERSHIP_CREATES, OWNERSHIP_REVISES
 from pydantic import ValidationError
+from rerun_helpers import checked
 
 from asago_stpa.delta import CandidateDelta
+from asago_stpa.logic.availability import ref_satisfied
 from asago_stpa.logic.context_knowledge import chain_findings
 from asago_stpa.logic.judgements import (
     contradictions,
@@ -1471,6 +1473,15 @@ def test_each_unsafe_control_action_is_rendered_on_its_own_subject(pay_snapshot_
     assert all(u.statement for u in after.ucas)
     assert [(c.uca) for c in after.controller_constraints] == ["UCA-1", "UCA-2"]
     assert [r.subject for r in after.deterministic_runs[-2:]] == ["UCA-1", "UCA-2"]
+
+
+def test_the_run_a_constraint_cites_still_holds_after_the_render_edited_the_statement(
+    pay_snapshot_judged,
+):
+    after = checked(checked(pay_snapshot_judged, DERIVE), RENDER)
+    cited = [ref for c in after.controller_constraints for ref in c.derived_from]
+    assert [ref.kind for ref in cited] == ["deterministic", "deterministic"]
+    assert all(ref_satisfied(after, ref) for ref in cited)
 
 
 def test_rendering_again_changes_nothing(pay_snapshot_rendered):
