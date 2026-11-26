@@ -1625,6 +1625,64 @@ def test_an_edit_and_its_finding_name_the_answer_that_made_them(
 # More of the chain.
 
 
+def _revised_origin(origin):
+    """A delta that gives V-1 new provenance `origin`, with one answer under a
+    handle."""
+    value = json.dumps([ref.model_dump(mode="json") for ref in origin])
+    return CandidateDelta(
+        answers=(_answer("n1"),),
+        edits=(Edit(id="V-1", rev=0, fields=(("derived_from", value),)),),
+    )
+
+
+def _with_vulnerability(payments_input):
+    return with_added(_bare(payments_input), _vulnerability("V-1", ()))
+
+
+def test_an_edit_of_provenance_cites_the_answer_that_makes_it(payments_input):
+    origin = (
+        ProvenanceRef(kind="answer", ref="n0", rev=0),
+        ProvenanceRef(kind="record", ref="L-1", rev=2),
+    )
+    snap = _with_vulnerability(payments_input)
+    done = allocate_handles(snap, _revised_origin(origin))
+    ((name, value),) = done.edits[0].fields
+    assert name == "derived_from"
+    assert json.loads(value) == [
+        {"kind": "answer", "ref": "ANS-1", "rev": 0},
+        {"kind": "record", "ref": "L-1", "rev": 2},
+    ]
+    after = add_outputs(snap, done)
+    assert after.vulnerabilities[0].derived_from == (
+        ProvenanceRef(kind="answer", ref="ANS-1", rev=0),
+        ProvenanceRef(kind="record", ref="L-1", rev=2),
+    )
+    assert after.vulnerabilities[0].rev == 1
+
+
+def test_an_edit_of_provenance_follows_the_handles_of_its_delta(payments_input):
+    origin = (ProvenanceRef(kind="record", ref="n2", rev=0),)
+    delta = _revised_origin(origin).model_copy(
+        update={"new": (NewRecord(handle="n2", record=_loss("n2")),)}
+    )
+    done = allocate_handles(_with_vulnerability(payments_input), delta)
+    ((_, value),) = done.edits[0].fields
+    assert json.loads(value) == [{"kind": "record", "ref": "L-1", "rev": 0}]
+
+
+def test_an_edit_that_cites_a_missing_answer_is_refused(payments_input):
+    origin = (ProvenanceRef(kind="answer", ref="n0", rev=0),)
+    delta = _revised_origin(origin).model_copy(update={"answers": ()})
+    with pytest.raises(ValueError, match="holds no answer"):
+        allocate_handles(_with_vulnerability(payments_input), delta)
+
+
+def test_an_edit_of_another_field_keeps_its_value(payments_input):
+    snap = _with_vulnerability(payments_input)
+    delta = _editing(snap, "V-1", about=["X-1"])
+    assert allocate_handles(snap, delta).edits == delta.edits
+
+
 def test_the_sole_answer_or_run_keeps_a_canonical_id_the_mapping_lacks():
     one = CandidateDelta(answers=(_answer("ANS-5"),))
     assert _sole(one, {}) == {"answer": "ANS-5"}

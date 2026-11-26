@@ -342,15 +342,19 @@ def _renamed_record[R: Record](
     return _rename_refs(renamed.model_copy(update={"id": fn(record.id)}), fn)
 
 
-def _renamed_edit(snap: Snapshot, edit: Edit, fn: Callable[[str], str]) -> Edit:
+def _renamed_edit(
+    snap: Snapshot, edit: Edit, fn: Callable[[str], str], pending: Mapping[str, str]
+) -> Edit:
     """The edit with `fn` applied to the ids inside its new field values, which
-    the reference fields of the edited record type locate."""
+    the reference fields of the edited record type locate, and with each
+    provenance reference of a new `derived_from` renamed as in a record."""
     record = find(snap, edit.id)
     if record is None:
         return edit
     paths = tuple(_steps(ref.path) for ref in reference_fields(type(record)))
     fields = tuple(
-        (name, _renamed_value(value, name, paths, fn)) for name, value in edit.fields
+        (name, _renamed_value(value, name, paths, fn, pending))
+        for name, value in edit.fields
     )
     return edit.model_copy(update={"fields": fields})
 
@@ -360,12 +364,22 @@ def _renamed_value(
     name: str,
     paths: Iterable[tuple[str, ...]],
     fn: Callable[[str], str],
+    pending: Mapping[str, str],
 ) -> str:
     value = json.loads(text)
     for steps in paths:
         if steps[0] == name:
             value = _map_at(value, steps[1:], fn)
+    if name == "derived_from":
+        value = [_renamed_ref_json(ref, fn, pending) for ref in value]
     return canonical(value)
+
+
+def _renamed_ref_json(
+    ref: Any, fn: Callable[[str], str], pending: Mapping[str, str]
+) -> Any:
+    renamed = _rename_provenance(ProvenanceRef.model_validate(ref), fn, pending)
+    return renamed.model_dump()
 
 
 def _renamed_update(update: QuestionUpdate, fn: Callable[[str], str]) -> QuestionUpdate:
@@ -390,7 +404,7 @@ def _renamed_delta(
             "claims": tuple(_renamed_record(c, fn, pending) for c in delta.claims),
             "findings": tuple(_renamed_record(f, fn, pending) for f in delta.findings),
             "runs": tuple(_renamed_record(r, fn, pending) for r in delta.runs),
-            "edits": tuple(_renamed_edit(snap, e, fn) for e in delta.edits),
+            "edits": tuple(_renamed_edit(snap, e, fn, pending) for e in delta.edits),
             "question_updates": tuple(
                 _renamed_update(u, fn) for u in delta.question_updates
             ),
