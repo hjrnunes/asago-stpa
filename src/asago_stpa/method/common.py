@@ -23,6 +23,7 @@ from asago_stpa.model.base import (
 from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import SourceDocument
+from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import Snapshot, find
 
 # A consequence cannot know the id `apply` gives the answer or the run, so it
@@ -207,6 +208,17 @@ def recited(
         rev=record.rev,
         fields=(*_altered(record, changes), ("derived_from", cited)),
     )
+
+
+def words(text: str) -> str:
+    """The text's words in lower case, so two spellings of a label compare equal."""
+    return " ".join(text.split()).casefold()
+
+
+def made_by(snap: Snapshot, question: QuestionKey, record: Record) -> bool:
+    """Whether an answer to `question` made `record`: the record cites one."""
+    answers = {answer.id for answer in snap.answers if answer.question == question}
+    return any(r.kind == "answer" and r.ref in answers for r in record.derived_from)
 
 
 def cited_by_run(findings: Iterable[Finding]) -> tuple[Finding, ...]:

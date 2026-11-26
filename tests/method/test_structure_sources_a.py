@@ -8,15 +8,18 @@ from collections import Counter
 import pytest
 from manifest import ACTION_MANIFEST, cases_for
 from method_helpers import (
+    apply_edits,
     apply_one,
     consequence_of,
     restated,
+    settle,
     settle_deterministic_for_tests,
 )
 from ownership import OWNERSHIP_CREATES, OWNERSHIP_REVISES
 from pydantic import ValidationError
 from structure_inputs import catalog_of
 
+from asago_stpa.core import apply
 from asago_stpa.delta import CandidateDelta, Edit
 from asago_stpa.inputs.spans import segment
 from asago_stpa.inputs.tools import load_catalog, seed_from_tool_schemas, tool_elements
@@ -28,6 +31,7 @@ from asago_stpa.method.spec import ActionSpec, Subject
 from asago_stpa.method.structure_sources import STRUCTURE_SOURCE_SPECS
 from asago_stpa.model.base import EvidenceRef, ProvenanceRef, QuestionDeps
 from asago_stpa.model.inputs import ToolCatalog, ToolElement
+from asago_stpa.model.ledger import Answer, Question, QuestionKey
 from asago_stpa.model.snapshot import Snapshot, with_added, with_replaced
 from asago_stpa.model.structure import (
     ControlAction,
@@ -1253,6 +1257,214 @@ def test_the_next_responsibility_issues_the_actions_it_names(pay_snapshot_with_s
         subject,
     )
     assert dict(delta.edits[0].fields)["issuer"] == '"R-2"'
+
+
+def asked_for_actions(snap: Snapshot, payload: dict, key: str = "R-1") -> Snapshot:
+    """`snap` after the answer `ANS-1` to the question about the responsibility
+    `key` gave `payload`: the confirmations are applied, and the actions it made
+    cite that answer."""
+    subject = pick("identify_control_actions", snap, key)
+    delta = run("identify_control_actions", snap, payload, subject)
+    confirmed = apply_edits(snap, delta.edits)
+    _, made = settle(confirmed, delta)
+    answer = Answer(
+        id="ANS-1",
+        question=QuestionKey(action="identify_control_actions", subject=key),
+        request_id="req-1",
+        content_digest="digest-1",
+        payload_json=json.dumps(payload),
+        premises=subject.deps,
+    )
+    cites = ProvenanceRef(kind="answer", ref="ANS-1", rev=0)
+    held = tuple(
+        record.model_copy(
+            update={
+                "derived_from": tuple(
+                    cites if ref == ANSWER_REF else ref for ref in record.derived_from
+                )
+            }
+        )
+        for record in made
+    )
+    return with_added(confirmed, answer, *held)
+
+
+def issued(snap: Snapshot, key: str = "R-1") -> list[str]:
+    """The labels of the actions that the responsibility `key` issues."""
+    return [a.label for a in snap.control_actions if a.issuer == key]
+
+
+TWO_ACTIONS = new_action_answer(
+    action_item("n1", "record_approval"), action_item("n2", "stop_payments")
+)
+
+
+def test_actions_asked_again_with_the_same_labels_make_nothing_new(
+    pay_snapshot_with_seeds,
+):
+    snap = asked_for_actions(pay_snapshot_with_seeds, TWO_ACTIONS)
+    again = new_action_answer(*reversed(TWO_ACTIONS["actions"]))
+    delta = run("identify_control_actions", snap, again)
+    assert (delta.new, delta.claims, delta.findings) == ((), (), ())
+    assert [edit.id for edit in delta.edits] == ["CA-4", "CA-3"]
+    assert {tuple(name for name, _ in edit.fields) for edit in delta.edits} == {
+        ("derived_from",)
+    }
+
+
+def test_actions_asked_again_rest_on_the_new_answer(pay_snapshot_with_seeds):
+    snap = asked_for_actions(pay_snapshot_with_seeds, TWO_ACTIONS)
+    assert [a.derived_from[0].ref for a in snap.control_actions[2:]] == ["ANS-1"] * 2
+    delta = run("identify_control_actions", snap, TWO_ACTIONS)
+    after = apply_edits(snap, delta.edits)
+    made = [a for a in after.control_actions if a.issuer == "R-1"]
+    assert [a.rev for a in made] == [1, 1]
+    assert {a.derived_from for a in made} == {(ANSWER_REF, read_of("R-1"))}
+
+
+def test_actions_asked_again_take_the_temporality_the_new_answer_gives(
+    pay_snapshot_with_seeds,
+):
+    snap = asked_for_actions(pay_snapshot_with_seeds, TWO_ACTIONS)
+    again = new_action_answer(
+        action_item("n1", "record_approval"),
+        action_item(
+            "n2", "stop_payments", temporality="continuous", is_stop_command=True
+        ),
+    )
+    delta = run("identify_control_actions", snap, again)
+    first, second = delta.edits
+    assert [name for name, _ in first.fields] == ["derived_from"]
+    assert dict(second.fields) | {"derived_from": None} == {
+        "temporality": '"continuous"',
+        "is_stop_command": "true",
+        "derived_from": None,
+    }
+    after = apply_edits(snap, delta.edits)
+    (stop,) = (a for a in after.control_actions if a.label == "stop_payments")
+    assert (stop.temporality, stop.is_stop_command) == ("continuous", True)
+
+
+@pytest.mark.parametrize(
+    "label", ["Record_Approval", "  record_approval ", "RECORD_APPROVAL"]
+)
+def test_actions_asked_again_match_a_label_by_its_words_not_its_case(
+    label, pay_snapshot_with_seeds
+):
+    snap = asked_for_actions(pay_snapshot_with_seeds, TWO_ACTIONS)
+    delta = run(
+        "identify_control_actions",
+        snap,
+        new_action_answer(action_item("n1", label)),
+    )
+    assert delta.new == ()
+    assert [edit.id for edit in delta.edits] == ["CA-3"]
+
+
+def test_actions_asked_again_add_only_the_one_that_is_new(pay_snapshot_with_seeds):
+    snap = asked_for_actions(pay_snapshot_with_seeds, TWO_ACTIONS)
+    again = new_action_answer(
+        action_item("n1", "record_approval"), action_item("n2", "send_reminder")
+    )
+    delta = run("identify_control_actions", snap, again)
+    (new,) = delta.new
+    assert (new.handle, new.record.label) == ("n2", "send_reminder")
+    assert [edit.id for edit in delta.edits] == ["CA-3"]
+
+
+def test_actions_asked_again_leave_one_the_answer_no_longer_names(
+    pay_snapshot_with_seeds,
+):
+    snap = asked_for_actions(pay_snapshot_with_seeds, TWO_ACTIONS)
+    again = new_action_answer(action_item("n1", "record_approval"))
+    delta = run("identify_control_actions", snap, again)
+    after = apply_edits(snap, delta.edits)
+    assert [e.id for e in delta.edits] == ["CA-3"]
+    (stop,) = (a for a in after.control_actions if a.label == "stop_payments")
+    assert (stop.rev, stop.derived_from[0].ref) == (0, "ANS-1")
+
+
+def test_two_items_with_one_label_keep_one_action_and_make_the_other(
+    pay_snapshot_with_seeds,
+):
+    snap = asked_for_actions(
+        pay_snapshot_with_seeds, new_action_answer(action_item("n1", "record_approval"))
+    )
+    again = new_action_answer(
+        action_item("n1", "record_approval"), action_item("n2", "record_approval")
+    )
+    delta = run("identify_control_actions", snap, again)
+    (new,) = delta.new
+    assert new.handle == "n2"
+    assert [edit.id for edit in delta.edits] == ["CA-3"]
+
+
+def test_an_item_that_confirms_a_candidate_keeps_no_action(pay_snapshot_with_seeds):
+    snap = asked_for_actions(
+        pay_snapshot_with_seeds, new_action_answer(action_item("n1", "record_approval"))
+    )
+    again = new_action_answer(action_item("n1", "record_approval", confirms="TL-3"))
+    delta = run("identify_control_actions", snap, again)
+    assert delta.new == ()
+    assert [(e.id, e.rev) for e in delta.edits] == [("CA-2", 0)]
+
+
+def test_a_confirmed_seed_asked_again_stays_as_it_is(pay_snapshot_with_seeds):
+    snap = asked_for_actions(pay_snapshot_with_seeds, confirm_answer("TL-3"))
+    delta = run("identify_control_actions", snap, confirm_answer("TL-3"))
+    assert delta == CandidateDelta()
+
+
+def test_a_confirmed_seed_asked_again_takes_the_temporality_the_answer_gives(
+    pay_snapshot_with_seeds,
+):
+    snap = asked_for_actions(pay_snapshot_with_seeds, confirm_answer("TL-3"))
+    again = confirm_answer("TL-3", temporality="continuous")
+    delta = run("identify_control_actions", snap, again)
+    assert delta.new == ()
+    assert delta.edits == (
+        Edit(id="CA-2", rev=1, fields=(("temporality", '"continuous"'),)),
+    )
+
+
+def test_an_action_of_another_responsibility_is_not_taken_again(
+    pay_snapshot_with_seeds,
+):
+    snap = asked_for_actions(pay_snapshot_with_seeds, TWO_ACTIONS)
+    subject = pick("identify_control_actions", snap, "R-2")
+    delta = run("identify_control_actions", snap, TWO_ACTIONS, subject)
+    assert delta.edits == ()
+    assert [n.record.issuer for n in delta.new] == ["R-2", "R-2"]
+    assert issued(snap) == ["record_approval", "stop_payments"]
+
+
+def test_actions_asked_again_leave_the_question_of_another_responsibility_settled(
+    pay_snapshot_with_seeds,
+):
+    snap = asked_for_actions(pay_snapshot_with_seeds, TWO_ACTIONS)
+    asked = QuestionKey(action="identify_control_actions", subject="R-1")
+    other = pick("identify_control_actions", snap, "R-2")
+    sibling = Question(
+        key=QuestionKey(action=asked.action, subject=other.key),
+        status="answered",
+        answer="ANS-2",
+        deps=other.deps,
+        subjects=other.subjects,
+        template_hash="t",
+    )
+    snap = snap.model_copy(update={"questions": (*snap.questions, sibling)})
+    delta = run("identify_control_actions", snap, TWO_ACTIONS)
+    reply = Answer(
+        id="n3",
+        question=asked,
+        request_id="req-2",
+        content_digest="digest-2",
+        payload_json="{}",
+        premises=QuestionDeps(),
+    )
+    delta = delta.model_copy(update={"base_rev": snap.rev, "answers": (reply,)})
+    held = {q.key: q.status for q in apply(snap, delta).questions}
+    assert held[sibling.key] == "answered"
 
 
 # Allocation.

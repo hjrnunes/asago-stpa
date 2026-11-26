@@ -20,6 +20,7 @@ from asago_stpa.method.common import (
     documents,
     domain_claim,
     evidence,
+    made_by,
     merged,
     next_handles,
     numbered,
@@ -29,12 +30,14 @@ from asago_stpa.method.common import (
     recited,
     revision_of,
     template_path,
+    words,
 )
 from asago_stpa.method.replies import Handle
 from asago_stpa.method.spec import Subject
 from asago_stpa.model.base import EvidenceRef, ProvenanceRef, QuestionDeps
 from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.findings import Finding
+from asago_stpa.model.ledger import Answer, QuestionKey
 from asago_stpa.model.purpose import Loss, Vulnerability
 from asago_stpa.model.snapshot import Snapshot, with_added
 
@@ -420,6 +423,84 @@ def test_recited_sets_the_provenance_even_when_nothing_else_changes():
     record = vulnerability()
     edit = recited(record, record.derived_from, (("system", record.system),))
     assert [name for name, _ in edit.fields] == ["derived_from"]
+
+
+@pytest.mark.parametrize(
+    ("text", "spelled"),
+    [
+        ("Record Approval", "record approval"),
+        ("  record\tapproval\n", "record approval"),
+        ("RECORD_APPROVAL", "record_approval"),
+        ("", ""),
+    ],
+)
+def test_words_leave_the_words_of_a_text_in_lower_case_and_single_spaces(text, spelled):
+    assert words(text) == spelled
+
+
+def test_two_spellings_of_a_label_have_the_same_words():
+    assert words(" Pay   Invoice ") == words("pay invoice")
+    assert words("pay_invoice") != words("pay invoice")
+
+
+def answer_to(question: QuestionKey, answer_id: str) -> Answer:
+    return Answer(
+        id=answer_id,
+        question=question,
+        request_id=f"req-{answer_id}",
+        content_digest=f"digest-{answer_id}",
+        payload_json="{}",
+        premises=QuestionDeps(),
+    )
+
+
+def citing(record, *refs: ProvenanceRef):
+    return record.model_copy(update={"derived_from": refs})
+
+
+ASKED = QuestionKey(action="identify_vulnerabilities", subject="scope")
+OTHER = QuestionKey(action="identify_vulnerabilities", subject="other")
+
+
+def test_a_record_that_cites_an_answer_to_the_question_is_made_by_it(
+    pay_snapshot_start,
+):
+    snap = with_added(pay_snapshot_start, answer_to(ASKED, "ANS-1"))
+    cited = citing(vulnerability(), ProvenanceRef(kind="answer", ref="ANS-1", rev=0))
+    assert made_by(snap, ASKED, cited)
+
+
+def test_a_record_that_cites_an_answer_to_another_question_is_not_made_by_it(
+    pay_snapshot_start,
+):
+    snap = with_added(
+        pay_snapshot_start, answer_to(ASKED, "ANS-1"), answer_to(OTHER, "ANS-2")
+    )
+    cited = citing(vulnerability(), ProvenanceRef(kind="answer", ref="ANS-2", rev=0))
+    assert not made_by(snap, ASKED, cited)
+
+
+def test_a_record_that_cites_a_record_with_the_id_of_an_answer_is_not_made_by_it(
+    pay_snapshot_start,
+):
+    snap = with_added(pay_snapshot_start, answer_to(ASKED, "ANS-1"))
+    cited = citing(vulnerability(), ProvenanceRef(kind="record", ref="ANS-1", rev=0))
+    assert not made_by(snap, ASKED, cited)
+
+
+def test_a_record_that_cites_no_answer_is_made_by_none(pay_snapshot_start):
+    snap = with_added(pay_snapshot_start, answer_to(ASKED, "ANS-1"))
+    assert not made_by(snap, ASKED, citing(vulnerability()))
+
+
+def test_a_record_that_cites_several_answers_is_made_by_any_of_them(pay_snapshot_start):
+    snap = with_added(pay_snapshot_start, answer_to(ASKED, "ANS-2"))
+    cited = citing(
+        vulnerability(),
+        ProvenanceRef(kind="answer", ref="ANS-1", rev=0),
+        ProvenanceRef(kind="answer", ref="ANS-2", rev=0),
+    )
+    assert made_by(snap, ASKED, cited)
 
 
 # Findings of a run.

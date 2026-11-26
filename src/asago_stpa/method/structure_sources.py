@@ -34,13 +34,16 @@ from asago_stpa.method.common import (
     deps,
     documents,
     evidence,
+    made_by,
     merged,
     next_handles,
     numbered,
     per_record,
     provenance,
+    recited,
     revision_of,
     template_path,
+    words,
 )
 from asago_stpa.method.replies import AnswerSchema, Handle, HandleOr
 from asago_stpa.method.spec import ActionSpec, Citation, Subject
@@ -80,7 +83,7 @@ from asago_stpa.model.claims import (
     UnknownValue,
 )
 from asago_stpa.model.inputs import ToolCatalog, ToolElement
-from asago_stpa.model.ledger import Answer
+from asago_stpa.model.ledger import Answer, QuestionKey
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import (
     Belief,
@@ -106,6 +109,7 @@ POH = "Poh thesis"
 STEP = "model_control_structure"
 READ_FAMILY = "read_sources"
 FAMILY = "assign_responsibilities"
+ACTIONS_ACTION = "identify_control_actions"
 BELIEF_FAMILY = "identify_beliefs_and_updates"
 
 # A belief question names its category in its scope: `category=<name>`.
@@ -1160,24 +1164,89 @@ def _new_action(
     )
 
 
+def _restates(action: ControlAction, item: ActionItem) -> bool:
+    """Whether the item names the action again: it names the tool the action was
+    seeded from, or it labels the action in the same words."""
+    seeded = item.confirms is not None and action.seeded_from == item.confirms
+    return seeded or words(action.label) == words(item.label)
+
+
+def _held_for(
+    snap: Snapshot, subject: Subject, items: Iterable[ActionItem]
+) -> dict[str, ControlAction]:
+    """The action the responsibility already issues that each item restates, by
+    the item's handle. An action goes to the first item that restates it."""
+    free = [a for a in snap.control_actions if a.issuer == subject.key]
+    held: dict[str, ControlAction] = {}
+    for item in items:
+        match = next((a for a in free if _restates(a, item)), None)
+        if match is not None:
+            free.remove(match)
+            held[item.handle] = match
+    return held
+
+
+def _kept(
+    snap: Snapshot,
+    subject: Subject,
+    origin: tuple[ProvenanceRef, ...],
+    action: ControlAction,
+    item: ActionItem,
+) -> tuple[Edit, ...]:
+    """The edits that leave the action as the item says. An action that an
+    earlier answer made rests on the new answer, since the earlier one is
+    superseded; a confirmed seed keeps the provenance it has."""
+    changes = (
+        ("temporality", item.temporality),
+        ("is_stop_command", item.is_stop_command),
+    )
+    key = QuestionKey(action=ACTIONS_ACTION, subject=subject.key, scope=subject.scope)
+    if made_by(snap, key, action):
+        return (recited(action, origin, changes),)
+    return revision_of(action, changes)
+
+
+def _settled(
+    snap: Snapshot,
+    subject: Subject,
+    origin: tuple[ProvenanceRef, ...],
+    items: Iterable[ActionItem],
+    confirmed: dict[str, ControlAction],
+    held: dict[str, ControlAction],
+) -> tuple[Edit, ...]:
+    """The edits that follow from the items: each confirms the candidate it names
+    or keeps the action it restates."""
+    edits: list[Edit] = []
+    for item in items:
+        if item.handle in confirmed:
+            edits.extend(_confirmation(confirmed[item.handle], item, subject.key))
+        elif item.handle in held:
+            edits.extend(_kept(snap, subject, origin, held[item.handle], item))
+    return tuple(edits)
+
+
 def actions_consequence(
     snap: Snapshot, subject: Subject, answer: IdentifyControlActionsAnswer
 ) -> CandidateDelta:
     """An item that names a tool with an unconfirmed seed confirms that seed,
     giving it the responsibility as issuer; it creates no record. Any other item
-    creates an action that cites the tool it names, if it names one."""
+    creates an action that cites the tool it names, if it names one.
+
+    A question asked again can name an action that the responsibility already
+    issues, whether an earlier answer made it or confirmed it. The action stays,
+    with the temporality and stop command the item gives it, and rests on the new
+    answer if an earlier one made it: a superseded answer leaves what it made
+    unavailable.
+    """
     origin = provenance(snap, subject)
     confirmed = _confirmed_by(answer.actions, _candidates(snap))
-    edits = tuple(
-        edit
-        for item in answer.actions
-        if item.handle in confirmed
-        for edit in _confirmation(confirmed[item.handle], item, subject.key)
-    )
+    unconfirmed = [item for item in answer.actions if item.handle not in confirmed]
+    held = _held_for(snap, subject, unconfirmed)
+    edits = _settled(snap, subject, origin, answer.actions, confirmed, held)
     created = (
         _new_action(item, subject.key, origin)
-        for item in answer.actions
-        if item.handle not in confirmed
+        for item in unconfirmed
+        if item.handle not in held
     )
     return CandidateDelta(new=added(created), edits=edits)
 

@@ -31,6 +31,7 @@ from asago_stpa.method.common import (
     documents,
     domain_claim,
     evidence,
+    made_by,
     merged,
     next_handles,
     numbered,
@@ -39,6 +40,7 @@ from asago_stpa.method.common import (
     recited,
     revision_of,
     template_path,
+    words,
 )
 from asago_stpa.method.replies import AnswerSchema, Handle, HandleOr
 from asago_stpa.method.spec import ActionSpec, Citation, Subject
@@ -688,32 +690,22 @@ def _system_variable(item: NewVariable, origin: tuple[ProvenanceRef, ...]) -> Va
     )
 
 
-def _words(name: str) -> str:
-    """The name's words in lower case, so two spellings of a name compare equal."""
-    return " ".join(name.split()).casefold()
-
-
 def _made_before(snap: Snapshot, subject: Subject) -> tuple[Variable, ...]:
     """The variables that earlier answers to the question about the vulnerability
     made."""
     key = QuestionKey(action=VARIABLES_ACTION, subject=subject.key, scope=subject.scope)
-    answers = {answer.id for answer in snap.answers if answer.question == key}
-    return tuple(
-        variable
-        for variable in snap.variables
-        if any(r.kind == "answer" and r.ref in answers for r in variable.derived_from)
-    )
+    return tuple(v for v in snap.variables if made_by(snap, key, v))
 
 
 def _kept(
     earlier: tuple[Variable, ...], answer: IdentifyVulnerabilityVariablesAnswer
 ) -> tuple[Variable, ...]:
     """The earlier variables the answer names again, by id or by name."""
-    named = {_words(item.name) for item in answer.variables}
+    named = {words(item.name) for item in answer.variables}
     return tuple(
         variable
         for variable in earlier
-        if variable.id in answer.existing or _words(variable.name) in named
+        if variable.id in answer.existing or words(variable.name) in named
     )
 
 
@@ -721,8 +713,8 @@ def _fresh(
     earlier: tuple[Variable, ...], answer: IdentifyVulnerabilityVariablesAnswer
 ) -> tuple[NewVariable, ...]:
     """The variables the answer declares that no earlier answer made, by name."""
-    held = {_words(variable.name) for variable in earlier}
-    return tuple(item for item in answer.variables if _words(item.name) not in held)
+    held = {words(variable.name) for variable in earlier}
+    return tuple(item for item in answer.variables if words(item.name) not in held)
 
 
 def _links(
