@@ -5,6 +5,7 @@ the unsafe control actions the judgements gave and the runs that read them. The
 older table of an action and what rests on it are history.
 """
 
+import pytest
 from logic_helpers import (
     conflict_citing,
     conflict_run,
@@ -220,3 +221,115 @@ def test_no_uca_rests_on_what_no_judgement_names(payments_input):
     assert resting_on(snap, []) == frozenset()
     assert resting_on(snap, ["CT-9", "RJ-9", "UCA-5"]) == frozenset()
     assert resting_on(snap, ["X-1"]) == frozenset()
+
+
+# The conflicts of the newest run stand.
+
+
+def _ran(snap: Snapshot, runs, conflicts) -> Snapshot:
+    """`snap` with the runs and the conflicts, each conflict citing the run named."""
+    held = tuple(conflict_citing(c, ("deterministic", r)) for c, r in conflicts)
+    return snap.model_copy(
+        update={"deterministic_runs": runs, "control_conflicts": held}
+    )
+
+
+def test_only_the_conflicts_of_the_newest_run_of_an_action_stand(payments_input):
+    runs = (
+        conflict_run("DR-1", "CT-3", "RJ-3"),
+        conflict_run("DR-2", "CT-3", "RJ-3"),
+    )
+    held = (("CTC-1", "DR-1"), ("CTC-2", "DR-1"), ("CTC-3", "DR-2"), ("CTC-4", "DR-2"))
+    snap = _ran(_judged(payments_input), runs, held)
+    assert _ids(current_conflicts(snap)) == ["CTC-3", "CTC-4"]
+
+
+def test_a_newer_run_that_found_nothing_retires_the_conflicts_before(payments_input):
+    runs = (
+        conflict_run("DR-1", "CT-3", "RJ-3"),
+        conflict_run("DR-2", "CT-3", "RJ-3"),
+    )
+    snap = _ran(_judged(payments_input), runs, (("CTC-1", "DR-1"),))
+    assert current_conflicts(snap) == ()
+
+
+def test_the_conflicts_of_a_newer_run_stand_when_the_run_before_found_none(
+    payments_input,
+):
+    runs = (
+        conflict_run("DR-1", "CT-3", "RJ-3"),
+        conflict_run("DR-2", "CT-3", "RJ-3"),
+    )
+    snap = _ran(_judged(payments_input), runs, (("CTC-1", "DR-2"),))
+    assert _ids(current_conflicts(snap)) == ["CTC-1"]
+
+
+def test_a_run_of_another_action_leaves_the_conflicts_of_an_action_standing(
+    payments_input,
+):
+    other = conflict_run("DR-2", "CT-2", "RJ-2").model_copy(update={"subject": "CA-2"})
+    runs = (conflict_run("DR-1", "CT-3", "RJ-3"), other)
+    held = (("CTC-1", "DR-1"), ("CTC-2", "DR-2"))
+    snap = _ran(_judged(payments_input), runs, held)
+    assert _ids(current_conflicts(snap)) == ["CTC-1", "CTC-2"]
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        {"action": "derive_ucas"},
+        {"scope": "another"},
+        {"subject": "CA-2"},
+    ],
+)
+def test_a_later_run_of_another_check_subject_or_scope_retires_nothing(
+    payments_input, later
+):
+    after = conflict_run("DR-2", "CT-3", "RJ-3").model_copy(update=later)
+    runs = (conflict_run("DR-1", "CT-3", "RJ-3"), after)
+    snap = _ran(_judged(payments_input), runs, (("CTC-1", "DR-1"),))
+    assert _ids(current_conflicts(snap)) == ["CTC-1"]
+
+
+def test_a_later_run_on_the_table_before_leaves_the_conflicts_of_the_table_standing(
+    payments_input,
+):
+    runs = (
+        conflict_run("DR-1", "CT-3", "RJ-3"),
+        conflict_run("DR-2", "CT-1", "RJ-1"),
+    )
+    held = (("CTC-1", "DR-1"), ("CTC-2", "DR-2"))
+    snap = _ran(_judged(payments_input), runs, held)
+    assert _ids(current_conflicts(snap)) == ["CTC-1"]
+
+
+def test_a_later_run_that_read_a_judgement_before_leaves_the_run_before_newest(
+    payments_input,
+):
+    """The later run read a judgement that does not stand, so its conflicts are
+    history and the run before it is the newest that stands."""
+    runs = (
+        conflict_run("DR-1", "CT-3", "RJ-3"),
+        conflict_run("DR-2", "CT-3", "RJ-3", "RJ-1"),
+    )
+    held = (("CTC-1", "DR-1"), ("CTC-2", "DR-2"))
+    snap = _ran(_judged(payments_input), runs, held)
+    assert _ids(current_conflicts(snap)) == ["CTC-1"]
+
+
+def test_a_conflict_stands_only_when_every_run_it_cites_is_the_newest(payments_input):
+    runs = (
+        conflict_run("DR-1", "CT-3", "RJ-3"),
+        conflict_run("DR-2", "CT-3", "RJ-3"),
+        conflict_run("DR-3", "CT-2", "RJ-2").model_copy(update={"subject": "CA-2"}),
+    )
+    snap = _judged(payments_input)
+    held = (
+        conflict_citing("CTC-1", ("deterministic", "DR-1"), ("deterministic", "DR-2")),
+        conflict_citing("CTC-2", ("deterministic", "DR-2"), ("deterministic", "DR-3")),
+        conflict_citing("CTC-3", ("deterministic", "DR-3"), ("deterministic", "DR-1")),
+    )
+    held = snap.model_copy(
+        update={"deterministic_runs": runs, "control_conflicts": held}
+    )
+    assert _ids(current_conflicts(held)) == ["CTC-2"]

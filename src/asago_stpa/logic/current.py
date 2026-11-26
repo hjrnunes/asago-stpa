@@ -16,7 +16,7 @@ from collections.abc import Iterable, Iterator
 from typing import Protocol
 
 from asago_stpa.model.base import Record
-from asago_stpa.model.ledger import DeterministicRun, QuestionKey
+from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.ucas import (
     UCA,
@@ -110,14 +110,23 @@ def current_ucas(snap: Snapshot) -> tuple[UCA, ...]:
     return tuple(u for u in snap.ucas if history.isdisjoint(u.from_judgements))
 
 
-def _read_by(
-    conflict: ControlConflict, runs: dict[str, DeterministicRun]
-) -> Iterator[str]:
-    """The ids of the records read by the run that found the conflict."""
+def _cited_runs(conflict: ControlConflict, runs: frozenset[str]) -> Iterator[str]:
+    """The ids of the runs among `runs` that the conflict cites."""
     for cited in conflict.derived_from:
-        run = runs.get(cited.ref) if cited.kind == "deterministic" else None
-        if run is not None:
-            yield from (record for record, _ in run.deps.records)
+        if cited.kind == "deterministic" and cited.ref in runs:
+            yield cited.ref
+
+
+def _newest_runs(snap: Snapshot, history: frozenset[str]) -> frozenset[str]:
+    """The ids of the newest run of each action, subject and scope that read no
+    record in `history`. A run that read one is no answer for its subject any
+    more, and an older run is the answer that stands."""
+    newest = {
+        (run.action, run.subject, run.scope): run.id
+        for run in snap.deterministic_runs
+        if history.isdisjoint(record for record, _ in run.deps.records)
+    }
+    return frozenset(newest.values())
 
 
 def resting_on(snap: Snapshot, replaced: Iterable[str]) -> frozenset[str]:
@@ -130,11 +139,13 @@ def resting_on(snap: Snapshot, replaced: Iterable[str]) -> frozenset[str]:
 
 
 def current_conflicts(snap: Snapshot) -> tuple[ControlConflict, ...]:
-    """The conflicts that a run found on a table and judgements that stand."""
-    history = _history(snap)
-    runs = {run.id: run for run in snap.deterministic_runs}
+    """The conflicts that the newest run of their action found on a table and
+    judgements that stand. A run over judgements that did not change finds the
+    conflicts of the run before again, so only the newest run counts."""
+    newest = _newest_runs(snap, _history(snap))
+    held = frozenset(run.id for run in snap.deterministic_runs)
     return tuple(
-        c for c in snap.control_conflicts if history.isdisjoint(_read_by(c, runs))
+        c for c in snap.control_conflicts if newest.issuperset(_cited_runs(c, held))
     )
 
 
