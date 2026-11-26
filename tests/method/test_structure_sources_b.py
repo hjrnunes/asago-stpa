@@ -190,6 +190,13 @@ def absent_answer(**fields) -> dict:
     return {**stated, **fields}
 
 
+def inadequate_answer(**fields) -> dict:
+    """A reply that says the flow which updates the belief falls short, with
+    `fields` changed."""
+    shown = update_answer(status="demonstrated_inadequate", spans=["SP-5"])
+    return {**shown, **fields}
+
+
 UNASSESSED = {"kind": "answer", "status": "not_assessable"}
 
 
@@ -484,7 +491,10 @@ def test_a_category_with_nothing_to_believe_gives_an_empty_answer():
 BLANKED = {"item": "  ", "sink": None, "spans": []}
 
 
-@pytest.mark.parametrize("status", ["evidenced", "stated_absent"])
+FLOW_STATUSES = ["evidenced", "stated_absent", "demonstrated_inadequate"]
+
+
+@pytest.mark.parametrize("status", FLOW_STATUSES)
 @pytest.mark.parametrize("field", ["item", "sink", "spans"])
 def test_a_flow_the_reply_names_needs_its_item_sink_and_sentences(status, field):
     answer = named("identify_belief_updates").answer
@@ -496,7 +506,7 @@ def test_a_flow_the_reply_names_needs_its_item_sink_and_sentences(status, field)
             answer.validate(payload)
 
 
-@pytest.mark.parametrize("status", ["evidenced", "stated_absent"])
+@pytest.mark.parametrize("status", FLOW_STATUSES)
 def test_a_flow_may_leave_its_source_unnamed(status):
     answer = named("identify_belief_updates").answer
     payload = update_answer(status=status)
@@ -815,7 +825,7 @@ def test_an_evidenced_update_makes_a_confidentiality_claim_on_its_item(
 def test_every_implementation_claim_is_scoped_to_its_own_element(
     pay_snapshot_held_beliefs,
 ):
-    for payload in (None, absent_answer(), UNASSESSED):
+    for payload in (None, absent_answer(), inadequate_answer(), UNASSESSED):
         delta = run("identify_belief_updates", pay_snapshot_held_beliefs, payload)
         (claim,) = (c for c in delta.claims if c.attribute == "implementation")
         assert claim.scope.items == frozenset({claim.subject})
@@ -885,6 +895,58 @@ def test_a_stated_absence_makes_no_confidentiality_claim(pay_snapshot_held_belie
     assert {c.attribute for c in delta.claims} == {"implementation"}
 
 
+def test_a_flow_shown_inadequate_creates_the_records_of_a_flow(
+    pay_snapshot_held_beliefs,
+):
+    delta = run(
+        "identify_belief_updates", pay_snapshot_held_beliefs, inadequate_answer()
+    )
+    assert [type(n.record) for n in delta.new] == [
+        InformationItem,
+        InformationFlow,
+        BeliefUpdate,
+    ]
+    (flow,) = delta.new_of(InformationFlow)
+    assert (flow.source, flow.sink) == ("E-1", "E-2")
+    assert (flow.role, flow.basis) == ("required", "source")
+    assert flow.evidence == (span_ref("SP-5"),)
+    (update,) = delta.new_of(BeliefUpdate)
+    assert (update.flow, update.belief) == ("n2", "B-1")
+
+
+def test_a_flow_shown_inadequate_is_stated_so_on_the_flow(pay_snapshot_held_beliefs):
+    delta = run(
+        "identify_belief_updates", pay_snapshot_held_beliefs, inadequate_answer()
+    )
+    claim = next(c for c in delta.claims if c.attribute == "implementation")
+    assert (claim.id, claim.subject, claim.polarity) == ("n4", "n2", "asserts")
+    assert claim.value == ImplementationValue(
+        kind="implementation", implementation="demonstrated_inadequate"
+    )
+    assert claim.status == "known"
+    assert claim.scope.items == frozenset({"n2"})
+    assert (claim.basis, claim.evidence, claim.rationale) == (
+        "source",
+        (span_ref("SP-5"),),
+        None,
+    )
+    assert claim.derived_from == (ANSWER_REF, read_of("B-1"))
+
+
+def test_a_flow_shown_inadequate_still_lets_the_sink_read_its_item(
+    pay_snapshot_held_beliefs,
+):
+    delta = run(
+        "identify_belief_updates", pay_snapshot_held_beliefs, inadequate_answer()
+    )
+    assert [c.attribute for c in delta.claims] == ["implementation", "confidentiality"]
+    claim = next(c for c in delta.claims if c.attribute == "confidentiality")
+    assert (claim.id, claim.subject, claim.polarity) == ("n5", "n1", "asserts")
+    assert claim.value == ConfidentialityValue(kind="confidentiality", level="may_read")
+    assert claim.scope.items == frozenset({"E-2"})
+    assert (claim.basis, claim.evidence) == ("source", (span_ref("SP-5"),))
+
+
 def test_an_unassessable_update_records_a_claim_on_the_belief_only(
     pay_snapshot_held_beliefs,
 ):
@@ -903,11 +965,15 @@ def test_an_unassessable_update_records_a_claim_on_the_belief_only(
     assert claim.derived_from == (ANSWER_REF, read_of("B-2"))
 
 
-@pytest.mark.parametrize("status", ["evidenced", "stated_absent", "not_assessable"])
+@pytest.mark.parametrize(
+    "status",
+    ["evidenced", "stated_absent", "demonstrated_inadequate", "not_assessable"],
+)
 def test_update_consequences_are_deterministic(pay_snapshot_held_beliefs, status):
     payload = {
         "evidenced": update_answer(),
         "stated_absent": absent_answer(),
+        "demonstrated_inadequate": inadequate_answer(),
         "not_assessable": UNASSESSED,
     }[status]
     first = run("identify_belief_updates", pay_snapshot_held_beliefs, payload)
@@ -1016,6 +1082,22 @@ def test_an_update_asked_again_as_a_stated_absence_keeps_the_flow(
     assert claim.value == ImplementationValue(
         kind="implementation", implementation="stated_absent"
     )
+
+
+def test_an_update_asked_again_as_an_inadequate_flow_keeps_the_flow(
+    pay_snapshot_held_beliefs,
+):
+    snap = asked_for_update(pay_snapshot_held_beliefs, update_answer())
+    delta = asked_again(snap, update_answer(status="demonstrated_inadequate"))
+    assert delta.new == ()
+    assert [edit.id for edit in delta.edits] == ["II-1", "IF-1", "BU-1"]
+    claims = {c.attribute: c for c in delta.claims}
+    assert [c.attribute for c in delta.claims] == ["implementation", "confidentiality"]
+    assert claims["implementation"].subject == "IF-1"
+    assert claims["implementation"].value == ImplementationValue(
+        kind="implementation", implementation="demonstrated_inadequate"
+    )
+    assert claims["confidentiality"].subject == "II-1"
 
 
 @pytest.mark.parametrize(

@@ -327,15 +327,17 @@ class IdentifyBeliefsAnswer(Frozen):
 
 
 class IdentifyBeliefUpdatesAnswer(Frozen):
-    """What updates one belief: a flow the sentences show, a flow they state is
-    absent, or nothing the inputs let anyone assess.
+    """What updates one belief: a flow the sentences show, a flow they show falls
+    short, a flow they state is absent, or nothing the inputs let anyone assess.
 
     A reply that names a flow gives its item and sink and cites the sentences. It
     leaves `source` empty when they do not say where the information comes from.
     """
 
     kind: Literal["answer"]
-    status: Literal["evidenced", "stated_absent", "not_assessable"]
+    status: Literal[
+        "evidenced", "stated_absent", "demonstrated_inadequate", "not_assessable"
+    ]
     source: ElementRef | None = None
     item: str | None = None
     sink: ElementRef | None = None
@@ -1372,9 +1374,10 @@ def _flow_claims(
     origin: tuple[ProvenanceRef, ...],
     held: _Restated | None = None,
 ) -> tuple[Claim, ...]:
-    """The implementation claim on the flow: evidenced or stated absent, as the
-    reply says. A flow the sentences show also gets a confidentiality claim: the
-    sink may read the item. No information moves in a flow stated absent.
+    """The implementation claim on the flow: evidenced, shown inadequate or
+    stated absent, as the reply says. A flow the sentences show, adequate or not,
+    also gets a confidentiality claim: the sink may read the item. No information
+    moves in a flow stated absent.
 
     The claims speak about the records of `held` when the answer states them
     again, else about the records the answer makes."""
@@ -1389,7 +1392,7 @@ def _flow_claims(
         scope=_scoped(flow),
         value=ImplementationValue(kind="implementation", implementation=answer.status),
     )
-    if answer.status != "evidenced":
+    if answer.status == "stated_absent":
         return (implementation,)
     readable = _stated(
         handles[1],
@@ -1456,9 +1459,9 @@ def _held_update(
 def belief_updates_consequence(
     snap: Snapshot, subject: Subject, answer: IdentifyBeliefUpdatesAnswer
 ) -> CandidateDelta:
-    """A flow the sentences show, or state is absent, gives an item, a flow, an
-    update and an implementation claim. An update that cannot be assessed gives
-    one claim and no record.
+    """A flow the sentences show, show falls short or state is absent gives an
+    item, a flow, an update and an implementation claim. An update that cannot be
+    assessed gives one claim and no record.
 
     A question asked again that states the flow its earlier answer made keeps
     that flow and rests it on the new answer. New records would change the flows
@@ -2221,6 +2224,9 @@ IDENTIFY_BELIEF_UPDATES = ActionSpec(
         "Cite the sentences that show the flow.",
         "When the sentences state that nothing updates the belief, answer "
         "stated_absent and cite them.",
+        "When the sentences show a flow that updates the belief but say what "
+        "it delivers is wrong or not enough, answer demonstrated_inadequate "
+        "and cite them.",
         "When the inputs do not let you decide, answer not_assessable and name "
         "nothing: never guess a source.",
     ),

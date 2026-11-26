@@ -9,6 +9,11 @@ facts, and `CHAIN_RULES` lists them in the order the findings follow.
 A conflicted claim on any link blocks the check: until a person resolves it,
 the chain has no findings. A claim that is unknown, not assessable or denying
 says nothing the rules can use, so they treat it as absent.
+
+A belief or a flow that a source states absent, or shows inadequate, ends the
+chain at that link: the rules read nothing below it. `knowledge_absent` and
+`source_absent` fire for both states, and the message of the finding says which
+one the source gave.
 """
 
 from collections.abc import Callable, Iterable
@@ -107,9 +112,25 @@ MESSAGES: tuple[tuple[str, str], ...] = (
     ),
 )
 
+# The message of a rule that fires on elements a source shows inadequate, when no
+# source states one of them absent.
+INADEQUATE_MESSAGES: tuple[tuple[str, str], ...] = (
+    (
+        "context.knowledge_absent",
+        "{uca} depends on {variable}, and a source shows that the controller's "
+        "knowledge of it is inadequate.",
+    ),
+    (
+        "context.source_absent",
+        "{uca} depends on {variable}, and a source shows that the information "
+        "flow that updates the belief that represents it is inadequate.",
+    ),
+)
+
 
 class UpdateFacts(Frozen):
-    """What the chain reads about one belief update that is not stated absent."""
+    """What the chain reads about one belief update whose flow no source states
+    absent or shows inadequate."""
 
     update: str
     flow: str
@@ -121,18 +142,22 @@ class ChainFacts(Frozen):
     """What one pass over the chain of a UCA and a variable read.
 
     `beliefs` are the beliefs of the issuer that represent the variable and
-    that no source states absent, and `absent_beliefs` the ones that a source
-    does. `updates` are the updates of `beliefs` whose flow is not stated
-    absent, and `absent_flows` the flows that a source does state absent.
-    `dependencies` name every claim pair and record the pass read.
+    that no source states absent or shows inadequate. `absent_beliefs` are the
+    ones that a source states absent and `inadequate_beliefs` the ones that a
+    source shows inadequate. `updates` are the updates of `beliefs` whose flow
+    no source states absent or shows inadequate, `absent_flows` the flows that a
+    source states absent and `inadequate_flows` the flows that a source shows
+    inadequate. `dependencies` name every claim pair and record the pass read.
     """
 
     uca: str
     variable: str
     beliefs: tuple[str, ...]
     absent_beliefs: tuple[str, ...]
+    inadequate_beliefs: tuple[str, ...]
     updates: tuple[UpdateFacts, ...]
     absent_flows: tuple[str, ...]
+    inadequate_flows: tuple[str, ...]
     rule_documented: bool
     inadequate: bool
     conflicted: bool
@@ -144,9 +169,11 @@ class _Links(Frozen):
 
     held: tuple[Belief, ...]
     absent: tuple[str, ...]
+    inadequate: tuple[str, ...]
     live: tuple[str, ...]
     updates: tuple[BeliefUpdate, ...]
     absent_flows: tuple[str, ...]
+    inadequate_flows: tuple[str, ...]
     paths: tuple[BeliefUpdate, ...]
 
 
@@ -165,13 +192,15 @@ def _asserted(
     )
 
 
-def _stated_absent(snap: Snapshot, subjects: Iterable[str]) -> tuple[str, ...]:
-    """The subjects that a known claim states are not implemented."""
+def _implemented_as(
+    snap: Snapshot, subjects: Iterable[str], state: str
+) -> tuple[str, ...]:
+    """The subjects that a known claim says are in the implementation `state`."""
     return tuple(
         subject
         for subject in subjects
         if any(
-            c.value.implementation == "stated_absent"
+            c.value.implementation == state
             for c in _asserted(snap, (subject,), "implementation")
         )
     )
@@ -336,18 +365,33 @@ def _on_flows(
     return tuple(u for u in updates if u.flow not in gone)
 
 
+def _unmet(
+    snap: Snapshot, subjects: tuple[str, ...]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The subjects that a source states absent, and those that it shows
+    inadequate. A subject that is both counts as absent."""
+    absent = _implemented_as(snap, subjects, "stated_absent")
+    inadequate = _implemented_as(
+        snap, _without(subjects, absent), "demonstrated_inadequate"
+    )
+    return absent, inadequate
+
+
 def _links(snap: Snapshot, issuer: str | None, variable: str) -> _Links:
     held = _held(snap, issuer, variable)
-    absent = _stated_absent(snap, _ids(held))
-    updates = _updates_of(snap, _without(_ids(held), absent))
-    absent_flows = _stated_absent(snap, _flows(updates))
+    absent, inadequate = _unmet(snap, _ids(held))
+    live = _without(_ids(held), (*absent, *inadequate))
+    updates = _updates_of(snap, live)
+    absent_flows, inadequate_flows = _unmet(snap, _flows(updates))
     return _Links(
         held=held,
         absent=absent,
-        live=_without(_ids(held), absent),
+        inadequate=inadequate,
+        live=live,
         updates=updates,
         absent_flows=absent_flows,
-        paths=_on_flows(updates, absent_flows),
+        inadequate_flows=inadequate_flows,
+        paths=_on_flows(updates, (*absent_flows, *inadequate_flows)),
     )
 
 
@@ -436,10 +480,12 @@ def chain_facts(snap: Snapshot, uca_id: str, variable: str) -> ChainFacts:
         variable=variable,
         beliefs=links.live,
         absent_beliefs=links.absent,
+        inadequate_beliefs=links.inadequate,
         updates=tuple(
             _update_facts(snap, u, effect, variable, uca.context) for u in links.paths
         ),
         absent_flows=links.absent_flows,
+        inadequate_flows=links.inadequate_flows,
         rule_documented=bool(_asserted(snap, _ids(controls), "decision_rule")),
         inadequate=any(a.verdict == "inadequate" for a in judged),
         conflicted=_conflicted(snap, pairs),
@@ -451,19 +497,26 @@ def chain_facts(snap: Snapshot, uca_id: str, variable: str) -> ChainFacts:
 
 
 def knowledge_undocumented(facts: ChainFacts) -> bool:
-    return not facts.beliefs and not facts.absent_beliefs
+    return (
+        not facts.beliefs and not facts.absent_beliefs and not facts.inadequate_beliefs
+    )
 
 
 def knowledge_absent(facts: ChainFacts) -> bool:
-    return bool(facts.absent_beliefs) and not facts.beliefs
+    return bool(facts.absent_beliefs or facts.inadequate_beliefs) and not facts.beliefs
 
 
 def source_undocumented(facts: ChainFacts) -> bool:
-    return bool(facts.beliefs) and not facts.updates and not facts.absent_flows
+    return (
+        bool(facts.beliefs)
+        and not facts.updates
+        and not facts.absent_flows
+        and not facts.inadequate_flows
+    )
 
 
 def source_absent(facts: ChainFacts) -> bool:
-    return bool(facts.absent_flows) and not facts.updates
+    return bool(facts.absent_flows or facts.inadequate_flows) and not facts.updates
 
 
 def source_not_authoritative(facts: ChainFacts) -> bool:
@@ -508,6 +561,19 @@ CHAIN_RULES: tuple[tuple[str, Callable[[ChainFacts], bool]], ...] = (
 )
 
 
+def _shown_inadequate(facts: ChainFacts, rule: str) -> bool:
+    """Whether `rule` fired on elements a source shows inadequate and none that a
+    source states absent. A set that holds both is reported absent."""
+    if rule == "context.knowledge_absent":
+        return not facts.absent_beliefs
+    return rule == "context.source_absent" and not facts.absent_flows
+
+
+def _message(facts: ChainFacts, rule: str) -> str:
+    table = INADEQUATE_MESSAGES if _shown_inadequate(facts, rule) else MESSAGES
+    return dict(table)[rule].format(uca=facts.uca, variable=facts.variable)
+
+
 def _finding(facts: ChainFacts, rule: str, number: int) -> Finding:
     kind = next(spec.kind for spec in RULES if spec.name == rule)
     return Finding(
@@ -518,7 +584,7 @@ def _finding(facts: ChainFacts, rule: str, number: int) -> Finding:
         subjects=(facts.uca, facts.variable),
         dependencies=facts.dependencies,
         status="open",
-        message=dict(MESSAGES)[rule].format(uca=facts.uca, variable=facts.variable),
+        message=_message(facts, rule),
     )
 
 

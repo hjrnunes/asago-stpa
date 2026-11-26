@@ -2,7 +2,7 @@
 # procedures note describes an earlier arrangement, so its nightly reading goes.
 # The digest is the sha256 of the checked-in analysis.json that the reviewer read.
 - conflict: CCF-1
-  bundle_sha256: b08b73853f49aa0a3c30bcd396e0ea569fb2a7445089d78b3c0b0c7e527bc3c0
+  bundle_sha256: 2b643a15a5512d333cf404080e7c3a5992cdafb66e4aa57239c8d0e4719e1dea
   claims:
     - [CL-43, 0]
     - [CL-44, 0]

@@ -13,7 +13,7 @@
     "budget_exhausted": false,
     "acquirer": "scripted",
     "model_profile": "none",
-    "method_digest": "0b7f57aec0c2a1597ed2e0706e5ca840a4d0bd40a7b2caa703ff15c789118423",
+    "method_digest": "2ba0219e8de5bebed09342f3868ec7f0e7e52305caca8ac2591d6f1a33135e36",
     "template_hashes": [
       [
         "prompts/templates/base.j2",
@@ -193,7 +193,7 @@
       ],
       [
         "prompts/templates/questions/identify_belief_updates.j2",
-        "8ecb287d3a3868776d22a48d16832104bb2f519f5097bbb8924bf3a335281ae4"
+        "e5e779883454797ca8ad5d62889f564ecba5a587e04d7d80efb20a21c9f05910"
       ],
       [
         "prompts/templates/questions/identify_beliefs.j2",
@@ -19975,7 +19975,7 @@
         "subjects": [
           "B-1"
         ],
-        "template_hash": "f38f903959ea2db12190a72b365f2b04d06b57fa787cfda17e7f3d0ca0949555",
+        "template_hash": "d34eea5810e320837912cf8046eab300df82c4ff63d29dcf397e8d73352e34c5",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -20016,7 +20016,7 @@
         "subjects": [
           "B-2"
         ],
-        "template_hash": "f38f903959ea2db12190a72b365f2b04d06b57fa787cfda17e7f3d0ca0949555",
+        "template_hash": "d34eea5810e320837912cf8046eab300df82c4ff63d29dcf397e8d73352e34c5",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,

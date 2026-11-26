@@ -739,7 +739,12 @@ def test_every_reply_choice_is_named(action):
 
 def test_the_choice_check_has_choices_to_check():
     update = reply_choices(by_name("identify_belief_updates").answer.content)
-    assert {"evidenced", "stated_absent", "not_assessable"} <= update
+    assert {
+        "evidenced",
+        "stated_absent",
+        "demonstrated_inadequate",
+        "not_assessable",
+    } <= update
     assert sum(len(reply_choices(by_name(a).answer.content)) for a in ACTIONS) > 80
 
 

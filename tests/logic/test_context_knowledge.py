@@ -19,6 +19,7 @@ from logic_helpers import (
 from asago_stpa.logic.claim_state import apply_resolution, claim_state
 from asago_stpa.logic.context_knowledge import (
     CHAIN_RULES,
+    MESSAGES,
     ChainFacts,
     UpdateFacts,
     chain_facts,
@@ -228,6 +229,26 @@ def rules_of(snap: Snapshot, uca_id: str = "UCA-1", variable: str = "X-1"):
     return tuple(f.rule for f in chain_findings(snap, uca_id, variable, next_id=1))
 
 
+def finding_of(snap: Snapshot, rule_name: str):
+    """The one finding of `rule_name`; fails when the chain gives none or two."""
+    (found,) = (
+        f
+        for f in chain_findings(snap, "UCA-1", "X-1", next_id=1)
+        if f.rule == rule_name
+    )
+    return found
+
+
+ABSENT_KNOWLEDGE = (
+    "UCA-1 depends on X-1, and a source states that the controller does not "
+    "have this knowledge."
+)
+ABSENT_SOURCE = (
+    "UCA-1 depends on X-1, and a source states that no information flow "
+    "updates the belief that represents it."
+)
+
+
 # The two checks the chain's callers rely on.
 
 
@@ -269,8 +290,10 @@ def facts(**fields) -> ChainFacts:
         "variable": "X-1",
         "beliefs": ("B-1",),
         "absent_beliefs": (),
+        "inadequate_beliefs": (),
         "updates": (update_facts(),),
         "absent_flows": (),
+        "inadequate_flows": (),
         "rule_documented": True,
         "inadequate": False,
         "conflicted": False,
@@ -291,8 +314,10 @@ def updates_of(*pairs: tuple[str, str]) -> dict:
 
 NO_BELIEFS = {"beliefs": (), "updates": ()}
 ABSENT_BELIEF = {"beliefs": (), "absent_beliefs": ("B-1",), "updates": ()}
+INADEQUATE_BELIEF = {"beliefs": (), "inadequate_beliefs": ("B-1",), "updates": ()}
 NO_UPDATES = {"updates": ()}
 ABSENT_FLOW = {"updates": (), "absent_flows": ("IF-1",)}
+INADEQUATE_FLOW = {"updates": (), "inadequate_flows": ("IF-1",)}
 
 
 @pytest.mark.parametrize(
@@ -301,19 +326,29 @@ ABSENT_FLOW = {"updates": (), "absent_flows": ("IF-1",)}
         (knowledge_undocumented, {}, False),
         (knowledge_undocumented, NO_BELIEFS, True),
         (knowledge_undocumented, ABSENT_BELIEF, False),
+        (knowledge_undocumented, INADEQUATE_BELIEF, False),
         (knowledge_absent, {}, False),
         (knowledge_absent, NO_BELIEFS, False),
         (knowledge_absent, ABSENT_BELIEF, True),
+        (knowledge_absent, INADEQUATE_BELIEF, True),
         (knowledge_absent, {"absent_beliefs": ("B-2",)}, False),
+        (knowledge_absent, {"inadequate_beliefs": ("B-2",)}, False),
+        (knowledge_absent, {**ABSENT_BELIEF, "inadequate_beliefs": ("B-2",)}, True),
         (source_undocumented, {}, False),
         (source_undocumented, NO_UPDATES, True),
         (source_undocumented, ABSENT_FLOW, False),
+        (source_undocumented, INADEQUATE_FLOW, False),
         (source_undocumented, NO_BELIEFS, False),
         (source_undocumented, ABSENT_BELIEF, False),
+        (source_undocumented, INADEQUATE_BELIEF, False),
         (source_absent, {}, False),
         (source_absent, NO_UPDATES, False),
         (source_absent, ABSENT_FLOW, True),
+        (source_absent, INADEQUATE_FLOW, True),
         (source_absent, {"absent_flows": ("IF-2",)}, False),
+        (source_absent, {"inadequate_flows": ("IF-2",)}, False),
+        (source_absent, {**ABSENT_FLOW, "inadequate_flows": ("IF-2",)}, True),
+        (source_absent, INADEQUATE_BELIEF, False),
         (source_not_authoritative, {}, False),
         (source_not_authoritative, NO_UPDATES, False),
         (source_not_authoritative, updates_of(("excludes", "ok")), True),
@@ -481,7 +516,7 @@ def test_a_belief_stated_absent_has_no_source_to_check(complete_snapshot):
     assert rules_of(snap) == (KNOWLEDGE_ABSENT,)
 
 
-@pytest.mark.parametrize("value", ["evidenced", "unknown", "demonstrated_inadequate"])
+@pytest.mark.parametrize("value", ["evidenced", "unknown"])
 def test_a_belief_not_stated_absent_is_present(complete_snapshot, value):
     snap = with_added(complete_snapshot, implementation_on("B-1", value))
     assert rules_of(snap) == (SOURCE_UNDOCUMENTED, RULE_UNDOCUMENTED)
@@ -506,6 +541,76 @@ def test_an_absent_belief_beside_a_present_one_leaves_the_knowledge_present(
     assert rules_of(snap) == (SOURCE_UNDOCUMENTED, RULE_UNDOCUMENTED)
     result = chain_facts(snap, "UCA-1", "X-1")
     assert (result.beliefs, result.absent_beliefs) == (("B-2",), ("B-1",))
+
+
+def test_a_belief_shown_inadequate_is_an_absent_knowledge_deficiency(
+    complete_snapshot,
+):
+    snap = with_added(
+        complete_snapshot, implementation_on("B-1", "demonstrated_inadequate")
+    )
+    found = chain_findings(snap, "UCA-1", "X-1", next_id=1)
+    assert [(f.rule, f.kind) for f in found] == [
+        (KNOWLEDGE_ABSENT, "system_deficiency"),
+        (RULE_UNDOCUMENTED, "coverage_gap"),
+    ]
+
+
+def test_a_belief_shown_inadequate_has_no_source_to_check(complete_snapshot):
+    snap = chain(
+        complete_snapshot,
+        implementation_on("B-1", "demonstrated_inadequate"),
+        authority_on("non_authoritative"),
+    )
+    assert rules_of(snap) == (KNOWLEDGE_ABSENT,)
+
+
+def test_an_inadequate_belief_beside_a_present_one_leaves_the_knowledge_present(
+    complete_snapshot,
+):
+    snap = with_added(
+        complete_snapshot,
+        belief("B-2", "R-2", "X-1"),
+        implementation_on("B-1", "demonstrated_inadequate"),
+    )
+    assert rules_of(snap) == (SOURCE_UNDOCUMENTED, RULE_UNDOCUMENTED)
+    result = chain_facts(snap, "UCA-1", "X-1")
+    assert (result.beliefs, result.inadequate_beliefs) == (("B-2",), ("B-1",))
+    assert result.absent_beliefs == ()
+
+
+def test_a_belief_denied_inadequate_does_not_state_an_inadequacy(complete_snapshot):
+    snap = with_added(
+        complete_snapshot,
+        implementation_on("B-1", "demonstrated_inadequate", polarity="denies"),
+    )
+    assert rules_of(snap) == (SOURCE_UNDOCUMENTED, RULE_UNDOCUMENTED)
+
+
+def test_a_belief_both_absent_and_inadequate_is_reported_as_absent(complete_snapshot):
+    snap = with_added(
+        complete_snapshot,
+        implementation_on("B-1", "stated_absent"),
+        implementation_on("B-1", "demonstrated_inadequate", claim_id="CL-6"),
+    )
+    result = chain_facts(snap, "UCA-1", "X-1")
+    assert (result.absent_beliefs, result.inadequate_beliefs) == (("B-1",), ())
+    assert finding_of(snap, KNOWLEDGE_ABSENT).message == ABSENT_KNOWLEDGE
+
+
+def test_one_belief_absent_and_one_inadequate_give_one_absent_finding(
+    complete_snapshot,
+):
+    snap = with_added(
+        complete_snapshot,
+        belief("B-2", "R-2", "X-1"),
+        implementation_on("B-1", "stated_absent"),
+        implementation_on("B-2", "demonstrated_inadequate", claim_id="CL-6"),
+    )
+    result = chain_facts(snap, "UCA-1", "X-1")
+    assert (result.absent_beliefs, result.inadequate_beliefs) == (("B-1",), ("B-2",))
+    assert finding_of(snap, KNOWLEDGE_ABSENT).message == ABSENT_KNOWLEDGE
+    assert KNOWLEDGE_UNDOCUMENTED not in rules_of(snap)
 
 
 # Sources.
@@ -549,6 +654,85 @@ def test_every_flow_stated_absent_is_an_absent_source(complete_snapshot):
         )
     )
     assert rules_of(snap) == (SOURCE_ABSENT,)
+
+
+def test_a_flow_shown_inadequate_is_an_absent_source_deficiency(complete_snapshot):
+    snap = chain(
+        complete_snapshot, implementation_on("IF-1", "demonstrated_inadequate")
+    )
+    found = chain_findings(snap, "UCA-1", "X-1", next_id=1)
+    assert [(f.rule, f.kind) for f in found] == [(SOURCE_ABSENT, "system_deficiency")]
+
+
+def test_a_flow_shown_inadequate_needs_no_authority_or_freshness(complete_snapshot):
+    snap = chain(
+        complete_snapshot,
+        implementation_on("IF-1", "demonstrated_inadequate"),
+        authority_on("non_authoritative"),
+        freshness_on(NOT_PROPAGATED),
+    )
+    assert rules_of(snap) == (SOURCE_ABSENT,)
+
+
+def test_a_live_flow_beside_an_inadequate_one_is_a_source(complete_snapshot):
+    snap = second_update(
+        chain(
+            complete_snapshot,
+            implementation_on("IF-1", "demonstrated_inadequate"),
+            authority_on(subject="BU-2"),
+            freshness_on(FRESH_OK, subject="BU-2"),
+        )
+    )
+    assert rules_of(snap) == ()
+    result = chain_facts(snap, "UCA-1", "X-1")
+    assert (result.inadequate_flows, result.absent_flows) == (("IF-1",), ())
+
+
+def test_every_flow_shown_inadequate_is_one_absent_source_finding(complete_snapshot):
+    snap = second_update(
+        chain(
+            complete_snapshot,
+            implementation_on("IF-1", "demonstrated_inadequate"),
+            implementation_on("IF-2", "demonstrated_inadequate", claim_id="CL-6"),
+        )
+    )
+    assert rules_of(snap) == (SOURCE_ABSENT,)
+    assert "inadequate" in finding_of(snap, SOURCE_ABSENT).message
+
+
+def test_one_flow_absent_and_one_inadequate_give_one_absent_finding(
+    complete_snapshot,
+):
+    snap = second_update(
+        chain(
+            complete_snapshot,
+            implementation_on("IF-1", "stated_absent"),
+            implementation_on("IF-2", "demonstrated_inadequate", claim_id="CL-6"),
+        )
+    )
+    assert rules_of(snap) == (SOURCE_ABSENT,)
+    assert finding_of(snap, SOURCE_ABSENT).message == ABSENT_SOURCE
+
+
+def test_a_flow_denied_inadequate_does_not_state_an_inadequacy(complete_snapshot):
+    snap = chain(
+        complete_snapshot,
+        implementation_on("IF-1", "demonstrated_inadequate", polarity="denies"),
+        authority_on(),
+        freshness_on(FRESH_OK),
+    )
+    assert rules_of(snap) == ()
+
+
+def test_a_flow_both_absent_and_inadequate_is_reported_as_absent(complete_snapshot):
+    snap = chain(
+        complete_snapshot,
+        implementation_on("IF-1", "stated_absent"),
+        implementation_on("IF-1", "demonstrated_inadequate", claim_id="CL-6"),
+    )
+    result = chain_facts(snap, "UCA-1", "X-1")
+    assert (result.absent_flows, result.inadequate_flows) == (("IF-1",), ())
+    assert finding_of(snap, SOURCE_ABSENT).message == ABSENT_SOURCE
 
 
 @pytest.mark.parametrize("value", ["evidenced", "unknown"])
@@ -1026,6 +1210,50 @@ def test_each_rule_has_its_own_message(complete_snapshot):
     assert len(set(by_rule.values())) == len(RULE_NAMES)
 
 
+def knowledge_shown_inadequate_by_source(base):
+    return with_added(base, implementation_on("B-1", "demonstrated_inadequate"))
+
+
+def flow_shown_inadequate(base):
+    return chain(base, implementation_on("IF-1", "demonstrated_inadequate"))
+
+
+@pytest.mark.parametrize(
+    ("rule_name", "build", "absent_text"),
+    [
+        (KNOWLEDGE_ABSENT, knowledge_shown_inadequate_by_source, ABSENT_KNOWLEDGE),
+        (SOURCE_ABSENT, flow_shown_inadequate, ABSENT_SOURCE),
+    ],
+)
+def test_an_element_shown_inadequate_is_not_called_absent(
+    complete_snapshot, rule_name, build, absent_text
+):
+    message = finding_of(build(complete_snapshot), rule_name).message
+    assert "shows" in message and "inadequate" in message
+    assert "absent" not in message and message != absent_text
+    assert message.startswith("UCA-1 depends on X-1, and a source ")
+
+
+def test_an_element_stated_absent_keeps_its_message(complete_snapshot):
+    snaps = (
+        (
+            KNOWLEDGE_ABSENT,
+            with_added(complete_snapshot, implementation_on("B-1", "stated_absent")),
+            ABSENT_KNOWLEDGE,
+        ),
+        (
+            SOURCE_ABSENT,
+            chain(complete_snapshot, implementation_on("IF-1", "stated_absent")),
+            ABSENT_SOURCE,
+        ),
+    )
+    for rule_name, snap, text in snaps:
+        assert finding_of(snap, rule_name).message == text
+        assert dict(MESSAGES)[rule_name] == text.replace("UCA-1", "{uca}").replace(
+            "X-1", "{variable}"
+        )
+
+
 def test_the_same_chain_gives_the_same_findings(complete_snapshot):
     snap = with_added(complete_snapshot, assessment("inadequate"))
     first = chain_findings(snap, "UCA-1", "X-1", next_id=1)
@@ -1075,8 +1303,16 @@ def judged_inadequate(base):
             "system_deficiency",
             "error",
         ),
+        (
+            KNOWLEDGE_ABSENT,
+            knowledge_shown_inadequate_by_source,
+            "X-1",
+            "system_deficiency",
+            "error",
+        ),
         (SOURCE_UNDOCUMENTED, as_is, "X-1", "coverage_gap", "warning"),
         (SOURCE_ABSENT, flow_stated_absent, "X-1", "system_deficiency", "error"),
+        (SOURCE_ABSENT, flow_shown_inadequate, "X-1", "system_deficiency", "error"),
         (NOT_AUTHORITATIVE, not_authoritative, "X-1", "system_deficiency", "error"),
         (RULE_UNDOCUMENTED, as_is, "X-1", "coverage_gap", "warning"),
         (INFORMATION_STALE, not_propagated, "X-1", "system_deficiency", "error"),
@@ -1141,6 +1377,25 @@ def test_a_belief_stated_absent_stops_the_chain_at_the_belief(complete_snapshot)
     assert ("BU-1", 0) not in result.dependencies.records
 
 
+def test_a_belief_shown_inadequate_stops_the_chain_at_the_belief(complete_snapshot):
+    snap = chain(complete_snapshot, implementation_on("B-1", "demonstrated_inadequate"))
+    result = chain_facts(snap, "UCA-1", "X-1")
+    assert "B-1|implementation" in result.dependencies.claims
+    assert "BU-1|authority" not in result.dependencies.claims
+    assert "IF-1|implementation" not in result.dependencies.claims
+    assert ("BU-1", 0) not in result.dependencies.records
+
+
+def test_a_flow_shown_inadequate_stops_the_chain_at_the_flow(complete_snapshot):
+    snap = chain(
+        complete_snapshot, implementation_on("IF-1", "demonstrated_inadequate")
+    )
+    result = chain_facts(snap, "UCA-1", "X-1")
+    assert "IF-1|implementation" in result.dependencies.claims
+    assert "BU-1|authority" not in result.dependencies.claims
+    assert "IF-1|freshness" not in result.dependencies.claims
+
+
 def test_a_flow_stated_absent_stops_the_chain_at_the_flow(complete_snapshot):
     snap = chain(complete_snapshot, implementation_on("IF-1", "stated_absent"))
     result = chain_facts(snap, "UCA-1", "X-1")
@@ -1185,6 +1440,8 @@ NIGHTLY = fv(update_interval=dur(1, "day"))
 CLASHES = [
     ("B-1", "implementation", impl("stated_absent"), impl("evidenced")),
     ("IF-1", "implementation", impl("stated_absent"), impl("evidenced")),
+    ("B-1", "implementation", impl("stated_absent"), impl("demonstrated_inadequate")),
+    ("IF-1", "implementation", impl("stated_absent"), impl("demonstrated_inadequate")),
     ("BU-1", "authority", auth("authoritative"), auth("non_authoritative")),
     ("IF-1", "authority", auth("authoritative"), auth("non_authoritative")),
     ("BU-1", "freshness", MONTHLY, NIGHTLY),
