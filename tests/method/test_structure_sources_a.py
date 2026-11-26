@@ -715,6 +715,82 @@ def test_allocation_skips_a_variable_an_entity_holds(pay_snapshot_allocation):
     assert [s.key for s in subjects] == ["X-1", "X-3", "X-4"]
 
 
+def allocation_answer(number: int, variable: str, payload: dict) -> Answer:
+    """An accepted answer to the allocation question of `variable`."""
+    return Answer(
+        id=f"ANS-{number}",
+        question=QuestionKey(action="allocate_variables", subject=variable),
+        request_id=f"req-{number}",
+        content_digest=f"digest-{number}",
+        payload_json=json.dumps(payload),
+        premises=QuestionDeps(),
+    )
+
+
+def allocated_to(entity: str) -> dict:
+    return {"kind": "answer", "subject": entity}
+
+
+def asked_variables(snap: Snapshot) -> list[str]:
+    return [s.key for s in subjects_of("allocate_variables", snap)]
+
+
+def test_allocation_keeps_asking_about_a_variable_its_own_answer_moved(
+    pay_snapshot_allocation,
+):
+    answered = with_added(
+        pay_snapshot_allocation, allocation_answer(1, "X-2", allocated_to("E-2"))
+    )
+    snap = bump(answered, "X-2", subject="E-2")
+    assert asked_variables(snap) == ["X-1", "X-2", "X-3", "X-4"]
+
+
+def test_allocation_skips_a_variable_that_another_edit_moved_since(
+    pay_snapshot_allocation,
+):
+    answered = with_added(
+        pay_snapshot_allocation, allocation_answer(1, "X-2", allocated_to("E-2"))
+    )
+    snap = bump(answered, "X-2", subject="E-3")
+    assert asked_variables(snap) == ["X-1", "X-3", "X-4"]
+
+
+def test_allocation_follows_the_latest_answer_of_a_variable(pay_snapshot_allocation):
+    answered = with_added(
+        pay_snapshot_allocation,
+        allocation_answer(1, "X-2", allocated_to("E-2")),
+        allocation_answer(2, "X-2", allocated_to("E-3")),
+    )
+    moved = bump(answered, "X-2", subject="E-3")
+    assert asked_variables(moved) == ["X-1", "X-2", "X-3", "X-4"]
+    earlier = bump(answered, "X-2", subject="E-2")
+    assert asked_variables(earlier) == ["X-1", "X-3", "X-4"]
+
+
+def test_allocation_skips_a_variable_whose_answer_named_no_entity(
+    pay_snapshot_allocation,
+):
+    unknown = {"kind": "unknown", "note": "The sources do not say."}
+    answered = with_added(pay_snapshot_allocation, allocation_answer(1, "X-2", unknown))
+    snap = bump(answered, "X-2", subject="E-2")
+    assert asked_variables(snap) == ["X-1", "X-3", "X-4"]
+
+
+def test_allocation_skips_a_variable_that_another_question_answered(
+    pay_snapshot_allocation,
+):
+    other = Answer(
+        id="ANS-1",
+        question=QuestionKey(action="decompose_variables", subject="X-2"),
+        request_id="req-1",
+        content_digest="digest-1",
+        payload_json=json.dumps(allocated_to("E-2")),
+        premises=QuestionDeps(),
+    )
+    snap = bump(with_added(pay_snapshot_allocation, other), "X-2", subject="E-2")
+    assert asked_variables(snap) == ["X-1", "X-3", "X-4"]
+
+
 def test_allocation_reopens_when_an_entity_is_added(
     pay_snapshot_variables, pay_snapshot_allocation
 ):

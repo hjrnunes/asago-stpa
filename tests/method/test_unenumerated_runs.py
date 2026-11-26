@@ -137,6 +137,48 @@ def test_a_variable_that_leaves_a_vulnerability_is_asked_again_when_it_returns(
     assert second.asked[LOOP_OF_X4] >= 1
 
 
+ALLOCATING = {"allocate_variables": {"kind": "answer", "subject": "E-2"}}
+# The requests the allocating runs make, plus one: the run from the start, then the
+# total after an entity changes.
+ALLOCATION_BUDGET = 26
+REALLOCATION_BUDGET = 29
+
+
+def allocation_states(snap: Snapshot) -> dict[str, str]:
+    """The status of each allocation question, by variable."""
+    return {
+        q.key.subject: q.status
+        for q in snap.questions
+        if q.key.action == "allocate_variables"
+    }
+
+
+def test_a_variable_the_run_allocates_ends_answered_not_stale(pay_snapshot_allocation):
+    final = run_from(pay_snapshot_allocation, Recording(ALLOCATING), ALLOCATION_BUDGET)
+    assert not final.budget_exhausted
+    assert {v.id: v.subject for v in final.variables} == dict.fromkeys(
+        ("X-1", "X-2", "X-3", "X-4"), "E-2"
+    )
+    assert allocation_states(final) == dict.fromkeys(
+        ("X-1", "X-2", "X-3", "X-4"), "answered"
+    )
+
+
+def test_an_allocated_variable_is_asked_again_when_an_entity_changes(
+    pay_snapshot_allocation,
+):
+    first = run_from(pay_snapshot_allocation, Recording(ALLOCATING), ALLOCATION_BUDGET)
+    edited = apply(first, edit_delta(first, "E-3", name="The bookkeeping clerk"))
+    acquirer = Recording(ALLOCATING)
+    again = run_from(edited, acquirer, REALLOCATION_BUDGET)
+    assert not again.budget_exhausted
+    assert [acquirer.asked[f"allocate_variables|{v}|"] for v in ("X-1", "X-4")] == [
+        1,
+        1,
+    ]
+    assert set(allocation_states(again).values()) == {"answered"}
+
+
 def test_the_run_status_stays_incomplete_while_only_unenumerated_questions_are_stale(
     pay_snapshot_tabled,
 ):

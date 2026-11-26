@@ -144,6 +144,7 @@ TOOL_ONLY = "The catalog lists the tool; the reply cites no sentence that binds 
 # analysis holds. Two rows are marked for a later action, each with the role
 # that frees it: a sentence that gives its controller that role asks the row now.
 CLASSIFY = "classify_source_spans"
+ALLOCATE = "allocate_variables"
 ROW_PREFIX = "row="
 PROFILE_ROWS = 15
 DECISION_ROW = 6
@@ -642,12 +643,36 @@ def action_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     )
 
 
+def _allocated(snap: Snapshot) -> dict[str, str]:
+    """The entity that the latest answer to the allocation question of each
+    variable named. A reply that names no entity, such as unknown, counts for
+    nothing."""
+    made: dict[str, str] = {}
+    for answer in snap.answers:
+        if answer.question.action != ALLOCATE:
+            continue
+        try:
+            content = AllocateVariablesAnswer.model_validate_json(answer.payload_json)
+        except ValidationError:
+            continue
+        made[answer.question.subject] = content.subject
+    return made
+
+
 def allocation_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per variable that stands at system level; it reads the
+    """One subject per variable that stands at system level, and per variable
+    that stands where its own answer put it: the answer moves the variable off
+    system level, and the question must go on enumerating it, or it settles
+    stale. A variable that another edit moved since is no subject. It reads the
     entities, so a new one reopens it."""
+    made = _allocated(snap)
     return _asked(
         snap,
-        (variable for variable in snap.variables if variable.subject == "system"),
+        (
+            variable
+            for variable in snap.variables
+            if variable.subject in ("system", made.get(variable.id))
+        ),
         collection("entities", snap.entities),
     )
 
