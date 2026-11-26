@@ -732,8 +732,10 @@ def test_the_review_is_one_question_over_the_records_the_reviewer_sees(
     )
     held = {item for item, _ in subject.deps.records}
     assert {"E-1", "R-1", "RAL-1", "CA-1", "CF-1"} <= held
-    assert {"X-1", "B-1", "II-1", "IF-1", "BU-1"} <= held
-    assert not held & {"V-1", "SC-1a"}
+    assert not held & {"X-1", "B-1", "II-1", "IF-1", "BU-1", "V-1", "SC-1a"}
+    tables = {name for name, _ in subject.deps.collections}
+    assert {"variables", "beliefs", "information_items"} <= tables
+    assert {"information_flows", "belief_updates"} <= tables
 
 
 def test_a_revised_record_or_a_new_belief_reopens_the_review_and_a_new_loss_does_not(

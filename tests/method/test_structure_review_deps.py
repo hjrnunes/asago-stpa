@@ -120,7 +120,16 @@ def _coordination_reads(
 
 
 def _review_reads(snap: Snapshot) -> QuestionDeps:
-    return deps(snap, tuple(r for name in REVIEWED for r in getattr(snap, name)))
+    """The records the review may revise, and each table of the others it sees."""
+    return deps(
+        snap,
+        tuple(r for name in STRUCTURE for r in getattr(snap, name)),
+        tuple(
+            collection(name, getattr(snap, name))
+            for name in REVIEWED
+            if name not in STRUCTURE
+        ),
+    )
 
 
 def _names(reads: QuestionDeps, prefix: str) -> list[str]:
@@ -256,7 +265,15 @@ def test_a_review_note_reads_the_structure_the_review_read(pay_snapshot_controll
     (found,) = _findings(REVIEW, snap, "control_structure", _noted("Vague."))
     assert found.rule == NOTE
     assert _apart_from(found.dependencies, NOTE_READ) == _review_reads(snap)
-    assert _apart_from(found.dependencies, NOTE_READ).collections == ()
+    assert [
+        name for name, _ in _apart_from(found.dependencies, NOTE_READ).collections
+    ] == [
+        "variables",
+        "beliefs",
+        "information_items",
+        "information_flows",
+        "belief_updates",
+    ]
     assert len(_names(found.dependencies, NOTE_READ)) == 1
     assert [record for record, _ in found.dependencies.records] == [
         "E-1",
@@ -267,20 +284,8 @@ def test_a_review_note_reads_the_structure_the_review_read(pay_snapshot_controll
         "R-2",
         "RAL-1",
         "RAL-2",
-        "X-1",
-        "X-2",
-        "X-3",
-        "X-4",
-        "B-1",
-        "B-2",
         "CA-1",
         "CF-1",
-        "II-1",
-        "II-2",
-        "IF-1",
-        "IF-2",
-        "BU-1",
-        "BU-2",
     ]
     assert found.dependencies.sources
 
@@ -295,8 +300,8 @@ def test_the_review_subject_reads_the_tables_the_reviewer_sees(
     snap = pay_snapshot_controllers
     subject = _subject(REVIEW, snap, "control_structure")
     assert subject.deps == _review_reads(snap)
-    shown = {r.id for name in REVIEWED for r in getattr(snap, name)}
-    assert {record for record, _ in subject.deps.records} == shown
+    revisable = {r.id for name in STRUCTURE for r in getattr(snap, name)}
+    assert {record for record, _ in subject.deps.records} == revisable
 
 
 def test_the_revisions_read_only_the_records_a_review_may_revise(
@@ -1306,3 +1311,60 @@ def test_the_review_asked_again_after_a_resolution_keeps_the_note_it_gives_again
     after = _resumed(_resolved(blocked), [none])
     assert _status_of_review(after) == "answered"
     assert [f.status for f in after.findings if f.rule == NOTE] == ["open"]
+
+
+# A clash of claims about a record holds the review back only when the review may
+# revise that record. The review shows the other records and reads each table of
+# them as a whole, so a clash of claims about one of them, such as the freshness of
+# an update, leaves the review and everything after it free to run.
+
+SHOWN_ONLY = ("X-1", "B-1", "II-1", "IF-1", "BU-1")
+REVISABLE = ("E-1", "R-1", "RAL-1", "CA-1", "CF-1")
+
+
+def _clashing_on(snap: Snapshot, subject: str) -> Snapshot:
+    """`snap` after two effect claims about `subject` clashed."""
+    clash = (
+        effect_claim("n1", "refund", subject),
+        effect_claim("n2", "charge", subject),
+    )
+    return apply(snap, _claiming(snap, *clash))
+
+
+@pytest.mark.parametrize("subject", SHOWN_ONLY)
+def test_a_clash_of_claims_about_a_record_the_review_only_shows_leaves_it_answered(
+    pay_snapshot_controllers, subject
+):
+    reviewed = _reviewed_in_a_run(pay_snapshot_controllers)
+    after = _clashing_on(reviewed, subject)
+    assert len(after.claim_conflicts) == 1
+    assert _status_of_review(after) == "answered"
+
+
+@pytest.mark.parametrize("subject", REVISABLE)
+def test_a_clash_of_claims_about_a_record_the_review_may_revise_blocks_it(
+    pay_snapshot_controllers, subject
+):
+    reviewed = _reviewed_in_a_run(pay_snapshot_controllers)
+    after = _clashing_on(reviewed, subject)
+    assert len(after.claim_conflicts) == 1
+    assert _status_of_review(after) == "blocked_conflict"
+
+
+# A change to each of the records the review only shows, as the fields it sets.
+MOVED = {
+    "X-1": {"name": "The payee is listed"},
+    "B-1": {"category": "capabilities"},
+    "II-1": {"label": "The supplier names"},
+    "IF-1": {"role": "descriptive"},
+    "BU-1": {"flow": "IF-2"},
+}
+
+
+@pytest.mark.parametrize("subject", MOVED)
+def test_a_record_the_review_only_shows_stales_it_when_it_moves(
+    pay_snapshot_controllers, subject
+):
+    reviewed = _reviewed_in_a_run(pay_snapshot_controllers)
+    after = apply(reviewed, _editing(reviewed, subject, **MOVED[subject]))
+    assert _status_of_review(after) == "stale"

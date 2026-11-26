@@ -256,16 +256,20 @@ def _asked(
     )
 
 
+# The tables a review may revise.
+_REVISED = (
+    "entities",
+    "responsibilities",
+    "allocations",
+    "responsibility_constraints",
+    "control_actions",
+    "control_flows",
+)
+
+
 def _structure_records(snap: Snapshot) -> tuple[Record, ...]:
     """The records a review may revise."""
-    return (
-        *snap.entities,
-        *snap.responsibilities,
-        *snap.allocations,
-        *snap.responsibility_constraints,
-        *snap.control_actions,
-        *snap.control_flows,
-    )
+    return tuple(r for table in _REVISED for r in getattr(snap, table))
 
 
 # The tables of the control structure that the reviewer sees, in the order it
@@ -286,9 +290,15 @@ REVIEWED = (
 )
 
 
-def _reviewed_records(snap: Snapshot) -> tuple[Record, ...]:
-    """The records the reviewer sees."""
-    return tuple(r for table in REVIEWED for r in getattr(snap, table))
+def _shown_reads(snap: Snapshot) -> tuple[tuple[str, str], ...]:
+    """The tables the reviewer sees and may not revise, each as one collection.
+    A clash of claims about one record of them does not hold the review back,
+    because the review cannot mend what the claims are about."""
+    return tuple(
+        collection(table, getattr(snap, table))
+        for table in REVIEWED
+        if table not in _REVISED
+    )
 
 
 # The tables a run writes to. A check that read them would run again after every
@@ -432,12 +442,13 @@ def check_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
 
 def review_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject that reads every record the reviewer sees, at its revision."""
+    """One subject that reads the records the review may revise, at their
+    revisions, and each table of the others the reviewer sees."""
     return (
         Subject(
             key=STRUCTURE_KEY,
             subjects=(),
-            deps=deps(snap, _reviewed_records(snap)),
+            deps=deps(snap, _structure_records(snap), _shown_reads(snap)),
         ),
     )
 
