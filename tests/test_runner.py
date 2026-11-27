@@ -513,8 +513,8 @@ def test_a_run_that_a_budget_stopped_discharges_nothing(
 
 
 def test_a_run_that_used_its_last_pass_to_finish_discharges(pay_input, monkeypatch):
-    seen = _discharges(monkeypatch)
     passes = _full().snapshot.pass_index
+    seen = _discharges(monkeypatch)
     asyncio.run(run(pay_input, ScriptedAcquirer(()), Budgets(max_passes=passes)))
     assert len(seen) == 1
 
