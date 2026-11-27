@@ -4,7 +4,7 @@
 #
 # Usage: scripts/mutation.sh [MODULE ...]    (dotted module names; default: every
 #                                              critical module)
-# Environment: MUTMUT_MAX_CHILDREN  mutmut worker processes (default 7; the
+# Environment: MUTMUT_MAX_CHILDREN  mutmut worker processes (default 5; the
 #                                   machine is shared, so keep it low)
 set -euo pipefail
 
@@ -61,5 +61,5 @@ for module in "${selected[@]}"; do
   filters+=("$module.*")
 done
 
-uv run --frozen mutmut run --max-children "${MUTMUT_MAX_CHILDREN:-7}" "${filters[@]}"
+uv run --frozen mutmut run --max-children "${MUTMUT_MAX_CHILDREN:-5}" "${filters[@]}"
 uv run --frozen python scripts/mutation_gate.py "${selected[@]}"

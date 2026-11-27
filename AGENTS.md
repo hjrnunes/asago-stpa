@@ -36,8 +36,8 @@ network for the whole session.
 `scripts/mutation.sh` mutation-tests the critical modules that exist (the list is
 `CRITICAL_MODULES` in `scripts/mutation_gate.py`) and fails on any mutant that no
 test detects. Pass module names to check one module, for example
-`scripts/mutation.sh asago_stpa.logic.cubes`. It uses 7 worker processes by
-default; set `MUTMUT_MAX_CHILDREN=5` on this machine. The mutation run selects
+`scripts/mutation.sh asago_stpa.logic.cubes`. It uses 5 worker processes by
+default; set `MUTMUT_MAX_CHILDREN` to change that. The mutation run selects
 tests with `-m "not replay_heavy"` (`pytest_add_cli_args_test_selection` in
 `pyproject.toml`): one pass over the tests that replay a recorded case takes
 hours inside mutmut, so those tests carry `@pytest.mark.replay_heavy` and only a
