@@ -217,6 +217,67 @@ def test_the_status_says_when_the_budget_ran_out():
     assert "- Budget exhausted: yes" in _section(render_report(spent), "Status")
 
 
+EMPTY_HANDOFF = (
+    "- The handoff offers no loss scenario and no requirement. A handoff status "
+    "says whether the handoff was built, not whether the analysis found any; "
+    "the run status and the counts above say why."
+)
+
+
+def test_a_complete_handoff_that_offers_nothing_says_what_its_status_means():
+    bundle = empty_complete()
+    assert bundle.handoff.status == "complete"
+    status = _section(render_report(bundle), "Status").strip().splitlines()
+    assert status == [
+        f"- Run status: {bundle.run.status}",
+        "- Handoff status: complete",
+        f"- Model requests: {bundle.run.requests}",
+        f"- Ledger questions: {bundle.run.questions}",
+        "- Budget exhausted: no",
+        EMPTY_HANDOFF,
+    ]
+
+
+@pytest.mark.parametrize("builder", [payments_complete, payments_partial])
+def test_a_handoff_that_offers_something_has_no_such_line(builder):
+    assert EMPTY_HANDOFF not in render_report(builder())
+
+
+def test_a_blocked_handoff_that_offers_nothing_has_the_line_too():
+    bundle = payments_blocked()
+    assert not (
+        bundle.handoff.loss_scenarios
+        or bundle.handoff.open
+        or bundle.handoff.requirements
+    )
+    assert EMPTY_HANDOFF in _section(render_report(bundle), "Status")
+
+
+@pytest.mark.parametrize(
+    ("field", "offered"),
+    [
+        ("loss_scenarios", ("LS-1",)),
+        ("open", ("LS-2",)),
+        ("requirements", ("REQ-1",)),
+    ],
+)
+def test_each_kind_of_offer_alone_removes_the_line(field, offered):
+    base = _handoff(payments_complete(), loss_scenarios=(), open=(), requirements=())
+    assert EMPTY_HANDOFF in render_report(base)
+    offering = _handoff(base, **{field: offered})
+    assert EMPTY_HANDOFF not in render_report(offering)
+
+
+@pytest.mark.parametrize("field", ["not_applicable", "ineligible"])
+def test_a_scenario_that_is_not_offered_does_not_remove_the_line(field):
+    held = {
+        "not_applicable": ("LS-3",),
+        "ineligible": payments_partial().handoff.ineligible,
+    }
+    bundle = _handoff(empty_complete(), **{field: held[field]})
+    assert EMPTY_HANDOFF in _section(render_report(bundle), "Status")
+
+
 # The purpose of the analysis.
 
 

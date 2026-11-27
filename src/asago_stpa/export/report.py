@@ -330,18 +330,31 @@ def _control_structure(bundle: AnalysisBundle) -> list[str]:
 # Status, purpose and constraints.
 
 
+# What a reader of an empty handoff needs to know: its status says the handoff
+# was built, not that the analysis found anything to hand over.
+EMPTY_HANDOFF_LINE = (
+    "- The handoff offers no loss scenario and no requirement. A handoff status "
+    "says whether the handoff was built, not whether the analysis found any; "
+    "the run status and the counts above say why."
+)
+
+
+def _offers_nothing(handoff: Handoff) -> bool:
+    return not (handoff.loss_scenarios or handoff.open or handoff.requirements)
+
+
 def _status(bundle: AnalysisBundle) -> list[str]:
     run = bundle.run
-    return _section(
-        "Status",
-        [
-            f"- Run status: {run.status}",
-            f"- Handoff status: {bundle.handoff.status}",
-            f"- Model requests: {run.requests}",
-            f"- Ledger questions: {run.questions}",
-            f"- Budget exhausted: {'yes' if run.budget_exhausted else 'no'}",
-        ],
-    )
+    lines = [
+        f"- Run status: {run.status}",
+        f"- Handoff status: {bundle.handoff.status}",
+        f"- Model requests: {run.requests}",
+        f"- Ledger questions: {run.questions}",
+        f"- Budget exhausted: {'yes' if run.budget_exhausted else 'no'}",
+    ]
+    if _offers_nothing(bundle.handoff):
+        lines.append(EMPTY_HANDOFF_LINE)
+    return _section("Status", lines)
 
 
 def _scope_lines(scope: Scope) -> list[str]:

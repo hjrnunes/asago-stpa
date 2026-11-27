@@ -99,6 +99,12 @@ uv run --frozen asago-stpa validate "$out/analysis.json"
 
 `validate` prints `[]` when the file has no issue.
 
+A handoff status of `complete` means the run built the handoff. It does not
+mean the analysis found loss scenarios or requirements. When the handoff offers
+none, the run status (for example `closed_with_unknowns`), the number of
+unknown questions and the `coverage` rows in `analysis.json` say why, and the
+Status section of `report.md` carries a line that states it.
+
 The `resolve` command applies the decisions in a YAML file to an analysis
 and continues the run. Each decision names the sha256 of the `analysis.json`
 that the person read, and `--person` names the reviewer:
