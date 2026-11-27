@@ -77,7 +77,7 @@ only_mutate = [
     "src/asago_stpa/acquire/approval.py",
     "src/asago_stpa/logic/current.py",
 ]
-also_copy = ["schema", "scripts", "mutation"]
+also_copy = ["schema", "scripts", "mutation", "README.md"]
 pytest_add_cli_args = ["-q", "-p", "no:cacheprovider"]
 pytest_add_cli_args_test_selection = ["tests"]
 mutate_only_covered_lines = false

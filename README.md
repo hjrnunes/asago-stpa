@@ -5,10 +5,6 @@ optional catalog of agent tools. It writes `analysis.json`, a machine-checked
 record validated against a published JSON Schema, and `report.md`, a readable
 report in the style of the STPA Handbook tables.
 
-The package is at an early stage. The repository currently holds the project
-scaffold; the method engine, the analysis contract and the command line arrive
-in later changes.
-
 ## How the method runs
 
 Code asks the questions and a model answers them. Code lists the items to
@@ -44,16 +40,157 @@ model calls. The two numbers are always reported separately.
 - Python 3.12 (pinned in `.python-version`)
 - [uv](https://docs.astral.sh/uv/)
 
-## Development
+## Install
 
-Install the locked environment and run the tests:
+Install the locked environment. The command also installs the `asago-stpa`
+console script into it:
 
 ```bash
 uv sync --frozen
-uv run --frozen pytest -q
 ```
 
-Run the full quality gate before every commit. It runs `ruff check`,
+Run every command below through `uv run --frozen`, which uses that
+environment.
+
+## Command line
+
+The command line has five commands:
+
+| Command | What it does |
+| --- | --- |
+| `asago-stpa analyse` | Runs the method and writes `analysis.json` and `report.md`. |
+| `asago-stpa resolve` | Applies a person's decisions on claim conflicts and continues the run. |
+| `asago-stpa validate` | Checks an `analysis.json` against the contract and prints the issues as a JSON list. |
+| `asago-stpa schema` | Prints the published JSON Schema. |
+| `asago-stpa method` | Lists the actions of the method with their kind, label and sources. |
+
+Run `uv run --frozen asago-stpa COMMAND --help` for every option.
+
+### Replay a recorded run
+
+A replay run answers every model request from a recorded file, so it needs no
+model, no network and no approval file. The repository holds three recorded
+cases under `tests/cases/`: `payments-tools`, `payments-sparse` and
+`klarna-degraded`. This command replays the first:
+
+```bash
+case=tests/cases/payments-tools
+out="$(mktemp -d)"
+uv run --frozen asago-stpa analyse \
+  --use-case "$case/inputs/use-case.md" \
+  --risks "$case/inputs/risks.json" \
+  --tools "$case/inputs/tools.json" --tools-completeness complete \
+  --supporting "$case/inputs/supporting/procedures-note.md" \
+  --replay "$case/replay.jsonl" \
+  --out "$out"
+```
+
+A replay answers only the requests that its recording holds, so pass the same
+inputs that the case was recorded with. `payments-sparse` and
+`klarna-degraded` take neither `--tools` nor `--supporting`.
+
+The command prints the run status, the handoff status, the number of model
+requests and the number of questions, then writes `analysis.json` and
+`report.md` into the `--out` directory. Check the result:
+
+```bash
+uv run --frozen asago-stpa validate "$out/analysis.json"
+```
+
+`validate` prints `[]` when the file has no issue.
+
+The `resolve` command applies the decisions in a YAML file to an analysis
+and continues the run. Each decision names the sha256 of the `analysis.json`
+that the person read, and `--person` names the reviewer:
+
+```bash
+uv run --frozen asago-stpa resolve \
+  --analysis "$case/analysis.json" \
+  --resolutions "$case/resolutions.yaml" \
+  --person <reviewer> \
+  --replay "$case/replay.jsonl" \
+  --out "$(mktemp -d)"
+```
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The command succeeded. `analyse` and `resolve` write a valid bundle for every run status, including `incomplete`; then standard error carries a `note:` line. |
+| 1 | A runtime failure: a replay request the recording does not hold, a loop that reached its bound, or an invalid bundle. The command writes nothing. `validate` also returns 1 when the file has issues. |
+| 2 | A usage or input error, such as a bad option, an unreadable file or an unapproved profile. The command writes nothing. |
+
+Two options bound a run: `--max-requests N` caps the model requests of the
+whole run, and `--batch-cap N` (20 to 30, default 25) caps the questions in
+one request.
+
+### Live run
+
+A live run sends the requests that no replay answers to a model endpoint. Name
+a profile and the file that holds it:
+
+```bash
+uv run --frozen asago-stpa analyse \
+  --use-case <use-case.md> --risks <risks.json> \
+  [--tools <tools.json> --tools-completeness complete|partial] \
+  [--supporting <document>] \
+  --profile <name> --profiles <file> [--approved-profiles <file>] \
+  [--record <replay.jsonl>] [--max-requests <n>] \
+  --out <directory>
+```
+
+`--record` appends each live reply to a replay file, so a later replay run
+reproduces the run. `resolve` takes the same `--profile`, `--profiles`,
+`--approved-profiles`, `--record` and `--max-requests` options.
+
+The profiles file is a YAML mapping from a profile name to its settings. A
+profile needs `base_url`, `model` and `api_key`:
+
+```yaml
+fam-alpha-small:
+  base_url: https://gateway.invalid/v1
+  model: model-a
+  api_key: <secret>
+```
+
+The tool never writes the key to a log, a replay file, `analysis.json` or an
+error message.
+
+#### Approved profiles
+
+A live run fails closed. Before it reads any secret, it checks that an
+approved-profiles file lists the profile's family, and it exits with code 2
+when no file does. A profile belongs to a family when its name equals the
+family or starts with the family and a dash. The tool looks for the file in
+this order and uses the first one that applies:
+
+1. The `--approved-profiles` option.
+2. The `ASAGO_STPA_APPROVED_PROFILES` environment variable.
+3. `$XDG_CONFIG_HOME/asago-stpa/approved-profiles.toml`.
+4. `$HOME/.config/asago-stpa/approved-profiles.toml`.
+
+The file is TOML with one key, a list of families:
+
+```toml
+families = ["fam-alpha"]
+```
+
+With this file, the profile `fam-alpha-small` above is approved. Keep the file
+out of the repository.
+
+## Development
+
+Run the tests:
+
+```bash
+uv run --frozen pytest -q -p no:cacheprovider
+```
+
+Tests run offline. No test calls a model endpoint or the network.
+
+### Quality gate
+
+Run the quality gate before every commit. It runs `ruff check`,
 `ruff format --check` and the CRAP gate:
 
 ```bash
@@ -70,11 +207,60 @@ pass their paths:
 scripts/crap.sh src/asago_stpa/example.py
 ```
 
-The gate writes coverage data to `.coverage` and LCOV data to `lcov.info`.
-Set `COVERAGE_FILE` and `LCOV_FILE` to write them elsewhere. Run one gate at a
-time in a checkout, because every run overwrites those files.
+### Mutation gate
 
-Tests run offline. No test calls a model endpoint.
+The mutation gate mutates the critical modules and fails when a mutant
+survives that no test detects. Run all critical modules, or name one:
+
+```bash
+scripts/mutation.sh
+scripts/mutation.sh asago_stpa.logic.current
+```
+
+The full run is slow. The list of critical modules is
+`CRITICAL_MODULES` in `scripts/mutation_gate.py`; print it with:
+
+```bash
+uv run --frozen python scripts/mutation_gate.py --list
+```
+
+List a surviving mutant in `mutation/equivalent-mutants.toml` only when no test
+can tell it from the original, and give the reason.
+
+The gates write coverage data to `.coverage`, LCOV data to `lcov.info` and
+mutants to `mutants/`. Run one gate at a time in a checkout, because every run
+overwrites those files.
+
+### Recorded cases
+
+Each directory under `tests/cases/` holds a case: inputs, a scripted set of
+answers, expectations and the recorded outputs. Record a case again after you
+change the method, its script or its inputs, and commit what the command
+writes:
+
+```bash
+uv run --frozen python -m asago_stpa.testing.record tests/cases/<case>
+```
+
+The command writes `replay.jsonl`, `analysis.json` and, when the case has
+decisions, `analysis-resolved.json`. Never edit a replay file by hand.
+
+### Contract
+
+The published JSON Schema lives in `schema/`, with a copy inside the package.
+The fixtures in `tests/fixtures/analysis/` are built from hand-written
+builders. Check that the schema copies and the fixtures match what the builders
+produce, and regenerate them after a deliberate change:
+
+```bash
+uv run --frozen python scripts/gen_contract.py --check
+uv run --frozen python scripts/gen_contract.py --write
+```
+
+The fixtures in `tests/fixtures/analysis/` are partial examples of the
+`analysis.json` contract: they hold risk cards but no risk dispositions and no
+responsibility allocations, so the method's own checks would report findings
+that the fixtures do not record. The recorded cases are complete runs.
 
 ## Layout
 
@@ -82,5 +268,9 @@ Tests run offline. No test calls a model endpoint.
 | --- | --- |
 | `src/asago_stpa/` | The package |
 | `tests/` | Tests, which mirror the layout of `src/` |
+| `tests/cases/` | Recorded cases: inputs, script, replay file and outputs |
+| `tests/fixtures/analysis/` | Published example bundles |
+| `schema/` | The published JSON Schema |
 | `scripts/` | Quality gates and development tools |
+| `mutation/` | Reviewed equivalent mutants |
 | `.github/workflows/` | Continuous integration |

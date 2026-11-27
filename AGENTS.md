@@ -18,6 +18,8 @@ scripts/mutation.sh [MODULE ...]
 uv run --frozen python scripts/mutation_gate.py --list
 uv run --frozen python scripts/gen_contract.py --check
 uv run --frozen python -m asago_stpa.testing.record tests/cases/CASE
+scripts/crap.sh [FILE ...]
+uv run --frozen asago-stpa analyse|resolve|validate|schema|method ...
 ```
 
 `scripts/quality.sh` runs ruff and then `scripts/crap.sh`. The gate scripts share
@@ -34,6 +36,45 @@ test detects. Pass module names to check one module, for example
 with its name, the sha256 of its `mutmut show` output and the reason. Never
 suppress a mutant with `# pragma: no mutate`; the script rejects it.
 
+## Command line
+
+`asago-stpa` has five commands: `analyse`, `resolve`, `validate`, `schema` and
+`method`. `README.md` documents their options and exit codes. Three facts matter
+when you change them:
+
+- A replay run (`--replay FILE`) needs no approval file. A live run
+  (`--profile <name> --profiles <file> [--approved-profiles <file>]`) fails closed
+  with exit 2 before it reads a secret when no approved-profiles file lists the
+  profile's family.
+- The tool looks for the approved-profiles file in this order: the option, the
+  `ASAGO_STPA_APPROVED_PROFILES` variable,
+  `$XDG_CONFIG_HOME/asago-stpa/approved-profiles.toml`, then
+  `$HOME/.config/asago-stpa/approved-profiles.toml`. The file holds
+  `families = ["fam-alpha"]`. Tests point both configuration variables at a
+  temporary directory.
+- Exit 0 means the command wrote a valid bundle, even when the run status is
+  `incomplete`. Exit 1 means a replay miss, a loop bound or an invalid bundle, and
+  exit 2 means a usage or input error. Exit 1 and 2 write nothing.
+
+## Release check
+
+Run these one at a time before a release:
+
+1. `scripts/quality.sh`: ruff, then the CRAP gate.
+2. `uv run --frozen python scripts/gen_contract.py --check`: the published schema
+   and fixtures match their builders.
+3. `scripts/mutation.sh` with no argument: every critical module. It runs for a
+   long time, so redirect its output to a file and run nothing else from the gate
+   scripts meanwhile. The result is current while `mutants/` is newer than the
+   last commit that touches `src`, `mutation`, `pyproject.toml` or `uv.lock`;
+   after such a commit, rerun `scripts/mutation.sh <module>` for each module the
+   commit touches.
+
+The conformance tests in `tests/conformance/` check the method registry (every
+action cites a source or is labelled ours, has a procedure and matches the
+ownership tables), every finding rule named in `src`, the offline replay of the
+recorded cases and the README note on the published fixtures.
+
 ## Layout
 
 - `src/asago_stpa/`: the package. Tests in `tests/` mirror it.
@@ -41,7 +82,10 @@ suppress a mutant with `# pragma: no mutate`; the script rejects it.
   `/bin/bash` 3.2: no `mapfile`, no associative arrays, and expand a possibly
   empty array as `${arr[@]+"${arr[@]}"}`.
 - `tests/cases/`: recorded replay cases, each with inputs, expectations and a
-  replay file.
+  replay file. Rerecord a case with the recording command above after you change
+  the method, its script or its inputs.
+- `tests/conformance/`: lints over the registry and the source tree, and the
+  offline replay of the cases.
 
 ## Rules
 
