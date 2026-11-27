@@ -26,9 +26,12 @@ fi
 
 rm -f "$lcov" "$coverage_data"
 
-# The whole suite runs so that coverage is the suite's, not one file's.
+# The whole suite runs so that coverage is the suite's, not one file's. Four
+# workers share the machine with other work, and `--dist loadgroup` keeps the
+# tests of one recorded case on one worker. pytest-cov merges the workers' data
+# into `$coverage_data` before it writes the report.
 if ! COVERAGE_FILE="$coverage_data" uv run --frozen pytest -q -p no:cacheprovider \
-  --cov --cov-branch --cov-report="lcov:$lcov"; then
+  -n 4 --dist loadgroup --cov --cov-branch --cov-report="lcov:$lcov"; then
   echo "CRAP gate: tests failed"
   exit 1
 fi

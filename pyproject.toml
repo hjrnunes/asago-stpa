@@ -49,6 +49,9 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# `--dist` has no effect without `-n`. With `-n N` it keeps the tests of one
+# recorded case on one worker, so each worker replays a case once.
+addopts = ["--dist", "loadgroup"]
 pythonpath = ["src", "tests", "scripts"]
 
 # The mutation gate (scripts/mutation.sh) mutates only the critical modules.

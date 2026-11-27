@@ -183,10 +183,12 @@ out of the repository.
 Run the tests:
 
 ```bash
-uv run --frozen pytest -q -p no:cacheprovider
+uv run --frozen pytest -q -p no:cacheprovider -n 4 --dist loadgroup
 ```
 
-Tests run offline. No test calls a model endpoint or the network.
+Use `-n 4` and not `-n auto`, which takes every core. Tests run offline. No
+test calls a model endpoint or the network, and the test session refuses every
+socket connection.
 
 ### Quality gate
 

@@ -10,7 +10,7 @@ Run every command through `uv run --frozen` so the locked environment is used.
 
 ```bash
 uv sync --frozen
-uv run --frozen pytest -q -p no:cacheprovider
+uv run --frozen pytest -q -p no:cacheprovider -n 4 --dist loadgroup
 uv run --frozen ruff check src tests scripts
 uv run --frozen ruff format --check src tests scripts
 scripts/quality.sh
@@ -22,6 +22,12 @@ scripts/crap.sh [FILE ...]
 uv run --frozen asago-stpa analyse|resolve|validate|schema|method ...
 ```
 
+Run the suite with `-n 4` and never `-n auto`, which takes every core. A replay
+of a recorded case costs from 25 to 125 seconds, so the tests that read one share
+it through `tests/case_replays.py`, and `@pytest.mark.xdist_group(name=...)`
+with `--dist loadgroup` keeps the tests of one case on one worker. A test that
+reads a replayed case needs the mark of that case. `tests/conftest.py` closes the
+network for the whole session.
 `scripts/quality.sh` runs ruff and then `scripts/crap.sh`. The gate scripts share
 `.coverage`, `lcov.info` and `mutants/`, so run one at a time in a checkout. Use
 `uv run --frozen crap4py` and `uv run --frozen mutmut`, never a copy found on
