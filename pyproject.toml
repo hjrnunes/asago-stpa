@@ -16,6 +16,9 @@ dependencies = [
     "jsonschema>=4.21",
 ]
 
+[project.scripts]
+asago-stpa = "asago_stpa.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",
