@@ -23,6 +23,8 @@ from asago_stpa.testing.cases import comparable, load_case
 
 CASES = sorted(path.parent for path in Path(__file__).parent.glob("*/analysis.json"))
 
+pytestmark = pytest.mark.replay_heavy
+
 # Each stop is a budget, given the number of requests the whole run makes.
 STOPS: dict[str, Callable[[int], Budgets]] = {
     "one_request": lambda requests: Budgets(max_requests=1),

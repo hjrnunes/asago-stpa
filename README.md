@@ -226,6 +226,26 @@ The full run is slow. The list of critical modules is
 uv run --frozen python scripts/mutation_gate.py --list
 ```
 
+The mutation run selects tests with `-m "not replay_heavy"`
+(`pytest_add_cli_args_test_selection` in `pyproject.toml`). A test that replays a
+recorded case costs from 25 to 125 seconds outside mutmut and hours in one pass
+inside it, so those tests carry `@pytest.mark.replay_heavy`. A plain `pytest` run,
+`scripts/quality.sh` and `scripts/crap.sh` still run them.
+`tests/test_mutation_selection.py` lists the marked tests and fails when a test
+that reads a replayed case lacks the marker. A mutant that only a replay test
+would catch needs a unit test, or a reviewed entry as equivalent.
+
+Run the 20 critical modules in batches: `scripts/mutation.sh <modules>` for each
+batch, then `scripts/mutation_gate.py` with no argument to judge all 20 modules
+from the saved results. Set `MUTMUT_MAX_CHILDREN=5` on a shared machine. The
+result stays current until a commit touches `src`, `mutation`, `pyproject.toml`
+or `uv.lock`; rerun the modules that commit touches.
+
+```bash
+MUTMUT_MAX_CHILDREN=5 scripts/mutation.sh asago_stpa.logic.cubes asago_stpa.core
+uv run --frozen python scripts/mutation_gate.py
+```
+
 List a surviving mutant in `mutation/equivalent-mutants.toml` only when no test
 can tell it from the original, and give the reason.
 

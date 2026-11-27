@@ -17,7 +17,10 @@ from asago_stpa.testing.cases import check_expectations, comparable, load_case
 
 CASE = Path(__file__).parent / "klarna-degraded"
 
-pytestmark = pytest.mark.xdist_group(name="replay-klarna-degraded")
+pytestmark = [
+    pytest.mark.replay_heavy,
+    pytest.mark.xdist_group(name="replay-klarna-degraded"),
+]
 
 
 def test_initial_stage_expectations():

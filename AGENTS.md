@@ -26,7 +26,7 @@ Run the suite with `-n 4` and never `-n auto`, which takes every core. A replay
 of a recorded case costs from 25 to 125 seconds, so the tests that read one share
 it through `tests/case_replays.py`, and `@pytest.mark.xdist_group(name=...)`
 with `--dist loadgroup` keeps the tests of one case on one worker. A test that
-reads a replayed case needs the mark of that case. `tests/conftest.py` closes the
+reads a replayed case needs the mark of that case and `@pytest.mark.replay_heavy`. `tests/conftest.py` closes the
 network for the whole session.
 `scripts/quality.sh` runs ruff and then `scripts/crap.sh`. The gate scripts share
 `.coverage`, `lcov.info` and `mutants/`, so run one at a time in a checkout. Use
@@ -36,8 +36,16 @@ network for the whole session.
 `scripts/mutation.sh` mutation-tests the critical modules that exist (the list is
 `CRITICAL_MODULES` in `scripts/mutation_gate.py`) and fails on any mutant that no
 test detects. Pass module names to check one module, for example
-`scripts/mutation.sh asago_stpa.logic.cubes`. It uses 7 worker processes; set
-`MUTMUT_MAX_CHILDREN` to change that. Fix a survivor with a test. List it in
+`scripts/mutation.sh asago_stpa.logic.cubes`. It uses 7 worker processes by
+default; set `MUTMUT_MAX_CHILDREN=5` on this machine. The mutation run selects
+tests with `-m "not replay_heavy"` (`pytest_add_cli_args_test_selection` in
+`pyproject.toml`): one pass over the tests that replay a recorded case takes
+hours inside mutmut, so those tests carry `@pytest.mark.replay_heavy` and only a
+mutation run leaves them out. A plain `pytest` run, `scripts/quality.sh` and
+`scripts/crap.sh` still run them. `tests/test_mutation_selection.py` lists the
+marked tests and fails when a test that reads a replayed case lacks the marker.
+A mutant that only a replay test would catch needs a unit test, or a reviewed
+entry as equivalent. Fix a survivor with a test. List it in
 `mutation/equivalent-mutants.toml` only when no test can tell it from the original,
 with its name, the sha256 of its `mutmut show` output and the reason. Never
 suppress a mutant with `# pragma: no mutate`; the script rejects it.
@@ -69,12 +77,14 @@ Run these one at a time before a release:
 1. `scripts/quality.sh`: ruff, then the CRAP gate.
 2. `uv run --frozen python scripts/gen_contract.py --check`: the published schema
    and fixtures match their builders.
-3. `scripts/mutation.sh` with no argument: every critical module. It runs for a
-   long time, so redirect its output to a file and run nothing else from the gate
-   scripts meanwhile. The result is current while `mutants/` is newer than the
-   last commit that touches `src`, `mutation`, `pyproject.toml` or `uv.lock`;
-   after such a commit, rerun `scripts/mutation.sh <module>` for each module the
-   commit touches.
+3. The mutation gate over the 20 critical modules, in batches. Run
+   `MUTMUT_MAX_CHILDREN=5 scripts/mutation.sh <modules>` once per batch, then run
+   `uv run --frozen python scripts/mutation_gate.py` with no argument: it judges
+   all 20 modules from the saved results. Each batch runs for a long time, so
+   redirect its output to a file and run nothing else from the gate scripts
+   meanwhile. The result is current while no commit after the batches touches
+   `src`, `mutation`, `pyproject.toml` or `uv.lock`; after such a commit, rerun
+   `scripts/mutation.sh <module>` for each module the commit touches.
 
 The conformance tests in `tests/conformance/` check the method registry (every
 action cites a source or is labelled ours, has a procedure and matches the

@@ -53,10 +53,15 @@ testpaths = ["tests"]
 # recorded case on one worker, so each worker replays a case once.
 addopts = ["--dist", "loadgroup"]
 pythonpath = ["src", "tests", "scripts"]
+markers = [
+    "replay_heavy: replays a recorded case; the mutation run leaves it out",
+]
 
 # The mutation gate (scripts/mutation.sh) mutates only the critical modules.
 # An uncovered line must surface as "no tests", so mutate_only_covered_lines
-# stays false.
+# stays false. The selection leaves out the tests marked replay_heavy: inside
+# mutmut one pass over them takes hours, and the unit tests cover every critical
+# function.
 [tool.mutmut]
 source_paths = ["src/asago_stpa"]
 only_mutate = [
@@ -83,5 +88,5 @@ only_mutate = [
 ]
 also_copy = ["schema", "scripts", "mutation", "README.md"]
 pytest_add_cli_args = ["-q", "-p", "no:cacheprovider"]
-pytest_add_cli_args_test_selection = ["tests"]
+pytest_add_cli_args_test_selection = ["tests", "-m", "not replay_heavy"]
 mutate_only_covered_lines = false

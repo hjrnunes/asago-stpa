@@ -16,6 +16,8 @@ from asago_stpa.testing.cases import comparable
 
 CASES = Path(__file__).resolve().parents[1] / "cases"
 
+pytestmark = pytest.mark.replay_heavy
+
 # Each case with the file its stage was recorded into.
 STAGES = tuple(
     pytest.param(

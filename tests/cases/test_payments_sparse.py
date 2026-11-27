@@ -16,7 +16,10 @@ from asago_stpa.testing.cases import check_expectations, comparable, load_case
 
 CASE = Path(__file__).parent / "payments-sparse"
 
-pytestmark = pytest.mark.xdist_group(name="replay-payments-sparse")
+pytestmark = [
+    pytest.mark.replay_heavy,
+    pytest.mark.xdist_group(name="replay-payments-sparse"),
+]
 
 
 def test_initial_stage_expectations():

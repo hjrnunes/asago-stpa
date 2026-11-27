@@ -186,6 +186,10 @@ def in_group(case: str) -> pytest.MarkDecorator:
 
 TOOLS_GROUP = in_group("payments-tools")
 
+# Marks the tests that replay a recorded case through the command line. The
+# mutation run leaves them out.
+REPLAY_HEAVY = pytest.mark.replay_heavy
+
 
 @pytest.fixture(
     params=[
@@ -209,6 +213,7 @@ def test_every_recorded_case_is_covered():
 
 
 @TOOLS_GROUP
+@REPLAY_HEAVY
 def test_analyse_replays_case(replayed):
     ran = replayed[CASE.name]
     assert ran.first.status == 0
@@ -217,6 +222,7 @@ def test_analyse_replays_case(replayed):
     )
 
 
+@REPLAY_HEAVY
 def test_analyse_reproduces_each_recording_byte_stably(done):
     case, ran = done
     assert ran.first.status == 0
@@ -240,12 +246,14 @@ def test_analyse_reproduces_each_recording_byte_stably(done):
     assert ran.second.out == ran.first.out
 
 
+@REPLAY_HEAVY
 def test_the_cli_builds_the_input_a_case_was_recorded_with(done):
     case, _ = done
     args = build_parser().parse_args(replay_args(case, case / "unused"))
     assert load_analysis_input(args) == load_case(case).input
 
 
+@REPLAY_HEAVY
 def test_replay_pins_the_replay_file_it_used(done):
     case, ran = done
     replay = read_bundle(ran.out / "analysis.json").run.replay
@@ -257,6 +265,7 @@ def test_replay_pins_the_replay_file_it_used(done):
     assert replay.fallbacks == 0 and replay.hits > 0
 
 
+@REPLAY_HEAVY
 def test_outputs_carry_no_taxonomy_tag_and_the_out_of_scope_line(done):
     case, ran = done
     document = json.loads((ran.out / "analysis.json").read_text())
@@ -271,6 +280,7 @@ def test_outputs_carry_no_taxonomy_tag_and_the_out_of_scope_line(done):
         assert [tag for tag in found if tag not in inputs] == []
 
 
+@REPLAY_HEAVY
 def test_default_runs_never_exhaust_a_budget(done):
     _, ran = done
     run = read_bundle(ran.out / "analysis.json").run
@@ -279,6 +289,7 @@ def test_default_runs_never_exhaust_a_budget(done):
     assert "InvariantError" not in ran.first.err
 
 
+@REPLAY_HEAVY
 def test_a_request_budget_stops_each_case_with_an_honest_status(done, tmp_path):
     case, _ = done
     result = run_cli(replay_args(case, tmp_path, "--max-requests", "2"))
@@ -304,6 +315,7 @@ def test_max_requests_limits_the_run(tmp_path):
     )
 
 
+@REPLAY_HEAVY
 def test_every_case_bundle_agrees_with_its_snapshot(done, tmp_path):
     case, ran = done
     bundles = [ran.out / "analysis.json", case / "analysis.json"]
@@ -318,6 +330,7 @@ def test_every_case_bundle_agrees_with_its_snapshot(done, tmp_path):
         assert bundle.funnel == risk_branches(bundle.snapshot)
 
 
+@REPLAY_HEAVY
 def test_questions_runs_and_digests_agree_with_the_registry(done):
     _, ran = done
     bundle = read_bundle(ran.out / "analysis.json")
@@ -335,6 +348,7 @@ def test_questions_runs_and_digests_agree_with_the_registry(done):
 
 
 @TOOLS_GROUP
+@REPLAY_HEAVY
 def test_a_run_with_stale_unenumerated_work_reports_incomplete_and_partial(replayed):
     ran = replayed["payments-tools"]
     assert ran.first.status == 0
@@ -347,6 +361,7 @@ def test_a_run_with_stale_unenumerated_work_reports_incomplete_and_partial(repla
 
 
 @in_group("klarna-degraded")
+@REPLAY_HEAVY
 def test_a_closed_run_prints_no_incomplete_note(replayed):
     ran = replayed["klarna-degraded"]
     assert ran.first.out.splitlines()[0] == "run status: closed_with_unknowns"
@@ -356,6 +371,7 @@ def test_a_closed_run_prints_no_incomplete_note(replayed):
 # resolve.
 
 
+@REPLAY_HEAVY
 def test_resolve_reproduces_the_resolved_recording(tmp_path):
     assert (
         main(
@@ -405,6 +421,7 @@ def stage_two(stage_one, tmp_path_factory: pytest.TempPathFactory) -> Path:
     return out
 
 
+@REPLAY_HEAVY
 def test_resolve_keeps_the_budgets_of_the_analysis_and_caps_the_whole_run(tmp_path):
     document = json.loads((CASE / "analysis.json").read_text())
     document["run"]["budgets"]["max_tokens"] = 4_000_000
@@ -421,6 +438,7 @@ def test_resolve_keeps_the_budgets_of_the_analysis_and_caps_the_whole_run(tmp_pa
 
 
 @TOOLS_GROUP
+@REPLAY_HEAVY
 def test_a_conflict_blocks_work_until_a_person_resolves_it(stage_one, stage_two):
     first = read_bundle(stage_one / "analysis.json")
     assert first.handoff.status == "partial" and first.run.status == "incomplete"
@@ -475,6 +493,7 @@ def refused(stage_one: Path, tmp_path: Path, how: str) -> list[str]:
         ("llm", "acquirer"),
     ],
 )
+@REPLAY_HEAVY
 def test_foreign_stale_and_machine_decisions_are_refused(
     stage_one, tmp_path, how, message
 ):
@@ -485,6 +504,7 @@ def test_foreign_stale_and_machine_decisions_are_refused(
 
 
 @TOOLS_GROUP
+@REPLAY_HEAVY
 def test_a_resolved_conflict_is_not_resolved_again(stage_two, tmp_path):
     again = stamped_resolutions(CASE, tmp_path, stage_two / "analysis.json")
     args = resolve_args(
@@ -500,6 +520,7 @@ def test_a_resolved_conflict_is_not_resolved_again(stage_two, tmp_path):
 
 
 @TOOLS_GROUP
+@REPLAY_HEAVY
 def test_resolve_needs_a_person(stage_one, tmp_path):
     res = stamped_resolutions(CASE, tmp_path, stage_one / "analysis.json")
     args = resolve_args(
@@ -782,6 +803,7 @@ def test_a_miss_in_a_later_request_writes_nothing(tmp_path):
     assert not (tmp_path / "o").exists()
 
 
+@REPLAY_HEAVY
 def test_resolve_replay_miss_exits_1_and_writes_nothing(tmp_path, empty_replay):
     res = stamped_resolutions(CASE, tmp_path)
     result = run_cli(
@@ -1053,6 +1075,7 @@ def test_unlisted_profile_exits_2(tmp_path, capsys, fam_profiles, no_secret_read
 
 
 @TOOLS_GROUP
+@REPLAY_HEAVY
 def test_replay_only_needs_no_approval_file(tmp_path, replayed, monkeypatch):
     assert replayed[CASE.name].first.status == 0
 
@@ -1170,6 +1193,7 @@ def scan(root: Path, skip: tuple[Path, ...]) -> list[Path]:
     ]
 
 
+@REPLAY_HEAVY
 def test_the_api_key_appears_nowhere(
     tmp_path, caplog, offline, fam_profiles, empty_replay
 ):
