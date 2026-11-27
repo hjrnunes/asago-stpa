@@ -146,25 +146,53 @@ class Replayed:
     second: Outcome
 
 
-@pytest.fixture(scope="module")
-def replayed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Replayed]:
-    """Each recorded case, analysed twice offline into its own directory."""
-    runs = {}
-    config = tmp_path_factory.mktemp("config")
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("XDG_CONFIG_HOME", str(config / "xdg"))
-        patch.setenv("HOME", str(config / "home"))
-        patch.delenv(ENV_VAR, raising=False)
-        for case in CASES:
-            out = tmp_path_factory.mktemp(f"{case.name}-a")
-            again = tmp_path_factory.mktemp(f"{case.name}-b")
+class Replays:
+    """Each recorded case, analysed twice offline into its own directory the first
+    time a test asks for it. The tests of one case share a worker, so a worker
+    analyses only the cases that its tests name."""
+
+    def __init__(self, factory: pytest.TempPathFactory) -> None:
+        self._factory = factory
+        self._runs: dict[str, Replayed] = {}
+
+    def __getitem__(self, name: str) -> Replayed:
+        if name not in self._runs:
+            self._runs[name] = self._analyse(name)
+        return self._runs[name]
+
+    def _analyse(self, name: str) -> Replayed:
+        case = CASES_DIR / name
+        config = self._factory.mktemp("config")
+        out = self._factory.mktemp(f"{name}-a")
+        again = self._factory.mktemp(f"{name}-b")
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("XDG_CONFIG_HOME", str(config / "xdg"))
+            patch.setenv("HOME", str(config / "home"))
+            patch.delenv(ENV_VAR, raising=False)
             first = run_cli(replay_args(case, out))
             second = run_cli(replay_args(case, again))
-            runs[case.name] = Replayed(out, again, first, second)
-    return runs
+        return Replayed(out, again, first, second)
 
 
-@pytest.fixture(params=[case.name for case in CASES])
+@pytest.fixture(scope="module")
+def replayed(tmp_path_factory: pytest.TempPathFactory) -> Replays:
+    return Replays(tmp_path_factory)
+
+
+def in_group(case: str) -> pytest.MarkDecorator:
+    """Run the tests that read the analysis of `case` on one worker."""
+    return pytest.mark.xdist_group(name=f"cli-{case}")
+
+
+TOOLS_GROUP = in_group("payments-tools")
+
+
+@pytest.fixture(
+    params=[
+        pytest.param(case.name, marks=in_group(case.name), id=case.name)
+        for case in CASES
+    ]
+)
 def done(request: pytest.FixtureRequest, replayed) -> tuple[Path, Replayed]:
     return CASES_DIR / request.param, replayed[request.param]
 
@@ -180,6 +208,7 @@ def test_every_recorded_case_is_covered():
     ]
 
 
+@TOOLS_GROUP
 def test_analyse_replays_case(replayed):
     ran = replayed[CASE.name]
     assert ran.first.status == 0
@@ -305,6 +334,7 @@ def test_questions_runs_and_digests_agree_with_the_registry(done):
 # The run status the command reports.
 
 
+@TOOLS_GROUP
 def test_a_run_with_stale_unenumerated_work_reports_incomplete_and_partial(replayed):
     ran = replayed["payments-tools"]
     assert ran.first.status == 0
@@ -316,6 +346,7 @@ def test_a_run_with_stale_unenumerated_work_reports_incomplete_and_partial(repla
     assert "unfinished question" in ran.first.err and "open conflict" in ran.first.err
 
 
+@in_group("klarna-degraded")
 def test_a_closed_run_prints_no_incomplete_note(replayed):
     ran = replayed["klarna-degraded"]
     assert ran.first.out.splitlines()[0] == "run status: closed_with_unknowns"
@@ -389,6 +420,7 @@ def test_resolve_keeps_the_budgets_of_the_analysis_and_caps_the_whole_run(tmp_pa
     assert bundle.run.requests == 158 and bundle.run.budget_exhausted
 
 
+@TOOLS_GROUP
 def test_a_conflict_blocks_work_until_a_person_resolves_it(stage_one, stage_two):
     first = read_bundle(stage_one / "analysis.json")
     assert first.handoff.status == "partial" and first.run.status == "incomplete"
@@ -434,6 +466,7 @@ def refused(stage_one: Path, tmp_path: Path, how: str) -> list[str]:
     )
 
 
+@TOOLS_GROUP
 @pytest.mark.parametrize(
     ("how", "message"),
     [
@@ -451,6 +484,7 @@ def test_foreign_stale_and_machine_decisions_are_refused(
     assert not (tmp_path / "o").exists()
 
 
+@TOOLS_GROUP
 def test_a_resolved_conflict_is_not_resolved_again(stage_two, tmp_path):
     again = stamped_resolutions(CASE, tmp_path, stage_two / "analysis.json")
     args = resolve_args(
@@ -465,6 +499,7 @@ def test_a_resolved_conflict_is_not_resolved_again(stage_two, tmp_path):
     assert not (tmp_path / "C").exists()
 
 
+@TOOLS_GROUP
 def test_resolve_needs_a_person(stage_one, tmp_path):
     res = stamped_resolutions(CASE, tmp_path, stage_one / "analysis.json")
     args = resolve_args(
@@ -1017,6 +1052,7 @@ def test_unlisted_profile_exits_2(tmp_path, capsys, fam_profiles, no_secret_read
     assert not (tmp_path / "o").exists()
 
 
+@TOOLS_GROUP
 def test_replay_only_needs_no_approval_file(tmp_path, replayed, monkeypatch):
     assert replayed[CASE.name].first.status == 0
 

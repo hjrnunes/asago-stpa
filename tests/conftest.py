@@ -1,9 +1,12 @@
 """Shared pytest configuration."""
 
+import socket
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from _pytest.nodeid import NodeId
+from case_replays import refuse_connect
 from contract.builders import payments_complete
 from core_helpers import (
     RISK_SPEC,
@@ -55,6 +58,37 @@ from asago_stpa.model.snapshot import Snapshot, all_records, with_added
 # way on every run, so the mutation gate gives one answer for one code state.
 settings.register_profile("asago", derandomize=True, deadline=None, database=None)
 settings.load_profile("asago")
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]):
+    """Make `--dist loadgroup` keep a group on one worker.
+
+    xdist 3.8 appends the group of a test to its node id through `item._nodeid`,
+    but pytest 9.2 keeps the id in `item._id`, so the suffix never reaches the
+    scheduler and a group spreads over every worker. This hook writes the suffix
+    where pytest reads it and does nothing once xdist does the same.
+    """
+    if not getattr(config.option, "loadgroup", False):
+        return
+    for item in items:
+        names = {
+            str(mark.args[0] if mark.args else mark.kwargs.get("name", "default"))
+            for mark in item.iter_markers("xdist_group")
+        }
+        suffix = "@" + "_".join(sorted(names))
+        if names and not item.nodeid.endswith(suffix):
+            item._id = NodeId.parse(item.nodeid + suffix)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def network_closed():
+    """Refuse every outgoing connection for the whole session. Replays that the
+    tests share run under this block, so a replay that reached for the network
+    fails instead of passing quietly."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(socket.socket, "connect", refuse_connect)
+        patch.setattr(socket.socket, "connect_ex", refuse_connect)
+        yield
 
 
 @pytest.fixture(autouse=True)
