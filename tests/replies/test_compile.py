@@ -20,6 +20,7 @@ from core_helpers import (
     flat_of,
     freshness_claim,
     gap_replies,
+    relate_reply,
     reprepared,
     rewrite_reply,
     spec_of,
@@ -29,8 +30,9 @@ from core_helpers import (
     three_replies,
     use_spec,
 )
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 from reply_helpers import (
+    BOOKKEEPING,
     Binding,
     CitesRisk,
     Deep,
@@ -112,6 +114,10 @@ CITES = answer_of(CitesRisk)
 DEEP = answer_of(Deep)
 BINDING = answer_of(Binding)
 REASONED = answer_of(Reasoned)
+HINT = (
+    "Set every field that the kind you chose does not use to null, "
+    "not to an empty string."
+)
 
 
 # decode.
@@ -348,6 +354,147 @@ def test_an_unknown_kind_drops_every_null_and_keeps_the_rest(kind):
 
 def test_a_payload_without_a_kind_loses_its_nulls():
     assert restore_branch({"score": 1, "note": None}, PLAIN) == {"score": 1}
+
+
+# restore_branch: a blank string in a field of another branch counts as null.
+
+BLANKS = ["", " ", "\t\n", "  "]
+OWN_FIELDS = [
+    ("not_applicable", "reason"),
+    ("unknown", "note"),
+    ("not_assessable", "missing_input"),
+    ("missing_context", "needs"),
+]
+
+
+def test_an_answer_that_blanks_every_field_of_the_other_branches_keeps_its_content():
+    payload = flat(
+        PLAIN, kind="answer", score=3, reason="", note="", missing_input="", needs=None
+    )
+    restored = restore_branch(payload, PLAIN)
+    assert restored == {"kind": "answer", "score": 3}
+    assert PLAIN.validate(restored) == Plain(kind="answer", score=3)
+
+
+@pytest.mark.parametrize("blank", BLANKS)
+@pytest.mark.parametrize("field", ["reason", "note", "missing_input", "needs"])
+def test_a_blank_in_any_field_of_another_branch_is_removed(field, blank):
+    payload = flat(PLAIN, kind="answer", score=3, **{field: blank})
+    assert restore_branch(payload, PLAIN) == {"kind": "answer", "score": 3}
+
+
+@pytest.mark.parametrize("text", ["x", " x ", "0", ".", "\tx\n"])
+def test_a_text_in_a_field_of_another_branch_is_kept_so_validation_rejects_it(text):
+    payload = flat(PLAIN, kind="answer", score=3, note=text)
+    restored = restore_branch(payload, PLAIN)
+    assert restored == {"kind": "answer", "score": 3, "note": text}
+    with pytest.raises(ValidationError):
+        PLAIN.validate(restored)
+
+
+def test_a_text_stays_beside_the_blanks_that_go():
+    payload = flat(PLAIN, kind="answer", score=3, reason="", note="x", needs=" ")
+    assert restore_branch(payload, PLAIN) == {"kind": "answer", "score": 3, "note": "x"}
+
+
+def test_a_blank_content_field_of_another_branch_goes_from_a_non_answer():
+    payload = flat(PLAIN, kind="unknown", note="n", score="  ")
+    assert restore_branch(payload, PLAIN) == {"kind": "unknown", "note": "n"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "own", "value"),
+    [
+        ("not_applicable", "reason", "because"),
+        ("unknown", "note", "n"),
+        ("not_assessable", "missing_input", "tools"),
+        ("missing_context", "needs", "spans"),
+    ],
+)
+def test_a_non_answer_keeps_its_field_and_loses_the_blanks_of_the_others(
+    kind, own, value
+):
+    blanks = {name: "" for name in (*BOOKKEEPING, "score") if name != own}
+    restored = restore_branch(flat(PLAIN, kind=kind, **{own: value}, **blanks), PLAIN)
+    assert restored == {"kind": kind, own: value}
+    assert PLAIN.validate(restored).kind == kind
+
+
+@pytest.mark.parametrize(("kind", "own"), OWN_FIELDS)
+def test_a_non_answer_loses_the_whitespace_of_the_other_fields(kind, own):
+    others = {name: " " for name in BOOKKEEPING if name != own}
+    restored = restore_branch(flat(PLAIN, kind=kind, **{own: "v"}, **others), PLAIN)
+    assert restored == {"kind": kind, own: "v"}
+
+
+@pytest.mark.parametrize(("kind", "own"), OWN_FIELDS)
+@pytest.mark.parametrize("blank", ["", " "])
+def test_a_blank_in_a_field_of_the_branch_stays(kind, own, blank):
+    restored = restore_branch(flat(PLAIN, kind=kind, **{own: blank}), PLAIN)
+    assert restored == {"kind": kind, own: blank}
+
+
+def test_a_blank_in_a_content_field_that_shares_a_wire_name_stays():
+    payload = flat(REASONED, kind="answer", reason="", score=2, note="")
+    restored = restore_branch(payload, REASONED)
+    assert restored == {"kind": "answer", "reason": "", "score": 2}
+    with pytest.raises(ValidationError):
+        REASONED.validate(restored)
+
+
+def test_a_blank_in_a_content_field_with_a_default_stays():
+    restored = restore_branch(flat(PLAN, kind="answer", steps=[], text=""), PLAN)
+    assert restored["text"] == ""
+
+
+@pytest.mark.parametrize("kind", ["bogus", None, 3, ["answer"], "", " ", "Answer"])
+def test_a_reply_without_a_branch_keeps_its_blanks(kind):
+    restored = restore_branch(flat(PLAIN, kind=kind, note="", reason=" "), PLAIN)
+    expected = {"note": "", "reason": " "}
+    assert restored == (expected if kind is None else {"kind": kind, **expected})
+
+
+@pytest.mark.parametrize("kind", ["", " "])
+def test_a_blank_kind_still_fails_on_the_discriminator(kind):
+    restored = restore_branch(flat(PLAIN, kind=kind, score=1, note=""), PLAIN)
+    assert restored["kind"] == kind
+    with pytest.raises(ValidationError) as caught:
+        PLAIN.validate(restored)
+    assert all(
+        "kind" in str(item["loc"]) + item["msg"] for item in caught.value.errors()
+    )
+
+
+@pytest.mark.parametrize("value", [0, [], {}, False, 0.0])
+def test_a_value_that_is_no_string_is_no_blank(value):
+    restored = restore_branch(flat(PLAIN, kind="answer", score=3, reason=value), PLAIN)
+    assert restored == {"kind": "answer", "score": 3, "reason": value}
+    assert type(restored["reason"]) is type(value)
+
+
+def test_a_blank_inside_a_value_of_another_branch_stays():
+    payload = flat(PLAIN, kind="answer", score=3, note={"a": "", "b": None}, needs=[""])
+    restored = restore_branch(payload, PLAIN)
+    assert restored == {"kind": "answer", "score": 3, "note": {"a": ""}, "needs": [""]}
+
+
+def test_a_blank_in_a_nested_object_stays():
+    nested = {"tool": "T1", "colour": "", "cells": None}
+    restored = restore_branch(flat(DEEP, kind="answer", rows=[nested]), DEEP)
+    assert restored["rows"] == [{"tool": "T1", "colour": ""}]
+
+
+def test_a_blank_in_a_nested_field_the_model_has_stays():
+    nested = {"tool": "T1", "inner": {"risk": "", "spans": []}}
+    restored = restore_branch(flat(DEEP, kind="answer", rows=[nested]), DEEP)
+    assert restored["rows"] == [{"tool": "T1", "inner": {"risk": "", "spans": []}}]
+
+
+def test_restoring_leaves_a_payload_with_blanks_untouched():
+    payload = flat(PLAIN, kind="answer", score=3, reason="", note=" ", needs="")
+    before = json.dumps(payload)
+    restore_branch(payload, PLAIN)
+    assert json.dumps(payload) == before
 
 
 def test_restoring_leaves_the_payload_untouched():
@@ -1031,6 +1178,95 @@ def test_the_correction_bound_is_a_parameter(three_children):
     three = compile_submission(snap, prepared, sent, max_corrections=3)
     assert one.question_updates[1].status == "unknown"
     assert three.question_updates[1].status == "open"
+
+
+# Blank fields of the other branches, as a model fills them.
+
+
+def _blanked(reply, blank=""):
+    return {
+        **reply,
+        "reason": blank,
+        "note": blank,
+        "missing_input": blank,
+        "needs": None,
+    }
+
+
+def _strayed(reply):
+    return {
+        **reply,
+        "reason": "r",
+        "note": "n",
+        "missing_input": "m",
+        "needs": "spans",
+    }
+
+
+@pytest.mark.parametrize("blank", ["", " "])
+def test_children_that_blank_the_fields_of_the_other_branches_are_answered(
+    three_children, blank
+):
+    replies = {
+        k: _blanked(v, blank) for k, v in three_replies(three_children.prepared).items()
+    }
+    delta = _compile(three_children, replies)
+    assert [u.status for u in delta.question_updates] == ["answered"] * 3
+    assert [u.correction for u in delta.question_updates] == [None] * 3
+    assert delta.request.outcome == "applied"
+    assert len(delta.answers) == 3
+
+
+def test_a_child_outcome_of_a_blanked_reply_is_an_answer(three_children):
+    snap, prepared = three_children
+    child = _children(snap, prepared)[0]
+    rnd = Round(prepared=prepared, max_corrections=2, repeated=False)
+    payload = _blanked(three_replies(prepared)["c1"])
+    outcome = child_outcome(snap, rnd, child, payload, 0)
+    assert not outcome.failed
+    assert outcome.update.status == "answered"
+    assert outcome.update.correction is None
+
+
+def test_a_child_that_fills_the_other_fields_is_corrected_with_the_hint(three_children):
+    prepared = three_children.prepared
+    replies = three_replies(prepared)
+    delta = _compile(three_children, {**replies, "c2": _strayed(replies["c2"])})
+    assert [u.status for u in delta.question_updates] == [
+        "answered",
+        "open",
+        "answered",
+    ]
+    correction = delta.question_updates[1].correction
+    assert correction == (
+        "answer.note: Extra inputs are not permitted; "
+        "answer.missing_input: Extra inputs are not permitted; "
+        "answer.needs: Extra inputs are not permitted. "
+        f"{HINT}"
+    )
+
+
+def test_a_correction_that_is_no_stray_field_has_no_hint(three_children):
+    prepared = three_children.prepared
+    delta = _compile(
+        three_children, {**three_replies(prepared), "c2": _invalid(prepared)}
+    )
+    assert "empty string" not in delta.question_updates[1].correction
+
+
+def test_a_child_corrected_for_its_stray_text_is_answered_once_the_text_is_blank(
+    prepared_one_child, snap
+):
+    first = relate_reply(prepared_one_child.children[0], "A loss.")
+    sent = submission(prepared_one_child, c1=_strayed(first))
+    opened = compile_submission(snap, prepared_one_child, sent)
+    (update,) = opened.question_updates
+    assert update.status == "open"
+    assert update.correction.endswith(f". {HINT}")
+    held = apply(snap, opened)
+    sent = submission(prepared_one_child, c1=_blanked(first))
+    done = compile_submission(held, prepared_one_child, sent)
+    assert [u.status for u in done.question_updates] == ["answered"]
 
 
 # One reply child at a time.
@@ -2065,6 +2301,72 @@ def test_a_validation_error_becomes_one_line_of_fields_and_messages():
         "inner.count: Input should be a valid integer, unable to parse string as "
         "an integer; names.0: Input should be a valid string"
     )
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    count: int
+
+
+class _Branch(BaseModel):
+    answer: _Strict
+
+
+class _Tree(BaseModel):
+    root: _Branch
+
+
+def _failure(model, data):
+    with pytest.raises(ValidationError) as caught:
+        model.model_validate(data)
+    return caught.value
+
+
+def test_a_field_of_another_branch_adds_the_hint():
+    error = _failure(_Branch, {"answer": {"count": 1, "note": "x"}})
+    assert _problem(error) == (f"answer.note: Extra inputs are not permitted. {HINT}")
+
+
+def test_several_fields_of_another_branch_add_the_hint_once():
+    error = _failure(_Branch, {"answer": {"count": 1, "a": 1, "b": 2, "c": 3}})
+    assert _problem(error) == (
+        "answer.a: Extra inputs are not permitted; "
+        "answer.b: Extra inputs are not permitted; "
+        "answer.c: Extra inputs are not permitted. "
+        f"{HINT}"
+    )
+
+
+def test_a_stray_field_beside_a_type_error_adds_the_hint():
+    error = _failure(_Branch, {"answer": {"count": "x", "note": "x"}})
+    assert _problem(error) == (
+        "answer.count: Input should be a valid integer, unable to parse string as "
+        "an integer; answer.note: Extra inputs are not permitted. "
+        f"{HINT}"
+    )
+
+
+def test_a_type_error_alone_adds_no_hint():
+    error = _failure(_Branch, {"answer": {"count": "x"}})
+    assert _problem(error) == (
+        "answer.count: Input should be a valid integer, unable to parse string as "
+        "an integer"
+    )
+
+
+def test_a_stray_field_deeper_than_a_branch_adds_no_hint():
+    error = _failure(_Tree, {"root": {"answer": {"count": 1, "note": "x"}}})
+    assert _problem(error) == "root.answer.note: Extra inputs are not permitted"
+
+
+def test_a_stray_field_at_the_top_adds_no_hint():
+    error = _failure(_Strict, {"count": 1, "note": "x"})
+    assert _problem(error) == "note: Extra inputs are not permitted"
+
+
+def test_a_missing_field_in_a_branch_adds_no_hint():
+    error = _failure(_Branch, {"answer": {}})
+    assert _problem(error) == "answer.count: Field required"
 
 
 def test_any_other_error_keeps_its_own_text():

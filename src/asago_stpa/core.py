@@ -125,6 +125,11 @@ _ABSENT = object()
 _FAILED_OUTCOMES = ("partial", "decode_failed")
 # The reason a question carries after its model asked for more context.
 MISSING_CONTEXT = "missing_context:"
+# The sentence that ends a correction about a field of another branch.
+_STRAY_FIELD_HINT = (
+    "Set every field that the kind you chose does not use to null, "
+    "not to an empty string."
+)
 # The field of each non-answer that says why.
 _REASON_FIELD = {
     "not_applicable": "reason",
@@ -695,10 +700,18 @@ def _problem(error: ValueError) -> str:
     """The text of an error, as one line the model can act on."""
     if not isinstance(error, ValidationError):
         return str(error)
-    return "; ".join(
+    items = error.errors()
+    text = "; ".join(
         f"{'.'.join(str(step) for step in item['loc'])}: {item['msg']}"
-        for item in error.errors()
+        for item in items
     )
+    return f"{text}. {_STRAY_FIELD_HINT}" if any(map(_is_stray, items)) else text
+
+
+def _is_stray(item: Any) -> bool:
+    """Whether the error item is a field of another branch: a branch tag and a
+    field name that the branch does not allow."""
+    return item["type"] == "extra_forbidden" and len(item["loc"]) == 2
 
 
 def _check_info(prepared: PreparedRequest) -> None:

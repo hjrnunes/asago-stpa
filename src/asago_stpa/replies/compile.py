@@ -1,7 +1,8 @@
 """Decode a reply, restore the branch of each child and resolve its aliases.
 
 A model answers in the flat wire format of `replies.schema`: it fills the fields
-of one branch and sets every other field to null. `decode` reads the text,
+of one branch and sets every other field to null. A blank string in a field of
+another branch counts as null. `decode` reads the text,
 `restore_branch` turns a flat child back into the shape of its model and
 `resolve_child` replaces each alias with the id it stands for.
 """
@@ -80,11 +81,17 @@ def restore_branch(payload: dict[str, Any], answer: AnswerSchema) -> dict[str, A
 
     The `kind` of the child selects the branch. A null stays when the branch
     needs the field or accepts null there. A null of any other field goes, so the
-    default of the field applies. A value that is not null always stays, so
-    validation rejects a field of another branch.
+    default of the field applies. When `kind` selects a branch, a blank string
+    (empty or only whitespace) in a top-level field that the branch lacks goes
+    as well, as a model fills the unused fields with blanks as often as with
+    nulls. Any other value that is not null stays, so validation rejects a field
+    of another branch.
     """
     model = _branch_model(payload.get("kind"), answer)
-    return _restore_object(payload, model_schema(model) if model else {})
+    if model is None:
+        return _restore_object(payload, {})
+    schema = model_schema(model)
+    return _restore_object(_without_blank_strangers(payload, schema), schema)
 
 
 def resolve_child(
@@ -125,6 +132,18 @@ def _branch_model(kind: Any, answer: AnswerSchema) -> type[BaseModel] | None:
     if kind == "answer":
         return answer.content
     return _NON_ANSWERS.get(kind) if isinstance(kind, str) else None
+
+
+def _is_blank(value: Any) -> bool:
+    return isinstance(value, str) and not value.strip()
+
+
+def _without_blank_strangers(
+    payload: dict[str, Any], schema: dict[str, Any]
+) -> dict[str, Any]:
+    """`payload` without the blank strings of the fields the schema lacks."""
+    props = schema["properties"]
+    return {k: v for k, v in payload.items() if k in props or not _is_blank(v)}
 
 
 def _restore_object(value: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
