@@ -99,7 +99,11 @@ class ActionSpec(Frozen):
     action runs code. Both enumerate their subjects. `procedure` lists the
     steps the model follows. `label` says how the action relates to its
     `sources`: stated by them, an operational form of them, or ours.
-    `choices` optionally narrows a reply field per child.
+    `choices` optionally narrows a reply field per child. `dedupes` says
+    whether a question asked again reuses the records its newest answer made and
+    keeps that answer when the reply says the same and adds nothing. An action
+    whose later steps count its answers or records, or tell them apart by id and
+    revision, sets it to False: each ask must leave answers and records of its own.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -127,6 +131,7 @@ class ActionSpec(Frozen):
     gates: tuple[str, ...]
     stop_when: str
     choices: Choices | None = None
+    dedupes: bool = True
 
     @model_validator(mode="after")
     def _is_well_formed(self) -> Self:

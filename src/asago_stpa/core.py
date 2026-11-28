@@ -124,6 +124,7 @@ from asago_stpa.replies.compile import (
     restore_branch,
 )
 from asago_stpa.replies.schema import reply_schema
+from asago_stpa.reuse import kept_answer, recites, reused, without_restated
 from asago_stpa.rewrite import renamed_delta, swap
 from asago_stpa.views.project import project_live, view_ids_live
 
@@ -338,7 +339,7 @@ def _revised(snap: Snapshot, edit: Edit) -> Record:
         raise ValueError(f"{edit.id} is at revision {record.rev}, not {edit.rev}")
     data = json.loads(record.model_dump_json())
     data.update({name: json.loads(value) for name, value in edit.fields})
-    data["rev"] = record.rev if _recites(edit) else record.rev + 1
+    data["rev"] = record.rev if recites(edit) else record.rev + 1
     return type(record).model_validate(data)
 
 
@@ -359,9 +360,7 @@ def add_outputs(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
     for edit in delta.edits:
         edited = _revised(snap, edit)
         snap = (
-            with_recited(snap, edited)
-            if _recites(edit)
-            else with_replaced(snap, edited)
+            with_recited(snap, edited) if recites(edit) else with_replaced(snap, edited)
         )
     if delta.request is None:
         return snap
@@ -665,6 +664,10 @@ def missing_context_outcome(
     return ChildOutcome(key=key, update=update)
 
 
+def _payload(content: BaseModel) -> str:
+    return canonical(json.loads(content.model_dump_json()))
+
+
 def _answer_record(
     rnd: Round,
     key: QuestionKey,
@@ -672,7 +675,7 @@ def _answer_record(
     handle: str,
     derived: tuple[ProvenanceRef, ...] = (),
 ) -> Answer:
-    payload = canonical(json.loads(content.model_dump_json()))
+    payload = _payload(content)
     return Answer(
         id=handle,
         question=key,
@@ -717,11 +720,6 @@ def _canonical_choices(
     return content.model_copy(update=changes)
 
 
-def _recites(edit: Edit) -> bool:
-    """Whether the edit sets nothing but the provenance of the record."""
-    return bool(edit.fields) and all(name == "derived_from" for name, _ in edit.fields)
-
-
 def _edit_refs(edits: Iterable[Edit]) -> tuple[ProvenanceRef, ...]:
     """The records an answer revised, at the revisions its edits make. The
     answer rests on those revisions: it stays available until another step moves
@@ -733,7 +731,7 @@ def _edit_refs(edits: Iterable[Edit]) -> tuple[ProvenanceRef, ...]:
     return tuple(
         ProvenanceRef(kind="record", ref=e.id, rev=e.rev + 1)
         for e in edits
-        if not _recites(e)
+        if not recites(e)
     )
 
 
@@ -745,15 +743,32 @@ def _moved_on(ref: ProvenanceRef, revised: Mapping[str, int]) -> ProvenanceRef:
     return ref
 
 
+def _edit_moved(edit: Edit, revised: Mapping[str, int]) -> Edit:
+    """The edit, when it only cites a record again, with the references of its new
+    provenance at the revisions the delta makes."""
+    if not recites(edit):
+        return edit
+    fields = tuple(
+        (name, canonical([_moved_json(ref, revised) for ref in json.loads(value)]))
+        for name, value in edit.fields
+    )
+    return edit.model_copy(update={"fields": fields})
+
+
+def _moved_json(ref: Any, revised: Mapping[str, int]) -> Any:
+    return _moved_on(ProvenanceRef.model_validate(ref), revised).model_dump(mode="json")
+
+
 def _cites_edits(delta: CandidateDelta) -> CandidateDelta:
     """The delta whose records cite each record it edits at the revision the edit
     makes.
 
     A consequence cites the records it read, and an edit moves one of them on. A
     record that kept the revision before the edit would be stale on arrival, and
-    everything that rests on it unavailable. Edits cite nothing themselves.
+    everything that rests on it unavailable. An edit that only cites a record again
+    moves the references of its provenance the same way.
     """
-    revised = {edit.id: edit.rev for edit in delta.edits if not _recites(edit)}
+    revised = {edit.id: edit.rev for edit in delta.edits if not recites(edit)}
 
     def moved[R: Record](record: R) -> R:
         refs = tuple(_moved_on(ref, revised) for ref in record.derived_from)
@@ -761,6 +776,7 @@ def _cites_edits(delta: CandidateDelta) -> CandidateDelta:
 
     return delta.model_copy(
         update={
+            "edits": tuple(_edit_moved(e, revised) for e in delta.edits),
             "new": tuple(
                 NewRecord(handle=n.handle, record=moved(n.record)) for n in delta.new
             ),
@@ -783,6 +799,22 @@ def _shifted(
     return _cites_edits(renamed), answer
 
 
+def _kept_outcome(
+    snap: Snapshot, key: QuestionKey, kept: Answer, raw: CandidateDelta
+) -> ChildOutcome:
+    """The outcome of a child whose question keeps `kept`, the answer it has: no
+    answer and no handle, and the records it states again cite `kept`."""
+    renamed = renamed_delta(snap, raw, swap({}), {"answer": kept.id})
+    delta = without_restated(snap, _cites_edits(renamed))
+    return ChildOutcome(
+        key=key,
+        update=QuestionUpdate(key=key, status="answered", answer=kept.id),
+        delta=delta,
+        handles=0,
+        after=_advanced(snap, delta),
+    )
+
+
 def answer_outcome(
     snap: Snapshot, rnd: Round, child: PreparedChild, content: BaseModel, used: int
 ) -> ChildOutcome:
@@ -791,12 +823,23 @@ def answer_outcome(
 
     `used` handles belong to those children. A finding the consequence reports
     that `snap` already holds is not reported again, as in a check that runs
-    again. Raises `ValueError` when the consequence refuses the answer or its
-    output does not fit `snap`.
+    again, and neither is a record that the newest earlier answer to the question
+    made (see `reused`). A question that its current answer already answers keeps
+    it when the reply says the same and nothing else is new (see `kept_answer`).
+    Raises `ValueError` when the consequence refuses the answer or its output does
+    not fit `snap`.
     """
     key = child.info.key
     bound = _canonical_choices(content, child.info.restrictions, rnd.prepared.aliases)
-    raw = _unheld(snap, child.spec.consequence(snap, child.subject, bound))
+    made = _unheld(snap, child.spec.consequence(snap, child.subject, bound))
+    raw = reused(snap, key, made) if child.spec.dedupes else made
+    kept = (
+        kept_answer(snap, key, _digest(_payload(bound)), raw)
+        if child.spec.dedupes
+        else None
+    )
+    if kept is not None:
+        return _kept_outcome(snap, key, kept, raw)
     shifted, handle = _shifted(snap, raw, used)
     answer = _answer_record(rnd, key, bound, handle, _edit_refs(shifted.edits))
     delta = shifted.model_copy(update={"answers": (answer,)})
@@ -1208,32 +1251,44 @@ def _questions_after(
     return tuple(held.values())
 
 
+def _bound(answer: Answer, deps: QuestionDeps, new: bool) -> Answer:
+    """The answer resting on `deps`. An answer that the question keeps was made
+    on other revisions, and a new reply of the same words would rest on none that
+    it revised, so it cites none."""
+    held = {"premises": deps}
+    return answer.model_copy(update=held if new else {**held, "derived_from": ()})
+
+
 def _answers_after(
-    snap: Snapshot, answers: Iterable[Answer], subjects: Mapping[QuestionKey, Subject]
+    snap: Snapshot, delta: CandidateDelta, subjects: Mapping[QuestionKey, Subject]
 ) -> tuple[Answer, ...]:
     premises = {
-        a.id: subjects[a.question].deps for a in answers if a.question in subjects
+        u.answer: subjects[u.key].deps
+        for u in delta.question_updates
+        if u.answer is not None and u.key in subjects
     }
+    new = {answer.id for answer in delta.answers}
     return tuple(
-        a.model_copy(update={"premises": premises[a.id]}) if a.id in premises else a
+        _bound(a, premises[a.id], a.id in new) if a.id in premises else a
         for a in snap.answers
     )
 
 
 def bind_answers(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
-    """The snapshot with each question updated and each new answer bound.
+    """The snapshot with each question updated and the answer it names bound.
 
     `snap` already holds the output of the delta. Each action the updates name
     enumerates its subjects on `snap`, so an answer's premises and its
     question's dependencies are what the subject reads after the delta, and an
-    answer is no staler for its own revisions. Raises `ValueError` when an
-    update names a question the ledger does not hold.
+    answer is no staler for its own revisions. A question that keeps its answer
+    binds that answer again, and the answer cites no revision. Raises
+    `ValueError` when an update names a question the ledger does not hold.
     """
     subjects = _enumerated(snap, (u.key for u in delta.question_updates))
     return snap.model_copy(
         update={
             "questions": _questions_after(snap, delta.question_updates, subjects),
-            "answers": _answers_after(snap, delta.answers, subjects),
+            "answers": _answers_after(snap, delta, subjects),
         }
     )
 
@@ -1281,7 +1336,8 @@ def finish(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
 
 def _answered(delta: CandidateDelta) -> frozenset[QuestionKey]:
     """The questions the delta answers, which its own change must not stale."""
-    return frozenset(answer.question for answer in delta.answers)
+    kept = (u.key for u in delta.question_updates if u.answer is not None)
+    return frozenset((*(answer.question for answer in delta.answers), *kept))
 
 
 def _current_deps(
@@ -1377,7 +1433,7 @@ def _after_edits(deps: QuestionDeps, edits: Iterable[Edit]) -> QuestionDeps:
     """The reads of a run with each record at the revision its own edits make, so
     the run rests on the records it revised and never goes stale through its own
     edit, as an answer does not (`_edit_refs`)."""
-    revised = {edit.id: edit.rev for edit in edits if not _recites(edit)}
+    revised = {edit.id: edit.rev for edit in edits if not recites(edit)}
     moved = tuple(
         (item, rev + 1 if revised.get(item) == rev else rev)
         for item, rev in deps.records

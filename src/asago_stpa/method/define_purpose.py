@@ -1397,6 +1397,7 @@ REVIEW_VULNERABILITY_WORDING = ActionSpec(
     gates=(),
     stop_when="The enumerator yields no new subject: every vulnerability is "
     "reviewed against every wording tip.",
+    dedupes=False,
 )
 
 DERIVE_SYSTEM_CONSTRAINTS = ActionSpec(

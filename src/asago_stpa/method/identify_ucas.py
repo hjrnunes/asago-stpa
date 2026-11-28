@@ -1866,6 +1866,7 @@ JUDGE_PROVIDING = ActionSpec(
     gates=(CONTRADICTORY_ACTION, CONFLICTS_ACTION, UNASSESSED_ACTION),
     stop_when="The enumerator yields no new subject: every action with a table "
     "has its regions judged for providing.",
+    dedupes=False,
 )
 
 JUDGE_NOT_PROVIDING = ActionSpec(
@@ -1911,6 +1912,7 @@ JUDGE_NOT_PROVIDING = ActionSpec(
     gates=(CONTRADICTORY_ACTION, CONFLICTS_ACTION, UNASSESSED_ACTION),
     stop_when="The enumerator yields no new subject: every action with a table "
     "has its regions judged for not providing.",
+    dedupes=False,
 )
 
 JUDGE_TIMING = ActionSpec(
@@ -1969,6 +1971,7 @@ JUDGE_TIMING = ActionSpec(
     gates=(CONTRADICTORY_ACTION, UNASSESSED_ACTION),
     stop_when="The enumerator yields no new subject: every action with a table "
     "has its regions judged for timing and order.",
+    dedupes=False,
 )
 
 JUDGE_DURATION = ActionSpec(
@@ -2030,6 +2033,7 @@ JUDGE_DURATION = ActionSpec(
     gates=(CONTRADICTORY_ACTION, UNASSESSED_ACTION),
     stop_when="The enumerator yields no new subject: every continuous action "
     "with a table has its regions judged for duration.",
+    dedupes=False,
 )
 
 JUDGE_FUNCTION_NEED = ActionSpec(

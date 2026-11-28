@@ -1301,6 +1301,7 @@ REVIEW_CONTROL_STRUCTURE = ActionSpec(
     gates=("apply_structure_revisions",),
     stop_when="The enumerator yields no new subject: the review has read the "
     "current structure.",
+    dedupes=False,
 )
 
 APPLY_STRUCTURE_REVISIONS = ActionSpec(
