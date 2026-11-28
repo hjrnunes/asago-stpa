@@ -547,7 +547,7 @@ def test_a_run_pass_bound_is_the_requests_the_budget_leaves_plus_one(pay_input):
 
 
 def test_a_pass_that_adds_no_request_ends_in_an_error(monkeypatch):
-    async def stalled(snap, item, acquirer, budgets):
+    async def stalled(snap, item, acquirer, budgets, observer=None):
         return snap
 
     part = _cleared(_stopped(2))

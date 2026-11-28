@@ -68,7 +68,10 @@ when you change them:
   temporary directory.
 - Exit 0 means the command wrote a valid bundle, even when the run status is
   `incomplete`. Exit 1 means a replay miss, a loop bound or an invalid bundle, and
-  exit 2 means a usage or input error. Exit 1 and 2 write nothing.
+  exit 2 means a usage or input error. Exit 1 and 2 write no bundle. A live run (with
+  `--profile`) appends one line per model request to `<out>/diagnostics.jsonl` as
+  each request ends, so it may leave that file after exit 1 or 2. The file is no
+  part of the contract; `README.md` lists its fields.
 
 ## Release check
 

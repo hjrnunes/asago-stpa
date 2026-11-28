@@ -58,6 +58,17 @@ class Usage(Frozen):
     output_tokens: int = 0
 
 
+class TransportInfo(Frozen):
+    """What a transport reports about a reply besides its text and token counts.
+
+    The diagnostics log reads it. No replay line, request record or bundle holds
+    it, so it changes no replay key and no byte of `analysis.json`.
+    """
+
+    finish_reason: str | None = None
+    reasoning_tokens: int | None = None
+
+
 class Submission(Frozen):
     """The raw reply of an acquirer to one request."""
 
@@ -67,6 +78,7 @@ class Submission(Frozen):
     model_profile: str | None
     usage: Usage
     transport_retries: int = 0
+    detail: TransportInfo = TransportInfo()
 
 
 class TransportError(RuntimeError):

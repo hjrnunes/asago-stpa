@@ -5,13 +5,18 @@ Exit codes:
 - 0: the command did what it was asked. `analyse` and `resolve` wrote a valid bundle,
   whatever the run status; `validate` found no issue.
 - 1: a runtime failure. The acquirer failed, a loop reached a bound a correct run
-  never reaches, or the output would break the contract. Nothing is written.
+  never reaches, or the output would break the contract. No bundle is written.
   `validate` also returns 1 for a bundle that has issues.
 - 2: a usage or input error, such as a bad flag, an unreadable or invalid file, an
   unapproved profile or a resolution made on another analysis.
 
 A live run checks the approved-profiles file before it reads a profile, so a
 profile that no family covers never has its secret read.
+
+A run with `--profile` also appends one line for each model request to
+`diagnostics.jsonl` in `--out`, as the request ends, so a run that fails or is
+killed leaves the lines of the requests before it. That file is the one thing an
+exit 1 or an exit 2 after the first request can leave behind.
 """
 
 import argparse
@@ -33,6 +38,12 @@ from asago_stpa.acquire.llm import LlmAcquirer, load_profile
 from asago_stpa.acquire.protocol import Acquirer
 from asago_stpa.acquire.replay import Recorder, ReplayAcquirer
 from asago_stpa.contract import ContractError, check_document, validate_bundle
+from asago_stpa.diagnostics import (
+    DIAGNOSTICS_FILE,
+    DiagnosticsLog,
+    Observer,
+    TimedAcquirer,
+)
 from asago_stpa.export.bundle import build_bundle, write_outputs
 from asago_stpa.export.report import render_report
 from asago_stpa.export.schema import schema_bytes
@@ -93,7 +104,12 @@ def acquisition_options() -> argparse.ArgumentParser:
     """The options that say where answers come from, shared by `analyse` and
     `resolve`."""
     parent = argparse.ArgumentParser(add_help=False)
-    parent.add_argument("--out", type=Path, required=True, help="output directory")
+    parent.add_argument(
+        "--out",
+        type=Path,
+        required=True,
+        help="output directory; a run with --profile also logs requests here",
+    )
     parent.add_argument("--replay", type=Path, help="replay file that answers requests")
     parent.add_argument(
         "--profile", help="model profile for requests no replay answers"
@@ -361,6 +377,24 @@ def replay_info(acquirer: Acquirer) -> ReplayInfo | None:
     return acquirer.info() if isinstance(acquirer, ReplayAcquirer) else None
 
 
+def observed(
+    args: argparse.Namespace, acquirer: Acquirer, *, replace: bool
+) -> tuple[Acquirer, Observer | None]:
+    """The acquirer to run with and the observer that logs its requests.
+
+    Only a run with `--profile` logs: a replay-only run leaves `--out` as it was.
+    `replace` removes the file of an earlier run first; without it the lines
+    follow the ones already there.
+    """
+    if args.profile is None:
+        return acquirer, None
+    path = args.out / DIAGNOSTICS_FILE
+    if replace:
+        path.unlink(missing_ok=True)
+    timed = TimedAcquirer(acquirer)
+    return timed, DiagnosticsLog(path, timed)
+
+
 def capped(
     budgets: Budgets, max_requests: int | None, max_tokens: int | None = None
 ) -> Budgets:
@@ -435,7 +469,8 @@ def cmd_analyse(args: argparse.Namespace) -> int:
         Budgets(batch_child_cap=args.batch_cap), args.max_requests, args.max_tokens
     )
     acquirer = make_acquirer(args, os.environ)
-    result = asyncio.run(run(inp, acquirer, budgets))
+    timed, observer = observed(args, acquirer, replace=True)
+    result = asyncio.run(run(inp, timed, budgets, observer))
     return publish_run(result, inp, budgets, acquirer, args.out)
 
 
@@ -448,7 +483,8 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     snap = resolve(bundle.snapshot, entries, args.person, digest)
     budgets = capped(bundle.run.budgets, args.max_requests, args.max_tokens)
     acquirer = make_acquirer(args, os.environ)
-    result = asyncio.run(resume(snap, acquirer, budgets))
+    timed, observer = observed(args, acquirer, replace=False)
+    result = asyncio.run(resume(snap, timed, budgets, observer))
     return publish_run(result, snap.input, budgets, acquirer, args.out)
 
 
