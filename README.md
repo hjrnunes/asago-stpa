@@ -135,9 +135,11 @@ uv run --frozen asago-stpa resolve \
 | 1 | A runtime failure: a replay request the recording does not hold, a loop that reached its bound, or an invalid bundle. The command writes nothing. `validate` also returns 1 when the file has issues. |
 | 2 | A usage or input error, such as a bad option, an unreadable file or an unapproved profile. The command writes nothing. |
 
-Two options bound a run: `--max-requests N` caps the model requests of the
-whole run, and `--batch-cap N` (20 to 30, default 25) caps the questions in
-one request.
+Three options bound a run: `--max-requests N` caps the model requests of the
+whole run (default 400), `--max-tokens N` caps the input and output tokens that
+the requests report (default 3000000), and `--batch-cap N` (20 to 30, default
+25) caps the questions in one request. A run that reaches a cap stops
+`incomplete`. `resolve` takes `--max-requests` and `--max-tokens` too.
 
 ### Live run
 
@@ -150,13 +152,13 @@ uv run --frozen asago-stpa analyse \
   [--tools <tools.json> --tools-completeness complete|partial] \
   [--supporting <document>] \
   --profile <name> --profiles <file> [--approved-profiles <file>] \
-  [--record <replay.jsonl>] [--max-requests <n>] \
+  [--record <replay.jsonl>] [--max-requests <n>] [--max-tokens <n>] \
   --out <directory>
 ```
 
 `--record` appends each live reply to a replay file, so a later replay run
 reproduces the run. `resolve` takes the same `--profile`, `--profiles`,
-`--approved-profiles`, `--record` and `--max-requests` options.
+`--approved-profiles`, `--record`, `--max-requests` and `--max-tokens` options.
 
 The profiles file is a YAML mapping from a profile name to its settings. A
 profile needs `base_url`, `model` and `api_key`:

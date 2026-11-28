@@ -78,8 +78,8 @@ def batch_cap(text: str) -> int:
     return value
 
 
-def request_cap(text: str) -> int:
-    """The request cap that `text` spells: a positive integer."""
+def positive_int(text: str) -> int:
+    """The positive integer that `text` spells, as a cap on a budget."""
     try:
         value = int(text)
     except ValueError:
@@ -111,8 +111,13 @@ def acquisition_options() -> argparse.ArgumentParser:
     )
     parent.add_argument(
         "--max-requests",
-        type=request_cap,
+        type=positive_int,
         help="most model requests the whole run may hold",
+    )
+    parent.add_argument(
+        "--max-tokens",
+        type=positive_int,
+        help="most input and output tokens the whole run may use",
     )
     return parent
 
@@ -356,10 +361,14 @@ def replay_info(acquirer: Acquirer) -> ReplayInfo | None:
     return acquirer.info() if isinstance(acquirer, ReplayAcquirer) else None
 
 
-def capped(budgets: Budgets, max_requests: int | None) -> Budgets:
-    if max_requests is None:
-        return budgets
-    return budgets.model_copy(update={"max_requests": max_requests})
+def capped(
+    budgets: Budgets, max_requests: int | None, max_tokens: int | None = None
+) -> Budgets:
+    """The budgets with the caps that the options set; an option left out keeps
+    the budget as it was."""
+    caps = {"max_requests": max_requests, "max_tokens": max_tokens}
+    set_caps = {name: cap for name, cap in caps.items() if cap is not None}
+    return budgets.model_copy(update=set_caps)
 
 
 # Reporting.
@@ -422,7 +431,9 @@ def publish_run(
 def cmd_analyse(args: argparse.Namespace) -> int:
     require_valid(tools_problem(args), acquisition_problem(args), out_problem(args))
     inp = load_analysis_input(args)
-    budgets = capped(Budgets(batch_child_cap=args.batch_cap), args.max_requests)
+    budgets = capped(
+        Budgets(batch_child_cap=args.batch_cap), args.max_requests, args.max_tokens
+    )
     acquirer = make_acquirer(args, os.environ)
     result = asyncio.run(run(inp, acquirer, budgets))
     return publish_run(result, inp, budgets, acquirer, args.out)
@@ -435,7 +446,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     entries = load_resolutions(args.resolutions)
     digest = hashlib.sha256(data).hexdigest()
     snap = resolve(bundle.snapshot, entries, args.person, digest)
-    budgets = capped(bundle.run.budgets, args.max_requests)
+    budgets = capped(bundle.run.budgets, args.max_requests, args.max_tokens)
     acquirer = make_acquirer(args, os.environ)
     result = asyncio.run(resume(snap, acquirer, budgets))
     return publish_run(result, snap.input, budgets, acquirer, args.out)

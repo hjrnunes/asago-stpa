@@ -24,7 +24,7 @@ import pytest
 import yaml
 from contract.builders import payments_partial
 from ledger import ledger_helpers as h
-from runner_helpers import ConstantAcquirer, payments_run_input
+from runner_helpers import ConstantAcquirer, CountingAcquirer, payments_run_input
 
 from asago_stpa import cli
 from asago_stpa.acquire.approval import ENV_VAR
@@ -319,6 +319,68 @@ def test_max_requests_limits_the_run(tmp_path):
     assert (
         b.run.requests == 2 and b.run.budget_exhausted and b.run.status == "incomplete"
     )
+
+
+def test_max_tokens_stops_a_run_at_the_token_budget(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        cli, "make_acquirer", lambda args, env: CountingAcquirer(tokens_per_call=600)
+    )
+    args = analyse_args(
+        tmp_path, "--replay", str(CASE / "replay.jsonl"), "--max-tokens", "1000"
+    )
+    assert main(args) == 0
+    run = read_bundle(tmp_path / "analysis.json").run
+    assert (run.requests, run.budget_exhausted, run.status) == (2, True, "incomplete")
+    assert (run.budgets.max_tokens, run.budgets.max_requests) == (1000, 400)
+
+
+def test_a_run_without_max_tokens_keeps_the_default_token_budget(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        cli, "make_acquirer", lambda args, env: CountingAcquirer(tokens_per_call=600)
+    )
+    args = analyse_args(tmp_path, "--replay", str(CASE / "replay.jsonl"))
+    assert main([*args, "--max-requests", "3"]) == 0
+    budgets = read_bundle(tmp_path / "analysis.json").run.budgets
+    assert (budgets.max_tokens, budgets.max_requests) == (3_000_000, 3)
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "many", "1.5"])
+def test_max_tokens_wants_a_positive_integer(tmp_path, value):
+    args = analyse_args(tmp_path / "o", "--max-tokens", value)
+    result = run_cli(args)
+    assert result.status == 2 and "positive integer" in result.err
+    assert not (tmp_path / "o").exists()
+
+
+def test_the_caps_are_set_one_by_one_or_together():
+    held = cli.Budgets()
+    assert cli.capped(held, None, None) == held
+    assert cli.capped(held, 7, None) == held.model_copy(update={"max_requests": 7})
+    assert cli.capped(held, None, 5_000_000) == held.model_copy(
+        update={"max_tokens": 5_000_000}
+    )
+    both = cli.capped(held, 7, 9)
+    assert (both.max_requests, both.max_tokens) == (7, 9)
+    assert both.batch_child_cap == held.batch_child_cap
+
+
+def test_resolve_takes_max_tokens_like_analyse():
+    parsed = build_parser().parse_args(
+        [
+            "resolve",
+            "--analysis",
+            "a.json",
+            "--resolutions",
+            "r.yaml",
+            "--person",
+            "someone",
+            "--out",
+            "o",
+            "--max-tokens",
+            "5000000",
+        ]
+    )
+    assert parsed.max_tokens == 5_000_000 and parsed.max_requests is None
 
 
 @REPLAY_HEAVY
