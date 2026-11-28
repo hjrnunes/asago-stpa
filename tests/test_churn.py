@@ -28,7 +28,7 @@ from asago_stpa.method.common import words
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.runner import run
 from asago_stpa.testing.cases import BUDGETS, load_case
-from asago_stpa.testing.churn import VaryingAcquirer
+from asago_stpa.testing.churn import AskingAcquirer, UnknownAcquirer, VaryingAcquirer
 
 pytestmark = [pytest.mark.replay_heavy, pytest.mark.xdist_group(name="churn")]
 
@@ -172,3 +172,45 @@ def test_the_views_of_a_varying_model_stay_within_a_bound(steady: Run, varied: V
     for name, width in widest.items():
         allowed = WHOLE_COLLECTION_GROWTH.get(name, OTHER_GROWTH) * held[name]
         assert width <= allowed, (name, width, held[name])
+
+
+# A model that asks for context as a non-answer, or ends a whole action unknown.
+
+NON_ANSWER_ASKS = ("not_assessable", "unknown")
+# An action whose questions the rest of the run reads, so its unknowns spread.
+UNKNOWN_ACTION = "identify_control_actions"
+
+
+def _statuses(snap: Snapshot) -> list[tuple[str, str, str | None]]:
+    return sorted((q.key.text(), q.status, q.reason) for q in snap.questions)
+
+
+@pytest.fixture(scope="module")
+def asking_snapshot() -> Snapshot:
+    return _run(VaryingAcquirer(CASE.script, seed=1)).snap
+
+
+@pytest.mark.parametrize("asks_as", NON_ANSWER_ASKS)
+def test_a_model_that_asks_for_context_as_a_non_answer_ends_as_one_that_asks_plainly(
+    asking_snapshot: Snapshot, asks_as: str
+):
+    assert any(entry.needs for entry in CASE.script)
+    model = AskingAcquirer(CASE.script, asks_as, seed=1)
+    snap = _run(model).snap
+    assert len(snap.requests) == len(asking_snapshot.requests)
+    assert _statuses(snap) == _statuses(asking_snapshot)
+    assert {q.status for q in snap.questions}.isdisjoint(UNSETTLED)
+    assert max(model.asked.values()) <= MOST_ASKS
+
+
+def test_a_model_that_answers_a_whole_action_unknown_still_ends_within_a_bound(
+    steady_requests: int,
+):
+    model = UnknownAcquirer(CASE.script, UNKNOWN_ACTION, seed=1)
+    snap = _run(model).snap
+    unknown = [q for q in snap.questions if q.key.action == UNKNOWN_ACTION]
+    assert unknown and {q.status for q in unknown} == {"unknown"}
+    assert not snap.budget_exhausted
+    assert len(snap.requests) <= 2.0 * steady_requests
+    assert {q.status for q in snap.questions}.isdisjoint(UNSETTLED)
+    assert max(model.asked.values()) <= MOST_ASKS

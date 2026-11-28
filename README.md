@@ -102,8 +102,10 @@ uv run --frozen asago-stpa validate "$out/analysis.json"
 A handoff status of `complete` means the run built the handoff. It does not
 mean the analysis found loss scenarios or requirements. When the handoff offers
 none, the run status (for example `closed_with_unknowns`), the number of
-unknown questions and the `coverage` rows in `analysis.json` say why, and the
-Status section of `report.md` carries a line that states it.
+unknown questions and the `coverage` rows in `analysis.json` say why. The
+Status section of `report.md` then adds lines that name the furthest funnel
+stage any branch reached, how many questions ended `unknown` or
+`not_assessable`, and the first action none of whose questions got an answer.
 
 A question ends `unknown` with a reason that starts with
 `invalid_after_corrections:`, or is `identical_failure`, when no reply to it was
@@ -132,8 +134,8 @@ uv run --frozen asago-stpa resolve \
 | Code | Meaning |
 | --- | --- |
 | 0 | The command succeeded. `analyse` and `resolve` write a valid bundle for every run status, including `incomplete`; then standard error carries a `note:` line. |
-| 1 | A runtime failure: a replay request the recording does not hold, a loop that reached its bound, or an invalid bundle. The command writes nothing. `validate` also returns 1 when the file has issues. |
-| 2 | A usage or input error, such as a bad option, an unreadable file or an unapproved profile. The command writes nothing. |
+| 1 | A runtime failure: a replay request the recording does not hold, a loop that reached its bound, or an invalid bundle. The command writes no bundle. `validate` also returns 1 when the file has issues. A live run may leave `diagnostics.jsonl` (see [Diagnostics log](#diagnostics-log)). |
+| 2 | A usage or input error, such as a bad option, an unreadable file or an unapproved profile. The command writes no bundle. A live run that fails after its first request may leave `diagnostics.jsonl`. |
 
 Three options bound a run: `--max-requests N` caps the model requests of the
 whole run (default 400), `--max-tokens N` caps the input and output tokens that
@@ -176,8 +178,65 @@ tool sends as the request's `stop` sequences. A sequence of blank lines
 No shipped profile sets it, and the gateway's handling of it is unverified. The
 field does not enter a replay key.
 
-The tool never writes the key to a log, a replay file, `analysis.json` or an
-error message.
+The tool never writes the key to a log, a replay file, `analysis.json`, the
+diagnostics log or an error message.
+
+#### Diagnostics log
+
+A run with `--profile` also writes `diagnostics.jsonl` into the `--out`
+directory, next to `analysis.json` and `report.md`. The file holds one JSON
+object per line and one line per model request, in request order. The tool
+appends each line as its request ends, so a run that fails or that you kill
+leaves the lines of the requests before it. The file is a debugging aid: it is
+not part of the contract, no schema describes it, and it changes no replay key,
+no replay line and no byte of `analysis.json`.
+
+A run without `--profile` (a replay-only run) writes no log and leaves `--out`
+as it finds it. With `--profile` and `--replay`, every request gets a line,
+those the replay answers included; `acquirer` tells them apart.
+`analyse` replaces an existing `diagnostics.jsonl` when it starts. `resolve`
+continues an earlier run, so it appends to the file. The file is created with
+the first line, so a run that fails before its first request leaves none.
+
+Each line holds these fields, sorted by name:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `request_id` | string | The id of the request, as in `snapshot.requests`. |
+| `family` | string | The request family. |
+| `attempt` | integer | The largest attempt count among the questions of the request. |
+| `pass_index` | integer | The pass the request was prepared in. |
+| `children` | list of strings | The question keys, as `action\|subject\|scope`. The count is the length of the list. |
+| `system_chars`, `user_chars` | integer | The characters of the system and user message. Their sum is the width of the prompt. |
+| `input_tokens`, `output_tokens` | integer | The tokens the transport reports; 0 when it reports none. |
+| `reasoning_tokens` | integer or null | `usage.completion_tokens_details.reasoning_tokens` when the transport reports it, else null. |
+| `finish_reason` | string or null | The `finish_reason` of the first choice, such as `stop` or `length`, else null. |
+| `transport_retries` | integer | The retries the transport made. |
+| `reply_chars` | integer | The characters of the reply text. |
+| `acquirer`, `model_profile` | string or null | Who answered: `llm` or the replay's recorded acquirer, and the profile name. Both are null when the request failed. |
+| `outcome` | string | `applied`, `partial`, `decode_failed`, `identical_failure` (the request outcomes of the ledger), or `transport_error` when the acquirer failed (a transport failure or a replay miss). |
+| `decoded` | boolean or null | Whether the reply decoded into children. Null when no reply came back. |
+| `corrections` | list of strings | One entry for each child the reply left rejected, as `c<n>: <reason>`, at most 300 characters each. The reason is the message the engine gave: a decode failure, an invalid child, a blocking finding, or `identical_failure` and `invalid_after_corrections: ...` for a question that ended unknown. |
+| `error` | string or null | The class name of the failure when `outcome` is `transport_error`, and nothing else about it. |
+| `seconds` | number | The wall-clock seconds of the model call, to the millisecond. |
+
+A line never holds the prompt, the reply text, a key, a header or the endpoint.
+A correction reason can quote a short part of the reply, such as a field name or
+a value the engine refused, so treat the file as you treat the run's other
+outputs. If the engine raises an error while it settles a reply, the request
+leaves no line.
+
+Sample line (wrapped here; the file holds it on one line):
+
+```json
+{"acquirer":"llm","attempt":0,"children":["define_scope|doc-use-case|"],
+"corrections":["c1: the reply holds no child 'c1'"],"decoded":true,"error":null,
+"family":"define_purpose","finish_reason":"stop","input_tokens":2105,
+"model_profile":"fam-alpha","outcome":"partial","output_tokens":412,
+"pass_index":1,"reasoning_tokens":380,"reply_chars":16,
+"request_id":"945769b408c16e40","seconds":14.208,"system_chars":2794,
+"transport_retries":0,"user_chars":8316}
+```
 
 #### Approved profiles
 

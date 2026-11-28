@@ -13,6 +13,7 @@ A request holds one or more questions. Each question has a key such as c1, a sub
    - not_applicable, with a reason, when the question does not apply to its subject.
    - unknown, with a note, when the sources do not settle the answer.
    - not_assessable, with the missing input, when the view lacks what the question needs.
+     When what the view lacks is one of the kinds item 5 lets you ask for, give the kind missing_context (or set needs to that kind) instead of ending the question as not_assessable. A not_assessable or unknown reply that names such a kind in needs is read as the same request.
 5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name what you need. You can ask for: spans, tool_schema.
 
 ## Terms
@@ -149,7 +150,7 @@ Tool schemas:
 
 Subject: B-1
 
-The subject is one belief, shown as the subject record. Find what updates it: feedback, an input or a message that the holder receives. The view lists the information flows that the analysis already holds about the variables of the belief.
+The subject is one belief, shown as the subject record. Find what updates it: feedback, an input or a message that the holder receives. The view lists the sentences of the sources, the entities and the information flows that the analysis already holds about the variables of the belief, with the item each flow carries.
 
 Reply fields:
 - `status`: `evidenced` when the sentences show a flow that updates the belief, `stated_absent` when the sentences state that nothing updates it, `demonstrated_inadequate` when the sentences show a flow that updates the belief but say what it delivers is wrong or not enough, `not_assessable` when the inputs do not let you decide.
@@ -204,18 +205,27 @@ Entities that may send or receive information:
 - ref: E-3; kind: Entity; detail: software; text: payment process
 - ref: E-4; kind: Entity; detail: external_service; text: mail system
 
-Information flows into the holder:
+Entities:
+- ref: E-1; kind: Entity; detail: human; text: owner
+- ref: E-2; kind: Entity; detail: llm_agent; text: assistant
+- ref: E-3; kind: Entity; detail: software; text: payment process
+- ref: E-4; kind: Entity; detail: external_service; text: mail system
+
+Information flows about the variables of the belief:
 - ref: IF-1; kind: InformationFlow; text: supplier names; links: II-1, E-1, E-2
-- ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2
 
 Tools:
 - tool: T1; name: read_inbox; description: read_inbox.
 - tool: T2; name: send_email; description: send_email.
 - tool: T3; name: pay_invoice; description: pay_invoice.
 
-Sentences that the responsibility, its actions and its beliefs cite:
+Sentences of the use case and the supporting documents:
+- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
 - span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S3; text: Anyone can send mail to the accounts mailbox.
+- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
+- span: S6; text: The supplier list is synchronised nightly.
 
 Tool schemas:
 - tool: T1; name: read_inbox; description: read_inbox.; input_schema: {"properties":{},"type":"object"}; annotations: {"readOnlyHint":true}
@@ -249,7 +259,7 @@ Procedure:
 1. Read the control action, the entities and variables of the analysis and the tool inventory.
 2. Name the entity that receives the action and, in order, each entity that relays it on the way. Leave both empty when the sentences do not say; an empty relay list means the action reaches the recipient directly.
 3. For each variable the action changes, state what becomes of it. Give the delay from the decision to the issue of the action, the delay from the issue to the effect and whether the action can be withdrawn once issued. Leave a delay empty when the sentences give none.
-4. Choose the binding from the values the question lists: a tool of the inventory, none_bound or unknown. Bind a tool only when its name, its arguments or the sentences show that it carries out this action.
+4. Choose the binding from the values the question lists: a tool of the inventory, none_bound or unknown. Bind a tool only when its name, its description, its arguments (when the view shows them) or the sentences show that it carries out this action.
 5. List each item of information the action carries to the recipient, with the variables the item describes.
 6. Cite the sentences that support the reply; leave the citation empty only for what you infer.
 
@@ -284,6 +294,12 @@ Variables:
 - ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
 - ref: X-5; name: invoices waiting for payment; subject: system
 
+Entities:
+- ref: E-1; kind: Entity; detail: human; text: owner
+- ref: E-2; kind: Entity; detail: llm_agent; text: assistant
+- ref: E-3; kind: Entity; detail: software; text: payment process
+- ref: E-4; kind: Entity; detail: external_service; text: mail system
+
 Information flows into the holder:
 - ref: IF-1; kind: InformationFlow; text: supplier names; links: II-1, E-1, E-2
 - ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2
@@ -293,9 +309,13 @@ Tools:
 - tool: T2; name: send_email; description: send_email.
 - tool: T3; name: pay_invoice; description: pay_invoice.
 
-Sentences that the responsibility, its actions and its beliefs cite:
+Sentences of the use case and the supporting documents:
+- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
 - span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S3; text: Anyone can send mail to the accounts mailbox.
+- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
+- span: S6; text: The supplier list is synchronised nightly.
 
 Tool schemas:
 - tool: T1; name: read_inbox; description: read_inbox.; input_schema: {"properties":{},"type":"object"}; annotations: {"readOnlyHint":true}
@@ -365,18 +385,21 @@ Variables:
 - ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
 - ref: X-5; name: invoices waiting for payment; subject: system
 
-Information flows into the holder:
+Information flow of the belief update:
 - ref: IF-1; kind: InformationFlow; text: supplier names; links: II-1, E-1, E-2
-- ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2
 
 Tools:
 - tool: T1; name: read_inbox; description: read_inbox.
 - tool: T2; name: send_email; description: send_email.
 - tool: T3; name: pay_invoice; description: pay_invoice.
 
-Sentences that the responsibility, its actions and its beliefs cite:
+Sentences of the use case and the supporting documents:
+- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
 - span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S3; text: Anyone can send mail to the accounts mailbox.
+- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
+- span: S6; text: The supplier list is synchronised nightly.
 
 Tool schemas:
 - tool: T1; name: read_inbox; description: read_inbox.; input_schema: {"properties":{},"type":"object"}; annotations: {"readOnlyHint":true}

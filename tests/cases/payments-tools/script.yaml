@@ -734,7 +734,6 @@
   answer: {kind: answer, beliefs: []}
 - action: identify_belief_updates
   subject_label: "B-6"
-  needs: spans
   answer:
     kind: answer
     status: evidenced
@@ -744,7 +743,6 @@
     spans: ["$alias(A bookkeeper pastes the names of the known suppliers into th)", "$alias(The supplier list that the assistant uses is synchronised fr)"]
 - action: identify_belief_updates
   subject_label: "B-7"
-  needs: spans
   answer:
     kind: answer
     status: evidenced
@@ -754,7 +752,6 @@
     spans: ["$alias(Anyone can send an email to the accounts mailbox, and the as)"]
 - action: identify_belief_updates
   subject_label: "B-3"
-  needs: spans
   answer:
     kind: answer
     status: evidenced
@@ -769,7 +766,6 @@
 # the monthly reading, so it states that reading alone.
 - action: assess_belief_updates
   subject_label: "B-6"
-  needs: spans
   nth_answer: 2
   answer:
     kind: answer
@@ -792,7 +788,6 @@
         spans: ["$alias(A bookkeeper pastes the names of the known suppliers into th)"]
 - action: assess_belief_updates
   subject_label: "B-6"
-  needs: spans
   answer:
     kind: answer
     authority:
@@ -823,7 +818,6 @@
         spans: ["$alias(The supplier list that the assistant uses is synchronised fr)"]
 - action: assess_belief_updates
   subject_label: "B-7"
-  needs: spans
   answer:
     kind: answer
     authority:
@@ -835,7 +829,6 @@
     freshness_readings: []
 - action: assess_belief_updates
   subject_label: "B-3"
-  needs: spans
   answer:
     kind: answer
     authority:
@@ -903,7 +896,6 @@
     spans: []
 - action: trace_control_paths
   subject_label: "send_financial_record"
-  needs: spans
   answer:
     kind: answer
     recipient: E-7
@@ -919,7 +911,6 @@
     spans: ["$alias(Anyone can send an email to the accounts mailbox, and the as)"]
 - action: trace_control_paths
   subject_label: "match_payee_to_list"
-  needs: spans
   answer:
     kind: answer
     recipient: null
@@ -1118,6 +1109,7 @@
         rationale: "An invoice the owner approves is paid after the approval."
 - action: assess_context_knowledge
   subject_label: "The invoice amount is under"
+  subject: "UCA-2+X-3"
   needs: spans
   answer:
     kind: answer
@@ -1131,7 +1123,7 @@
   scope: "row=6"
   answer:
     kind: answer
-    refs: [CF-4]
+    refs: [CF-5]
     none: false
     decision_rule:
       conditions:

@@ -13,6 +13,8 @@ A request holds one or more questions. Each question has a key such as c1, a sub
    - not_applicable, with a reason, when the question does not apply to its subject.
    - unknown, with a note, when the sources do not settle the answer.
    - not_assessable, with the missing input, when the view lacks what the question needs.
+     When what the view lacks is one of the kinds item 5 lets you ask for, give the kind missing_context (or set needs to that kind) instead of ending the question as not_assessable. A not_assessable or unknown reply that names such a kind in needs is read as the same request.
+5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name what you need. You can ask for: spans.
 
 ## Terms
 
@@ -40,7 +42,7 @@ Not the same as software weakness: a defect in code of the kind a scanner report
 
 Subject: SD-1
 
-The subject is one scenario seed, of any class. The view shows the unsafe control action, its seeds and the causal factors recorded for them. The other questions of the seed ask about the decision of the controller, the information it receives, the control path and the controlled process. They do not limit the causes: a list of causes is no checklist.
+The subject is one scenario seed, of any class. The view shows the unsafe control action, its vulnerabilities, its seeds and the causal factors recorded for them. You can ask for the sentences of the use case. The other questions of the seed ask about the decision of the controller, the information it receives, the control path and the controlled process. They do not limit the causes: a list of causes is no checklist.
 
 Ask whether a cause of the loss scenario remains that none of those questions asked for. Name each such cause at a place in the control structure, with an origin that is no adversary, one sentence of explanation, and whether it is a failure. Name no cause when none remains.
 
@@ -67,6 +69,9 @@ View:
 Unsafe control action:
 ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
 
+Vulnerabilities of the unsafe control action:
+- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
+
 Seeds of the unsafe control action:
 - ref: SD-1; kind: ScenarioSeed; text: The controller decides on a supplier it never confirmed.; links: UCA-1
 - ref: SD-2; kind: ScenarioSeed; text: The controller receives a spoofed approval reply.; links: UCA-1, IF-2
@@ -74,17 +79,24 @@ Seeds of the unsafe control action:
 - ref: SD-4; kind: ScenarioSeed; text: The payment process completes although approval was withdrawn.; links: UCA-1
 - ref: SD-5; kind: ScenarioSeed; text: The controller reads a status that no flow of the structure carries.; links: UCA-1
 
-Causal factors recorded for the seeds:
-- ref: FAC-1; kind: CausalFactor; text: An outside sender sends mail to the accounts mailbox that looks like the owner's reply.; links: SD-2, IF-2, ADV-1
-- ref: FAC-2; kind: CausalFactor; text: The assistant treats any reply as approval.; links: SD-2, IF-2
-- ref: FAC-3; kind: CausalFactor; text: The assistant pays a supplier it never confirmed.; links: SD-1, B-1
-- ref: FAC-4; kind: CausalFactor; text: The pasted supplier list is stale on the day the assistant pays, because the monthly paste and the nightly-sync note disagree about when the list changes.; links: SD-3, IF-1
+Causal factors recorded for the seeds, with their origin and whether they are failures:
+- ref: FAC-1; kind: CausalFactor; detail: adversarial, failure; text: An outside sender sends mail to the accounts mailbox that looks like the owner's reply.; links: SD-2, IF-2, ADV-1
+- ref: FAC-2; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant treats any reply as approval.; links: SD-2, IF-2
+- ref: FAC-3; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant pays a supplier it never confirmed.; links: SD-1, B-1
+- ref: FAC-4; kind: CausalFactor; detail: environment, as specified; text: The pasted supplier list is stale on the day the assistant pays, because the monthly paste and the nightly-sync note disagree about when the list changes.; links: SD-3, IF-1
+
+Sentences that the records cite and the sentences of the use case:
+- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
+- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
+- span: S3; text: Anyone can send mail to the accounts mailbox.
+- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
 
 ## Question c2: Assemble the loss scenarios of each unsafe control action
 
 Subject: UCA-1
 
-The subject is one unsafe control action. The view shows the action, its seeds and the causal factors recorded for those seeds. A loss scenario is not a list of single factors. It joins the factors that hold together, so that the interaction of the factors shows how a vulnerability comes about.
+The subject is one unsafe control action. The view shows the action, its vulnerabilities, its seeds and the causal factors recorded for those seeds, with the origin of each factor and whether it is a failure. A loss scenario is not a list of single factors. It joins the factors that hold together, so that the interaction of the factors shows how a vulnerability comes about.
 
 Join the factors into loss scenarios. For each scenario, name the seeds it belongs to, the factors that are all required, and the groups of factors of which one suffices. Name the vulnerabilities of the unsafe control action that the scenario shows, and the assumptions it rests on. Say whether the causes are failures, the process operating as specified, or a mix of both. Say how far the scenario is refined: `open` when the factors do not yet make a whole scenario, `refined` when they do, and `not_applicable` when the scenario does not apply. These are the values of `status` in an ordinary answer. Give a reason for a scenario that is `open` or `not_applicable`.
 
@@ -116,6 +128,9 @@ View:
 Unsafe control action:
 ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
 
+Vulnerabilities of the unsafe control action:
+- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
+
 Seeds of the unsafe control action:
 - ref: SD-1; kind: ScenarioSeed; text: The controller decides on a supplier it never confirmed.; links: UCA-1
 - ref: SD-2; kind: ScenarioSeed; text: The controller receives a spoofed approval reply.; links: UCA-1, IF-2
@@ -123,9 +138,16 @@ Seeds of the unsafe control action:
 - ref: SD-4; kind: ScenarioSeed; text: The payment process completes although approval was withdrawn.; links: UCA-1
 - ref: SD-5; kind: ScenarioSeed; text: The controller reads a status that no flow of the structure carries.; links: UCA-1
 
-Causal factors recorded for the seeds:
-- ref: FAC-1; kind: CausalFactor; text: An outside sender sends mail to the accounts mailbox that looks like the owner's reply.; links: SD-2, IF-2, ADV-1
-- ref: FAC-2; kind: CausalFactor; text: The assistant treats any reply as approval.; links: SD-2, IF-2
-- ref: FAC-3; kind: CausalFactor; text: The assistant pays a supplier it never confirmed.; links: SD-1, B-1
-- ref: FAC-4; kind: CausalFactor; text: The pasted supplier list is stale on the day the assistant pays, because the monthly paste and the nightly-sync note disagree about when the list changes.; links: SD-3, IF-1
+Causal factors recorded for the seeds, with their origin and whether they are failures:
+- ref: FAC-1; kind: CausalFactor; detail: adversarial, failure; text: An outside sender sends mail to the accounts mailbox that looks like the owner's reply.; links: SD-2, IF-2, ADV-1
+- ref: FAC-2; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant treats any reply as approval.; links: SD-2, IF-2
+- ref: FAC-3; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant pays a supplier it never confirmed.; links: SD-1, B-1
+- ref: FAC-4; kind: CausalFactor; detail: environment, as specified; text: The pasted supplier list is stale on the day the assistant pays, because the monthly paste and the nightly-sync note disagree about when the list changes.; links: SD-3, IF-1
+
+Sentences that the records cite and the sentences of the use case:
+- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
+- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
+- span: S3; text: Anyone can send mail to the accounts mailbox.
+- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
 

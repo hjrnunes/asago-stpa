@@ -28,21 +28,21 @@ from asago_stpa.views.project import EXTENSIONS, VIEWS, project, view_ids
 OFFERED = {
     "define_purpose": {"supporting_sources"},
     "identify_vulnerabilities": {"risk_cards"},
-    "identify_variables": {"spans"},
+    "identify_variables": set(),
     "read_sources": set(),
     "assign_responsibilities": {"spans"},
     "identify_beliefs_and_updates": {"spans", "tool_schema"},
     "profile_controllers": {"spans"},
     "assess_loop_conditions": {"spans"},
-    "assess_coordination": {"other_controllers"},
+    "assess_coordination": {"other_controllers", "spans"},
     "review_control_structure": set(),
-    "judge_control_actions": {"loss_statements", "tool_schema"},
+    "judge_control_actions": {"loss_statements", "tool_schema", "spans"},
     "assess_context_knowledge": {"spans"},
     "explain_uncited_vulnerabilities": set(),
     "explain_controller_causes": {"spans"},
-    "explain_information_causes": {"spans", "access_evidence"},
+    "explain_information_causes": {"spans"},
     "explain_path_and_process_causes": {"spans", "tool_schema"},
-    "assemble_scenarios": set(),
+    "assemble_scenarios": {"spans"},
     "derive_requirements": {"spans", "tool_schema"},
 }
 
@@ -78,7 +78,7 @@ PROBES = {
         ),
     ),
     "identify_beliefs_and_updates": (
-        ("trace_control_paths", "CA-1"),
+        ("identify_beliefs", "R-2"),
         (
             "subject",
             "responsibility",
@@ -96,7 +96,7 @@ PROBES = {
     ),
     "assess_loop_conditions": (
         ("assess_loop_conditions", "X-1"),
-        ("subject", "vulnerability", "variables", "actions", "flows"),
+        ("subject", "vulnerabilities", "variables", "actions", "flows"),
     ),
     "assess_coordination": (
         ("assess_coordination", "E-2"),
@@ -123,11 +123,11 @@ PROBES = {
     ),
     "assess_context_knowledge": (
         ("assess_context_knowledge", "UCA-1+X-1"),
-        ("uca", "variable", "beliefs", "flows", "claims"),
+        ("uca", "variable", "beliefs", "updates", "flows", "claims"),
     ),
     "explain_uncited_vulnerabilities": (
         ("explain_uncited_vulnerabilities", "V-5"),
-        ("vulnerability", "ucas"),
+        ("vulnerability", "ucas", "actions"),
     ),
     "explain_controller_causes": (
         ("explain_controller_decision", "SD-1"),
@@ -135,20 +135,19 @@ PROBES = {
     ),
     "explain_information_causes": (
         ("explain_misleading_information", "SD-2"),
-        ("seed", "uca", "flows", "claims"),
+        ("seed", "uca", "flows", "ends", "claims"),
     ),
     "explain_path_and_process_causes": (
         ("explain_control_path", "SD-3"),
-        ("uca", "seeds", "path", "effects"),
+        ("uca", "seeds", "path", "process", "effects"),
     ),
     "assemble_scenarios": (
         ("assemble_scenarios", "UCA-1"),
-        ("uca", "seeds", "factors"),
+        ("uca", "vulnerabilities", "seeds", "factors"),
     ),
     "derive_requirements": (
-        ("assess_requirement_observability", "REQ-2"),
+        ("derive_requirements_for_ucas", "UCA-1"),
         (
-            "requirement",
             "ucas",
             "scenarios",
             "factors",
@@ -244,6 +243,7 @@ def test_every_family_has_a_view_and_extensions():
     assert dict(EXTENSIONS)["judge_control_actions"] == (
         "loss_statements",
         "tool_schema",
+        "spans",
     )
 
 
@@ -681,7 +681,7 @@ def test_the_judge_view_lists_the_neighbourhood_of_the_action(
     assert [c.ref for c in v.candidate_variables] == ["X-1", "X-2", "X-4"]
     domains = {c.ref: c.domain for c in v.candidate_variables}
     assert domains["X-1"] == ("delegated", "revoked", "unknown")
-    assert v.selected_variables == ("X-1", "X-2", "X-4")
+    assert [c.ref for c in v.selected_variables] == ["X-1", "X-2", "X-4"]
     assert [x.ref for x in v.vulnerabilities] == ["V-1", "V-5"]
     assert [f.ref for f in v.functions] == ["F-1"]
     assert [a.ref for a in v.issuer_actions] == ["CA-3"]
@@ -696,7 +696,7 @@ def test_the_judge_view_omits_what_the_judgement_does_not_need(
 ):
     key = QuestionKey(action="judge_providing", subject="CA-1")
     v = project(pay_snap_structure, "judge_control_actions", key, pay_aliases)
-    omitted = {"risk_cards", "stakeholders", "entities", "scope", "spans"}
+    omitted = {"risk_cards", "stakeholders", "entities", "scope"}
     assert not omitted & set(type(v).model_fields)
     assert v.responsibility.links == ("SC-1", "F-1")
     assert "E-3" not in v.model_dump(mode="json")["responsibility"]["links"]
@@ -1004,26 +1004,18 @@ def test_the_variable_view_lists_no_part_of_a_variable(
     assert parent.id in shown
 
 
-def test_the_variable_view_offers_the_sentences_of_the_use_case(
+def test_the_variable_view_holds_the_sentences_of_the_use_case(
     pay_snap_requirements, pay_aliases
 ):
     key = QuestionKey(action="identify_vulnerability_variables", subject="V-1")
     base = project(pay_snap_requirements, "identify_variables", key, pay_aliases)
-    wide = project(
-        pay_snap_requirements,
-        "identify_variables",
-        key,
-        pay_aliases,
-        frozenset({"spans"}),
-    )
     use_case = [
         s.text
         for s in pay_snap_requirements.spans
         if s.document == pay_snap_requirements.input.use_case.id
     ]
-    assert base.spans is None
     assert use_case != []
-    assert {line.text for line in wide.spans} >= set(use_case)
+    assert {line.text for line in base.spans} >= set(use_case)
 
 
 def test_the_source_view_holds_one_span_and_the_kind_of_its_document(
@@ -1121,7 +1113,7 @@ def test_the_loop_view_holds_the_actions_and_flows_touching_the_variables(
 ):
     key = QuestionKey(action="assess_loop_conditions", subject="X-1")
     view = project(pay_snap_requirements, "assess_loop_conditions", key, pay_aliases)
-    assert view.vulnerability.ref == "V-1"
+    assert [v.ref for v in view.vulnerabilities] == ["V-1"]
     assert [v.ref for v in view.variables] == ["X-1"]
     assert [a.ref for a in view.actions] == ["CA-1", "CA-2"]
     assert {"CF-1", "CF-2"} <= {f.ref for f in view.flows}
@@ -1133,7 +1125,7 @@ def test_the_loop_view_of_a_constraint_reads_its_vulnerability(
     key = QuestionKey(action="assess_constraint_enforcement", subject="SC-1")
     view = project(pay_snap_requirements, "assess_loop_conditions", key, pay_aliases)
     assert view.subject.ref == "SC-1"
-    assert view.vulnerability.ref == "V-1"
+    assert [v.ref for v in view.vulnerabilities] == ["V-1"]
 
 
 def test_the_context_knowledge_view_reads_the_issuers_beliefs_and_their_updates(
@@ -1171,12 +1163,11 @@ def test_a_class_one_seed_shows_the_flows_it_leaves_open(
 def test_a_class_two_seed_shows_its_flows_and_the_access_claims_on_them(
     pay_snap_requirements, pay_aliases
 ):
+    key = QuestionKey(
+        action="consider_attacked_information", subject="SD-2", scope="flow=IF-2"
+    )
     wide = project(
-        pay_snap_requirements,
-        "explain_information_causes",
-        probe("explain_information_causes"),
-        pay_aliases,
-        frozenset({"access_evidence"}),
+        pay_snap_requirements, "explain_information_causes", key, pay_aliases
     )
     assert wide.missing is None
     assert [f.ref for f in wide.flows] == ["IF-2"]
@@ -1381,7 +1372,7 @@ def test_the_scope_view_of_a_subject_that_is_a_record_names_it(
     )
     assert view.subject.ref == "ST-1"
     assert view.subject.kind == "Stakeholder"
-    assert view.scope.text == "Pay invoices only with the owner's approval."
+    assert view.scope.text.startswith("purpose: Pay invoices only with the owner's")
 
 
 def test_the_assignment_view_lists_the_tools_as_seeds(

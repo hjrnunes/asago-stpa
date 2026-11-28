@@ -30,6 +30,12 @@ from pydantic import AfterValidator, Field, model_validator
 
 from asago_stpa.delta import CandidateDelta, NewRecord
 from asago_stpa.ids import next_ids, prefix_of
+from asago_stpa.logic.candidates import (
+    CANDIDATE_TABLES,
+    controller_of,
+    rival_actions,
+    shared_candidates,
+)
 from asago_stpa.logic.checks import check_scenario_grounding
 from asago_stpa.logic.current import current_factors, current_seeds, current_ucas
 from asago_stpa.logic.render import Names, render_context
@@ -43,6 +49,7 @@ from asago_stpa.method.common import (
     deps,
     evidence,
     merged,
+    not_made_by_action,
     provenance,
     read_ref,
     template_path,
@@ -673,13 +680,64 @@ def _class_of(snap: Snapshot, number: int) -> tuple[ScenarioSeed, ...]:
     return tuple(s for s in current_seeds(snap) if s.scenario_class == number)
 
 
+def _responsibility_of(snap: Snapshot, issuer: str | None) -> tuple[Record, ...]:
+    """The responsibility that issues the action, with its constraints."""
+    held = find(snap, issuer) if issuer else None
+    constraints = tuple(
+        c for c in snap.responsibility_constraints if c.responsibility == issuer
+    )
+    return (*(() if held is None else (held,)), *constraints)
+
+
+def _beliefs_of(snap: Snapshot, issuer: str | None) -> tuple[Belief, ...]:
+    """The beliefs the responsibility holds."""
+    return tuple(b for b in snap.beliefs if b.holder == issuer)
+
+
+def _updates_of(snap: Snapshot, beliefs: Iterable[Belief]) -> tuple[BeliefUpdate, ...]:
+    """The updates of the beliefs."""
+    named = {b.id for b in beliefs}
+    return tuple(u for u in snap.belief_updates if u.belief in named)
+
+
+def _variables_of(snap: Snapshot, ids: Iterable[str]) -> tuple[Variable, ...]:
+    """The variables among `ids`, in the order the snapshot holds them."""
+    wanted = set(ids)
+    return tuple(v for v in snap.variables if v.id in wanted)
+
+
+def _represented(beliefs: Iterable[Belief]) -> frozenset[str]:
+    """The variables the beliefs represent."""
+    return frozenset(v for b in beliefs for v in b.represents)
+
+
+def _controller_reads(
+    snap: Snapshot, uca: UCA
+) -> tuple[tuple[Record, ...], tuple[tuple[str, str], ...]]:
+    """What the questions about the decision of the controller read besides the
+    seed and the unsafe control action: the responsibility that issues the action
+    with its constraints, the beliefs it holds with their updates, and the
+    variables the beliefs represent."""
+    issuer = get(snap, uca.action).issuer
+    beliefs = _beliefs_of(snap, issuer)
+    return (
+        _responsibility_of(snap, issuer),
+        (
+            collection("beliefs", beliefs),
+            collection("belief_updates", _updates_of(snap, beliefs)),
+            collection("variables", _variables_of(snap, _represented(beliefs))),
+        ),
+    )
+
+
 def decision_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per class 1 seed and component of the decision. It reads the
-    seed and its unsafe control action."""
+    seed, its unsafe control action and what the controller decides on."""
     subjects = []
     for seed in _class_of(snap, 1):
         uca = _uca_of(snap, seed)
-        reads = deps(snap, (seed, uca))
+        records, collections = _controller_reads(snap, uca)
+        reads = deps(snap, (seed, uca, *records), collections)
         subjects.extend(
             Subject(
                 key=seed.id,
@@ -731,13 +789,94 @@ def _implicated(
     return tuple((belief, tuple(factors)) for belief, factors in held.values())
 
 
+# The tables that decide which actions of other controllers share a candidate
+# variable with an action: the tables the candidates come from, the allocations
+# that name the controllers and the actions themselves.
+SHARING_TABLES = frozenset({*CANDIDATE_TABLES, "allocations", "control_actions"})
+
+
+class _Sharing(Frozen):
+    """The actions of other controllers that share a candidate variable with an
+    action, each with its controller, and the variables they share."""
+
+    controllers: tuple[tuple[str, str | None], ...]
+    shared: tuple[str, ...]
+
+
+class _Reads(NamedTuple):
+    """What a question reads: records, collections and claim pairs."""
+
+    records: tuple[Record, ...]
+    collections: tuple[tuple[str, str], ...]
+    claims: frozenset[str]
+
+
+def _sharing_of(
+    snap: Snapshot, action: ControlAction, rivals: tuple[ControlAction, ...]
+) -> _Sharing:
+    return _Sharing(
+        controllers=tuple((a.id, controller_of(snap, a.issuer)) for a in rivals),
+        shared=shared_candidates(snap, action, rivals),
+    )
+
+
+def _table_read(
+    name: str, items: Iterable[Record], sharing: _Sharing
+) -> tuple[str, str]:
+    """The table `name` as read: its `items`, and for a table the candidates come
+    from, who shares what. A change to such a table leaves the question as it is
+    unless it moves the actions or the variables the view shows."""
+    held = (*items, *((sharing,) if name in SHARING_TABLES else ()))
+    return collection(name, held)
+
+
+def _update_reads(snap: Snapshot, uca: UCA) -> _Reads:
+    """What the view of a fault of an update shows besides the seed and the
+    belief: the unsafe control action and its action, the beliefs of the issuer
+    with their updates, the variables they represent and those the action shares
+    with the actions of other controllers, and those actions. The sharing is the
+    one the view derives, so the two cannot differ."""
+    action = get(snap, uca.action)
+    beliefs = _beliefs_of(snap, action.issuer)
+    rivals = rival_actions(snap, action)
+    sharing = _sharing_of(snap, action, rivals)
+    variables = _variables_of(snap, (*_represented(beliefs), *sharing.shared))
+    shown = {
+        "beliefs": beliefs,
+        "belief_updates": _updates_of(snap, beliefs),
+        "control_actions": rivals,
+        "variables": variables,
+    }
+    return _Reads(
+        records=(uca, action),
+        collections=tuple(
+            _table_read(name, shown.get(name, ()), sharing)
+            for name in sorted({*shown, *SHARING_TABLES})
+        ),
+        claims=frozenset(
+            (
+                *(f"{v.id}|domain" for v in variables),
+                *(f"{a.id}|binding" for a in rivals),
+            )
+        ),
+    )
+
+
 def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per class 1 seed, belief that a factor of it puts in question
-    and fault of the update. It reads the seed, the belief and those factors."""
+    and fault of the update. It reads the seed, the belief and those factors, the
+    unsafe control action with the beliefs of its controller and what the view
+    shows of the controllers that share a variable with it."""
     subjects = []
     for seed in _class_of(snap, 1):
+        shown = _update_reads(snap, _uca_of(snap, seed))
         for belief, factors in _implicated(snap, seed):
-            reads = deps(snap, (seed, belief, *factors))
+            reads = deps(
+                snap,
+                (seed, belief, *factors, *shown.records),
+                shown.collections,
+                shown.claims,
+            )
             subjects.extend(
                 Subject(
                     key=f"{seed.id}{KEY_JOINER}{belief.id}",
@@ -768,8 +907,15 @@ def _flow_ids(seed: ScenarioSeed) -> tuple[str, ...]:
     return () if isinstance(seed.flows, Placeholder) else seed.flows
 
 
+def _ends_of(snap: Snapshot, flow: Record) -> tuple[Record, ...]:
+    """The entities at the ends of the flow, which the view names."""
+    ends = (find(snap, e) for e in (flow.source, flow.sink) if isinstance(e, str))
+    return tuple(e for e in ends if isinstance(e, Entity))
+
+
 def _flow_questions(snap: Snapshot, seed: ScenarioSeed) -> tuple[Subject, ...]:
-    """One subject per flow of the seed, or one for the open placeholder."""
+    """One subject per flow of the seed, or one for the open placeholder. It
+    reads the flow and the entities at its ends."""
     flows = _flow_ids(seed)
     if not flows:
         return (
@@ -785,7 +931,7 @@ def _flow_questions(snap: Snapshot, seed: ScenarioSeed) -> tuple[Subject, ...]:
             key=seed.id,
             scope=f"flow={flow}",
             subjects=(seed.id, flow),
-            deps=deps(snap, (seed, get(snap, flow))),
+            deps=deps(snap, (seed, held := get(snap, flow), *_ends_of(snap, held))),
         )
         for flow in flows
     )
@@ -798,6 +944,43 @@ def flow_subjects(snap: Snapshot) -> tuple[Subject, ...]:
         for seed in _class_of(snap, 2)
         for question in _flow_questions(snap, seed)
     )
+
+
+def _others_access(snap: Snapshot, flows: Iterable[str]) -> tuple[Claim, ...]:
+    """The claims on who can reach the flows that no answer to a question about
+    an attack on the information made. The question writes the claims of its own
+    answers, so a sibling that names the same flow reads them as no change."""
+    named = set(flows)
+    claims = (c for c in snap.claims if c.subject in named and c.attribute == "access")
+    return not_made_by_action(snap, ATTACKED_INFORMATION_ACTION, claims)
+
+
+def _with_access(snap: Snapshot, subject: Subject) -> Subject:
+    """The subject, reading also the actors and the claims about who can reach
+    the flow it names. It reads each by its revision, so that an actor or a claim
+    made later moves nothing: the questions about a control path and about the
+    behaviour of a process make actors and access claims too, and a question that
+    read the whole table would reopen on their answers and so close a loop with
+    them. A claim of the question itself is left out, so that a sibling that names
+    the same flow reads no change."""
+    base = subject.deps
+    access = _others_access(snap, subject.subjects[1:])
+    reads = base.model_copy(
+        update={
+            "records": (
+                *base.records,
+                *((r.id, r.rev) for r in (*snap.actors, *access)),
+            )
+        }
+    )
+    return subject.model_copy(update={"deps": reads})
+
+
+def attack_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """The questions about each flow of each class 2 seed, as the questions about
+    the causes of its information, that also read the actors and the claims on who
+    can reach the flow."""
+    return tuple(_with_access(snap, s) for s in flow_subjects(snap))
 
 
 def _scheduled(snap: Snapshot, destination: str) -> tuple[Subject, ...]:
@@ -835,11 +1018,14 @@ def _marked_questions(
 
 def information_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """For each class 2 seed one subject per cause of faulty information, then
-    the marked sensor questions of its controller."""
+    the marked sensor questions of its controller. It reads the seed, its flows and
+    the entities at their ends."""
     scheduled = _scheduled(snap, INFORMATION_ACTION)
     subjects = []
     for seed in _class_of(snap, 2):
-        reads = deps(snap, (seed,))
+        flows = tuple(get(snap, f) for f in _flow_ids(seed))
+        ends = tuple(e for f in flows for e in _ends_of(snap, f))
+        reads = deps(snap, (seed, *flows, *ends))
         subjects.extend(
             Subject(
                 key=seed.id,
@@ -858,6 +1044,21 @@ def _path_elements(seed: ScenarioSeed) -> tuple[str, ...]:
     return () if isinstance(seed.path, Placeholder) else seed.path
 
 
+def _process_reads(
+    snap: Snapshot, seed: ScenarioSeed
+) -> tuple[tuple[Record, ...], tuple[tuple[str, str], ...]]:
+    """What the view of the path and the process shows of the controlled process
+    besides the seed: the entities the control flows of the action end in, and
+    the flows themselves."""
+    action = _uca_of(snap, seed).action
+    flows = tuple(f for f in snap.control_flows if f.action == action)
+    named = (find(snap, f.recipient) for f in flows if isinstance(f.recipient, str))
+    return (
+        tuple(e for e in named if e is not None),
+        (collection("control_flows", flows),),
+    )
+
+
 def _path_question(
     snap: Snapshot, seed: ScenarioSeed, element: str | None, scope: str
 ) -> Subject:
@@ -870,7 +1071,7 @@ def _path_question(
         key=seed.id,
         scope=held,
         subjects=tuple(r.id for r in read),
-        deps=deps(snap, read),
+        deps=_widened(deps(snap, read), *_process_reads(snap, seed)),
     )
 
 
@@ -894,8 +1095,16 @@ def path_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     subjects = []
     for seed in _class_of(snap, 3):
         subjects.extend(_path_questions(snap, seed))
-        subjects.extend(_marked_questions(snap, seed, scheduled, _path_elements(seed)))
+        marked = _marked_questions(snap, seed, scheduled, _path_elements(seed))
+        subjects.extend(_with_process(snap, seed, s) for s in marked)
     return tuple(subjects)
+
+
+def _with_process(snap: Snapshot, seed: ScenarioSeed, subject: Subject) -> Subject:
+    """`subject` that also reads the controlled process its view shows."""
+    return subject.model_copy(
+        update={"deps": _widened(subject.deps, *_process_reads(snap, seed))}
+    )
 
 
 def process_subjects(snap: Snapshot) -> tuple[Subject, ...]:
@@ -907,17 +1116,30 @@ def process_subjects(snap: Snapshot) -> tuple[Subject, ...]:
             key=seed.id,
             scope=scope,
             subjects=(seed.id,),
-            deps=deps(snap, (seed,)),
+            deps=_widened(deps(snap, (seed,)), *_process_reads(snap, seed)),
         )
         for seed in _class_of(snap, 4)
         for scope in scopes
     )
 
 
+def _vulnerabilities_of(snap: Snapshot, uca: UCA) -> tuple[Record, ...]:
+    """The vulnerabilities the unsafe control action cites."""
+    return tuple(v for v in snap.vulnerabilities if v.id in uca.vulnerabilities)
+
+
 def other_cause_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per seed that stands, whatever its class. It reads the seed."""
+    """One subject per seed that stands, whatever its class. It reads the seed,
+    its unsafe control action and the vulnerabilities that action cites."""
     return tuple(
-        Subject(key=seed.id, subjects=(seed.id,), deps=deps(snap, (seed,)))
+        Subject(
+            key=seed.id,
+            subjects=(seed.id,),
+            deps=deps(
+                snap,
+                (seed, uca := _uca_of(snap, seed), *_vulnerabilities_of(snap, uca)),
+            ),
+        )
         for seed in current_seeds(snap)
     )
 
@@ -925,13 +1147,14 @@ def other_cause_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 def _assembly_question(
     snap: Snapshot, uca: UCA, seeds: tuple[ScenarioSeed, ...]
 ) -> Subject:
-    """The unsafe control action, its seeds and their factors."""
+    """The unsafe control action, its vulnerabilities, its seeds and their
+    factors."""
     named = {seed.id for seed in seeds}
     factors = tuple(f for f in snap.causal_factors if f.seed in named)
     return Subject(
         key=uca.id,
         subjects=(uca.id, *(seed.id for seed in seeds)),
-        deps=deps(snap, (uca, *seeds, *factors)),
+        deps=deps(snap, (uca, *_vulnerabilities_of(snap, uca), *seeds, *factors)),
     )
 
 
@@ -1720,7 +1943,7 @@ EXPLAIN_MISLEADING_INFORMATION = ActionSpec(
     enumerate=flow_subjects,
     view=INFORMATION_FAMILY,
     concepts=("loss_scenario", "information_flow", "context", "locus"),
-    allowed_extensions=("spans", "access_evidence"),
+    allowed_extensions=("spans",),
     question=template_path(MISLEADING_ACTION),
     answer=AnswerSchema(content=ExplainMisleadingInformationAnswer),
     consequence=misleading_consequence,
@@ -1765,7 +1988,7 @@ CHECK_INFORMATION_CAUSES = ActionSpec(
     enumerate=information_subjects,
     view=INFORMATION_FAMILY,
     concepts=("loss_scenario", "information_flow", "sensor", "locus"),
-    allowed_extensions=("spans", "access_evidence"),
+    allowed_extensions=("spans",),
     question=template_path(INFORMATION_ACTION),
     answer=AnswerSchema(content=CheckInformationCausesAnswer),
     consequence=information_consequence,
@@ -1805,10 +2028,10 @@ CONSIDER_ATTACKED_INFORMATION = ActionSpec(
         "no sentence does, mark the capability hypothetical, cite no sentence and "
         "give the rationale for assuming it.",
     ),
-    enumerate=flow_subjects,
+    enumerate=attack_subjects,
     view=INFORMATION_FAMILY,
     concepts=("actor", "access", "adversary_assumption", "information_flow"),
-    allowed_extensions=("spans", "access_evidence"),
+    allowed_extensions=("spans",),
     question=template_path(ATTACKED_INFORMATION_ACTION),
     answer=AnswerSchema(content=ConsiderAttackedInformationAnswer),
     consequence=attacked_information_consequence,
@@ -1982,7 +2205,7 @@ IDENTIFY_OTHER_CAUSES = ActionSpec(
     enumerate=other_cause_subjects,
     view=ASSEMBLY_FAMILY,
     concepts=("loss_scenario", "locus"),
-    allowed_extensions=(),
+    allowed_extensions=("spans",),
     question=template_path(OTHER_CAUSES_ACTION),
     answer=AnswerSchema(content=IdentifyOtherCausesAnswer),
     consequence=other_causes_consequence,
@@ -2026,7 +2249,7 @@ ASSEMBLE_SCENARIOS = ActionSpec(
     enumerate=assembly_subjects,
     view=ASSEMBLY_FAMILY,
     concepts=("loss_scenario", "causal_factor", "vulnerability"),
-    allowed_extensions=(),
+    allowed_extensions=("spans",),
     question=template_path(ASSEMBLE_ACTION),
     answer=AnswerSchema(content=AssembleScenariosAnswer),
     consequence=assembly_consequence,

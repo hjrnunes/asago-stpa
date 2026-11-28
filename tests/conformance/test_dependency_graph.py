@@ -9,10 +9,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
-from depgraph import graph
+from depgraph import graph, observe
 from depgraph.audit import Audit, build_audit
 from depgraph.graph import (
     ANY,
+    CONTEXT_VARIABLES,
+    UNSEEN_CLAIMS,
     CollectionRead,
     Edge,
     Entry,
@@ -21,6 +23,12 @@ from depgraph.graph import (
     Writes,
 )
 from depgraph.report import render
+
+from asago_stpa.method.common import domain_claim
+from asago_stpa.method.identify_loss_scenarios import AttackAssumption, _access_claim
+from asago_stpa.method.registry import by_name
+from asago_stpa.method.spec import Subject
+from asago_stpa.model.base import QuestionDeps
 
 # Actions that no recorded case enumerates: their reads are unobserved.
 UNOBSERVED = (
@@ -369,6 +377,32 @@ def test_declared_claim_write_stands_for_any_pair() -> None:
     assert [f[1] for f in found] == ["beliefs|implementation"]
 
 
+def test_declared_claim_write_with_known_claims_stands_for_those_pairs() -> None:
+    known = frozenset({(ANY, "access")})
+    declared = graph.with_declared(Writes(), frozenset({"claims"}), frozenset(), known)
+    assert declared.made_claims == known
+    assert declared.claims == known
+    assert graph.resources(claims(("variables", "domain")), declared) == ()
+    found = graph.resources(claims(("information_flows", "access")), declared)
+    assert [f[1] for f in found] == ["information_flows|access"]
+
+
+def test_declared_claim_write_that_a_case_showed_keeps_what_was_shown() -> None:
+    shown = frozenset({("beliefs", "implementation")})
+    seen = Writes(claims=shown, made_claims=shown)
+    known = frozenset({(ANY, "access")})
+    declared = graph.with_declared(seen, frozenset({"claims"}), frozenset(), known)
+    assert (declared.claims, declared.made_claims) == (shown, shown)
+
+
+def test_claim_on_a_context_variable_leaves_the_claims_on_the_other_variables() -> None:
+    written = frozenset({(CONTEXT_VARIABLES, "domain")})
+    writes = Writes(claims=written, made_claims=written)
+    assert graph.resources(claims(("variables", "domain")), writes) == ()
+    found = graph.resources(claims((CONTEXT_VARIABLES, "domain")), writes)
+    assert [f[1] for f in found] == [f"{CONTEXT_VARIABLES}|domain"]
+
+
 def test_run_holds_the_pairs_so_only_a_new_claim_moves_it() -> None:
     reads = claims(("beliefs", "implementation"))
     edit = Writes(claims=frozenset({("beliefs", "implementation")}))
@@ -635,3 +669,72 @@ def test_answer_read_closes_a_loop_a_name_alone_hides() -> None:
 
 def test_edge_to_its_own_writer_closes_a_cycle_whatever_the_reach() -> None:
     assert graph.closes_cycle(link("a", "a", True), {})
+
+
+# The claims no recorded case shows an action making.
+
+
+def attack(locus: str) -> AttackAssumption:
+    return AttackAssumption(
+        actor="A-1",
+        verbs=("read",),
+        locus=locus,
+        spans=("S-1",),
+        hypothetical=False,
+        rationale=None,
+        explanation="An outsider reads the flow.",
+    )
+
+
+@pytest.mark.parametrize("locus", ["IF-1", "E-1", "CA-1"])
+def test_the_access_claim_the_attack_questions_make_has_the_attribute_of_the_table(
+    locus: str,
+) -> None:
+    claim = _access_claim("Q-1", attack(locus), ())
+    expected = {(ANY, claim.attribute)}
+    assert claim.subject == locus
+    for name in (
+        "consider_attacked_information",
+        "explain_control_path",
+        "explain_process_behaviour",
+    ):
+        assert UNSEEN_CLAIMS[name] == expected
+
+
+def test_the_claim_the_context_selection_makes_is_the_domain_of_a_new_variable() -> (
+    None
+):
+    claim = domain_claim("Q-2", "X-9", ("a", "b"), (), ())
+    assert UNSEEN_CLAIMS["select_context_variables"] == {
+        (CONTEXT_VARIABLES, claim.attribute)
+    }
+
+
+def test_each_action_with_known_claims_declares_claims_and_no_case_shows_them(
+    audit: Audit,
+) -> None:
+    for name in UNSEEN_CLAIMS:
+        assert "claims" in observe.declared_tables(by_name(name).creates)
+        assert audit.observed[name].made_claims == frozenset()
+
+
+def test_a_claim_on_a_context_variable_is_told_from_one_on_another_variable() -> None:
+    index = {"X-1": "variables", "X-9": "variables"}
+    reading_of = Subject(
+        key="q",
+        subjects=(),
+        deps=QuestionDeps(claims=frozenset({"X-1|domain", "X-9|domain"})),
+    )
+    reads = observe.reads_of(index, {}, (reading_of,), [], frozenset({"X-9"}))
+    assert reads.claims == {("variables", "domain"), (CONTEXT_VARIABLES, "domain")}
+    plain = observe.reads_of(index, {}, (reading_of,), [])
+    assert plain.claims == {("variables", "domain")}
+
+
+def test_a_domain_claim_made_by_an_answer_stands_on_its_context_variable() -> None:
+    claim = domain_claim("Q-2", "X-9", ("a", "b"), (), ())
+    index = {"X-9": "variables"}
+    held = observe.record_writes(index, "claims", claim, frozenset({"X-9"}))
+    assert held.made_claims == {(CONTEXT_VARIABLES, "domain")}
+    other = observe.record_writes(index, "claims", claim)
+    assert other.made_claims == {("variables", "domain")}

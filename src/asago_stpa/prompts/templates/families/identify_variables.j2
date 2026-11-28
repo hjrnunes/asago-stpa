@@ -1,10 +1,17 @@
-{% from "section.j2" import field, frame %}
+{% from "section.j2" import frame, part, shared_head %}
+{% macro fields(view, stated_once) %}
+{{ part(shared, "subject", "Subject record", view.subject, stated_once) -}}
+{{ part(shared, "vulnerability", "Vulnerability", view.vulnerability, stated_once) -}}
+{{ part(shared, "constraints", "System constraints", view.constraints, stated_once) -}}
+{{ part(shared, "variables", "Variables", view.variables, stated_once) -}}
+{{ part(shared, "parts", "Parts that the variable already has", view.parts, stated_once) -}}
+{{ part(shared, "spans", "Sentences that mention the variables", view.spans, stated_once) -}}
+{% endmacro %}
+{% if shared %}
+{{ shared_head() }}
+{{ fields(children[0].view, true) -}}
+{% endif %}
 {% for child in children %}
-{{ frame(child) }}
-{{ field("Subject record", child.view.subject) -}}
-{{ field("Vulnerability", child.view.vulnerability) -}}
-{{ field("System constraints", child.view.constraints) -}}
-{{ field("Variables", child.view.variables) -}}
-{{ field("Parts that the variable already has", child.view.parts) -}}
-{{ field("Sentences that mention the variables", child.view.spans) -}}
+{{ frame(child, shared) }}
+{{ fields(child.view, false) -}}
 {% endfor %}

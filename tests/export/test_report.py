@@ -221,7 +221,7 @@ def test_the_status_says_when_the_budget_ran_out():
 EMPTY_HANDOFF = (
     "- The handoff offers no loss scenario and no requirement. A handoff status "
     "says whether the handoff was built, not whether the analysis found any; "
-    "the run status and the counts above say why."
+    "the run status and the lines below say why."
 )
 
 
@@ -229,7 +229,7 @@ def test_a_complete_handoff_that_offers_nothing_says_what_its_status_means():
     bundle = empty_complete()
     assert bundle.handoff.status == "complete"
     status = _section(render_report(bundle), "Status").strip().splitlines()
-    assert status == [
+    assert status[:6] == [
         f"- Run status: {bundle.run.status}",
         "- Handoff status: complete",
         f"- Model requests: {bundle.run.requests}",

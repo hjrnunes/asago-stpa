@@ -10,7 +10,7 @@ the fences, headings, tables and diagram that surround it.
 
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import NamedTuple
 
 from asago_stpa.ledger.generate import held_questions
@@ -26,7 +26,13 @@ from asago_stpa.logic.current import (
 )
 from asago_stpa.logic.ledger_state import UNKNOWN_STATUSES, question_unfinished
 from asago_stpa.model.base import Placeholder, Record
-from asago_stpa.model.bundle import AnalysisBundle, Handoff, Ineligible
+from asago_stpa.model.bundle import (
+    AnalysisBundle,
+    CoverageRow,
+    Handoff,
+    Ineligible,
+    RiskBranch,
+)
 from asago_stpa.model.claims import (
     Claim,
     ClaimConflict,
@@ -336,12 +342,78 @@ def _control_structure(bundle: AnalysisBundle) -> list[str]:
 EMPTY_HANDOFF_LINE = (
     "- The handoff offers no loss scenario and no requirement. A handoff status "
     "says whether the handoff was built, not whether the analysis found any; "
-    "the run status and the counts above say why."
+    "the run status and the lines below say why."
+)
+
+# The stages of a funnel branch, from the input risk to the requirement.
+FUNNEL_STAGES: tuple[str, ...] = (
+    "risk",
+    "loss",
+    "vulnerability",
+    "constraint",
+    "uca",
+    "seed",
+    "loss_scenario",
+    "requirement",
 )
 
 
 def _offers_nothing(handoff: Handoff) -> bool:
     return not (handoff.loss_scenarios or handoff.open or handoff.requirements)
+
+
+def _branches(count: int) -> str:
+    return f"{count} funnel branch" + ("" if count == 1 else "es")
+
+
+def _reach_line(funnel: Sequence[RiskBranch]) -> str:
+    """Where the furthest branch of the risk funnel stopped."""
+    if not funnel:
+        return "- The funnel holds no branch, so no risk reached any stage."
+    furthest = max((b.stage for b in funnel), key=FUNNEL_STAGES.index)
+    ended = sum(b.stage == furthest for b in funnel)
+    return (
+        f"- The furthest stage any branch reached is `{furthest}`: "
+        f"{ended} of {_branches(len(funnel))} ended there."
+    )
+
+
+def _unknown_line(snap: Snapshot) -> str:
+    """How many questions ended on each unknown status, as Questions to resolve
+    lists them."""
+    held = Counter(q.status for q in _unresolved(snap.questions))
+    return (
+        f"- Questions that ended not_assessable: {held['not_assessable']}; "
+        f"unknown: {held['unknown']} (listed under Questions to resolve)."
+    )
+
+
+def _unanswered(row: CoverageRow) -> bool:
+    """Whether some question of the action ended unknown and none ended answered."""
+    held = dict(row.counts)
+    return (
+        row.kind == "judgement"
+        and not held.get("answered")
+        and any(held.get(status) for status in UNKNOWN_STATUSES)
+    )
+
+
+def _unanswered_line(coverage: Sequence[CoverageRow]) -> list[str]:
+    """The first action, in method order, that ended with no answer at all."""
+    row = next((r for r in coverage if _unanswered(r)), None)
+    if row is None:
+        return []
+    held = ", ".join(f"{n} {s}" for s, n in row.counts if s in UNKNOWN_STATUSES)
+    return [f"- The first action with no answered question is `{row.action}` ({held})."]
+
+
+def _empty_handoff_lines(bundle: AnalysisBundle) -> list[str]:
+    return [
+        EMPTY_HANDOFF_LINE,
+        _reach_line(bundle.funnel),
+        _unknown_line(bundle.snapshot),
+        *_unanswered_line(bundle.coverage),
+    ]
 
 
 def _status(bundle: AnalysisBundle) -> list[str]:
@@ -354,7 +426,7 @@ def _status(bundle: AnalysisBundle) -> list[str]:
         f"- Budget exhausted: {'yes' if run.budget_exhausted else 'no'}",
     ]
     if _offers_nothing(bundle.handoff):
-        lines.append(EMPTY_HANDOFF_LINE)
+        lines.extend(_empty_handoff_lines(bundle))
     return _section("Status", lines)
 
 
@@ -688,6 +760,12 @@ def _conflicts(bundle: AnalysisBundle) -> list[str]:
     return _section("Conflicts and blocked work", _groups(*groups))
 
 
+def _unresolved(questions: Iterable[Question]) -> Iterator[Question]:
+    return (
+        q for q in questions if q.status in UNKNOWN_STATUSES and q.discharged_by is None
+    )
+
+
 def _resolve_line(question: Question, discharged: int) -> str:
     more = f"; discharges {discharged} more" if discharged else ""
     reason = prose(question.reason or "No reason recorded")
@@ -699,12 +777,9 @@ def _questions_to_resolve(bundle: AnalysisBundle) -> list[str]:
     entry discharged are counted on its line, not listed."""
     questions = bundle.snapshot.questions
     discharged = Counter(q.discharged_by for q in questions if q.discharged_by)
-    kept = (
-        q for q in questions if q.status in UNKNOWN_STATUSES and q.discharged_by is None
-    )
     return _section(
         "Questions to resolve",
-        (_resolve_line(q, discharged[q.key.text()]) for q in kept),
+        (_resolve_line(q, discharged[q.key.text()]) for q in _unresolved(questions)),
     )
 
 

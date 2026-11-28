@@ -8,7 +8,7 @@
   "executed_without_command": "The controller sends no control action, and the actuator or another element responds as if it had.",
 } %}
 {% set security = child.scope.endswith("case=security") %}
-The subject is one scenario seed of class 3, in which the control path makes it as if the control action had happened, or stops it from happening. The control path is the chain of actuators and links that carries the control action from the controller to the controlled process. The view shows the unsafe control action, the seeds of the control path and the controlled process, the elements of the path and the claims about what the action does.
+The subject is one scenario seed of class 3, in which the control path makes it as if the control action had happened, or stops it from happening. The control path is the chain of actuators and links that carries the control action from the controller to the controlled process. The view shows the unsafe control action, the seeds of the control path and the controlled process, the elements of the path, the controlled process that the action reaches and the claims about what the action does. A marked question also shows the responsibility or the controller it names.
 
 {% if child.scope.startswith("scheduled=") %}
 {% set marked = child.scope.removeprefix("scheduled=").split(":", 1) %}

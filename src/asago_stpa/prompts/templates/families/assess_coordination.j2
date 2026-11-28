@@ -2,6 +2,13 @@
 {% for child in children %}
 {{ frame(child) }}
 {{ field("Subjects", child.view.subjects) -}}
-{{ field("Records that name the subjects", child.view.records) -}}
+{{ field("Records that name the subjects, and the records the kind of subject needs", child.view.records) -}}
+{% if child.view.variables %}
+{{ field("Variables of the subjects", child.view.variables) -}}
+{% endif %}
+{% if child.view.effects %}
+{{ field("Effect claims of the action", child.view.effects) -}}
+{% endif %}
 {{ field("Other controllers", child.view.other_controllers) -}}
+{{ field("Sentences that the subjects, the records and the effect claims cite", child.view.spans) -}}
 {% endfor %}

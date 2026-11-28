@@ -6,7 +6,7 @@ the answer or run that produced the records as `n0`. `apply` allocates the
 canonical ids and replaces both.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 
 from pydantic import BaseModel
 
@@ -71,6 +71,17 @@ def decomposition_parts(snap: Snapshot) -> frozenset[str]:
 
 def _made_by_answer(variable: Variable, answers: frozenset[str]) -> bool:
     return any(r.kind == "answer" and r.ref in answers for r in variable.derived_from)
+
+
+def structure_variables(snap: Snapshot) -> tuple[Variable, ...]:
+    """The variables that the questions about the control structure list: all
+    but the context variables, which a step after them makes.
+
+    A step that reads what the steps after it make reopens each time they make
+    more. A part of a variable stays, because a belief may represent one.
+    """
+    later = frozenset(a.id for a in snap.answers if a.question.action == CONTEXT_ACTION)
+    return tuple(v for v in snap.variables if not _made_by_answer(v, later))
 
 
 def listed_variables(snap: Snapshot) -> tuple[Variable, ...]:
@@ -153,9 +164,14 @@ def relevant_variables(
     return tuple(v for v in snap.variables if v.id in about | parts)
 
 
+def _cited_spans(variable: Variable) -> list[str]:
+    """The sentences the evidence of a variable cites, sorted."""
+    return sorted(e.ref for e in variable.evidence if e.kind == "span")
+
+
 def variables_read(snap: Snapshot) -> tuple[str, str]:
     """The collection of the listed variables, by what a view shows of them: the
-    id, the name and the claims on its domain.
+    id, the name, the sentences each cites and the claims on its domain.
 
     The digest leaves out the entity that holds each variable, which a step after
     these allocates, the parts a variable has and what says where each came from,
@@ -169,7 +185,7 @@ def variables_read(snap: Snapshot) -> tuple[str, str]:
         for claim in snap.claims
         if claim.attribute == "domain" and claim.subject in ids
     )
-    shown = [{"id": v.id, "name": v.name} for v in listed] + [
+    shown = [{"id": v.id, "name": v.name, "spans": _cited_spans(v)} for v in listed] + [
         claim.model_dump(mode="json", exclude=PROVENANCE_FIELDS) for claim in domains
     ]
     return ("variables", sha256_json(shown))
@@ -336,10 +352,30 @@ def words(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def cites_answer(record: Record, answers: Collection[str]) -> bool:
+    """Whether the record cites one of the answers as its origin."""
+    return any(r.kind == "answer" and r.ref in answers for r in record.derived_from)
+
+
 def made_by(snap: Snapshot, question: QuestionKey, record: Record) -> bool:
     """Whether an answer to `question` made `record`: the record cites one."""
     answers = {answer.id for answer in snap.answers if answer.question == question}
-    return any(r.kind == "answer" and r.ref in answers for r in record.derived_from)
+    return cites_answer(record, answers)
+
+
+def not_made_by_actions[R: Record](
+    snap: Snapshot, actions: Collection[str], records: Iterable[R]
+) -> tuple[R, ...]:
+    """The records that no answer to a question of one of `actions` made."""
+    answers = {a.id for a in snap.answers if a.question.action in actions}
+    return tuple(r for r in records if not cites_answer(r, answers))
+
+
+def not_made_by_action[R: Record](
+    snap: Snapshot, action: str, records: Iterable[R]
+) -> tuple[R, ...]:
+    """The records that no answer to a question of `action` made."""
+    return not_made_by_actions(snap, (action,), records)
 
 
 def cited_by_run(findings: Iterable[Finding]) -> tuple[Finding, ...]:

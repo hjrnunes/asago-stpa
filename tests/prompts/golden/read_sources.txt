@@ -76,5 +76,5 @@ Kind of document:
 use_case
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 

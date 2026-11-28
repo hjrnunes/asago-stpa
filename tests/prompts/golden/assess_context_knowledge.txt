@@ -13,6 +13,7 @@ A request holds one or more questions. Each question has a key such as c1, a sub
    - not_applicable, with a reason, when the question does not apply to its subject.
    - unknown, with a note, when the sources do not settle the answer.
    - not_assessable, with the missing input, when the view lacks what the question needs.
+     When what the view lacks is one of the kinds item 5 lets you ask for, give the kind missing_context (or set needs to that kind) instead of ending the question as not_assessable. A not_assessable or unknown reply that names such a kind in needs is read as the same request.
 5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name what you need. You can ask for: spans.
 
 ## Terms
@@ -45,11 +46,11 @@ The judgement for one region of a context table. A region of an action is hazard
 
 Subject: UCA-1+X-1
 
-The subject is one variable of the context of one unsafe control action. The view shows the unsafe control action, the variable, the beliefs that the issuer of the action holds about it, the information flows that feed those beliefs and the claims that bear on them.
+The subject is one variable of the context of one unsafe control action. The view shows the unsafe control action, the variable, the beliefs that the issuer of the action holds about it, the updates of those beliefs, the information flows that feed them with the information they carry, and the claims that bear on them.
 
 Judge whether the controller can know the value of the variable when it decides. The context is how things are, and a belief is what the controller takes to be true, so ask whether the chain from the variable to the beliefs of the controller lets the controller hold the right belief. Judge `adequate` when the controller can know the value, `inadequate` when it cannot, and `not_assessable` when the sources do not settle it. The three are the values of `verdict` in an ordinary answer. Give a non-answer only when the view lacks what the question needs.
 
-Name the beliefs and the flows that the verdict rests on, each once. Name only beliefs of the issuer about the variable and flows that feed them. Name none when the chain holds none.
+Name the beliefs and the flows that the verdict rests on, each once. Name only beliefs of the issuer about the variable, as the view shows them, and flows that feed them. Name none when the chain holds none.
 
 Reply fields:
 - `beliefs`: the ids of the beliefs that the verdict rests on. Leave it empty when the chain holds none.
@@ -80,8 +81,14 @@ ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unkn
 Beliefs of the issuer of the action:
 - ref: B-1; kind: Belief; text: current_states_and_modes; links: R-2, X-1, X-2
 
+Updates of the beliefs:
+- ref: BU-1; kind: BeliefUpdate; links: IF-1, B-1
+
 Information flows that feed the beliefs:
 - ref: IF-1; kind: InformationFlow; text: supplier names; links: II-1, E-1, E-2
+
+Information that the flows carry:
+- ref: II-1; kind: InformationItem; text: supplier names; links: X-2
 
 Claims about the beliefs and the flows:
 - ref: CL-8; subject: BU-1; attribute: freshness; polarity: asserts; status: known; items: BU-1; value: {"allowable_age": null, "invalidating_events": null, "max_observation_age": null, "update_guarantee": "periodic_copy", "update_interval": null, "validity_point": "decision"}

@@ -11,7 +11,7 @@ reference field, such as `system`, is no alias and stays as it is.
 """
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Any
 
 from pydantic import BaseModel
@@ -29,6 +29,8 @@ from asago_stpa.replies.schema import admits_null, model_schema, path_steps
 
 # The wire fields that carry the non-answers, beside the content fields.
 _ENVELOPE = ("reason", "note", "missing_input", "needs")
+# The non-answers whose `needs` can turn them into a request for context.
+_READ_AS_REQUEST = ("unknown", "not_assessable")
 _NON_ANSWERS: dict[str, type[BaseModel]] = {
     "not_applicable": NotApplicable,
     "unknown": Unknown,
@@ -108,6 +110,40 @@ def restore_branch(payload: dict[str, Any], answer: AnswerSchema) -> dict[str, A
         return _restore_object(payload, {})
     schema = model_schema(model)
     return _restore_object(_without_strangers(payload, schema, kind), schema)
+
+
+def names_context(payload: dict[str, Any]) -> bool:
+    """Whether the child is a non-answer that names a kind of context in `needs`.
+
+    Only `not_assessable` and `unknown` qualify: they are the kinds a model
+    picks when it means to ask for context. A `not_applicable` child says the
+    question does not fit, and `missing_context` already asks.
+    """
+    needs = payload.get("needs")
+    return (
+        payload.get("kind") in _READ_AS_REQUEST
+        and isinstance(needs, str)
+        and bool(needs.strip())
+    )
+
+
+def as_context_request(
+    payload: dict[str, Any], offered: Collection[str], widened: Collection[str]
+) -> dict[str, Any]:
+    """The child `payload`, read as `missing_context` when it asks for context.
+
+    A `not_assessable` or `unknown` child whose `needs` names a kind in `offered`
+    that the view was not yet widened with (`widened`) asks for that kind: the
+    intent wins over the `kind`, as in `restore_branch`. Every other child comes
+    back as it is, so a `needs` that is blank, not offered or already shown
+    leaves a plain non-answer.
+    """
+    if not names_context(payload):
+        return payload
+    needs = payload["needs"]
+    if needs not in offered or needs in widened:
+        return payload
+    return {**payload, "kind": "missing_context"}
 
 
 def resolve_child(

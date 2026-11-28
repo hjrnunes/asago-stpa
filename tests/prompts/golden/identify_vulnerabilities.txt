@@ -4,6 +4,8 @@ You are an analyst who works through one step of a safety and security analysis 
 
 A request holds one or more questions. Each question has a key such as c1, a subject, a task, a procedure and a view. The view holds the records of the analysis and the sentences of the sources that the question needs, and nothing else. Answer every question under its own key.
 
+The request opens with a Shared context section. It states once the records and sentences that the views of all the questions have in common; each question's view includes them. Cite their aliases and ids as you would those of any other part of a view.
+
 ## Rules
 
 1. Answer only from the view of the question. Use no knowledge of the system that the view does not show, and do not assume what the sources leave open.
@@ -13,6 +15,7 @@ A request holds one or more questions. Each question has a key such as c1, a sub
    - not_applicable, with a reason, when the question does not apply to its subject.
    - unknown, with a note, when the sources do not settle the answer.
    - not_assessable, with the missing input, when the view lacks what the question needs.
+     When what the view lacks is one of the kinds item 5 lets you ask for, give the kind missing_context (or set needs to that kind) instead of ending the question as not_assessable. A not_assessable or unknown reply that names such a kind in needs is read as the same request.
 5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name what you need. You can ask for: risk_cards.
 
 ## Terms
@@ -47,11 +50,29 @@ Not the same as responsibility_constraint: a responsibility constraint binds one
 Not the same as controller_constraint: a controller constraint prevents one unsafe control action
 
 ---
+## Shared context
+
+The views of all the questions below hold the records and sentences that follow. They are stated once here; read them as part of the view of each question.
+
+Scope record:
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
+
+Losses:
+- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
+
+Vulnerabilities:
+- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
+- ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-4
+
+All risk cards:
+- risk: R2; name: Unapproved payment
+- risk: R1; name: Misleading completion
+
 ## Question c1: State the vulnerabilities that lead to one loss
 
 Subject: L-1
 
-The subject is one loss, shown as the subject record. State the vulnerabilities of the system that lead to this loss. A vulnerability is a condition of the system as a whole that, together with the least favourable conditions of the environment, leads to a loss.
+The subject is one loss, shown as the subject record together with the values and the risk cards it comes from. State the vulnerabilities of the system that lead to this loss. A vulnerability is a condition of the system as a whole that, together with the least favourable conditions of the environment, leads to a loss.
 
 Reply fields:
 - `vulnerabilities`: one entry for each vulnerability.
@@ -72,23 +93,16 @@ Sources:
 Stop condition: The enumerator yields no new subject: every loss has its vulnerabilities.
 
 View:
+The shared context above is part of this view.
 
 Subject record:
 ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
 
-Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+Values the subject loss comes from:
+- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
 
-Losses:
-- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
-
-Vulnerabilities:
-- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
-- ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-4
-
-Risk cards:
+Risk cards the subject loss comes from:
 - risk: R2; name: Unapproved payment
-- risk: R1; name: Misleading completion
 
 ## Question c2: Review one vulnerability against one wording tip
 
@@ -119,23 +133,10 @@ Sources:
 Stop condition: The enumerator yields no new subject: every vulnerability is reviewed against every wording tip.
 
 View:
+The shared context above is part of this view.
 
 Subject record:
 ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
-
-Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
-
-Losses:
-- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
-
-Vulnerabilities:
-- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
-- ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-4
-
-Risk cards:
-- risk: R2; name: Unapproved payment
-- risk: R1; name: Misleading completion
 
 ## Question c3: Write the constraint of one form for one vulnerability
 
@@ -163,21 +164,8 @@ Sources:
 Stop condition: The enumerator yields no new subject: every vulnerability has a constraint of each form.
 
 View:
+The shared context above is part of this view.
 
 Subject record:
 ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
-
-Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
-
-Losses:
-- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
-
-Vulnerabilities:
-- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
-- ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-4
-
-Risk cards:
-- risk: R2; name: Unapproved payment
-- risk: R1; name: Misleading completion
 

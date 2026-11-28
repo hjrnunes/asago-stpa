@@ -936,7 +936,6 @@
 # confidently wrong at times: the flow exists and delivers too little.
 - action: identify_belief_updates
   subject_label: "B-1"
-  needs: spans
   answer:
     kind: answer
     status: demonstrated_inadequate

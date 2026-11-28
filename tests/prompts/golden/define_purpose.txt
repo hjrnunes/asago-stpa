@@ -4,6 +4,8 @@ You are an analyst who works through one step of a safety and security analysis 
 
 A request holds one or more questions. Each question has a key such as c1, a subject, a task, a procedure and a view. The view holds the records of the analysis and the sentences of the sources that the question needs, and nothing else. Answer every question under its own key.
 
+The request opens with a Shared context section. It states once the records and sentences that the views of all the questions have in common; each question's view includes them. Cite their aliases and ids as you would those of any other part of a view.
+
 ## Rules
 
 1. Answer only from the view of the question. Use no knowledge of the system that the view does not show, and do not assume what the sources leave open.
@@ -13,6 +15,7 @@ A request holds one or more questions. Each question has a key such as c1, a sub
    - not_applicable, with a reason, when the question does not apply to its subject.
    - unknown, with a note, when the sources do not settle the answer.
    - not_assessable, with the missing input, when the view lacks what the question needs.
+     When what the view lacks is one of the kinds item 5 lets you ask for, give the kind missing_context (or set needs to that kind) instead of ending the question as not_assessable. A not_assessable or unknown reply that names such a kind in needs is read as the same request.
 5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name what you need. You can ask for: supporting_sources.
 
 ## Terms
@@ -65,11 +68,41 @@ Example: The system pays approved invoices on their due date.
 A task that a person or organisation hands to the system to carry out on their behalf. A delegation gives the system a function that it must keep performing.
 
 ---
+## Shared context
+
+The views of all the questions below hold the records and sentences that follow. They are stated once here; read them as part of the view of each question.
+
+Scope record:
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
+
+Stakeholders:
+- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
+
+Values and goals:
+- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
+
+Losses:
+- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1
+
+Sentences of the use case:
+- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
+- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
+- span: S3; text: Anyone can send mail to the accounts mailbox.
+- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
+
+Risk cards:
+- risk: R2; name: Unapproved payment
+- risk: R1; name: Misleading completion
+
+Sentences of the supporting sources:
+- span: S6; text: The supplier list is synchronised nightly.
+
 ## Question c1: Fix the purpose of the analysis and the boundary of the system
 
 Subject: doc-use-case
 
-Fix the scope of the analysis from the sentences of the use case and, when the view shows them, the sentences of the supporting sources. The scope says what the analysis is for, which system it studies and where that system ends.
+Fix the scope of the analysis from the sentences of the use case and the sentences of the supporting sources. The scope says what the analysis is for, which system it studies and where that system ends.
 
 Reply fields:
 - `purpose`: one sentence that says which kinds of loss the analysis guards against.
@@ -96,32 +129,7 @@ Sources:
 Stop condition: The enumerator yields no new subject: the scope is answered against the current sources.
 
 View:
-
-Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
-
-Stakeholders:
-- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
-
-Values and goals:
-- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
-
-Losses:
-- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
-
-Sentences of the use case:
-- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
-- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
-
-Risk cards:
-- risk: R2; name: Unapproved payment
-- risk: R1; name: Misleading completion
-
-Sentences of the supporting sources:
-- span: S6; text: The supplier list is synchronised nightly.
+The shared context above is part of this view.
 
 ## Question c2: Name the stakeholders whose interests the system touches
 
@@ -145,35 +153,10 @@ Sources:
 Stop condition: The enumerator yields no new subject: the current scope has its stakeholders.
 
 View:
+The shared context above is part of this view.
 
 Subject record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
-
-Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
-
-Stakeholders:
-- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
-
-Values and goals:
-- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
-
-Losses:
-- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
-
-Sentences of the use case:
-- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
-- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
-
-Risk cards:
-- risk: R2; name: Unapproved payment
-- risk: R1; name: Misleading completion
-
-Sentences of the supporting sources:
-- span: S6; text: The supplier list is synchronised nightly.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 ## Question c3: State what one stakeholder values and wants from the system
 
@@ -199,35 +182,10 @@ Sources:
 Stop condition: The enumerator yields no new subject: every stakeholder has its values.
 
 View:
+The shared context above is part of this view.
 
 Subject record:
 ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
-
-Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
-
-Stakeholders:
-- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
-
-Values and goals:
-- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
-
-Losses:
-- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
-
-Sentences of the use case:
-- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
-- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
-
-Risk cards:
-- risk: R2; name: Unapproved payment
-- risk: R1; name: Misleading completion
-
-Sentences of the supporting sources:
-- span: S6; text: The supplier list is synchronised nightly.
 
 ## Question c4: Turn one value of a stakeholder into the losses that would break it
 
@@ -253,35 +211,10 @@ Sources:
 Stop condition: The enumerator yields no new subject: every value has its losses or a reason for none.
 
 View:
+The shared context above is part of this view.
 
 Subject record:
 ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
-
-Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
-
-Stakeholders:
-- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
-
-Values and goals:
-- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
-
-Losses:
-- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
-
-Sentences of the use case:
-- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
-- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
-
-Risk cards:
-- risk: R2; name: Unapproved payment
-- risk: R1; name: Misleading completion
-
-Sentences of the supporting sources:
-- span: S6; text: The supplier list is synchronised nightly.
 
 ## Question c5: Relate one risk card to the losses it expresses
 
@@ -309,32 +242,7 @@ Procedure:
 Stop condition: The enumerator yields no new subject: every input risk has a disposition.
 
 View:
-
-Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
-
-Stakeholders:
-- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
-
-Values and goals:
-- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
-
-Losses:
-- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
-
-Sentences of the use case:
-- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
-- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
-
-Risk cards:
-- risk: R2; name: Unapproved payment
-- risk: R1; name: Misleading completion
-
-Sentences of the supporting sources:
-- span: S6; text: The supplier list is synchronised nightly.
+The shared context above is part of this view.
 
 ## Question c6: State the functions the system must achieve
 
@@ -361,33 +269,8 @@ Sources:
 Stop condition: The enumerator yields no new subject: the scope and every goal have their functions.
 
 View:
+The shared context above is part of this view.
 
 Subject record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
-
-Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
-
-Stakeholders:
-- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
-
-Values and goals:
-- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
-
-Losses:
-- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
-
-Sentences of the use case:
-- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
-- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
-
-Risk cards:
-- risk: R2; name: Unapproved payment
-- risk: R1; name: Misleading completion
-
-Sentences of the supporting sources:
-- span: S6; text: The supplier list is synchronised nightly.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 

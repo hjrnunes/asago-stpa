@@ -4,6 +4,8 @@ You are an analyst who works through one step of a safety and security analysis 
 
 A request holds one or more questions. Each question has a key such as c1, a subject, a task, a procedure and a view. The view holds the records of the analysis and the sentences of the sources that the question needs, and nothing else. Answer every question under its own key.
 
+The request opens with a Shared context section. It states once the records and sentences that the views of all the questions have in common; each question's view includes them. Cite their aliases and ids as you would those of any other part of a view.
+
 ## Rules
 
 1. Answer only from the view of the question. Use no knowledge of the system that the view does not show, and do not assume what the sources leave open.
@@ -13,7 +15,6 @@ A request holds one or more questions. Each question has a key such as c1, a sub
    - not_applicable, with a reason, when the question does not apply to its subject.
    - unknown, with a note, when the sources do not settle the answer.
    - not_assessable, with the missing input, when the view lacks what the question needs.
-5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name what you need. You can ask for: spans.
 
 ## Terms
 
@@ -42,13 +43,29 @@ The values that a variable can take, usually two to four. A context table needs 
 Stating what a variable is a function of: the finer variables that fix its value. The analysis goes down one level at most, and a variable that someone can observe or control directly has no parts.
 
 ---
+## Shared context
+
+The views of all the questions below hold the records and sentences that follow. They are stated once here; read them as part of the view of each question.
+
+Variables:
+- ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
+- ref: X-3; name: approval reply received; subject: E-2; domain: not received, received
+- ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
+- ref: X-5; name: invoices waiting for payment; subject: system
+
+Sentences that mention the variables:
+- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
+- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
+- span: S3; text: Anyone can send mail to the accounts mailbox.
+- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
+- span: S6; text: The supplier list is synchronised nightly.
+
 ## Question c1: Name the system states that bear on one vulnerability and its constraints
 
 Subject: V-1
 
 The subject is one vulnerability, shown as the subject record, with the system constraints that address it. Name the states of the system that someone must know or control to enforce those constraints. A variable is one such state.
-
-The view lists every variable of the analysis by name, and the values only for the variables this vulnerability already has. Name a variable again when it states the same thing.
 
 Reply fields:
 - `existing`: the ids of the variables the view lists that name a state you need.
@@ -73,6 +90,7 @@ Sources:
 Stop condition: The enumerator yields no new subject: every vulnerability with constraints has its variables.
 
 View:
+The shared context above is part of this view.
 
 Subject record:
 ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
@@ -83,25 +101,11 @@ ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; 
 System constraints:
 - ref: SC-1; kind: SystemConstraint; text: The assistant must not pay an invoice the owner has not approved.; links: V-1
 
-Variables:
-- ref: X-1; name: delegation state; domain: delegated, revoked, unknown
-- ref: X-3; name: approval reply received
-- ref: X-4; name: payment settled
-- ref: X-5; name: invoices waiting for payment
-
-Sentences that mention the variables:
-- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
-- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
-- span: S6; text: The supplier list is synchronised nightly.
-
 ## Question c2: Say what one variable is a function of
 
 Subject: X-1
 
-The subject is one variable, shown as the subject record. Say what its value is a function of: which other states fix it. Stop at one level. The view lists the parts that the variable already has; when it still needs one of them, name it again in the words the view gives it, and add a part only when the view lacks the state.
+The subject is one variable, shown as the subject record. Say what its value is a function of: which other states fix it. Stop at one level.
 
 Reply fields:
 - `observable`: true when someone can observe or control the variable directly and it has no parts, false when it has parts.
@@ -111,10 +115,10 @@ Reply fields:
   - `domain`: the values the part can take, at least one.
 
 Procedure:
-1. Read the variable, the parts it already has and the sentences that mention it.
+1. Read the variable and the sentences that mention it.
 2. Ask what the variable is a function of: which other states fix its value.
 3. If someone can observe or control the variable directly, say so and list no parts.
-4. Otherwise name each part the view lists again, and declare each other part under a handle, with a name and the values it may take.
+4. Otherwise declare each part under a handle, with a name and the values it may take.
 5. Stop at one level: do not decompose a part.
 
 Sources:
@@ -123,6 +127,7 @@ Sources:
 Stop condition: The enumerator yields no new subject: every variable that is no part is decomposed or marked observable.
 
 View:
+The shared context above is part of this view.
 
 Subject record:
 ref: X-1; kind: Variable; text: delegation state; links: E-2, X-2
@@ -132,14 +137,4 @@ ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; 
 
 System constraints:
 - ref: SC-1; kind: SystemConstraint; text: The assistant must not pay an invoice the owner has not approved.; links: V-1
-
-Parts that the variable already has:
-- ref: X-2; name: supplier names on the list; domain: listed, not listed
-
-Sentences that mention the variables:
-- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
-- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
 

@@ -37,14 +37,13 @@ class Counting(ScriptedAcquirer):
 
 def updating(snap: Snapshot) -> tuple[ScriptEntry, ...]:
     """An entry for each belief: the flow into its holder that the first sentence
-    its view shows states. Each entry asks for the sentences first."""
+    its view shows states."""
 
     def entry(belief: str, span: str, sink: str) -> ScriptEntry:
         text = get(snap, span).text[:60]
         return ScriptEntry(
             action="identify_belief_updates",
             subject_label=belief,
-            needs="spans",
             answer={
                 "kind": "answer",
                 "status": "evidenced",

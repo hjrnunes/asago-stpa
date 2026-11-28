@@ -24,7 +24,6 @@ from asago_stpa.logic.checks import (
     check_risk_loss_tracing,
     check_variable_hierarchy,
 )
-from asago_stpa.logic.judgements import canonical
 from asago_stpa.method.common import (
     ANSWER_REF,
     VARIABLES_ACTION,
@@ -61,6 +60,7 @@ from asago_stpa.model.base import (
     VarId,
 )
 from asago_stpa.model.findings import Finding
+from asago_stpa.model.inputs import RiskInput
 from asago_stpa.model.ledger import Answer, QuestionKey
 from asago_stpa.model.purpose import (
     Loss,
@@ -334,12 +334,39 @@ def loss_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     return per_record(snap, snap.values)
 
 
+class LossRead(Frozen):
+    """What a question that lists the losses reads of one: its id, its words and
+    the values it comes from."""
+
+    id: str
+    statement: str
+    from_values: tuple[ValueId, ...]
+
+
+def losses_read(losses: Iterable[Loss]) -> tuple[str, str]:
+    """The collection read of a question that lists the losses: the table name
+    and the digest of the id, the statement and the values of each loss.
+
+    `from_risks` is left out. The risk questions write it, so a question that
+    depended on it would go stale on every link a sibling answer adds, and the
+    stale question would ask the risk action again.
+    """
+    return collection(
+        "losses",
+        (
+            LossRead(id=loss.id, statement=loss.statement, from_values=loss.from_values)
+            for loss in losses
+        ),
+    )
+
+
 def risk_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per input risk, in the order of the cards.
 
-    The question reads the latest scope, the losses held and the card itself.
+    The question reads the latest scope, the losses held (`losses_read`) and the
+    card itself.
     """
-    losses = collection("losses", snap.losses)
+    losses = losses_read(snap.losses)
     return tuple(
         Subject(
             key=risk.risk_id,
@@ -374,8 +401,30 @@ def tracing_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
 
 def vulnerability_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per loss."""
-    return per_record(snap, snap.losses)
+    """One subject per loss.
+
+    The question reads the loss, the values it comes from and the cards of the
+    risks it comes from. The cards are input, so they stand as a collection; the
+    values are records. It does not read the vulnerabilities its view lists, which
+    its own answers write.
+    """
+    return tuple(
+        Subject(
+            key=loss.id,
+            subjects=(loss.id,),
+            deps=deps(
+                snap,
+                (loss, *(v for v in snap.values if v.id in loss.from_values)),
+                (collection("risk_cards", _cards_of(snap, loss)),),
+            ),
+        )
+        for loss in snap.losses
+    )
+
+
+def _cards_of(snap: Snapshot, loss: Loss) -> tuple[RiskInput, ...]:
+    """The input cards of the risks a loss comes from."""
+    return tuple(c for c in snap.input.risks if c.risk_id in loss.from_risks)
 
 
 def vulnerability_read(vulnerability: Vulnerability) -> tuple[str, str]:
@@ -643,14 +692,16 @@ def _link_edits(
 ) -> tuple[Edit, ...]:
     """A held loss the reply names gains the risk in `from_risks`."""
     return tuple(
-        Edit(
-            id=loss.id,
-            rev=loss.rev,
-            fields=(("from_risks", canonical([*loss.from_risks, risk])),),
-        )
+        edit
         for loss in snap.losses
-        if loss.id in answer.losses and risk not in loss.from_risks
+        if loss.id in answer.losses
+        for edit in revision_of(loss, (("from_risks", _with_risk(loss, risk)),))
     )
+
+
+def _with_risk(loss: Loss, risk: str) -> tuple[str, ...]:
+    """The risks of the loss, and `risk` after them when it is not among them."""
+    return loss.from_risks if risk in loss.from_risks else (*loss.from_risks, risk)
 
 
 def risks_consequence(
@@ -1100,7 +1151,7 @@ DEFINE_SCOPE = ActionSpec(
     enumerate=scope_subjects,
     view=FAMILY,
     concepts=("scope", "purpose", "system_boundary", "environment"),
-    allowed_extensions=("supporting_sources",),
+    allowed_extensions=(),
     question=template_path("define_scope"),
     answer=AnswerSchema(content=DefineScopeAnswer),
     consequence=scope_consequence,
@@ -1450,7 +1501,7 @@ IDENTIFY_VULNERABILITY_VARIABLES = ActionSpec(
     enumerate=variable_subjects,
     view=VARIABLE_FAMILY,
     concepts=("vulnerability", "system_constraint", "variable", "domain"),
-    allowed_extensions=("spans",),
+    allowed_extensions=(),
     question=template_path("identify_vulnerability_variables"),
     answer=AnswerSchema(content=IdentifyVulnerabilityVariablesAnswer),
     consequence=variables_consequence,
@@ -1495,7 +1546,7 @@ DECOMPOSE_VARIABLES = ActionSpec(
     enumerate=decomposition_subjects,
     view=VARIABLE_FAMILY,
     concepts=("variable", "decomposition", "domain"),
-    allowed_extensions=("spans",),
+    allowed_extensions=(),
     question=template_path("decompose_variables"),
     answer=AnswerSchema(content=DecomposeVariablesAnswer),
     consequence=decomposition_consequence,

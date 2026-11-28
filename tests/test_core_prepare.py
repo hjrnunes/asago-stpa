@@ -43,7 +43,7 @@ from asago_stpa.inputs.tools import load_catalog, tool_elements
 from asago_stpa.ledger.generate import questions_for, sync_ledger
 from asago_stpa.method.registry import ACTION_SPECS, by_name
 from asago_stpa.model.ledger import Budgets, QuestionKey
-from asago_stpa.model.snapshot import Snapshot, get
+from asago_stpa.model.snapshot import Snapshot, get, with_added
 from asago_stpa.prompts.render import offered_extensions, render_request
 from asago_stpa.replies.schema import portable_problems, reply_schema
 from asago_stpa.views.project import project, view_ids
@@ -685,7 +685,7 @@ def test_the_hook_of_the_action_gets_the_subject_of_the_question(
 
 OFFERED = {"loss_statements", "tool_schema"}
 NOT_OFFERED = (
-    "needs 'spans' is not offered; the options are: loss_statements, tool_schema"
+    "needs 'risk_cards' is not offered; the options are: loss_statements, tool_schema"
 )
 
 
@@ -756,9 +756,19 @@ def test_a_kind_its_action_does_not_offer_is_corrected_on_any_request(
         snap = changed(snap, CONTEXT_KEY, reason=None)
     p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
     assert bool(p.extensions) == widened
-    update = update_of(snap, p, "spans")
+    update = update_of(snap, p, "risk_cards")
     assert (update.status, update.reason) == ("open", None)
     assert update.correction == NOT_OFFERED
+
+
+def test_the_sentences_a_question_shows_unasked_are_no_kind_it_offers(
+    pay_snap_missing_tool_schema,
+):
+    snap = changed(pay_snap_missing_tool_schema, CONTEXT_KEY, reason=None)
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
+    update = update_of(snap, p, "spans")
+    assert (update.status, update.reason) == ("open", None)
+    assert update.correction == NOT_OFFERED.replace("risk_cards", "spans")
 
 
 def test_a_request_that_offers_nothing_lists_no_option(pay_snap_structure):
@@ -793,6 +803,173 @@ def test_a_missing_context_ask_widens_the_next_request(pay_snap_missing_tool_sch
         "unknown",
         "missing_context:loss_statements (asked twice)",
     )
+
+
+# A non-answer that names an offered kind of context asks for it.
+
+ASKING = ("not_assessable", "unknown")
+
+
+def say_as(p: PreparedRequest, kind: str, needs: str | None, number: int = 1) -> dict:
+    """The reply of child `c<number>` of `p` that gives the non-answer `kind` and
+    sets `needs`."""
+    own = {"not_assessable": "missing_input", "unknown": "note"}
+    key = p.children[number - 1]
+    return flat_of(key, kind=kind, needs=needs, **{own.get(kind, "reason"): "text"})
+
+
+def update_for(snap: Snapshot, p: PreparedRequest, reply: dict):
+    """The update that the question of the one child of `p` gets from `reply`."""
+    (update,) = compile_submission(snap, p, submission(p, c1=reply)).question_updates
+    return update
+
+
+@pytest.mark.parametrize("kind", ASKING)
+@pytest.mark.parametrize("needs", sorted(OFFERED))
+def test_a_non_answer_that_names_an_offered_kind_reopens_the_question(
+    kind, needs, pay_snap_missing_tool_schema
+):
+    snap = changed(pay_snap_missing_tool_schema, CONTEXT_KEY, reason=None)
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
+    update = update_for(snap, p, say_as(p, kind, needs))
+    assert (update.status, update.reason, update.correction) == (
+        "open",
+        f"missing_context:{needs}",
+        None,
+    )
+    assert update.answer is None
+
+
+@pytest.mark.parametrize("kind", ASKING)
+def test_the_request_after_a_non_answer_that_asks_is_widened(
+    kind, pay_snap_missing_tool_schema
+):
+    snap = changed(pay_snap_missing_tool_schema, CONTEXT_KEY, reason=None)
+    work = judgement(JUDGE, CONTEXT_KEY)
+    first = prepare(snap, work)
+    reply = say_as(first, kind, "tool_schema")
+    after = apply(snap, compile_submission(snap, first, submission(first, c1=reply)))
+    second = prepare(after, work)
+    assert second.extensions == frozenset({"tool_schema"})
+    assert [info.widened for info in second.child_info] == [("tool_schema",)]
+    assert TOOL_SCHEMA in second.user and TOOL_SCHEMA not in first.user
+
+
+@pytest.mark.parametrize("kind", ASKING)
+def test_a_non_answer_that_names_a_kind_already_shown_stays_a_non_answer(
+    kind, pay_snap_missing_tool_schema
+):
+    snap = pay_snap_missing_tool_schema
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
+    assert p.child_info[0].widened == ("tool_schema",)
+    update = update_for(snap, p, say_as(p, kind, "tool_schema"))
+    assert (update.status, update.reason, update.correction) == (kind, "text", None)
+    assert update.answer is not None
+
+
+@pytest.mark.parametrize("kind", ASKING)
+def test_a_non_answer_that_names_another_kind_after_a_widening_ends_unknown(
+    kind, pay_snap_missing_tool_schema
+):
+    snap = pay_snap_missing_tool_schema
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
+    update = update_for(snap, p, say_as(p, kind, "loss_statements"))
+    assert (update.status, update.reason, update.correction) == (
+        "unknown",
+        "missing_context:loss_statements (asked twice)",
+        None,
+    )
+
+
+def test_not_applicable_that_names_an_offered_kind_stays_not_applicable(
+    pay_snap_missing_tool_schema,
+):
+    snap = changed(pay_snap_missing_tool_schema, CONTEXT_KEY, reason=None)
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
+    update = update_for(snap, p, say_as(p, "not_applicable", "tool_schema"))
+    assert (update.status, update.reason) == ("not_applicable", "text")
+    assert update.correction is None
+
+
+@pytest.mark.parametrize("kind", ASKING)
+@pytest.mark.parametrize("needs", [None, "", "  ", "risk_cards", "no_such_kind"])
+def test_a_non_answer_that_names_no_offered_kind_is_a_plain_non_answer(
+    kind, needs, pay_snap_missing_tool_schema
+):
+    snap = changed(pay_snap_missing_tool_schema, CONTEXT_KEY, reason=None)
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
+    update = update_for(snap, p, say_as(p, kind, needs))
+    assert (update.status, update.reason, update.correction) == (kind, "text", None)
+
+
+def test_a_non_answer_of_a_request_that_offers_nothing_ignores_its_needs(
+    pay_snap_structure,
+):
+    snap = pay_snap_structure
+    key = pending_work(snap, BUDGETS)[-1].children[0]
+    p = prepare(snap, judgement("read_sources", key))
+    assert offered_extensions("read_sources", by_name(key.action)) == ()
+    update = update_for(snap, p, say_as(p, "not_assessable", "tool_schema"))
+    assert (update.status, update.correction) == ("not_assessable", None)
+
+
+def test_an_explicit_missing_context_is_read_as_before(pay_snap_missing_tool_schema):
+    snap = changed(pay_snap_missing_tool_schema, CONTEXT_KEY, reason=None)
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
+    reply = flat_of(
+        p.children[0], kind="missing_context", needs="tool_schema", note="ignored"
+    )
+    update = update_for(snap, p, reply)
+    assert (update.status, update.reason) == ("open", "missing_context:tool_schema")
+
+
+# Run 6b: a model gave not_assessable with needs for every vulnerability question.
+
+RISK_CARDS = "All risk cards"
+OWN_CARDS = "Risk cards the subject loss comes from"
+
+
+def with_seven_losses(snap: Snapshot) -> Snapshot:
+    """`snap` with the loss `L-1` and six copies of it, `L-2` to `L-7`."""
+    first = get(snap, "L-1")
+    copies = tuple(first.model_copy(update={"id": f"L-{n}"}) for n in range(2, 8))
+    return with_added(snap, *copies)
+
+
+def vulnerability_keys(snap: Snapshot) -> tuple[QuestionKey, ...]:
+    return tuple(
+        QuestionKey(action="identify_vulnerabilities", subject=s.key, scope=s.scope)
+        for s in by_name("identify_vulnerabilities").enumerate(snap)
+    )
+
+
+def test_not_assessable_that_names_risk_cards_widens_every_vulnerability_view(
+    pay_snap_prompts,
+):
+    base = with_seven_losses(pay_snap_prompts)
+    keys = vulnerability_keys(base)
+    assert len(keys) == 7
+    snap = holding(base, *keys)
+    work = judgement("identify_vulnerabilities", *keys)
+    first = prepare(snap, work)
+    assert first.extensions == frozenset() and RISK_CARDS not in first.user
+    assert OWN_CARDS in first.user
+    replies = {
+        f"c{n}": say_as(first, "not_assessable", "risk_cards", n)
+        for n in range(1, len(keys) + 1)
+    }
+    delta = compile_submission(snap, first, submission(first, **replies))
+    assert {u.status for u in delta.question_updates} == {"open"}
+    assert {u.reason for u in delta.question_updates} == {"missing_context:risk_cards"}
+    second = prepare(apply(snap, delta), work)
+    assert second.extensions == frozenset({"risk_cards"})
+    assert [info.widened for info in second.child_info] == [("risk_cards",)] * len(keys)
+    # Every child shows the same cards, so the request states them once, before the
+    # questions.
+    assert second.user.count(RISK_CARDS) == 1
+    assert second.user.index(RISK_CARDS) < second.user.index("## Question c1:")
+    assert all(RISK_CARDS not in section(second.user, n) for n in range(1, 8))
+    assert RISK_CARDS not in first.user
 
 
 # A tool that a choices hook names has an alias, or the request is refused.

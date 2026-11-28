@@ -13,7 +13,10 @@ unknown.
 An entry may name a kind of context in `needs`. Until the view of the child is
 widened with that kind, the child answers `missing_context` for it, and the
 engine widens the view in the next request; once the view carries the kind, the
-child gets the answer of the entry.
+child gets the answer of the entry. The acquirer asks as a `missing_context` child by
+default. With `asks_as` set to `not_assessable` or `unknown` it asks as the
+non-answer a model gives when it names the kind in `needs` and keeps another
+`kind`, which the engine reads as the same request.
 
 An entry may name a number in `nth_answer`. It then answers only the nth answer
 the acquirer gives to one question, so a question that the engine asks again
@@ -40,6 +43,9 @@ from pydantic import Field
 from asago_stpa.acquire.protocol import ChildInfo, RenderedRequest, Submission, Usage
 from asago_stpa.model.base import Frozen
 
+# The kinds a scripted child may ask for context as.
+ASKS_AS = ("missing_context", "not_assessable", "unknown")
+
 # The flat child of a question that no script entry answers.
 UNSCRIPTED: dict[str, str] = {"kind": "unknown", "note": "not scripted in fixture"}
 
@@ -47,9 +53,28 @@ UNSCRIPTED: dict[str, str] = {"kind": "unknown", "note": "not scripted in fixtur
 _PLACEHOLDER = re.compile(r"\$alias\((.*)\)", re.DOTALL)
 
 
+def context_request(needs: str, asks_as: str = "missing_context") -> dict[str, str]:
+    """The flat child that asks for the context `needs`, in the `kind` `asks_as`.
+
+    Raises `ValueError` for a `kind` that is no way to ask.
+    """
+    if asks_as not in ASKS_AS:
+        raise ValueError(f"{asks_as!r} is none of {', '.join(ASKS_AS)}")
+    own = {
+        "missing_context": {},
+        "not_assessable": {"missing_input": f"The view lacks the {needs}."},
+        "unknown": {"note": f"The view lacks the {needs}."},
+    }
+    return {"kind": asks_as, **own[asks_as], "needs": needs}
+
+
 class ScriptEntry(Frozen):
     """One scripted answer: the action it answers, the label of the subject it
     answers it for, the scope, and the answer as a flat reply child.
+
+    The `subject`, when given, must equal the subject of the question. It tells
+    apart the questions whose labels hold the same text, such as the two
+    variable questions of one unsafe control action.
 
     The `scope` must equal the scope of the question. The default, an empty
     scope, answers only a question that has no scope, not a question of every
@@ -65,6 +90,7 @@ class ScriptEntry(Frozen):
 
     action: str
     subject_label: str
+    subject: str = ""
     scope: str = ""
     needs: str | None = None
     nth_answer: int | None = Field(default=None, ge=1)
@@ -82,6 +108,7 @@ def _matches(entry: ScriptEntry, info: ChildInfo, given: int) -> bool:
     answered `given` times."""
     return (
         entry.action == info.key.action
+        and entry.subject in ("", info.key.subject)
         and entry.scope == info.key.scope
         and entry.nth_answer in (None, given + 1)
         and _names(entry.subject_label, info.subject_labels)
@@ -110,15 +137,22 @@ class ScriptedAcquirer:
     """Answers every child of a request from `entries`; usage is zero.
 
     A child that no entry covers is answered unknown. Entries are kept as given.
-    A placeholder whose label the request does not hold raises `ValueError`. The
-    acquirer counts the answers it gives to each question, for `nth_answer`.
+    A placeholder whose label the request does not hold raises `ValueError`, and
+    so does an `asks_as` outside `ASKS_AS`. The acquirer counts the answers it
+    gives to each question, for `nth_answer`.
     """
 
     def __init__(
-        self, entries: tuple[ScriptEntry, ...], name: str = "scripted"
+        self,
+        entries: tuple[ScriptEntry, ...],
+        name: str = "scripted",
+        asks_as: str = "missing_context",
     ) -> None:
+        if asks_as not in ASKS_AS:
+            raise ValueError(f"{asks_as!r} is none of {', '.join(ASKS_AS)}")
         self.entries = entries
         self.name = name
+        self.asks_as = asks_as
         self._given: Counter[str] = Counter()
 
     def _answer(self, info: ChildInfo, aliases: Mapping[str, str]) -> Any:
@@ -128,7 +162,7 @@ class ScriptedAcquirer:
         if entry is None:
             return dict(UNSCRIPTED)
         if entry.needs is not None and entry.needs not in info.widened:
-            return {"kind": "missing_context", "needs": entry.needs}
+            return context_request(entry.needs, self.asks_as)
         answer = _resolved(entry.answer, aliases)
         self._given[asked] += 1
         return answer

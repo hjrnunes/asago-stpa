@@ -15,9 +15,24 @@ a belief has no history among the candidates. Sources 3 and 4 differ only in
 purpose: one rule collects the variables of every belief of the issuer.
 """
 
+from collections.abc import Iterable
+
 from asago_stpa.model.base import Placeholder
+from asago_stpa.model.purpose import Vulnerability
 from asago_stpa.model.snapshot import Snapshot, find
 from asago_stpa.model.structure import ControlAction, ControlFlow, Responsibility
+
+# The tables the candidates of an action come from: the variables with their
+# subjects, the beliefs, the responsibilities with the constraints they trace to
+# and the vulnerabilities of those, and the control flows that carry the action.
+CANDIDATE_TABLES = (
+    "beliefs",
+    "control_flows",
+    "responsibilities",
+    "system_constraints",
+    "variables",
+    "vulnerabilities",
+)
 
 
 def _action(snap: Snapshot, action_id: str) -> ControlAction:
@@ -83,3 +98,67 @@ def context_variable_candidates(snap: Snapshot, action_id: str) -> tuple[str, ..
         | _belief_variables(snap, action.issuer)
     )
     return tuple(sorted(found & {v.id for v in snap.variables}))
+
+
+def controller_of(snap: Snapshot, responsibility: str | None) -> str | None:
+    """The entity that holds the responsibility; the last allocation of it
+    decides, and None when nobody holds it."""
+    held = [a.holder for a in snap.allocations if a.responsibility == responsibility]
+    return held[-1] if held else None
+
+
+def acting_on(snap: Snapshot, variables: Iterable[str]) -> tuple[ControlAction, ...]:
+    """The actions that a control flow carries and that take one of `variables`
+    as a candidate. An action no control flow carries reaches no process, so it
+    neither closes a loop nor competes with the action of another controller."""
+    wanted = frozenset(variables)
+    flowing = {flow.action for flow in snap.control_flows}
+    return tuple(
+        a
+        for a in snap.control_actions
+        if a.id in flowing and wanted & set(context_variable_candidates(snap, a.id))
+    )
+
+
+def rival_actions(
+    snap: Snapshot, action: ControlAction | None
+) -> tuple[ControlAction, ...]:
+    """The actions of other controllers that share a candidate variable with
+    `action`. An action whose issuer has no holder has no controller to compete
+    with, and neither has a rival whose issuer has none."""
+    if action is None:
+        return ()
+    own = controller_of(snap, action.issuer)
+    return tuple(
+        a
+        for a in acting_on(snap, context_variable_candidates(snap, action.id))
+        if a.id != action.id and controller_of(snap, a.issuer) not in (own, None)
+    )
+
+
+def shared_candidates(
+    snap: Snapshot, action: ControlAction | None, rivals: Iterable[ControlAction]
+) -> tuple[str, ...]:
+    """The candidate variables of `action` that an action of `rivals` shares,
+    sorted."""
+    if action is None:
+        return ()
+    own = set(context_variable_candidates(snap, action.id))
+    held = (context_variable_candidates(snap, a.id) for a in rivals)
+    return tuple(
+        sorted({v for candidates in held for v in own.intersection(candidates)})
+    )
+
+
+def linked_vulnerabilities(
+    snap: Snapshot, action: ControlAction | None
+) -> tuple[Vulnerability, ...]:
+    """The vulnerabilities that the constraints the issuer of `action` traces to
+    prevent, and those about a candidate variable of the action."""
+    if action is None:
+        return ()
+    traced = _traced_vulnerabilities(snap, action.issuer)
+    mine = set(context_variable_candidates(snap, action.id))
+    return tuple(
+        v for v in snap.vulnerabilities if v.id in traced or mine & set(v.about)
+    )

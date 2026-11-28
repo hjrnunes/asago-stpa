@@ -29,10 +29,10 @@ writer = "relate_risks_to_losses"
 reader = "relate_risks_to_losses"
 mechanism = "collection"
 resource = "losses"
-via = "*+create"
-status = "hazard"
-reason = "unsure: Each risk-card subject reads the whole `losses` collection (`risk_subjects`), whose digest shows every field but provenance. The action edits `Loss.from_risks` (`_link_edits`), so one answer can reopen the sibling cards (49 on klarna-degraded). The recorded answers show only the declared `*` edit, so no data shows the cascade."
-fix = "Read the losses through a digest without `from_risks`, as `vulnerability_read` leaves out `about`."
+via = "create"
+status = "benign"
+reason = "Each risk-card subject reads the losses through `losses_read` (id, statement and values, as its view shows them), so the `from_risks` link that an answer adds reopens no sibling card. A loss that one answer creates does reopen them, rightly: a sibling card must read it to say whether it expresses the risk. The next run adds no loss unless the model names one."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -71,11 +71,44 @@ cycle = true
 [[backedge]]
 writer = "identify_vulnerability_variables"
 reader = "identify_vulnerability_variables"
+mechanism = "collection"
+resource = "variables"
+via = "create"
+status = "hazard"
+reason = "unsure: Each subject reads the listed variables (`variables_read`: id, name, subject and domain claims) and its own vulnerability by revision. A variable that one answer adds reopens every sibling vulnerability, and the `about` edit moves the revision the answered question holds. It stops only when the model adds no variable; the probe could not replay the first run."
+fix = "Read the variables a vulnerability needs by the digest of its own `about` list, not the whole list."
+cycle = true
+
+[[backedge]]
+writer = "identify_vulnerability_variables"
+reader = "identify_vulnerability_variables"
 mechanism = "record-rev"
 resource = "vulnerabilities"
 via = "about"
+status = "hazard"
+reason = "unsure: Each subject reads the listed variables (`variables_read`: id, name, subject and domain claims) and its own vulnerability by revision. A variable that one answer adds reopens every sibling vulnerability, and the `about` edit moves the revision the answered question holds. It stops only when the model adds no variable; the probe could not replay the first run."
+fix = "Read the variables a vulnerability needs by the digest of its own `about` list, not the whole list."
+cycle = true
+
+[[backedge]]
+writer = "decompose_variables"
+reader = "identify_vulnerability_variables"
+mechanism = "collection"
+resource = "variables"
+via = "create"
 status = "benign"
-reason = "Each subject reads its own vulnerability by revision and the constraints that trace to it, and no variable (`variable_subjects`). The answer edits its own vulnerability (`about`), which the engine excludes when it answers, and a sibling reads another vulnerability."
+reason = "The variables the decomposition adds are parts, and `listed_variables` leaves parts out of `variables_read`, so the digest of these questions does not change (`decomposition_parts`). The graph takes the digest as the whole `variables` table."
+fix = ""
+cycle = true
+
+[[backedge]]
+writer = "decompose_variables"
+reader = "decompose_variables"
+mechanism = "collection"
+resource = "variables"
+via = "create"
+status = "benign"
+reason = "The variables the decomposition adds are parts, and `listed_variables` leaves parts out of `variables_read`, so the digest of these questions does not change (`decomposition_parts`). The graph takes the digest as the whole `variables` table."
 fix = ""
 cycle = true
 
@@ -85,9 +118,9 @@ reader = "define_scope"
 mechanism = "collection"
 resource = "spans"
 via = "create"
-status = "hazard"
-reason = "define_scope reads the `spans` collection (`scope_subjects`) and does not require segment_sources, which requires nothing, so the order of the two is the order the engine runs due runs before questions, not a rule of the method. The probe confirms it (3 stale or due)."
-fix = "Add segment_sources to `requires` of define_scope."
+status = "benign"
+reason = "Bounded: one re-ask of define_scope, no cycle; left by orchestrator decision 2026-11-28. define_scope reads the `spans` collection (`scope_subjects`) and does not require segment_sources, which requires nothing, so the order of the two is the order the engine runs due runs before questions, not a rule of the method. The probe confirms it (3 stale or due). Requiring segment_sources would move it into the define_purpose step and change the step counts, the funnel accounting and the manifest, so it stays."
+fix = ""
 cycle = false
 
 [[backedge]]
@@ -107,9 +140,42 @@ reader = "assign_responsibilities"
 mechanism = "collection"
 resource = "entities"
 via = "confirmed+create"
-status = "benign"
-reason = "Each constraint subject reads the entities that the sources name (`entities_read`: name, kind and boundary), and the action declares entities that rest on inference and confirms entities by an edit that changes none of those fields. An answer reopens no sibling, and a reply that declares an entity again by its words names the entity held (`_redirects`). The graph cannot trace the digest, so the edge stays."
-fix = ""
+status = "hazard"
+reason = "unsure: Each constraint subject reads the entities (`assignment_subjects`: \"a new one reopens it\"), and the action adds entities and confirms them. One answer reopens the sibling constraints, which can add more. The probe makes duplicate entities and responsibilities on re-ask, so nothing in the data shows the loop stop."
+fix = "Read the entities a constraint needs by the digest of those it cites, or ask the action once over all constraints."
+cycle = true
+
+[[backedge]]
+writer = "identify_control_actions"
+reader = "identify_control_actions"
+mechanism = "collection"
+resource = "control_actions"
+via = "create+is_stop_command+temporality"
+status = "hazard"
+reason = "unsure: Each responsibility subject reads all control actions (`action_subjects`: \"a new or confirmed action reopens it\"), and the action creates them and edits `temporality` and `is_stop_command`. One answer reopens the sibling responsibilities."
+fix = "Read only the actions the responsibility issues (`_held_actions`) instead of the whole table."
+cycle = true
+
+[[backedge]]
+writer = "allocate_variables"
+reader = "identify_vulnerability_variables"
+mechanism = "collection"
+resource = "variables"
+via = "subject"
+status = "hazard"
+reason = "`variables_read` shows the `subject` of each variable, and allocate_variables edits `subject` (observed), so every answer of the allocation moves the digest of the questions of the variables step and reopens them. They can add or move variables, and the allocation reads them again."
+fix = "Leave `subject` out of `variables_read`, or move the allocation before the variables questions."
+cycle = true
+
+[[backedge]]
+writer = "allocate_variables"
+reader = "decompose_variables"
+mechanism = "collection"
+resource = "variables"
+via = "subject"
+status = "hazard"
+reason = "`variables_read` shows the `subject` of each variable, and allocate_variables edits `subject` (observed), so every answer of the allocation moves the digest of the questions of the variables step and reopens them. They can add or move variables, and the allocation reads them again."
+fix = "Leave `subject` out of `variables_read`, or move the allocation before the variables questions."
 cycle = true
 
 [[backedge]]
@@ -140,9 +206,9 @@ reader = "identify_belief_updates"
 mechanism = "collection"
 resource = "information_flows"
 via = "create"
-status = "benign"
-reason = "Each belief subject reads the flows that carry information about its variables (`_candidate_flows`), and leaves out the flows a belief update points to, which are the flows its own answers made. An answer for one belief reopens no sibling. The graph cannot trace the exclusion, so the edge stays."
-fix = ""
+status = "hazard"
+reason = "unsure: Each belief subject reads the flows that carry information about its variables (`_candidate_flows`). The action creates flows and items (outside its `creates`), so an answer for one belief reopens the beliefs that share a variable."
+fix = "Declare the flows the action makes, and read only the flows of other actions."
 cycle = true
 
 [[backedge]]
@@ -175,6 +241,17 @@ resource = "responsibilities"
 via = "*"
 status = "hazard"
 reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes responsibility constraints, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
+fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
+cycle = true
+
+[[backedge]]
+writer = "apply_structure_revisions"
+reader = "identify_control_actions"
+mechanism = "collection"
+resource = "control_actions"
+via = "*"
+status = "hazard"
+reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes control actions, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
 fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
 cycle = true
 
@@ -609,6 +686,28 @@ cycle = true
 
 [[backedge]]
 writer = "select_context_variables"
+reader = "identify_vulnerability_variables"
+mechanism = "collection"
+resource = "variables"
+via = "create"
+status = "benign"
+reason = "`listed_variables` leaves out the variables that an answer of select_context_variables made, so `variables_read` does not change. The graph takes the digest as the whole `variables` table. The write is declared in the spec and no recorded answer makes it."
+fix = ""
+cycle = true
+
+[[backedge]]
+writer = "select_context_variables"
+reader = "decompose_variables"
+mechanism = "collection"
+resource = "variables"
+via = "create"
+status = "benign"
+reason = "`listed_variables` leaves out the variables that an answer of select_context_variables made, so `variables_read` does not change. The graph takes the digest as the whole `variables` table. The write is declared in the spec and no recorded answer makes it."
+fix = ""
+cycle = true
+
+[[backedge]]
+writer = "select_context_variables"
 reader = "check_variable_hierarchy"
 mechanism = "collection"
 resource = "domain_claims"
@@ -635,9 +734,9 @@ reader = "identify_beliefs"
 mechanism = "collection"
 resource = "variables"
 via = "create"
-status = "hazard"
-reason = "The reader reads the variables that the constraints of its responsibility depend on and the ones its beliefs represent (`relevant_variables`), so a context variable that select_context_variables adds about one of those vulnerabilities reopens the responsibilities that trace to it (one question per responsibility and belief category). `NewContextVariable` creates variables in code; no recorded answer does."
-fix = "Read `listed_variables` in the reader, as the variables step does, so a later step cannot reopen it."
+status = "benign"
+reason = "`structure_variables` leaves out the variables that an answer of select_context_variables made, so the digest the reader reads does not change. The graph takes the digest as the whole `variables` table. The write is declared in the spec and no recorded answer makes it."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -646,32 +745,10 @@ reader = "trace_control_paths"
 mechanism = "collection"
 resource = "variables"
 via = "create"
-status = "hazard"
-reason = "The reader reads the whole `variables` collection (not `listed_variables`), and a context variable that select_context_variables adds reopens it (one question per control action). `NewContextVariable` creates variables in code; no recorded answer does."
-fix = "Read `listed_variables` in the reader, as the variables step does, so a later step cannot reopen it."
+status = "benign"
+reason = "`structure_variables` leaves out the variables that an answer of select_context_variables made, so the digest the reader reads does not change. The graph takes the digest as the whole `variables` table. The write is declared in the spec and no recorded answer makes it."
+fix = ""
 cycle = true
-
-[[backedge]]
-writer = "select_context_variables"
-reader = "enumerate_coordination_subjects"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `domain` claims only (`domain_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "select_context_variables"
-reader = "assess_coordination"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `domain` claims only (`domain_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
 
 [[backedge]]
 writer = "select_context_variables"
@@ -1170,39 +1247,6 @@ cycle = false
 
 [[backedge]]
 writer = "consider_attacked_information"
-reader = "check_variable_hierarchy"
-mechanism = "collection"
-resource = "domain_claims"
-via = "create"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "enumerate_coordination_subjects"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "assess_coordination"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
 reader = "check_structure"
 mechanism = "collection"
 resource = "adversary_assumptions"
@@ -1231,237 +1275,6 @@ resource = "claims"
 via = "create"
 status = "benign"
 reason = "check_structure reads 43 tables, so any new record in `claims` makes it due again. A run writes findings only; no action reads findings, and it changes no table the writer reads."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "build_context_table"
-mechanism = "collection"
-resource = "domain_claims"
-via = "create"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "belief_updates|authority"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "belief_updates|freshness"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "beliefs|implementation"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "control_flows|decision_rule"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|authority"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|freshness"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|implementation"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "check_context_knowledge"
-mechanism = "collection"
-resource = "chain_claims"
-via = "create"
-status = "benign"
-reason = "The check reads the chain claims and the records of the chain, so a new record makes it due again. A run writes findings only, which no action reads."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "belief_updates|authority"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "belief_updates|freshness"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "beliefs|implementation"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "control_flows|decision_rule"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|authority"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|freshness"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "consider_attacked_information"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|implementation"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "check_variable_hierarchy"
-mechanism = "collection"
-resource = "domain_claims"
-via = "create"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "enumerate_coordination_subjects"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "assess_coordination"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
 fix = ""
 cycle = false
 
@@ -1510,237 +1323,6 @@ fix = ""
 cycle = false
 
 [[backedge]]
-writer = "explain_control_path"
-reader = "build_context_table"
-mechanism = "collection"
-resource = "domain_claims"
-via = "create"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "belief_updates|authority"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "belief_updates|freshness"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "beliefs|implementation"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "control_flows|decision_rule"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|authority"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|freshness"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|implementation"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "check_context_knowledge"
-mechanism = "collection"
-resource = "chain_claims"
-via = "create"
-status = "benign"
-reason = "The check reads the chain claims and the records of the chain, so a new record makes it due again. A run writes findings only, which no action reads."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "belief_updates|authority"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "belief_updates|freshness"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "beliefs|implementation"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "control_flows|decision_rule"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|authority"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|freshness"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_control_path"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|implementation"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "check_variable_hierarchy"
-mechanism = "collection"
-resource = "domain_claims"
-via = "create"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "enumerate_coordination_subjects"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "assess_coordination"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
 writer = "explain_process_behaviour"
 reader = "check_structure"
 mechanism = "collection"
@@ -1781,204 +1363,6 @@ resource = "claims"
 via = "create"
 status = "benign"
 reason = "check_structure reads 43 tables, so any new record in `claims` makes it due again. A run writes findings only; no action reads findings, and it changes no table the writer reads."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "build_context_table"
-mechanism = "collection"
-resource = "domain_claims"
-via = "create"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "belief_updates|authority"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "belief_updates|freshness"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "beliefs|implementation"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "control_flows|decision_rule"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|authority"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|freshness"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "check_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|implementation"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "check_context_knowledge"
-mechanism = "collection"
-resource = "chain_claims"
-via = "create"
-status = "benign"
-reason = "The check reads the chain claims and the records of the chain, so a new record makes it due again. A run writes findings only, which no action reads."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "belief_updates|authority"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "belief_updates|freshness"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "beliefs|implementation"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "control_flows|decision_rule"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "control_flows|effect"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|authority"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|freshness"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "explain_process_behaviour"
-reader = "assess_context_knowledge"
-mechanism = "claim"
-resource = "information_flows|implementation"
-via = "claim"
-status = "benign"
-reason = "The spec declares `Claim` creation with any attribute, and the code makes `access` claims only (`_access_claim`), which this reader does not read. No recorded answer makes a claim here."
 fix = ""
 cycle = false
 
@@ -2170,26 +1554,59 @@ fix = ""
 cycle = false
 
 [[backedge]]
-writer = "allocate_variables"
-reader = "decompose_variables"
-mechanism = "record-rev"
-resource = "variables"
-via = "subject"
+writer = "apply_structure_revisions"
+reader = "assess_constraint_enforcement"
+mechanism = "collection"
+resource = "allocations"
+via = "*"
 status = "benign"
-reason = "The decomposition of a variable reads that variable by revision, and the allocation of the variable moves it to its entity (`Variable.subject`). The decomposition is asked again once for it, as the churn test bounds (`PER_VARIABLE`). The allocation reads the variable by revision too, so it reopens nothing else."
+reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
 fix = ""
-cycle = true
+cycle = false
 
 [[backedge]]
-writer = "decompose_variables"
-reader = "decompose_variables"
-mechanism = "record-rev"
-resource = "variables"
-via = "computed_from_variables"
+writer = "apply_structure_revisions"
+reader = "assess_constraint_enforcement"
+mechanism = "collection"
+resource = "entities"
+via = "*"
 status = "benign"
-reason = "A decomposition reads its own variable by revision. Its answer adds the parts to the variable, which the engine excludes when the question answers (the answer cites the revision it made), and a sibling reads another variable, so no answer reopens a sibling."
+reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
 fix = ""
-cycle = true
+cycle = false
+
+[[backedge]]
+writer = "apply_structure_revisions"
+reader = "assess_loop_conditions"
+mechanism = "collection"
+resource = "allocations"
+via = "*"
+status = "benign"
+reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
+fix = ""
+cycle = false
+
+[[backedge]]
+writer = "apply_structure_revisions"
+reader = "assess_loop_conditions"
+mechanism = "collection"
+resource = "entities"
+via = "*"
+status = "benign"
+reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
+fix = ""
+cycle = false
+
+[[backedge]]
+writer = "apply_structure_revisions"
+reader = "assess_loop_conditions"
+mechanism = "collection"
+resource = "responsibilities"
+via = "*"
+status = "benign"
+reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
+fix = ""
+cycle = false
 
 [[backedge]]
 writer = "apply_structure_revisions"
@@ -2198,28 +1615,28 @@ mechanism = "collection"
 resource = "entities"
 via = "*"
 status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them, and it writes entities, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
+reason = "Real feedback loop by design: apply_structure_revisions edits the entities the review revised, the reader reads the whole `entities` collection (the reply may name any entity as the source or the sink of a flow), and it writes flows and updates, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
 fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
 cycle = true
 
 [[backedge]]
-writer = "apply_structure_revisions"
-reader = "identify_control_actions"
+writer = "identify_belief_updates"
+reader = "identify_belief_updates"
 mechanism = "collection"
-resource = "allocations"
-via = "*"
+resource = "information_items"
+via = "create"
 status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them, and it writes allocations, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
-fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
+reason = "Each belief subject reads the items that the flows about its variables carry (`_carried`), and the action creates items beside the flows, so an answer for one belief reopens the beliefs that share a variable, as it does through `information_flows`. The items are a collection, not records, on purpose: a question asked again that states its flow again cites the item again (`recited`), which moves the revision of an item that another belief reads, and the two beliefs would reopen each other without end. The recorded cases show the creation."
+fix = "Declare the flows and items the action makes, and read only the flows and items of other actions."
 cycle = true
 
 [[backedge]]
-writer = "apply_structure_revisions"
-reader = "identify_control_actions"
-mechanism = "record-rev"
-resource = "entities"
-via = "*"
+writer = "trace_control_paths"
+reader = "identify_belief_updates"
+mechanism = "collection"
+resource = "information_items"
+via = "create"
 status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them, and it writes entities, responsibilities and allocations, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
-fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
+reason = "Each belief subject reads the items that the flows about its variables carry (`_carried`), and trace_control_paths creates items for the flows it finds, so a path answer reopens the belief updates of the variables it carries. The items are a collection, not records, on purpose: citing an item again moves its revision, and a belief that read it would reopen on every question asked again."
+fix = "Declare the items the action makes, and let the reader read only the items of the flows of other actions."
 cycle = true

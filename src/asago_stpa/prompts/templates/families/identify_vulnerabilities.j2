@@ -1,9 +1,18 @@
-{% from "section.j2" import field, frame %}
+{% from "section.j2" import frame, part, shared_head %}
+{% macro fields(view, stated_once) %}
+{{ part(shared, "subject", "Subject record", view.subject, stated_once) -}}
+{{ part(shared, "scope", "Scope record", view.scope, stated_once) -}}
+{{ part(shared, "loss_values", "Values the subject loss comes from", view.loss_values, stated_once) -}}
+{{ part(shared, "loss_risk_cards", "Risk cards the subject loss comes from", view.loss_risk_cards, stated_once) -}}
+{{ part(shared, "losses", "Losses", view.losses, stated_once) -}}
+{{ part(shared, "vulnerabilities", "Vulnerabilities", view.vulnerabilities, stated_once) -}}
+{{ part(shared, "risk_cards", "All risk cards", view.risk_cards, stated_once) -}}
+{% endmacro %}
+{% if shared %}
+{{ shared_head() }}
+{{ fields(children[0].view, true) -}}
+{% endif %}
 {% for child in children %}
-{{ frame(child) }}
-{{ field("Subject record", child.view.subject) -}}
-{{ field("Scope record", child.view.scope) -}}
-{{ field("Losses", child.view.losses) -}}
-{{ field("Vulnerabilities", child.view.vulnerabilities) -}}
-{{ field("Risk cards", child.view.risk_cards) -}}
+{{ frame(child, shared) }}
+{{ fields(child.view, false) -}}
 {% endfor %}

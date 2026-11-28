@@ -88,23 +88,48 @@ EDIT_READ = "review_edit:"
 
 
 def _constraint_reads(snap: Snapshot, constraint: str) -> QuestionDeps:
+    holders = {a.holder for a in snap.allocations}
+    named = {x for v in snap.vulnerabilities for x in v.about}
     return deps(
         snap,
-        (get(snap, constraint),),
+        (get(snap, constraint), *(v for v in snap.variables if v.id in named)),
         (
+            collection("vulnerabilities", snap.vulnerabilities),
             collection("control_actions", snap.control_actions),
             collection("control_flows", snap.control_flows),
             collection("responsibilities", snap.responsibilities),
+            collection("allocations", snap.allocations),
+            collection("entities", [e for e in snap.entities if e.id in holders]),
         ),
     )
 
 
 def _coordination_reads(
-    snap: Snapshot, subjects: tuple[str, ...], pairs: Iterable[str] = ()
+    snap: Snapshot,
+    subjects: tuple[str, ...],
+    pairs: Iterable[str] = (),
+    shown: bool = False,
 ) -> QuestionDeps:
+    """The reads of the enumeration, or of a question when `shown` adds the updates
+    and flows around its subject, and the variables of its domain pairs, each at its
+    revision."""
+    around = (
+        (
+            collection("belief_updates", snap.belief_updates),
+            collection("information_flows", snap.information_flows),
+        )
+        if shown
+        else ()
+    )
+    named = {pair.split("|")[0] for pair in pairs if pair.endswith("|domain")}
+    variables = (
+        tuple(v for v in snap.variables if v.id in named and v.id not in subjects)
+        if shown
+        else ()
+    )
     return deps(
         snap,
-        tuple(get(snap, subject) for subject in subjects),
+        (*(get(snap, subject) for subject in subjects), *variables),
         (
             collection("allocations", snap.allocations),
             collection("beliefs", snap.beliefs),
@@ -114,6 +139,7 @@ def _coordination_reads(
             collection("vulnerabilities", snap.vulnerabilities),
             collection("entities", snap.entities),
             collection("claim_resolutions", snap.claim_resolutions),
+            *around,
         ),
         pairs,
     )
@@ -229,7 +255,7 @@ def test_an_unenforced_constraint_reads_what_its_question_read(
     (found,) = _findings(ENFORCEMENT, snap, "SC-1a", _no_action(spans=spans))
     assert found.rule == rule
     assert found.dependencies == _constraint_reads(snap, "SC-1a")
-    assert found.dependencies.records == (("SC-1a", 0),)
+    assert found.dependencies.records[0] == ("SC-1a", 0)
     assert found.dependencies.sources
     assert found.dependencies == _subject(ENFORCEMENT, snap, "SC-1a").deps
 
@@ -238,7 +264,7 @@ def test_each_constraint_finding_reads_its_own_constraint(pay_snapshot_controlle
     snap = pay_snapshot_controllers
     (found,) = _findings(ENFORCEMENT, snap, "SC-5b", _no_action())
     assert found.dependencies == _constraint_reads(snap, "SC-5b")
-    assert found.dependencies.records == (("SC-5b", 0),)
+    assert found.dependencies.records[0] == ("SC-5b", 0)
 
 
 def test_a_constraint_finding_reads_the_revision_its_question_read(
@@ -246,7 +272,7 @@ def test_a_constraint_finding_reads_the_revision_its_question_read(
 ):
     snap = _bumped(pay_snapshot_controllers, "SC-1a", statement="Pay approved bills.")
     (found,) = _findings(ENFORCEMENT, snap, "SC-1a", _no_action())
-    assert found.dependencies.records == (("SC-1a", 1),)
+    assert found.dependencies.records[0] == ("SC-1a", 1)
     assert found.dependencies == _constraint_reads(snap, "SC-1a")
 
 
@@ -254,7 +280,7 @@ def test_an_inconsistent_subject_reads_what_its_question_read(pay_snapshot_two_h
     snap = pay_snapshot_two_holders
     (found,) = _findings(COORDINATION, snap, "R-1", _inconsistent())
     assert found.rule == INCONSISTENT
-    assert found.dependencies == _coordination_reads(snap, ("R-1",))
+    assert found.dependencies == _coordination_reads(snap, ("R-1",), shown=True)
     assert found.dependencies.records == (("R-1", 0),)
     assert found.dependencies.sources
     assert found.dependencies == _subject(COORDINATION, snap, "R-1").deps
@@ -580,7 +606,7 @@ def test_a_record_no_enforcement_question_reads_leaves_its_findings_open(
     pay_snapshot_controllers,
 ):
     snap = _enforced(pay_snapshot_controllers)
-    after = apply(snap, _adding(snap, _copy_of(snap, "E-4")))
+    after = apply(snap, _adding(snap, _copy_of(snap, "B-1")))
     assert set(_statuses(after).values()) == {"open"}
 
 
@@ -713,12 +739,14 @@ def test_each_kind_of_coordination_subject_reads_the_effect_claims_its_answer_ne
     asked = {s.key: s.deps for s in by_name(COORDINATION).enumerate(snap)}
     assert asked == {
         BY_CA_1: _coordination_reads(
-            snap, ACTING[BY_CA_1], {"CF-1|effect", "CF-3|effect"}
+            snap, ACTING[BY_CA_1], {"CF-1|effect", "CF-3|effect", "X-1|domain"}, True
         ),
-        BY_CA_2: _coordination_reads(snap, ACTING[BY_CA_2], {"CF-2|effect"}),
-        "R-1": _coordination_reads(snap, ("R-1",)),
-        "X-2": _coordination_reads(snap, ("X-2",)),
-        "E-2": _coordination_reads(snap, ("E-2",)),
+        BY_CA_2: _coordination_reads(
+            snap, ACTING[BY_CA_2], {"CF-2|effect", "X-4|domain"}, True
+        ),
+        "R-1": _coordination_reads(snap, ("R-1",), shown=True),
+        "X-2": _coordination_reads(snap, ("X-2",), {"X-2|domain"}, True),
+        "E-2": _coordination_reads(snap, ("E-2",), shown=True),
     }
     assert all(
         name in dict(TABLES) for d in asked.values() for name, _ in d.collections

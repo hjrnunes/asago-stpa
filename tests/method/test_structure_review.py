@@ -70,7 +70,7 @@ SHAPE = {
     ),
     "assess_coordination": (
         "assess_coordination",
-        ("other_controllers",),
+        ("other_controllers", "spans"),
         ("check_structure",),
     ),
     "review_control_structure": ("review_control_structure", (), (REVISIONS,)),
@@ -617,7 +617,7 @@ def test_the_enumeration_reads_what_the_coordination_questions_read(
 ):
     (enumeration,) = subjects_of(ENUMERATE, pay_snapshot_two_holders)
     (asked,) = subjects_of("assess_coordination", pay_snapshot_two_holders)
-    assert enumeration.deps.collections == asked.deps.collections
+    assert set(enumeration.deps.collections) <= set(asked.deps.collections)
 
 
 def test_coordination_questions_come_from_subjects(pay_snapshot_two_holders):

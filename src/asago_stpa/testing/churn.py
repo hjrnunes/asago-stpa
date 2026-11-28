@@ -236,3 +236,38 @@ class VaryingAcquirer(ScriptedAcquirer):
             listing.append(_exact_duplicate(listing, _free_handle(answer)))
         elif n == DUPLICATING_ASK:
             listing.append(_near_duplicate(listing, handle, n))
+
+
+class AskingAcquirer(VaryingAcquirer):
+    """A varying acquirer that asks for context as `asks_as` says, a
+    `not_assessable` or `unknown` child that names the kind in `needs`."""
+
+    def __init__(
+        self, entries: tuple[ScriptEntry, ...], asks_as: str, **options: Any
+    ) -> None:
+        super().__init__(entries, **options)
+        self.asks_as = asks_as
+
+
+class UnknownAcquirer(VaryingAcquirer):
+    """A varying acquirer that answers every child of the action `unknown_action`
+    with the placeholder note `placeholder`, and the others as the script says.
+
+    A scripted answer that names an element the run never made, because an
+    answer before it was unknown, becomes the same placeholder: a model that
+    cannot find the element it should name settles for unknown."""
+
+    def __init__(
+        self, entries: tuple[ScriptEntry, ...], unknown_action: str, **options: Any
+    ) -> None:
+        super().__init__(entries, **options)
+        self.unknown_action = unknown_action
+
+    def _answer(self, info: ChildInfo, aliases: Mapping[str, str]) -> Any:
+        if info.key.action != self.unknown_action:
+            try:
+                return super()._answer(info, aliases)
+            except ValueError:
+                pass
+        self.asked[info.key.text()] += 1
+        return {"kind": "unknown", "note": "placeholder"}

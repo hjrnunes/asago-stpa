@@ -116,10 +116,12 @@ from asago_stpa.model.snapshot import (
 )
 from asago_stpa.model.structure import Belief, BeliefUpdate, ControlAction, Variable
 from asago_stpa.model.ucas import UCA
-from asago_stpa.prompts.render import offered_extensions, render_request
+from asago_stpa.prompts.render import has_view, offered_extensions, render_request
 from asago_stpa.replies.compile import (
     DecodeFailure,
+    as_context_request,
     decode,
+    names_context,
     resolve_child,
     restore_branch,
 )
@@ -988,6 +990,18 @@ def answer_outcome(
     )
 
 
+def _as_asked(
+    rnd: Round, child: PreparedChild, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """The child, read as a request for context when a non-answer names a kind
+    of context its action offers and its view lacks. A family without a view
+    offers nothing, so its non-answer stays a non-answer."""
+    if not names_context(payload) or not has_view(rnd.prepared.family):
+        return payload
+    offered = offered_extensions(rnd.prepared.family, child.spec)
+    return as_context_request(payload, offered, child.info.widened)
+
+
 def _content_of(rnd: Round, child: PreparedChild, payload: Any) -> BaseModel:
     """The typed content of one child, with its aliases resolved.
 
@@ -1001,7 +1015,7 @@ def _content_of(rnd: Round, child: PreparedChild, payload: Any) -> BaseModel:
     answer = child.spec.answer
     if answer is None:
         raise ValueError(f"{child.spec.name} is deterministic and takes no reply")
-    restored = restore_branch(payload, answer)
+    restored = restore_branch(_as_asked(rnd, child, payload), answer)
     return resolve_child(
         answer, restored, rnd.prepared.aliases, child.info.restrictions
     )

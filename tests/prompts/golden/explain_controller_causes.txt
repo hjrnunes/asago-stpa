@@ -13,6 +13,7 @@ A request holds one or more questions. Each question has a key such as c1, a sub
    - not_applicable, with a reason, when the question does not apply to its subject.
    - unknown, with a note, when the sources do not settle the answer.
    - not_assessable, with the missing input, when the view lacks what the question needs.
+     When what the view lacks is one of the kinds item 5 lets you ask for, give the kind missing_context (or set needs to that kind) instead of ending the question as not_assessable. A not_assessable or unknown reply that names such a kind in needs is read as the same request.
 5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name what you need. You can ask for: spans.
 
 ## Terms
@@ -73,7 +74,7 @@ The decision logic through which a controller turns its goals and beliefs into c
 Subject: SD-1
 Scope: component=A
 
-The subject is one scenario seed of class 1, in which the controller itself issues the unsafe control action. The view shows the seed and its unsafe control action. The decision of a controller has six components, labelled A to F, and the question names one.
+The subject is one scenario seed of class 1, in which the controller itself issues the unsafe control action. The view shows the seed, its unsafe control action and the beliefs of the controller. For component A it also shows the responsibility and its constraints. For components C and D it also shows the variables that the beliefs represent and the updates of the beliefs. The decision of a controller has six components, labelled A to F, and the question names one.
 
 Component A is the responsibility of the controller, that is, what it is charged with and the constraints it carries.
 
@@ -108,6 +109,12 @@ ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice out
 Control action:
 ref: CA-1; kind: ControlAction; text: pay_invoice; links: R-2
 
+Responsibility of the controller:
+ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
+
+Constraints the responsibility carries:
+- ref: RC-1; kind: ResponsibilityConstraint; text: Pay only after the owner approved the invoice.; links: R-2
+
 Beliefs of the controller:
 - ref: B-1; kind: Belief; text: current_states_and_modes; links: R-2, X-1, X-2
 
@@ -128,11 +135,11 @@ Sentences that the records cite:
 Subject: SD-1+B-1
 Scope: update=not_updated
 
-The subject is one scenario seed of class 1 and one belief that a cause in component C or D puts in question. The view shows the seed, the belief, the beliefs of the controller and the information flows that feed it. The question names one way in which the update of the belief goes wrong.
+The subject is one scenario seed of class 1 and one belief that a cause in component C or D puts in question. The view shows the seed, the belief, the beliefs of the controller with the variables they represent and their updates, the information flows that feed the controller, and the control actions of the other controllers that share a variable with the action of the seed. The question names one way in which the update of the belief goes wrong.
 
 The belief is not updated. The controller needs new information to change the belief and does not receive it, or receives it and does not use it.
 
-Name the belief, or the update of it, where the fault sits. Explain the fault in one sentence and say whether it is a failure. Name the information flow that carries the fault, when one does. When the fault comes from an unsafe control action of another controller, name that action, its type and its context. Name none when no other controller is involved.
+Name the belief, or the update of it, where the fault sits. Explain the fault in one sentence and say whether it is a failure. Name the information flow that carries the fault, when one does. When the fault comes from an unsafe control action of another controller, name that action, its type and its context, using only the variables the view shows. Name none when no other controller is involved.
 
 Reply fields:
 - `locus`: the id of the belief, or of one of its updates, where the fault sits.
@@ -174,6 +181,16 @@ ref: B-1; kind: Belief; text: current_states_and_modes; links: R-2, X-1, X-2
 
 Beliefs of the controller:
 - ref: B-1; kind: Belief; text: current_states_and_modes; links: R-2, X-1, X-2
+
+Variables that the beliefs represent:
+- ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
+- ref: X-2; name: supplier names on the list; subject: E-2; domain: listed, not listed
+
+Updates of the beliefs:
+- ref: BU-1; kind: BeliefUpdate; links: IF-1, B-1
+
+Control actions of the other controllers:
+- ref: CA-2; label: send_email; issuer: R-1; controller: E-1; tool: T1
 
 Decision rules:
 - ref: CL-9; subject: CF-1; attribute: decision_rule; polarity: asserts; status: known; items: CF-1; value: {"outcome": "issue"}

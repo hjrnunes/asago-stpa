@@ -8,7 +8,10 @@ question and leave nothing to ask. Each budget stops the run incomplete, with
 that holds an open pass skips the sync that opened it.
 
 The runner writes nothing. It holds no state of its own either: every function
-takes a snapshot and returns the next one.
+takes a snapshot and returns the next one. A caller may pass an observer to
+`run`, `resume`, `run_pass` and `ask`. The runner calls it once for each model
+request, after the request ends, with the facts of that request; what the
+observer does with them is its own business.
 """
 
 from asago_stpa.acquire.protocol import Acquirer, Submission, TransportError
@@ -26,6 +29,7 @@ from asago_stpa.core import (
     run_deterministic,
     split_rejected,
 )
+from asago_stpa.diagnostics import Observer, failed_event, settled_event
 from asago_stpa.invariants import InvariantError
 from asago_stpa.ledger.generate import completed_steps, sync_ledger
 from asago_stpa.logic.ledger_state import discharge_scheduled
@@ -137,19 +141,29 @@ def settle(
 
 
 async def ask(
-    snap: Snapshot, item: WorkItem, acquirer: Acquirer, budgets: Budgets
+    snap: Snapshot,
+    item: WorkItem,
+    acquirer: Acquirer,
+    budgets: Budgets,
+    observer: Observer | None = None,
 ) -> Snapshot:
     """The snapshot after one model call that asks the questions of `item`.
 
     Every call adds exactly one request record. Raises `RunAborted` when the
-    acquirer fails.
+    acquirer fails. The observer, when there is one, gets one event after the
+    reply is settled, or one event for the failure just before `RunAborted`.
     """
     prepared = prepare(snap, item)
     try:
         submission = await acquirer.acquire(prepared.rendered())
     except (TransportError, ReplayMiss) as error:
+        if observer is not None:
+            observer(failed_event(prepared, snap, error))
         raise RunAborted(str(error), snap) from error
-    return settle(snap, prepared, submission, budgets)
+    settled = settle(snap, prepared, submission, budgets)
+    if observer is not None:
+        observer(settled_event(prepared, submission, snap, settled))
+    return settled
 
 
 def pass_bound(snap: Snapshot, budgets: Budgets) -> int:
@@ -160,7 +174,11 @@ def pass_bound(snap: Snapshot, budgets: Budgets) -> int:
 
 
 async def run_pass(
-    snap: Snapshot, acquirer: Acquirer, budgets: Budgets, bound: int | None = None
+    snap: Snapshot,
+    acquirer: Acquirer,
+    budgets: Budgets,
+    bound: int | None = None,
+    observer: Observer | None = None,
 ) -> Snapshot:
     """The snapshot at the end of one pass, or stopped by a budget.
 
@@ -178,7 +196,7 @@ async def run_pass(
             return snap.model_copy(update={"pass_open": False})
         if over_budget(snap, budgets):
             return mark_exhausted(snap)
-        snap = await ask(snap, items[0], acquirer, budgets)
+        snap = await ask(snap, items[0], acquirer, budgets, observer)
     snap = settle_deterministic(snap, settle_bound(), budgets.max_corrections)
     if pending_work(snap, budgets):
         raise InvariantError(f"pass did not end after {steps} asks")
@@ -212,7 +230,12 @@ def out_of_passes(snap: Snapshot, budgets: Budgets) -> Snapshot:
     return finish(snap)
 
 
-async def resume(snap: Snapshot, acquirer: Acquirer, budgets: Budgets) -> RunResult:
+async def resume(
+    snap: Snapshot,
+    acquirer: Acquirer,
+    budgets: Budgets,
+    observer: Observer | None = None,
+) -> RunResult:
     """Continue a run from `snap` until it ends or a budget stops it.
 
     A snapshot with an open pass continues that pass without a new sync, and
@@ -226,10 +249,15 @@ async def resume(snap: Snapshot, acquirer: Acquirer, budgets: Budgets) -> RunRes
         opened = snap if snap.pass_open else next_pass(snap, budgets)
         if opened is None:
             return RunResult(snapshot=finish(snap))
-        snap = await run_pass(opened, acquirer, budgets)
+        snap = await run_pass(opened, acquirer, budgets, observer=observer)
     return RunResult(snapshot=out_of_passes(snap, budgets))
 
 
-async def run(inp: AnalysisInput, acquirer: Acquirer, budgets: Budgets) -> RunResult:
+async def run(
+    inp: AnalysisInput,
+    acquirer: Acquirer,
+    budgets: Budgets,
+    observer: Observer | None = None,
+) -> RunResult:
     """A whole run over `inp`, from the initial snapshot."""
-    return await resume(initial_snapshot(inp), acquirer, budgets)
+    return await resume(initial_snapshot(inp), acquirer, budgets, observer)

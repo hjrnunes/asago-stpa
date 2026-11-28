@@ -2,6 +2,8 @@
 {% for child in children %}
 {{ frame(child) }}
 {{ field("Unsafe control action", child.view.uca) -}}
+{{ field("Vulnerabilities of the unsafe control action", child.view.vulnerabilities) -}}
 {{ field("Seeds of the unsafe control action", child.view.seeds) -}}
-{{ field("Causal factors recorded for the seeds", child.view.factors) -}}
+{{ field("Causal factors recorded for the seeds, with their origin and whether they are failures", child.view.factors) -}}
+{{ field("Sentences that the records cite and the sentences of the use case", child.view.spans) -}}
 {% endfor %}

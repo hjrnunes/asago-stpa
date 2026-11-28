@@ -9,7 +9,12 @@ import pytest
 from asago_stpa.acquire.protocol import ChildInfo, RenderedRequest
 from asago_stpa.core import WorkItem, prepare
 from asago_stpa.model.ledger import QuestionKey
-from asago_stpa.testing.scripted import UNSCRIPTED, ScriptedAcquirer, ScriptEntry
+from asago_stpa.testing.scripted import (
+    UNSCRIPTED,
+    ScriptedAcquirer,
+    ScriptEntry,
+    context_request,
+)
 
 UNKNOWN = {"kind": "unknown", "note": "not scripted in fixture"}
 ANSWER = {"kind": "answer", "status": "expressed", "losses": []}
@@ -416,6 +421,43 @@ def test_a_child_that_asks_for_a_kind_resolves_no_placeholder_of_its_answer():
     assert _reply(acq, widened) == {"c1": {"losses": ["E-1"]}}
 
 
+@pytest.mark.parametrize(
+    ("asks_as", "child"),
+    [
+        ("missing_context", ASKED),
+        (
+            "not_assessable",
+            {
+                "kind": "not_assessable",
+                "missing_input": "The view lacks the spans.",
+                "needs": "spans",
+            },
+        ),
+        (
+            "unknown",
+            {"kind": "unknown", "note": "The view lacks the spans.", "needs": "spans"},
+        ),
+    ],
+)
+def test_an_entry_asks_for_its_kind_as_the_kind_the_acquirer_names(asks_as, child):
+    acq = ScriptedAcquirer((_needing(),), asks_as=asks_as)
+    assert acq.asks_as == asks_as
+    assert _reply(acq, _widened()) == {"c1": child}
+    assert _reply(acq, _widened("spans")) == {"c1": ANSWER}
+
+
+def test_an_acquirer_asks_as_missing_context_by_default():
+    assert ScriptedAcquirer(()).asks_as == "missing_context"
+
+
+@pytest.mark.parametrize("asks_as", ["answer", "not_applicable", "", "Unknown"])
+def test_an_acquirer_refuses_a_way_of_asking_it_does_not_know(asks_as):
+    with pytest.raises(ValueError, match="is none of"):
+        ScriptedAcquirer((), asks_as=asks_as)
+    with pytest.raises(ValueError, match="is none of"):
+        context_request("spans", asks_as)
+
+
 def test_a_script_asks_a_real_request_for_its_kind_then_answers(
     pay_snap_missing_tool_schema,
 ):
@@ -519,3 +561,15 @@ def test_a_new_acquirer_counts_from_nothing():
 def test_an_entry_numbers_its_answer_from_one(nth):
     with pytest.raises(ValueError, match="nth_answer"):
         ScriptEntry(action="a", subject_label="", nth_answer=nth, answer={})
+
+
+def test_an_entry_with_a_subject_answers_only_the_question_of_that_subject():
+    other = _child("c2", "define_scope", "doc-other", ("use case",))
+    both = _request((_widened().child_info[0], other))
+    entry = ScriptEntry(
+        action="define_scope",
+        subject_label="use case",
+        subject=other.key.subject,
+        answer=ANSWER,
+    )
+    assert _reply(ScriptedAcquirer((entry,)), both) == {"c1": UNKNOWN, "c2": ANSWER}

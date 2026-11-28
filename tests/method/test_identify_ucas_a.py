@@ -98,12 +98,15 @@ HANDBOOK = "STPA Handbook"
 THESIS = "Thomas thesis"
 STEP = "identify_ucas"
 FAMILY = "judge_control_actions"
-EXTENSIONS = ("loss_statements", "tool_schema")
+EXTENSIONS = ("loss_statements", "tool_schema", "spans")
+# The view of the question that selects the context variables shows the
+# sentences unasked.
+SELECT_EXTENSIONS = ("loss_statements", "tool_schema")
 CONTEXT_CITATION = (THESIS, "sections 3.1 and 3.2, context variables")
 
 # The family, the extensions and the gates of each judgement action.
 SHAPE = {
-    SELECT: (FAMILY, EXTENSIONS, (BUILD,)),
+    SELECT: (FAMILY, SELECT_EXTENSIONS, (BUILD,)),
     PROVIDING: (FAMILY, EXTENSIONS, (CONTRADICTORY, CONFLICTS, UNASSESSED)),
     NOT_PROVIDING: (FAMILY, EXTENSIONS, (CONTRADICTORY, CONFLICTS, UNASSESSED)),
     TIMING: (FAMILY, EXTENSIONS, (CONTRADICTORY, UNASSESSED)),
@@ -908,7 +911,7 @@ def test_an_action_is_judged_against_its_latest_table(name, pay_snapshot_tabled)
     snap = table_for(pay_snapshot_tabled, "CA-1", "CT-2")
     (subject,) = subjects_of(name, snap)
     assert subject.subjects == ("CA-1", "CT-2")
-    assert {r for r, _ in subject.deps.records} == {"CA-1", "CT-2"}
+    assert {r for r, _ in subject.deps.records} == {"CA-1", "CT-2", "X-1", "X-2", "X-4"}
 
 
 @pytest.mark.parametrize("name", [PROVIDING, NOT_PROVIDING, TIMING, DURATION])
@@ -966,7 +969,10 @@ def test_function_need_is_asked_for_each_action_and_function(pay_snapshot_tabled
         ("CA-1", "CT-1", "F-1"),
     )
     assert "|" not in subject.key
-    assert {r for r, _ in subject.deps.records} == {"CA-1", "CT-1", "F-1"}
+    table = next(r for r in pay_snapshot_tabled.context_tables)
+    shown = {v for v, _ in table.columns} | set(table.omitted)
+    assert shown
+    assert {r for r, _ in subject.deps.records} == {"CA-1", "CT-1", "F-1", *shown}
 
 
 def test_function_need_pairs_every_action_with_every_function(pay_snapshot_tabled):

@@ -30,6 +30,7 @@ from asago_stpa.acquire.protocol import (
     RenderedRequest,
     Submission,
     TransportError,
+    TransportInfo,
     Usage,
 )
 from asago_stpa.model.base import Frozen
@@ -309,6 +310,7 @@ class LlmAcquirer:
             model_profile=self._profile.name,
             usage=_usage(response),
             transport_retries=retries,
+            detail=_detail(response),
         )
 
     async def _create(self, kwargs: dict[str, Any]) -> tuple[Any, int]:
@@ -347,6 +349,34 @@ def _describe(failures: Sequence[openai.OpenAIError]) -> str:
 def _content(response: Any) -> str:
     choices = response.choices
     return (choices[0].message.content if choices else None) or ""
+
+
+def _detail(response: Any) -> TransportInfo:
+    """The finish reason and the reasoning tokens of a response, each None when
+    the response lacks it or holds a value of another type. A fake client may
+    return any object, so every read is defensive."""
+    return TransportInfo(
+        finish_reason=_finish_reason(response),
+        reasoning_tokens=_reasoning_tokens(response),
+    )
+
+
+def _finish_reason(response: Any) -> str | None:
+    choices = getattr(response, "choices", None)
+    if not choices:
+        return None
+    reason = getattr(choices[0], "finish_reason", None)
+    return reason if isinstance(reason, str) else None
+
+
+def _reasoning_tokens(response: Any) -> int | None:
+    # OpenAI-compatible servers report them under `completion_tokens_details`.
+    usage = getattr(response, "usage", None)
+    details = getattr(usage, "completion_tokens_details", None)
+    count = getattr(details, "reasoning_tokens", None)
+    if isinstance(count, bool) or not isinstance(count, int):
+        return None
+    return count
 
 
 def _usage(response: Any) -> Usage:
