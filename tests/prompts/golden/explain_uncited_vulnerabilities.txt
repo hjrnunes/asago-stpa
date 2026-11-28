@@ -61,9 +61,10 @@ Stop condition: The enumerator yields no new subject: every vulnerability that n
 View:
 
 Vulnerability:
-ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-4
+ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-1, X-4
 
 Variables the vulnerability is about:
+- ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
 - ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
 
 Unsafe control actions that do not cite it:

@@ -594,11 +594,12 @@ def _answer_read(snap: Snapshot) -> tuple[str, str]:
 
 
 def _applied(snap: Snapshot) -> bool:
-    """Whether a run of `apply_structure_revisions` has run on the latest review
-    answer."""
+    """Whether a run of `apply_structure_revisions` has applied the latest review
+    answer. A run that blocked an edit has not: it runs again when what blocked the
+    edit changes."""
     answer_read = _answer_read(snap)
     return any(
-        answer_read in run.deps.collections
+        answer_read in run.deps.collections and not run.findings
         for run in snap.deterministic_runs
         if run.action == REVISIONS_ACTION
     )

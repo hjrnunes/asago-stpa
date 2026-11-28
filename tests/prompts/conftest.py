@@ -11,6 +11,7 @@ from collections.abc import Callable
 
 import pytest
 from pydantic import BaseModel
+from views.view_helpers import reaching
 
 from asago_stpa.aliasing import AliasTable
 from asago_stpa.method.families import FAMILIES, Family
@@ -58,6 +59,8 @@ def family_request(pay_snap_prompts: Snapshot) -> Callable[..., Request]:
 
     def build(family: str, extended: bool = False) -> Request:
         snap = pay_snap_prompts
+        if family == "explain_uncited_vulnerabilities":
+            snap = reaching(snap)
         keys = (
             *(keys_of(snap, a)[0] for a in family_named(family).actions),
             *extra_keys(snap, family),

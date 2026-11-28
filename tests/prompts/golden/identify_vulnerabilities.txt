@@ -60,10 +60,6 @@ ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's appro
 Losses:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
 
-Vulnerabilities:
-- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
-- ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-4
-
 All risk cards:
 - risk: R2; name: Unapproved payment
 - risk: R1; name: Misleading completion
@@ -104,6 +100,10 @@ Values the subject loss comes from:
 Risk cards the subject loss comes from:
 - risk: R2; name: Unapproved payment
 
+Vulnerabilities:
+- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
+- ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-4
+
 ## Question c2: Review one vulnerability against one wording tip
 
 Subject: V-1
@@ -138,6 +138,9 @@ The shared context above is part of this view.
 Subject record:
 ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
 
+Vulnerabilities:
+none
+
 ## Question c3: Write the constraint of one form for one vulnerability
 
 Subject: V-1
@@ -168,4 +171,7 @@ The shared context above is part of this view.
 
 Subject record:
 ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
+
+Vulnerabilities:
+none
 
