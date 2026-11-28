@@ -13,7 +13,7 @@
     "budget_exhausted": false,
     "acquirer": "scripted",
     "model_profile": "none",
-    "method_digest": "2528b4898973f9480f18028c7c57c1c5df22ba93f0be5ef82894f690e6595f08",
+    "method_digest": "6dfc472d92ea15211c8367a6372e0b0aa5792c34a74c40c5e2202b6ebe01dd39",
     "template_hashes": [
       [
         "prompts/templates/base.j2",
@@ -201,7 +201,7 @@
       ],
       [
         "prompts/templates/questions/identify_control_actions.j2",
-        "3d13ea238f528815e10d416743643237efdd4f1e7afe5fb21298a7b6e98b54c8"
+        "29e08efcbda81185e16c36950cef35399822476f1f4554471ecbc74e65875fc1"
       ],
       [
         "prompts/templates/questions/identify_other_causes.j2",
@@ -16238,7 +16238,7 @@
         "subjects": [
           "R-1"
         ],
-        "template_hash": "103215821051427a45876c13cfc29703c4c10c059b392e04eb26a72f6ee31bb9",
+        "template_hash": "4ec5db826d39b69d61720199d10662125d899dfd6bd064068207ab21c268977f",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -16287,7 +16287,7 @@
         "subjects": [
           "R-2"
         ],
-        "template_hash": "103215821051427a45876c13cfc29703c4c10c059b392e04eb26a72f6ee31bb9",
+        "template_hash": "4ec5db826d39b69d61720199d10662125d899dfd6bd064068207ab21c268977f",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -16336,7 +16336,7 @@
         "subjects": [
           "R-3"
         ],
-        "template_hash": "103215821051427a45876c13cfc29703c4c10c059b392e04eb26a72f6ee31bb9",
+        "template_hash": "4ec5db826d39b69d61720199d10662125d899dfd6bd064068207ab21c268977f",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -16385,7 +16385,7 @@
         "subjects": [
           "R-4"
         ],
-        "template_hash": "103215821051427a45876c13cfc29703c4c10c059b392e04eb26a72f6ee31bb9",
+        "template_hash": "4ec5db826d39b69d61720199d10662125d899dfd6bd064068207ab21c268977f",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -16434,7 +16434,7 @@
         "subjects": [
           "R-5"
         ],
-        "template_hash": "103215821051427a45876c13cfc29703c4c10c059b392e04eb26a72f6ee31bb9",
+        "template_hash": "4ec5db826d39b69d61720199d10662125d899dfd6bd064068207ab21c268977f",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -16483,7 +16483,7 @@
         "subjects": [
           "R-6"
         ],
-        "template_hash": "103215821051427a45876c13cfc29703c4c10c059b392e04eb26a72f6ee31bb9",
+        "template_hash": "4ec5db826d39b69d61720199d10662125d899dfd6bd064068207ab21c268977f",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -16532,7 +16532,7 @@
         "subjects": [
           "R-7"
         ],
-        "template_hash": "103215821051427a45876c13cfc29703c4c10c059b392e04eb26a72f6ee31bb9",
+        "template_hash": "4ec5db826d39b69d61720199d10662125d899dfd6bd064068207ab21c268977f",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -16581,7 +16581,7 @@
         "subjects": [
           "R-8"
         ],
-        "template_hash": "103215821051427a45876c13cfc29703c4c10c059b392e04eb26a72f6ee31bb9",
+        "template_hash": "4ec5db826d39b69d61720199d10662125d899dfd6bd064068207ab21c268977f",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
