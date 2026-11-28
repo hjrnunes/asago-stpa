@@ -74,6 +74,13 @@ SPECS = tuple(s for s in ACTION_SPECS if s.kind == "judgement")
 ACTIONS = tuple(s.name for s in SPECS)
 FAMILY_NAMES = tuple(f.name for f in FAMILIES)
 WIDENED_FAMILIES = tuple(f for f in FAMILY_NAMES if extensions_of(f))
+# The questions that show a field group of their family without being asked: the
+# sentences their judgement rests on.
+SHOWN_BY_DEFAULT = {
+    ("judge_control_actions", "spans"): ("select_context_variables",),
+    ("explain_information_causes", "spans"): ("consider_attacked_information",),
+    ("derive_requirements", "spans"): ("assess_requirement_observability",),
+}
 TEMPLATES = Path(asago_stpa.__file__).parent / "prompts" / "templates"
 GOLDEN = "tests/prompts/golden"
 INPUT_RISKS = ("credo-risk-026", "atlas-hallucination")
@@ -559,16 +566,22 @@ def test_a_control_path_question_is_offered_the_schema_of_its_tools():
 
 
 def test_a_question_whose_family_view_offers_nothing_is_offered_nothing():
-    spec = by_name("identify_other_causes")
+    spec = by_name("explain_uncited_vulnerabilities")
     assert spec.allowed_extensions == ()
-    assert render.offered_extensions("assemble_scenarios", spec) == ()
+    assert render.offered_extensions("explain_uncited_vulnerabilities", spec) == ()
 
 
 def test_the_offered_kinds_follow_the_order_of_the_spec():
     spec = by_name("judge_providing")
-    assert extensions_of("judge_control_actions") == {"loss_statements", "tool_schema"}
-    assert spec.allowed_extensions == ("loss_statements", "tool_schema")
-    flipped = spec.model_copy(update={"allowed_extensions": ("tool_schema", "spans")})
+    assert extensions_of("judge_control_actions") == {
+        "loss_statements",
+        "tool_schema",
+        "spans",
+    }
+    assert spec.allowed_extensions == ("loss_statements", "tool_schema", "spans")
+    flipped = spec.model_copy(
+        update={"allowed_extensions": ("tool_schema", "risk_cards")}
+    )
     got = render.offered_extensions("judge_control_actions", flipped)
     assert got == ("tool_schema",)
     both = spec.model_copy(
@@ -649,9 +662,13 @@ def test_every_offered_kind_can_be_asked_of_the_view(
 def test_some_families_offer_a_kind_and_some_offer_none(golden_fixture):
     offers = {family: offered_by(golden_fixture(family)) for family in FAMILY_NAMES}
     assert any(offers.values()) and not all(offers.values())
-    assert offers["assemble_scenarios"] == ()
+    assert offers["assemble_scenarios"] == ("spans",)
     assert offers[PATH_FAMILY] == ("spans", "tool_schema")
-    assert offers["judge_control_actions"] == ("loss_statements", "tool_schema")
+    assert offers["judge_control_actions"] == (
+        "loss_statements",
+        "tool_schema",
+        "spans",
+    )
 
 
 @pytest.mark.parametrize("family", WIDENED_FAMILIES)
@@ -660,10 +677,16 @@ def test_a_field_group_shows_only_when_the_request_asks_for_it(family, family_re
     _, plain = render_request(*minimal)
     _, wide = render_request(*extended)
     for name in extensions_of(family):
-        assert all(getattr(v, name) is None for _, _, v in minimal[1])
-        shown = {context_text(getattr(v, name)) for _, _, v in extended[1]} - {""}
+        exempt = SHOWN_BY_DEFAULT.get((family, name), ())
+        assert all(
+            getattr(v, name) is None for k, _, v in minimal[1] if k.action not in exempt
+        )
+        asked = [v for k, _, v in extended[1] if k.action not in exempt]
+        shown = {context_text(getattr(v, name)) for v in asked} - {""}
         assert shown
-        assert all(text in wide and text not in plain for text in shown)
+        assert all(text in wide for text in shown)
+        if not exempt:
+            assert all(text not in plain for text in shown)
 
 
 # The questions.

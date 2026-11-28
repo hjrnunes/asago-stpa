@@ -36,13 +36,13 @@ OFFERED = {
     "assess_loop_conditions": {"spans"},
     "assess_coordination": {"other_controllers"},
     "review_control_structure": set(),
-    "judge_control_actions": {"loss_statements", "tool_schema"},
+    "judge_control_actions": {"loss_statements", "tool_schema", "spans"},
     "assess_context_knowledge": {"spans"},
     "explain_uncited_vulnerabilities": set(),
     "explain_controller_causes": {"spans"},
-    "explain_information_causes": {"spans", "access_evidence"},
+    "explain_information_causes": {"spans"},
     "explain_path_and_process_causes": {"spans", "tool_schema"},
-    "assemble_scenarios": set(),
+    "assemble_scenarios": {"spans"},
     "derive_requirements": {"spans", "tool_schema"},
 }
 
@@ -123,11 +123,11 @@ PROBES = {
     ),
     "assess_context_knowledge": (
         ("assess_context_knowledge", "UCA-1+X-1"),
-        ("uca", "variable", "beliefs", "flows", "claims"),
+        ("uca", "variable", "beliefs", "updates", "flows", "claims"),
     ),
     "explain_uncited_vulnerabilities": (
         ("explain_uncited_vulnerabilities", "V-5"),
-        ("vulnerability", "ucas"),
+        ("vulnerability", "ucas", "actions"),
     ),
     "explain_controller_causes": (
         ("explain_controller_decision", "SD-1"),
@@ -135,20 +135,19 @@ PROBES = {
     ),
     "explain_information_causes": (
         ("explain_misleading_information", "SD-2"),
-        ("seed", "uca", "flows", "claims"),
+        ("seed", "uca", "flows", "ends", "claims"),
     ),
     "explain_path_and_process_causes": (
         ("explain_control_path", "SD-3"),
-        ("uca", "seeds", "path", "effects"),
+        ("uca", "seeds", "path", "process", "effects"),
     ),
     "assemble_scenarios": (
         ("assemble_scenarios", "UCA-1"),
-        ("uca", "seeds", "factors"),
+        ("uca", "vulnerabilities", "seeds", "factors"),
     ),
     "derive_requirements": (
-        ("assess_requirement_observability", "REQ-2"),
+        ("derive_requirements_for_ucas", "UCA-1"),
         (
-            "requirement",
             "ucas",
             "scenarios",
             "factors",
@@ -244,6 +243,7 @@ def test_every_family_has_a_view_and_extensions():
     assert dict(EXTENSIONS)["judge_control_actions"] == (
         "loss_statements",
         "tool_schema",
+        "spans",
     )
 
 
@@ -667,7 +667,7 @@ def test_the_judge_view_lists_the_neighbourhood_of_the_action(
     assert [c.ref for c in v.candidate_variables] == ["X-1", "X-2", "X-4"]
     domains = {c.ref: c.domain for c in v.candidate_variables}
     assert domains["X-1"] == ("delegated", "revoked", "unknown")
-    assert v.selected_variables == ("X-1", "X-2", "X-4")
+    assert [c.ref for c in v.selected_variables] == ["X-1", "X-2", "X-4"]
     assert [x.ref for x in v.vulnerabilities] == ["V-1", "V-5"]
     assert [f.ref for f in v.functions] == ["F-1"]
     assert [a.ref for a in v.issuer_actions] == ["CA-3"]
@@ -682,7 +682,7 @@ def test_the_judge_view_omits_what_the_judgement_does_not_need(
 ):
     key = QuestionKey(action="judge_providing", subject="CA-1")
     v = project(pay_snap_structure, "judge_control_actions", key, pay_aliases)
-    omitted = {"risk_cards", "stakeholders", "entities", "scope", "spans"}
+    omitted = {"risk_cards", "stakeholders", "entities", "scope"}
     assert not omitted & set(type(v).model_fields)
     assert v.responsibility.links == ("SC-1", "F-1")
     assert "E-3" not in v.model_dump(mode="json")["responsibility"]["links"]
@@ -1088,12 +1088,11 @@ def test_a_class_one_seed_shows_the_flows_it_leaves_open(
 def test_a_class_two_seed_shows_its_flows_and_the_access_claims_on_them(
     pay_snap_requirements, pay_aliases
 ):
+    key = QuestionKey(
+        action="consider_attacked_information", subject="SD-2", scope="flow=IF-2"
+    )
     wide = project(
-        pay_snap_requirements,
-        "explain_information_causes",
-        probe("explain_information_causes"),
-        pay_aliases,
-        frozenset({"access_evidence"}),
+        pay_snap_requirements, "explain_information_causes", key, pay_aliases
     )
     assert wide.missing is None
     assert [f.ref for f in wide.flows] == ["IF-2"]

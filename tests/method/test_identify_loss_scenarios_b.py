@@ -109,8 +109,8 @@ ASSEMBLY_FAMILY = "assemble_scenarios"
 SHAPE = {
     CONTROL_PATH: (PATH_FAMILY, ("spans", "tool_schema")),
     PROCESS: (PATH_FAMILY, ("spans", "tool_schema")),
-    OTHER: (ASSEMBLY_FAMILY, ()),
-    ASSEMBLE: (ASSEMBLY_FAMILY, ()),
+    OTHER: (ASSEMBLY_FAMILY, ("spans",)),
+    ASSEMBLE: (ASSEMBLY_FAMILY, ("spans",)),
 }
 HAND_OFF_GATE = (HAND_OFF,)
 GATES = {
@@ -784,13 +784,14 @@ def test_a_question_about_the_path_reads_the_seed_and_the_element(
     assert reopened(CONTROL_PATH, snap, bump(snap, "E-4")) == second + second
 
 
-def test_a_question_about_the_open_path_reads_the_seed_alone(
+def test_a_question_about_the_open_path_reads_the_seed_and_the_process(
     pay_snapshot_open_path,
 ):
     snap = pay_snapshot_open_path
     changed = reopened(CONTROL_PATH, snap, bump(snap, "SD-3"))
     assert changed == [True] * 10 + [False] * 10
-    assert reopened(CONTROL_PATH, snap, bump(snap, "E-3")) == [False] * 20
+    assert reopened(CONTROL_PATH, snap, bump(snap, "E-3")) == [True] * 20
+    assert reopened(CONTROL_PATH, snap, bump(snap, "E-4")) == [False] * 20
 
 
 def test_a_cause_in_the_path_is_a_factor_of_the_class_3_seed(pay_snapshot_seeded):
@@ -1029,11 +1030,14 @@ def test_each_class_4_seed_is_asked_exactly_the_three_new_slugs_then_security(
     assert {s.key for s in asked} == {"SD-4", "SD-8"}
 
 
-def test_a_question_about_the_process_reads_the_seed(pay_snapshot_seeded):
+def test_a_question_about_the_process_reads_the_seed_and_the_process(
+    pay_snapshot_seeded,
+):
     snap = pay_snapshot_seeded
     assert reopened(PROCESS, snap, bump(snap, "SD-4")) == [True] * 4 + [False] * 4
     assert reopened(PROCESS, snap, bump(snap, "SD-3")) == [False] * 8
-    assert reopened(PROCESS, snap, bump(snap, "E-3")) == [False] * 8
+    assert reopened(PROCESS, snap, bump(snap, "E-3")) == [True] * 8
+    assert reopened(PROCESS, snap, bump(snap, "E-4")) == [False] * 8
 
 
 def test_a_cause_in_the_process_is_a_factor_of_the_class_4_seed(pay_snapshot_seeded):
@@ -1154,6 +1158,7 @@ def test_a_question_about_the_assembly_reads_the_seeds_and_the_factors(
         "FAC-4",
         "FAC-5",
         "FAC-7",
+        "V-5",
     }
     assert {item for item, _ in second.deps.records} == {
         "UCA-2",
@@ -1162,6 +1167,7 @@ def test_a_question_about_the_assembly_reads_the_seeds_and_the_factors(
         "SD-7",
         "SD-8",
         "FAC-6",
+        "V-1",
     }
     assert reopened(ASSEMBLE, snap, bump(snap, "FAC-1")) == [True, False]
     assert reopened(ASSEMBLE, snap, bump(snap, "FAC-6")) == [False, True]

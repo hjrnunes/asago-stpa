@@ -244,7 +244,7 @@ def test_a_gap_reads_what_its_question_read(pay_snapshot_uncited):
     snap = pay_snapshot_uncited
     (found,) = _findings(EXPLAIN, snap, _uncited())
     assert found.rule == UNCITED
-    assert found.dependencies == _reads(snap, ("V-5",), ("ucas",))
+    assert found.dependencies == _reads(snap, ("V-5",), ("ucas", "control_actions"))
     (asked,) = by_name(EXPLAIN).enumerate(snap)
     assert found.dependencies == asked.deps
 

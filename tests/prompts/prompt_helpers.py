@@ -84,12 +84,25 @@ def with_open_flows(snap: Snapshot) -> Snapshot:
     return with_added(snap, seed)
 
 
+# The action of a family that also answers the questions the structure steps mark.
+MARKED_ACTION = {
+    INFORMATION_FAMILY: "check_information_causes",
+    "explain_path_and_process_causes": "explain_control_path",
+}
+
+
 def extra_keys(snap: Snapshot, family: str) -> tuple[QuestionKey, ...]:
     """The questions a request of `family` asks besides the first of each action:
-    the one that shows the gap of a seed whose flows the sources leave open."""
-    if family != INFORMATION_FAMILY:
-        return ()
-    return tuple(k for k in keys_of(snap, MISLEADING) if k.scope == OPEN_FLOW)
+    the one that shows the gap of a seed whose flows the sources leave open, and
+    the first question that a structure step marked for the family."""
+    gaps = (
+        tuple(k for k in keys_of(snap, MISLEADING) if k.scope == OPEN_FLOW)
+        if family == INFORMATION_FAMILY
+        else ()
+    )
+    marked = keys_of(snap, MARKED_ACTION[family]) if family in MARKED_ACTION else ()
+    scheduled = tuple(k for k in marked if k.scope.startswith("scheduled="))
+    return (*gaps, *scheduled[:1])
 
 
 def family_named(name: str) -> Family:

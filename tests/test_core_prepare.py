@@ -683,9 +683,10 @@ def test_the_hook_of_the_action_gets_the_subject_of_the_question(
 
 # A reply that asks for context is read against what its action offers.
 
-OFFERED = {"loss_statements", "tool_schema"}
+OFFERED = {"loss_statements", "tool_schema", "spans"}
 NOT_OFFERED = (
-    "needs 'spans' is not offered; the options are: loss_statements, tool_schema"
+    "needs 'risk_cards' is not offered; "
+    "the options are: loss_statements, spans, tool_schema"
 )
 
 
@@ -756,7 +757,7 @@ def test_a_kind_its_action_does_not_offer_is_corrected_on_any_request(
         snap = changed(snap, CONTEXT_KEY, reason=None)
     p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
     assert bool(p.extensions) == widened
-    update = update_of(snap, p, "spans")
+    update = update_of(snap, p, "risk_cards")
     assert (update.status, update.reason) == ("open", None)
     assert update.correction == NOT_OFFERED
 
@@ -873,7 +874,7 @@ def test_a_prepared_request_offers_what_the_hand_built_judge_request_lists():
     assert (
         p.extensions <= hand.extensions == frozenset({"loss_statements", "tool_schema"})
     )
-    assert {"loss_statements", "tool_schema"} == set(
+    assert {"loss_statements", "tool_schema", "spans"} == set(
         offered_extensions(JUDGE, by_name(hand.children[0].action))
     )
 
