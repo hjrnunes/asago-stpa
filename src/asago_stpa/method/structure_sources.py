@@ -18,6 +18,7 @@ values the binding may take, and the consequence refuses any other.
 """
 
 import re
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable
 from typing import Annotated, Literal, NamedTuple, Self, get_args
 
@@ -175,10 +176,11 @@ _HANDLE = re.compile(r"n[1-9][0-9]*")
 
 
 def _require_distinct(handles: Iterable[str], what: str) -> None:
-    """Raise when two of `handles` are the same."""
+    """Raise, naming the handle, when two of `handles` are the same."""
     declared = list(handles)
-    if len(set(declared)) != len(declared):
-        raise ValueError(f"{what} is declared twice")
+    for handle, count in Counter(declared).items():
+        if count > 1:
+            raise ValueError(f"{what} {handle} is declared twice")
 
 
 class SpanTag(Frozen):
@@ -241,7 +243,8 @@ class AssignResponsibilitiesAnswer(Frozen):
     """The responsibilities that enforce one system constraint, who holds each,
     and the entities the reply adds to hold them.
 
-    One handle space covers the responsibilities and the new entities.
+    A handle is distinct within its list. A responsibility and an entity may
+    share one: only holders name handles, and they name entities.
     """
 
     kind: Literal["answer"]
@@ -250,11 +253,12 @@ class AssignResponsibilitiesAnswer(Frozen):
 
     @model_validator(mode="after")
     def _is_consistent(self) -> Self:
-        handles = (
-            *(item.handle for item in self.responsibilities),
-            *(entity.handle for entity in self.entities),
+        _require_distinct(
+            (item.handle for item in self.responsibilities), "a responsibility handle"
         )
-        _require_distinct(handles, "a handle")
+        _require_distinct(
+            (entity.handle for entity in self.entities), "an entity handle"
+        )
         declared = {entity.handle for entity in self.entities}
         named = {
             holder.entity
@@ -1206,6 +1210,48 @@ def _entity_of(item: NewEntity, origin: tuple[ProvenanceRef, ...]) -> Entity:
     )
 
 
+def _filed_apart(answer: AssignResponsibilitiesAnswer) -> AssignResponsibilitiesAnswer:
+    """The reply with each entity handle that a responsibility also uses renamed
+    to a handle no declaration uses, and the holders that name it renamed too. A
+    reply with no such handle comes back as it is."""
+    shared = {item.handle for item in answer.responsibilities} & {
+        entity.handle for entity in answer.entities
+    }
+    if not shared:
+        return answer
+    declared = (
+        *(item.handle for item in answer.responsibilities),
+        *(entity.handle for entity in answer.entities),
+    )
+    ordered = sorted(shared, key=lambda handle: int(handle[1:]))
+    fresh = dict(zip(ordered, next_handles(declared, len(ordered)), strict=True))
+    return answer.model_copy(
+        update={
+            "entities": tuple(
+                entity.model_copy(
+                    update={"handle": fresh.get(entity.handle, entity.handle)}
+                )
+                for entity in answer.entities
+            ),
+            "responsibilities": tuple(
+                item.model_copy(
+                    update={
+                        "holders": tuple(
+                            holder.model_copy(
+                                update={
+                                    "entity": fresh.get(holder.entity, holder.entity)
+                                }
+                            )
+                            for holder in item.holders
+                        )
+                    }
+                )
+                for item in answer.responsibilities
+            ),
+        }
+    )
+
+
 def _redirects(snap: Snapshot, answer: AssignResponsibilitiesAnswer) -> dict[str, str]:
     """The entity that already carries the words of each entity the reply declares,
     by the handle of the declared one: an entity of the snapshot, or the first the
@@ -1278,8 +1324,9 @@ def _confirmations(
 
 
 def assignment_consequence(
-    snap: Snapshot, subject: Subject, answer: AssignResponsibilitiesAnswer
+    snap: Snapshot, subject: Subject, reply: AssignResponsibilitiesAnswer
 ) -> CandidateDelta:
+    answer = _filed_apart(reply)
     origin = provenance(snap, subject)
     redirects = _redirects(snap, answer)
     return CandidateDelta(
