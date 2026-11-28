@@ -379,6 +379,30 @@ def test_a_control_action_comes_from_the_holder_of_its_responsibility():
     assert not any(line.startswith("  classDef unresolved") for line in lines)
 
 
+def _allocation(number: int, holder: str, share: str) -> ResponsibilityAllocation:
+    return ResponsibilityAllocation(
+        id=f"RAL-{number}",
+        responsibility="R-2",
+        holder=holder,
+        share=share,
+        basis="inference",
+    )
+
+
+def test_the_latest_allocation_of_a_share_draws_the_action():
+    older, newer = _allocation(1, "E-1", "sole"), _allocation(2, "E-2", "sole")
+    lines = mermaid(_with(payments_complete(), older, newer)).splitlines()
+    assert '  E_2 -->|"pay_invoice"| E_3' in lines
+    assert '  E_1 -->|"pay_invoice"| E_3' not in lines
+
+
+def test_a_better_share_draws_the_action_before_a_later_worse_one():
+    sole, backup = _allocation(1, "E-1", "sole"), _allocation(2, "E-2", "backup")
+    lines = mermaid(_with(payments_complete(), sole, backup)).splitlines()
+    assert '  E_1 -->|"pay_invoice"| E_3' in lines
+    assert '  E_2 -->|"pay_invoice"| E_3' not in lines
+
+
 def test_a_control_action_without_an_issuer_comes_from_an_unresolved_node():
     bundle = payments_complete()
     snap = _revised(bundle.snapshot, "CA-1", issuer=None)

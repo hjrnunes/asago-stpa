@@ -495,11 +495,11 @@ def _known(snap: Snapshot, item_id: str) -> str:
 
 
 def _holder(snap: Snapshot, responsibility: str | None) -> Entity | None:
-    """The entity that holds the responsibility: the first allocation's holder."""
-    held = (a for a in snap.allocations if a.responsibility == responsibility)
-    allocation = next(held, None)
-    holder = None if allocation is None else find(snap, allocation.holder)
-    return holder if isinstance(holder, Entity) else None
+    """The entity that holds the responsibility: the holder of its latest
+    allocation."""
+    holder = controller_of(snap, responsibility)
+    entity = None if holder is None else find(snap, holder)
+    return entity if isinstance(entity, Entity) else None
 
 
 def _step(snap: Snapshot, record: Record) -> Record | None:

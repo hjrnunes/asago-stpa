@@ -20,7 +20,12 @@ from collections.abc import Iterable
 from asago_stpa.model.base import Placeholder
 from asago_stpa.model.purpose import Vulnerability
 from asago_stpa.model.snapshot import Snapshot, find
-from asago_stpa.model.structure import ControlAction, ControlFlow, Responsibility
+from asago_stpa.model.structure import (
+    ControlAction,
+    ControlFlow,
+    Responsibility,
+    ResponsibilityAllocation,
+)
 
 # The tables the candidates of an action come from: the variables with their
 # subjects, the beliefs, the responsibilities with the constraints they trace to
@@ -100,11 +105,20 @@ def context_variable_candidates(snap: Snapshot, action_id: str) -> tuple[str, ..
     return tuple(sorted(found & {v.id for v in snap.variables}))
 
 
+def allocation_of(
+    snap: Snapshot, responsibility: str | None
+) -> ResponsibilityAllocation | None:
+    """The allocation that decides who holds the responsibility: the last one of
+    it, and None when nobody holds it."""
+    held = [a for a in snap.allocations if a.responsibility == responsibility]
+    return held[-1] if held else None
+
+
 def controller_of(snap: Snapshot, responsibility: str | None) -> str | None:
     """The entity that holds the responsibility; the last allocation of it
     decides, and None when nobody holds it."""
-    held = [a.holder for a in snap.allocations if a.responsibility == responsibility]
-    return held[-1] if held else None
+    allocation = allocation_of(snap, responsibility)
+    return None if allocation is None else allocation.holder
 
 
 def acting_on(snap: Snapshot, variables: Iterable[str]) -> tuple[ControlAction, ...]:

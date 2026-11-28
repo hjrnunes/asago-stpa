@@ -241,12 +241,12 @@ def _endpoint(ref: str | Placeholder, owner: str, side: str) -> _Node:
 
 
 def _holder(snap: Snapshot, issuer: str | None) -> str | None:
-    """The entity that holds the responsibility, the most direct holder first."""
-    held = sorted(
-        (a for a in snap.allocations if a.responsibility == issuer),
-        key=lambda a: _SHARE_RANK[a.share],
-    )
-    return held[0].holder if held else None
+    """The entity that holds the responsibility: the most direct share, and the
+    latest allocation among equal shares."""
+    held = [a for a in snap.allocations if a.responsibility == issuer]
+    # `min` keeps the first of equal ranks, so walk the allocations newest first.
+    best = min(reversed(held), key=lambda a: _SHARE_RANK[a.share], default=None)
+    return None if best is None else best.holder
 
 
 def _controller(

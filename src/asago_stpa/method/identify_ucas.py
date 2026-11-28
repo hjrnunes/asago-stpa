@@ -52,6 +52,7 @@ from pydantic import AfterValidator, Field, model_validator
 from asago_stpa.delta import CandidateDelta, NewRecord, QuestionUpdate
 from asago_stpa.logic.candidates import (
     CANDIDATE_TABLES,
+    allocation_of,
     context_variable_candidates,
     linked_vulnerabilities,
 )
@@ -1061,10 +1062,9 @@ def unassessed_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 def _controller(
     snap: Snapshot, action: ControlAction
 ) -> tuple[ResponsibilityAllocation, Entity] | None:
-    """The first allocation of the responsibility that issues the action, and the
+    """The latest allocation of the responsibility that issues the action, and the
     entity that holds it; None when the action has no issuer or nobody holds it."""
-    held = (a for a in snap.allocations if a.responsibility == action.issuer)
-    allocation = next(held, None)
+    allocation = allocation_of(snap, action.issuer)
     return None if allocation is None else (allocation, get(snap, allocation.holder))
 
 
