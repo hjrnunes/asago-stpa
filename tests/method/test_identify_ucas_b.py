@@ -924,9 +924,21 @@ def test_every_vulnerability_is_uncited_before_any_unsafe_control_action(
     assert keys_of(EXPLAIN, pay_snapshot_tabled) == ["V-1", "V-5"]
 
 
-def test_a_revised_unsafe_control_action_reopens_the_explanation(pay_snapshot_uncited):
+def test_a_revised_unsafe_control_action_that_reaches_it_reopens_the_explanation(
+    pay_snapshot_uncited,
+):
+    resp = get(pay_snapshot_uncited, "R-2")
+    traced = resp.model_copy(update={"rev": resp.rev + 1, "traces_to": ("SC-5a",)})
+    snap = with_replaced(pay_snapshot_uncited, traced)
+    after = bump(snap, "UCA-1", statement="Another statement.")
+    assert reopened(EXPLAIN, snap, after) == [True]
+
+
+def test_a_revised_unsafe_control_action_that_cannot_reach_it_leaves_the_explanation(
+    pay_snapshot_uncited,
+):
     after = bump(pay_snapshot_uncited, "UCA-1", statement="Another statement.")
-    assert reopened(EXPLAIN, pay_snapshot_uncited, after) == [True]
+    assert reopened(EXPLAIN, pay_snapshot_uncited, after) == [False]
 
 
 def test_a_revised_vulnerability_reopens_only_its_own_explanation(
@@ -950,7 +962,8 @@ FOUR = (
 )
 # The subjects of each enumerator on those fixtures, in that order. The first
 # three hold one unsafe control action and no table; the last holds a table, two
-# judgements and no unsafe control action.
+# judgements and no unsafe control action. The unsafe control action stands on no
+# judgement, so it leaves the vulnerabilities it cites for the explanation.
 COUNTS = {
     EXPAND: (0, 0, 0, 1),
     CONTRADICTORY: (0, 0, 0, 1),
@@ -960,7 +973,7 @@ COUNTS = {
     RENDER: (1, 1, 1, 0),
     CHECK_KNOWLEDGE: (1, 1, 1, 0),
     ASSESS: (1, 1, 1, 0),
-    EXPLAIN: (1, 1, 1, 1),
+    EXPLAIN: (2, 2, 2, 1),
 }
 
 

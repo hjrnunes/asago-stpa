@@ -35,6 +35,7 @@ from asago_stpa.method.common import (
     constraints_sharing,
     documents,
     listed_variables,
+    related_ucas,
     relevant_variables,
     structure_variables,
 )
@@ -1210,18 +1211,40 @@ def _scope_extensions(key: QuestionKey) -> frozenset[str]:
     return shown if key.action == SCOPE_ACTION else frozenset()
 
 
+def _losses_shown(snap: Snapshot, reviewed: Vulnerability | None) -> tuple[Record, ...]:
+    """Every loss for the question about a loss, which names the losses of each
+    vulnerability it states; the losses of the vulnerability for a question that
+    judges one vulnerability."""
+    if reviewed is None:
+        return snap.losses
+    return _among(snap.losses, reviewed.losses)
+
+
+def _vulnerabilities_shown(
+    snap: Snapshot, subject: Record | None
+) -> tuple[Record, ...]:
+    """The vulnerabilities that already lead to the loss a question asks about,
+    so that the answer states none again. A question that judges one vulnerability
+    shows it as the subject and no other."""
+    if not isinstance(subject, Loss):
+        return ()
+    return tuple(v for v in snap.vulnerabilities if subject.id in v.losses)
+
+
 def _identify_vulnerabilities(
     ctx: _Ctx, key: QuestionKey, ext: frozenset[str]
 ) -> BaseModel:
     snap = ctx.snap
+    subject = _at(ctx, key, 0)
+    reviewed = subject if isinstance(subject, Vulnerability) else None
     loss = _typed(ctx, _part(key, 0), Loss) if key.action == FINDING_ACTION else None
     return IdentifyVulnerabilitiesView(
         subject=_subject(ctx, key),
         scope=_latest(ctx, snap.scopes),
         loss_values=_opt(_loss_values, ctx, loss),
         loss_risk_cards=_opt(_loss_cards, ctx, loss),
-        losses=_items(ctx, snap.losses),
-        vulnerabilities=_items(ctx, snap.vulnerabilities),
+        losses=_items(ctx, _losses_shown(snap, reviewed)),
+        vulnerabilities=_items(ctx, _vulnerabilities_shown(snap, loss)),
         risk_cards=_when(ext, "risk_cards", lambda: _risk_cards(ctx)),
     )
 
@@ -1779,11 +1802,17 @@ def _coordination(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel
     )
 
 
+def _held(ctx: _Ctx, table: str) -> tuple[Record, ...]:
+    """The records of a table of the structure. The variables are those of the
+    structure, as the questions that read them read them."""
+    if table == "variables":
+        return structure_variables(ctx.snap)
+    return getattr(ctx.snap, table)
+
+
 def _review_structure(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     return ReviewControlStructureView(
-        structure=_items(
-            ctx, (r for table in _STRUCTURE for r in getattr(ctx.snap, table))
-        )
+        structure=_items(ctx, (r for table in _STRUCTURE for r in _held(ctx, table)))
     )
 
 
@@ -1936,9 +1965,11 @@ def _explain_uncited(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseMo
 
 
 def _uncited(ctx: _Ctx, vulnerability: Vulnerability) -> tuple[UCA, ...]:
-    """The UCAs that do not cite the vulnerability."""
+    """The UCAs that do not cite the vulnerability and can reach it."""
     return tuple(
-        u for u in current_ucas(ctx.snap) if vulnerability.id not in u.vulnerabilities
+        u
+        for u in related_ucas(ctx.snap, vulnerability)
+        if vulnerability.id not in u.vulnerabilities
     )
 
 

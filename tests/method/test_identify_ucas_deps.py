@@ -18,7 +18,7 @@ from method_helpers import consequence_of
 from asago_stpa.aliasing import ViewRefs, build_alias_table
 from asago_stpa.core import apply, run_deterministic
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord
-from asago_stpa.method.common import collection, deps, domain_claim
+from asago_stpa.method.common import collection, deps, domain_claim, related_ucas
 from asago_stpa.method.registry import by_name
 from asago_stpa.model.base import QuestionDeps, Record, cube
 from asago_stpa.model.findings import Finding
@@ -244,7 +244,16 @@ def test_a_gap_reads_what_its_question_read(pay_snapshot_uncited):
     snap = pay_snapshot_uncited
     (found,) = _findings(EXPLAIN, snap, _uncited())
     assert found.rule == UNCITED
-    assert found.dependencies == _reads(snap, ("V-5",), ("ucas", "control_actions"))
+    reached = related_ucas(snap, get(snap, "V-5"))
+    expected = deps(
+        snap,
+        (get(snap, "V-5"),),
+        (
+            collection("ucas", reached),
+            collection("control_actions", snap.control_actions),
+        ),
+    )
+    assert found.dependencies == expected
     (asked,) = by_name(EXPLAIN).enumerate(snap)
     assert found.dependencies == asked.deps
 

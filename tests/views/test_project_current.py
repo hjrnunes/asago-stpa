@@ -32,7 +32,7 @@ def _rests_on_the_table(snap: Snapshot) -> Snapshot:
         rationale="Judged for the test.",
     )
     rests = get(snap, "UCA-1").model_copy(
-        update={"rev": 1, "from_judgements": ("RJ-1",)}
+        update={"rev": 2, "from_judgements": ("RJ-1",)}
     )
     return with_replaced(with_added(snap, judged), rests)
 

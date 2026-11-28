@@ -55,7 +55,7 @@ PROBES = {
         ("subject", "scope", "stakeholders", "values", "losses", "spans", "risk_cards"),
     ),
     "identify_vulnerabilities": (
-        ("derive_system_constraints", "V-1"),
+        ("identify_vulnerabilities", "L-1"),
         ("subject", "scope", "losses", "vulnerabilities"),
     ),
     "identify_variables": (
@@ -1324,6 +1324,34 @@ def test_the_uncited_view_holds_the_ucas_that_do_not_cite_the_vulnerability(
         pay_aliases,
     )
     assert cited.ucas == ()
+
+
+def test_the_vulnerability_view_of_a_loss_holds_the_vulnerabilities_of_that_loss(
+    pay_snap_requirements, pay_aliases
+):
+    view = project(
+        pay_snap_requirements,
+        "identify_vulnerabilities",
+        QuestionKey(action="identify_vulnerabilities", subject="L-1"),
+        pay_aliases,
+    )
+    assert {v.ref for v in view.vulnerabilities} == {
+        v.id for v in pay_snap_requirements.vulnerabilities if "L-1" in v.losses
+    }
+    assert [loss.ref for loss in view.losses] == [
+        loss.id for loss in pay_snap_requirements.losses
+    ]
+
+
+def test_the_view_of_one_vulnerability_holds_its_losses_and_no_other_vulnerability(
+    pay_snap_requirements, pay_aliases
+):
+    key = QuestionKey(action="derive_system_constraints", subject="V-1")
+    view = project(pay_snap_requirements, "identify_vulnerabilities", key, pay_aliases)
+    assert view.vulnerabilities == ()
+    assert view.subject.ref == "V-1"
+    losses = next(v for v in pay_snap_requirements.vulnerabilities if v.id == "V-1")
+    assert {loss.ref for loss in view.losses} == set(losses.losses)
 
 
 def test_the_structure_view_lists_every_structure_record_once(

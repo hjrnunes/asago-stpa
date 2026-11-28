@@ -95,9 +95,11 @@ from asago_stpa.method.common import (
     deps,
     domain_claim,
     evidence,
+    judged_ucas,
     next_handles,
     numbered,
     provenance,
+    related_ucas,
     revision_of,
     template_path,
 )
@@ -1196,14 +1198,13 @@ def _about(snap: Snapshot, vulnerability: Vulnerability) -> tuple[Variable, ...]
 def explanation_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per vulnerability that no unsafe control action that stands
     cites. It reads the vulnerability, the variables it is about with their
-    domain claims, those unsafe control actions and the confirmed control actions,
-    which the view lists."""
-    held = current_ucas(snap)
-    cited = {v for uca in held for v in uca.vulnerabilities}
-    reads = (
-        collection("ucas", held),
-        collection("control_actions", _confirmed(snap)),
-    )
+    domain claims, the unsafe control actions that can reach it (`related_ucas`),
+    which the derivation made from judgements, and the confirmed control actions,
+    which the view lists. The unsafe control action of another controller, which a
+    later step makes from a seed, and one that cannot reach the vulnerability,
+    leave it as it is."""
+    cited = {v for uca in judged_ucas(snap) for v in uca.vulnerabilities}
+    actions = collection("control_actions", _confirmed(snap))
     return tuple(
         Subject(
             key=v.id,
@@ -1211,7 +1212,7 @@ def explanation_subjects(snap: Snapshot) -> tuple[Subject, ...]:
             deps=deps(
                 snap,
                 (v, *_about(snap, v)),
-                reads,
+                (collection("ucas", related_ucas(snap, v)), actions),
                 (f"{x.id}|domain" for x in _about(snap, v)),
             ),
         )
@@ -1641,7 +1642,7 @@ def explanation_consequence(
     snap: Snapshot, subject: Subject, answer: ExplainUncitedVulnerabilityAnswer
 ) -> CandidateDelta:
     """A finding for a gap, and nothing for a vulnerability that is explained."""
-    held = {uca.id for uca in current_ucas(snap)}
+    held = {uca.id for uca in judged_ucas(snap)}
     for uca in answer.ucas:
         if uca not in held:
             raise ValueError(f"{uca} is not an unsafe control action")

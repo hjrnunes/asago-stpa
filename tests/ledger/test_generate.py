@@ -736,6 +736,7 @@ def test_askable_follows_the_order_of_the_method():
         "assess_belief_updates",
         "assess_context_knowledge",
         "explain_uncited_vulnerabilities",
+        "explain_uncited_vulnerabilities",
     ]
     assert [q.key.subject for q in askable(snap)][:2] == ["BU-1", "BU-2"]
 

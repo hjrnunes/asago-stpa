@@ -11,6 +11,7 @@ from collections.abc import Callable, Collection, Iterable
 from pydantic import BaseModel
 
 from asago_stpa.delta import Edit, NewRecord
+from asago_stpa.logic.current import current_ucas
 from asago_stpa.logic.judgements import canonical
 from asago_stpa.method.spec import Subject, sha256_json
 from asago_stpa.model.base import (
@@ -24,9 +25,10 @@ from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import SourceDocument
 from asago_stpa.model.ledger import QuestionKey
-from asago_stpa.model.purpose import SystemConstraint
+from asago_stpa.model.purpose import SystemConstraint, Vulnerability
 from asago_stpa.model.snapshot import Snapshot, find
 from asago_stpa.model.structure import Entity, Responsibility, Variable
+from asago_stpa.model.ucas import UCA
 
 # A consequence cannot know the id `apply` gives the answer or the run, so it
 # cites either under `n0`. That is no handle (`n1`, `n2`, ...), so it never
@@ -191,6 +193,31 @@ def variables_read(snap: Snapshot) -> tuple[str, str]:
         claim.model_dump(mode="json", exclude=PROVENANCE_FIELDS) for claim in domains
     ]
     return ("variables", sha256_json(shown))
+
+
+def judged_ucas(snap: Snapshot) -> tuple[UCA, ...]:
+    """The unsafe control actions that stand and that the derivation made from
+    judgements. A step after it, which makes an unsafe control action of another
+    controller from a seed, adds none of these, so a question that reads only
+    these stays as it is while that step works."""
+    return tuple(u for u in current_ucas(snap) if u.from_judgements)
+
+
+def related_ucas(snap: Snapshot, vulnerability: Vulnerability) -> tuple[UCA, ...]:
+    """The judged unsafe control actions that can reach the vulnerability: those
+    whose context holds a variable it is about, and those of an action whose issuer
+    has a responsibility that traces to a constraint of it."""
+    constraints = {
+        c.id for c in snap.system_constraints if vulnerability.id in c.vulnerabilities
+    }
+    traced = {r.id for r in snap.responsibilities if constraints & set(r.traces_to)}
+    issued = {a.id for a in snap.control_actions if a.issuer in traced}
+    about = set(vulnerability.about)
+    return tuple(
+        u
+        for u in judged_ucas(snap)
+        if u.action in issued or about & {entry.var for entry in u.context}
+    )
 
 
 def deps(

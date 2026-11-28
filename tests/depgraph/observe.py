@@ -172,8 +172,8 @@ def package_modules() -> tuple[ModuleType, ...]:
 
 @contextmanager
 def traced(log: list[Call]) -> Iterator[None]:
-    """Record every digest that `common.collection` and `common.variables_read`
-    build.
+    """Record every digest that `common.collection`, `common.variables_read` and
+    `common.structure_variables_read` build.
 
     Each module binds those functions by name, so the context replaces every
     such name in the package for its duration.
@@ -181,6 +181,10 @@ def traced(log: list[Call]) -> Iterator[None]:
     wrappers = (
         (common.collection, traced_collection(log, common.collection)),
         (common.variables_read, traced_variables(log, common.variables_read)),
+        (
+            common.structure_variables_read,
+            traced_variables(log, common.structure_variables_read),
+        ),
     )
     with ExitStack() as stack:
         for module in package_modules():

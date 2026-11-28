@@ -265,6 +265,10 @@ def requirements(base: Snapshot) -> Snapshot:
     flows = get(base, "SD-2").model_copy(update={"rev": 1, "flows": ("IF-2",)})
     path = get(base, "SD-3").model_copy(update={"rev": 1, "path": ("E-4", "E-2")})
     belief = get(base, "FAC-3").model_copy(update={"rev": 1, "component": "C"})
+    # `UCA-1` rests on a judgement, as the derivation leaves it, and its context
+    # holds `X-1`, a variable `V-5` is about, so it can reach `V-5`.
+    uca = get(base, "UCA-1").model_copy(update={"rev": 1, "from_judgements": ("RJ-1",)})
+    reported = get(base, "V-5").model_copy(update={"rev": 1, "about": ("X-1", "X-4")})
     held = (
         ControllerConstraint(
             id="CC-1",
@@ -289,4 +293,4 @@ def requirements(base: Snapshot) -> Snapshot:
             {"CF-1"},
         ),
     )
-    return with_added(with_replaced(base, flows, path, belief), *held)
+    return with_added(with_replaced(base, flows, path, belief, uca, reported), *held)
