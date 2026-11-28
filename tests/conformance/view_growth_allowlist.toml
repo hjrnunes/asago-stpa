@@ -118,14 +118,6 @@ status = "benign"
 reason = "One card per risk of the input, shown only when a child asks for it. The input bounds the list, and the request states it once for all children in its shared section."
 
 [[entry]]
-family = "identify_vulnerabilities"
-field = "vulnerabilities"
-table = "vulnerabilities"
-status = "hazard"
-reason = "review_vulnerability_wording asks one child per vulnerability and each child lists every vulnerability. The request states the list once in its shared section, so it grows with vulnerabilities, not with children x vulnerabilities; a live model that inflates the table still inflates the request."
-fix = "Show the others by id only, or cap the list by count and ids, so the shared list stays small when a live model inflates the table."
-
-[[entry]]
 family = "assign_responsibilities"
 field = "functions"
 table = "system_functions"
@@ -158,19 +150,11 @@ reason = "Every responsibility lists every variable of the snapshot, so a reques
 fix = "List the variables once per request and give each child the variables its beliefs and flows name."
 
 [[entry]]
-family = "explain_uncited_vulnerabilities"
-field = "ucas"
-table = "ucas"
-status = "hazard"
-reason = "Every vulnerability lists every unsafe control action that does not cite it, so the lists grow with vulnerabilities x UCAs. UCAs follow the control actions, which a live model made 217 of against 6 in the scripted case."
-fix = "List the UCAs once per request as shared context, with the ids each child may cite, and give each child its vulnerability only."
-
-[[entry]]
 family = "review_control_structure"
 field = "structure"
 table = "entities"
 status = "hazard"
-reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long. TASK-17 weighed a review for each controller and kept one: the tips ask about the whole structure (every process controlled, no gaps or conflicts between controllers), the review takes one answer that asks for edits so the request is sent once, and it holds 11,095 chars (3,337 tokens) on payments-tools."
 fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
 
 [[entry]]
@@ -178,7 +162,7 @@ family = "review_control_structure"
 field = "structure"
 table = "responsibilities"
 status = "hazard"
-reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long. TASK-17 weighed a review for each controller and kept one: the tips ask about the whole structure (every process controlled, no gaps or conflicts between controllers), the review takes one answer that asks for edits so the request is sent once, and it holds 11,095 chars (3,337 tokens) on payments-tools."
 fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
 
 [[entry]]
@@ -186,7 +170,7 @@ family = "review_control_structure"
 field = "structure"
 table = "allocations"
 status = "hazard"
-reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long. TASK-17 weighed a review for each controller and kept one: the tips ask about the whole structure (every process controlled, no gaps or conflicts between controllers), the review takes one answer that asks for edits so the request is sent once, and it holds 11,095 chars (3,337 tokens) on payments-tools."
 fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
 
 [[entry]]
@@ -194,7 +178,7 @@ family = "review_control_structure"
 field = "structure"
 table = "responsibility_constraints"
 status = "hazard"
-reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long. TASK-17 weighed a review for each controller and kept one: the tips ask about the whole structure (every process controlled, no gaps or conflicts between controllers), the review takes one answer that asks for edits so the request is sent once, and it holds 11,095 chars (3,337 tokens) on payments-tools."
 fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
 
 [[entry]]
@@ -202,7 +186,7 @@ family = "review_control_structure"
 field = "structure"
 table = "variables"
 status = "hazard"
-reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long. TASK-17 weighed a review for each controller and kept one: the tips ask about the whole structure (every process controlled, no gaps or conflicts between controllers), the review takes one answer that asks for edits so the request is sent once, and it holds 11,095 chars (3,337 tokens) on payments-tools."
 fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
 
 [[entry]]
@@ -210,7 +194,7 @@ family = "review_control_structure"
 field = "structure"
 table = "beliefs"
 status = "hazard"
-reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long. TASK-17 weighed a review for each controller and kept one: the tips ask about the whole structure (every process controlled, no gaps or conflicts between controllers), the review takes one answer that asks for edits so the request is sent once, and it holds 11,095 chars (3,337 tokens) on payments-tools."
 fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
 
 [[entry]]
@@ -218,7 +202,7 @@ family = "review_control_structure"
 field = "structure"
 table = "control_actions"
 status = "hazard"
-reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long. TASK-17 weighed a review for each controller and kept one: the tips ask about the whole structure (every process controlled, no gaps or conflicts between controllers), the review takes one answer that asks for edits so the request is sent once, and it holds 11,095 chars (3,337 tokens) on payments-tools."
 fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
 
 [[entry]]
@@ -226,7 +210,7 @@ family = "review_control_structure"
 field = "structure"
 table = "control_flows"
 status = "hazard"
-reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long. TASK-17 weighed a review for each controller and kept one: the tips ask about the whole structure (every process controlled, no gaps or conflicts between controllers), the review takes one answer that asks for edits so the request is sent once, and it holds 11,095 chars (3,337 tokens) on payments-tools."
 fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
 
 [[entry]]
@@ -234,7 +218,7 @@ family = "review_control_structure"
 field = "structure"
 table = "information_items"
 status = "hazard"
-reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long. TASK-17 weighed a review for each controller and kept one: the tips ask about the whole structure (every process controlled, no gaps or conflicts between controllers), the review takes one answer that asks for edits so the request is sent once, and it holds 11,095 chars (3,337 tokens) on payments-tools."
 fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
 
 [[entry]]
@@ -242,7 +226,7 @@ family = "review_control_structure"
 field = "structure"
 table = "information_flows"
 status = "hazard"
-reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long. TASK-17 weighed a review for each controller and kept one: the tips ask about the whole structure (every process controlled, no gaps or conflicts between controllers), the review takes one answer that asks for edits so the request is sent once, and it holds 11,095 chars (3,337 tokens) on payments-tools."
 fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
 
 [[entry]]
@@ -250,7 +234,7 @@ family = "review_control_structure"
 field = "structure"
 table = "belief_updates"
 status = "hazard"
-reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long. TASK-17 weighed a review for each controller and kept one: the tips ask about the whole structure (every process controlled, no gaps or conflicts between controllers), the review takes one answer that asks for edits so the request is sent once, and it holds 11,095 chars (3,337 tokens) on payments-tools."
 fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
 
 [[entry]]

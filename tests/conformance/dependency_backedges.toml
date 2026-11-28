@@ -162,9 +162,9 @@ reader = "assign_responsibilities"
 mechanism = "collection"
 resource = "entities"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes entities, responsibilities and allocations, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
-fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
+status = "benign"
+reason = "Bounded to one re-ask. The reader reads the records the review revises, so the edits of the review reopen it once. The review takes one answer that asks for edits and reads no record after it, and apply_structure_revisions applies the edits of an answer once (a later run of it does nothing), so no loop returns to the writer. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` shows each reader asked one more time than in a run without an edit."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -173,9 +173,9 @@ reader = "identify_responsibility_constraints"
 mechanism = "record-rev"
 resource = "responsibilities"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes responsibility constraints, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
-fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
+status = "benign"
+reason = "Bounded to one re-ask. The reader reads the records the review revises, so the edits of the review reopen it once. The review takes one answer that asks for edits and reads no record after it, and apply_structure_revisions applies the edits of an answer once (a later run of it does nothing), so no loop returns to the writer. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` shows each reader asked one more time than in a run without an edit."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -184,9 +184,9 @@ reader = "identify_control_actions"
 mechanism = "record-rev"
 resource = "responsibilities"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes control actions, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
-fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
+status = "benign"
+reason = "Bounded to one re-ask. The reader reads the records the review revises, so the edits of the review reopen it once. The review takes one answer that asks for edits and reads no record after it, and apply_structure_revisions applies the edits of an answer once (a later run of it does nothing), so no loop returns to the writer. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` shows each reader asked one more time than in a run without an edit."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -195,9 +195,9 @@ reader = "allocate_variables"
 mechanism = "collection"
 resource = "entities"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes `Variable.subject`, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
-fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
+status = "benign"
+reason = "Bounded to one re-ask. The reader reads the records the review revises, so the edits of the review reopen it once. The review takes one answer that asks for edits and reads no record after it, and apply_structure_revisions applies the edits of an answer once (a later run of it does nothing), so no loop returns to the writer. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` shows each reader asked one more time than in a run without an edit."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -206,9 +206,9 @@ reader = "identify_beliefs"
 mechanism = "collection"
 resource = "control_actions"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes beliefs, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
-fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
+status = "benign"
+reason = "Bounded to one re-ask. The reader reads the records the review revises, so the edits of the review reopen it once. The review takes one answer that asks for edits and reads no record after it, and apply_structure_revisions applies the edits of an answer once (a later run of it does nothing), so no loop returns to the writer. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` shows each reader asked one more time than in a run without an edit."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -217,9 +217,9 @@ reader = "identify_beliefs"
 mechanism = "record-rev"
 resource = "responsibilities"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes beliefs, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
-fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
+status = "benign"
+reason = "Bounded to one re-ask. The reader reads the records the review revises, so the edits of the review reopen it once. The review takes one answer that asks for edits and reads no record after it, and apply_structure_revisions applies the edits of an answer once (a later run of it does nothing), so no loop returns to the writer. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` shows each reader asked one more time than in a run without an edit."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -228,9 +228,9 @@ reader = "trace_control_paths"
 mechanism = "collection"
 resource = "entities"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes control flows and information flows, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
-fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
+status = "benign"
+reason = "Bounded to one re-ask. The reader reads the records the review revises, so the edits of the review reopen it once. The review takes one answer that asks for edits and reads no record after it, and apply_structure_revisions applies the edits of an answer once (a later run of it does nothing), so no loop returns to the writer. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` shows each reader asked one more time than in a run without an edit."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -239,9 +239,9 @@ reader = "trace_control_paths"
 mechanism = "record-rev"
 resource = "control_actions"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes control flows and information flows, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
-fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
+status = "benign"
+reason = "Bounded to one re-ask. The reader reads the records the review revises, so the edits of the review reopen it once. The review takes one answer that asks for edits and reads no record after it, and apply_structure_revisions applies the edits of an answer once (a later run of it does nothing), so no loop returns to the writer. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` shows each reader asked one more time than in a run without an edit."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -481,9 +481,9 @@ reader = "review_control_structure"
 mechanism = "record-rev"
 resource = "allocations"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes the findings that decide the revisions, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved. The loop is closed by the answer edge review_control_structure -> apply_structure_revisions: apply reads the latest review answer (`_latest_review`), so each new review answer makes it due, and each apply run edits the records the next review reads."
-fix = "Re-ask the review only when an edit changes a field it cites, or cap the review at one revision round."
+status = "benign"
+reason = "Closed at run time, not in the graph. The review takes one answer that asks for edits (`MAX_REVIEW_ROUNDS`); from then on `review_subjects` reads no record and a fixed digest of each table (`_settled`), so the edits that apply_structure_revisions makes from that answer leave it answered. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` runs a model that edits on every review: it answers once and the run ends by itself."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -492,9 +492,9 @@ reader = "review_control_structure"
 mechanism = "record-rev"
 resource = "control_actions"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes the findings that decide the revisions, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved. The loop is closed by the answer edge review_control_structure -> apply_structure_revisions: apply reads the latest review answer (`_latest_review`), so each new review answer makes it due, and each apply run edits the records the next review reads."
-fix = "Re-ask the review only when an edit changes a field it cites, or cap the review at one revision round."
+status = "benign"
+reason = "Closed at run time, not in the graph. The review takes one answer that asks for edits (`MAX_REVIEW_ROUNDS`); from then on `review_subjects` reads no record and a fixed digest of each table (`_settled`), so the edits that apply_structure_revisions makes from that answer leave it answered. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` runs a model that edits on every review: it answers once and the run ends by itself."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -503,9 +503,9 @@ reader = "review_control_structure"
 mechanism = "record-rev"
 resource = "control_flows"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes the findings that decide the revisions, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved. The loop is closed by the answer edge review_control_structure -> apply_structure_revisions: apply reads the latest review answer (`_latest_review`), so each new review answer makes it due, and each apply run edits the records the next review reads."
-fix = "Re-ask the review only when an edit changes a field it cites, or cap the review at one revision round."
+status = "benign"
+reason = "Closed at run time, not in the graph. The review takes one answer that asks for edits (`MAX_REVIEW_ROUNDS`); from then on `review_subjects` reads no record and a fixed digest of each table (`_settled`), so the edits that apply_structure_revisions makes from that answer leave it answered. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` runs a model that edits on every review: it answers once and the run ends by itself."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -514,9 +514,9 @@ reader = "review_control_structure"
 mechanism = "record-rev"
 resource = "entities"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes the findings that decide the revisions, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved. The loop is closed by the answer edge review_control_structure -> apply_structure_revisions: apply reads the latest review answer (`_latest_review`), so each new review answer makes it due, and each apply run edits the records the next review reads."
-fix = "Re-ask the review only when an edit changes a field it cites, or cap the review at one revision round."
+status = "benign"
+reason = "Closed at run time, not in the graph. The review takes one answer that asks for edits (`MAX_REVIEW_ROUNDS`); from then on `review_subjects` reads no record and a fixed digest of each table (`_settled`), so the edits that apply_structure_revisions makes from that answer leave it answered. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` runs a model that edits on every review: it answers once and the run ends by itself."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -525,9 +525,9 @@ reader = "review_control_structure"
 mechanism = "record-rev"
 resource = "responsibilities"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes the findings that decide the revisions, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved. The loop is closed by the answer edge review_control_structure -> apply_structure_revisions: apply reads the latest review answer (`_latest_review`), so each new review answer makes it due, and each apply run edits the records the next review reads."
-fix = "Re-ask the review only when an edit changes a field it cites, or cap the review at one revision round."
+status = "benign"
+reason = "Closed at run time, not in the graph. The review takes one answer that asks for edits (`MAX_REVIEW_ROUNDS`); from then on `review_subjects` reads no record and a fixed digest of each table (`_settled`), so the edits that apply_structure_revisions makes from that answer leave it answered. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` runs a model that edits on every review: it answers once and the run ends by itself."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -536,9 +536,9 @@ reader = "review_control_structure"
 mechanism = "record-rev"
 resource = "responsibility_constraints"
 via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes the findings that decide the revisions, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved. The loop is closed by the answer edge review_control_structure -> apply_structure_revisions: apply reads the latest review answer (`_latest_review`), so each new review answer makes it due, and each apply run edits the records the next review reads."
-fix = "Re-ask the review only when an edit changes a field it cites, or cap the review at one revision round."
+status = "benign"
+reason = "Closed at run time, not in the graph. The review takes one answer that asks for edits (`MAX_REVIEW_ROUNDS`); from then on `review_subjects` reads no record and a fixed digest of each table (`_settled`), so the edits that apply_structure_revisions makes from that answer leave it answered. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` runs a model that edits on every review: it answers once and the run ends by itself."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -636,7 +636,7 @@ mechanism = "collection"
 resource = "variables"
 via = "create"
 status = "benign"
-reason = "`structure_variables` leaves out the variables that an answer of select_context_variables made, so the digest the reader reads does not change. The graph takes the digest as the whole `variables` table. The write is declared in the spec and no recorded answer makes it."
+reason = "`structure_variables` leaves out the variables that an answer of select_context_variables made, so the digest of the variables the reader reads does not change when the action adds a context variable. The graph takes the digest as the whole `variables` table. The write is declared in the spec and no recorded answer makes it."
 fix = ""
 cycle = true
 
@@ -647,7 +647,7 @@ mechanism = "collection"
 resource = "variables"
 via = "create"
 status = "benign"
-reason = "`structure_variables` leaves out the variables that an answer of select_context_variables made, so the digest the reader reads does not change. The graph takes the digest as the whole `variables` table. The write is declared in the spec and no recorded answer makes it."
+reason = "`structure_variables` leaves out the variables that an answer of select_context_variables made, so the digest of the variables the reader reads does not change when the action adds a context variable. The graph takes the digest as the whole `variables` table. The write is declared in the spec and no recorded answer makes it."
 fix = ""
 cycle = true
 
@@ -690,9 +690,9 @@ reader = "review_control_structure"
 mechanism = "collection"
 resource = "variables"
 via = "create"
-status = "hazard"
-reason = "The reader reads the whole `variables` collection (not `listed_variables`), and a context variable that select_context_variables adds reopens it (the one review). `NewContextVariable` creates variables in code; no recorded answer does."
-fix = "Read `listed_variables` in the reader, as the variables step does, so a later step cannot reopen it."
+status = "benign"
+reason = "`structure_variables` leaves out the variables that an answer of select_context_variables made, so the digest of the variables the reader reads does not change when the action adds a context variable. The graph takes the digest as the whole `variables` table. The write is declared in the spec and no recorded answer makes it."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -1064,9 +1064,9 @@ reader = "explain_uncited_vulnerabilities"
 mechanism = "collection"
 resource = "ucas"
 via = "create"
-status = "hazard"
-reason = "unsure: explain_uncited_vulnerabilities reads the whole `ucas` collection (`explanation_subjects`), so a UCA this action creates reopens each uncited vulnerability. No case enumerates explain_belief_update, so the creation is the spec declaration only."
-fix = "Run explain_belief_update before explain_uncited_vulnerabilities, or read the UCAs of derive_ucas only."
+status = "benign"
+reason = "The reader reads the unsafe control actions that `related_ucas` finds among those made from judgements (`judged_ucas`), and explain_belief_update makes unsafe control actions from no judgement, so its write changes no digest of this action. The graph takes the digest as the whole `ucas` table. The write is declared in the spec."
+fix = ""
 cycle = false
 
 [[backedge]]
