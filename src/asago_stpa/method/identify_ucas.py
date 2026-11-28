@@ -143,7 +143,10 @@ from asago_stpa.model.ucas import (
 
 STEP = "identify_ucas"
 FAMILY = "judge_control_actions"
-EXTENSIONS = ("loss_statements", "tool_schema")
+# The sentences of the use case are those the question about the variables shows
+# without being asked and where the questions about timing and duration may find
+# a bound.
+EXTENSIONS = ("loss_statements", "tool_schema", "spans")
 PROPOSAL_ACTION = "propose_context_variables"
 TABLE_ACTION = "build_context_table"
 EXPAND_ACTION = "expand_judgements_to_cells"
@@ -523,17 +526,42 @@ def _tabled(snap: Snapshot) -> tuple[tuple[ControlAction, ContextTable], ...]:
     return tuple((action, table) for action, table in pairs if table is not None)
 
 
+def _table_variables(snap: Snapshot, table: ContextTable) -> tuple[Variable, ...]:
+    """The variables the table has a column for or leaves out, which the view
+    names."""
+    named = {*(variable for variable, _ in table.columns), *table.omitted}
+    return tuple(v for v in snap.variables if v.id in named)
+
+
+def _inputs_read(snap: Snapshot, action: ControlAction) -> tuple[tuple[str, str], ...]:
+    """The information flows into the controller of the action and the items they
+    carry, as one collection: an event of the action can be the receipt of one."""
+    held = _controller(snap, action)
+    sink = None if held is None else held[1].id
+    flows = tuple(f for f in snap.information_flows if f.sink == sink)
+    carried = {f.item for f in flows}
+    items = tuple(i for i in snap.information_items if i.id in carried)
+    return (collection("controller_inputs", (*flows, *items)),)
+
+
 def _judged(
-    snap: Snapshot, pairs: Iterable[tuple[ControlAction, ContextTable]]
+    snap: Snapshot,
+    pairs: Iterable[tuple[ControlAction, ContextTable]],
+    inputs: bool = False,
 ) -> tuple[Subject, ...]:
-    """One subject per action and table. It reads both and the vulnerabilities
-    that a hazardous region may name."""
+    """One subject per action and table. It reads both, the variables of the
+    table, the vulnerabilities that a region may name and, when `inputs`, the
+    information flows into the controller."""
     reads = (collection("vulnerabilities", snap.vulnerabilities),)
     return tuple(
         Subject(
             key=action.id,
             subjects=(action.id, table.id),
-            deps=deps(snap, (action, table), reads),
+            deps=deps(
+                snap,
+                (action, table, *_table_variables(snap, table)),
+                (*reads, *(_inputs_read(snap, action) if inputs else ())),
+            ),
         )
         for action, table in pairs
     )
@@ -544,15 +572,21 @@ def region_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     return _judged(snap, _tabled(snap))
 
 
+def timing_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """As the regions, and the information flows into the controller."""
+    return _judged(snap, _tabled(snap), inputs=True)
+
+
 def duration_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per confirmed continuous action that has a table. A stop
-    command is an action of its own, judged under its own temporality."""
+    command is an action of its own, judged under its own temporality. It reads
+    the information flows into the controller, as the timing does."""
     continuous = (
         (action, table)
         for action, table in _tabled(snap)
         if action.temporality == "continuous"
     )
-    return _judged(snap, continuous)
+    return _judged(snap, continuous, inputs=True)
 
 
 def need_subjects(snap: Snapshot) -> tuple[Subject, ...]:
@@ -1631,8 +1665,8 @@ SELECT_CONTEXT_VARIABLES = ActionSpec(
         "the order of the list becomes the order of the table columns.",
     ),
     procedure=(
-        "Read the control action, its issuer and the candidate variables with "
-        "the values each may take.",
+        "Read the control action, its issuer, the candidate variables with "
+        "the values each may take and the sentences of the use case.",
         "Keep each candidate whose value can make the action safe in one "
         "context and unsafe in another.",
         "Add a variable the candidates lack when the sources name a condition "
@@ -1833,8 +1867,8 @@ JUDGE_TIMING = ActionSpec(
         "sources may leave unresolved.",
     ),
     procedure=(
-        "Read the control action, its context table and the vulnerabilities of "
-        "the analysis.",
+        "Read the control action, its context table, the vulnerabilities of "
+        "the analysis and the information flows into the controller.",
         "Split the rows of the table into regions where the action can come too "
         "early, too late or out of order. Give a region once for each type.",
         "Judge each region: hazardous when the timing leads to a vulnerability, "
@@ -1847,7 +1881,7 @@ JUDGE_TIMING = ActionSpec(
         "Name the vulnerabilities and the scope assumptions as for providing "
         "the action, and give the reason in one sentence.",
     ),
-    enumerate=region_subjects,
+    enumerate=timing_subjects,
     view=FAMILY,
     concepts=(
         "control_action",
@@ -1893,8 +1927,9 @@ JUDGE_DURATION = ActionSpec(
         "its own temporality.",
     ),
     procedure=(
-        "Read the continuous control action, its context table and the "
-        "vulnerabilities of the analysis.",
+        "Read the continuous control action, its context table, the "
+        "vulnerabilities of the analysis and the information flows into the "
+        "controller.",
         "Split the rows of the table into regions where the action can stop too "
         "soon or last too long. Give a region once for each type.",
         "Judge each region: hazardous when the duration leads to a "
