@@ -619,10 +619,23 @@ def project(
     `aliases`; an element is its own alias. The snapshot need not enumerate the
     question: a subject the snapshot lacks gives a view without its records.
 
-    Raises `ValueError` for a family that does not exist, for an extension the
-    family does not offer and for an id that `aliases` lacks.
+    The view reads the live snapshot (`live_snapshot`). Raises `ValueError` for a
+    family that does not exist, for an extension the family does not offer and for
+    an id that `aliases` lacks.
     """
-    return _project(snap, family, key, extensions, _lookup(aliases))
+    return project_live(live_snapshot(snap), family, key, aliases, extensions)
+
+
+def project_live(
+    live: Snapshot,
+    family: str,
+    key: QuestionKey,
+    aliases: AliasTable,
+    extensions: frozenset[str] = frozenset(),
+) -> BaseModel:
+    """`project` for `live`, a snapshot that is already live: a caller that
+    projects many views from one snapshot finds the live snapshot once."""
+    return _project(live, family, key, extensions, _lookup(aliases))
 
 
 def view_ids(
@@ -637,12 +650,22 @@ def view_ids(
     references are read. A tool argument brings the tool that owns it, because
     the alias of an argument carries the alias of its tool.
     """
-    found = _by_namespace(_project(snap, family, key, extensions, _identity))
+    return view_ids_live(live_snapshot(snap), family, key, extensions)
+
+
+def view_ids_live(
+    live: Snapshot,
+    family: str,
+    key: QuestionKey,
+    extensions: frozenset[str] = frozenset(),
+) -> ViewRefs:
+    """`view_ids` for `live`, a snapshot that is already live."""
+    found = _by_namespace(_project(live, family, key, extensions, _identity))
     return ViewRefs(
         elements=frozenset(found["element"]),
         risks=frozenset(found["risk"]),
         spans=frozenset(found["span"]),
-        tools=frozenset(found["tool"]) | _home_tools(snap, found["tool_arg"]),
+        tools=frozenset(found["tool"]) | _home_tools(live, found["tool_arg"]),
         tool_args=frozenset(found["tool_arg"]),
     )
 
@@ -660,7 +683,7 @@ def _project(
     extra = extensions - set(dict(EXTENSIONS)[family])
     if extra:
         raise ValueError(f"{family} offers no extension {', '.join(sorted(extra))}")
-    return reader(_context(live_snapshot(snap), alias), key, extensions)
+    return reader(_context(snap, alias), key, extensions)
 
 
 def _identity(namespace: str, target: str) -> str:

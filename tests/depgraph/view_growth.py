@@ -81,6 +81,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from asago_stpa.core import PreparedRequest, WorkItem, batches, prepare
+from asago_stpa.logic.current import live_snapshot
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.registry import ACTION_SPECS, by_name
 from asago_stpa.model.base import Frozen, Record
@@ -457,7 +458,7 @@ def view_of(
     snap: Snapshot, family: str, key: QuestionKey, extensions: frozenset[str]
 ) -> BaseModel:
     """The view of one question with every id as its own alias."""
-    return _project(snap, family, key, extensions, _identity)
+    return _project(live_snapshot(snap), family, key, extensions, _identity)
 
 
 def all_extensions(family: str) -> frozenset[str]:

@@ -14,6 +14,7 @@ from ledger import ledger_helpers as h
 
 from asago_stpa.core import apply, run_deterministic
 from asago_stpa.ledger.generate import _unrun
+from asago_stpa.logic.current import live_snapshot
 from asago_stpa.method.registry import by_name
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.snapshot import Snapshot
@@ -26,7 +27,7 @@ def checked(snap: Snapshot, name: str) -> Snapshot:
 
 def due(snap: Snapshot, name: str) -> tuple[str, ...]:
     """The keys of the subjects of `name` that no run covers on `snap`."""
-    return tuple(subject.key for subject in _unrun(snap, by_name(name)))
+    return tuple(subject.key for subject in _unrun(live_snapshot(snap), by_name(name)))
 
 
 def open_findings(

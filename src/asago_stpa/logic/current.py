@@ -39,12 +39,14 @@ the earlier ones are history.
 from collections.abc import Callable, Iterable, Iterator
 from typing import Protocol
 
-from asago_stpa.model.base import Record, references
+from asago_stpa.ids import id_prefix
+from asago_stpa.model.base import Record, reference_fields, references
 from asago_stpa.model.ledger import Answer, DeterministicRun, QuestionKey
 from asago_stpa.model.purpose import RiskDisposition
 from asago_stpa.model.requirements import Requirement
 from asago_stpa.model.scenarios import CausalFactor, LossScenario, ScenarioSeed
-from asago_stpa.model.snapshot import TABLES, Snapshot, all_records
+from asago_stpa.model.snapshot import TABLES, Snapshot
+from asago_stpa.model.structure import Variable
 from asago_stpa.model.ucas import (
     UCA,
     ContextKnowledgeAssessment,
@@ -133,6 +135,44 @@ def _superseded(snap: Snapshot) -> dict[str, Record]:
     }
 
 
+# Stands for any prefix: a reference position that allows every element id, or an
+# id with no prefix.
+_ANY = "*"
+
+
+def _named_prefixes(model: type[Record]) -> frozenset[str]:
+    """The id prefixes that a record of the model can name among the elements."""
+    return frozenset(
+        prefix
+        for field in reference_fields(model)
+        if field.namespace == "element"
+        for prefix in field.prefixes or (_ANY,)
+    )
+
+
+# For each table, the prefixes that its records can name. The walk that finds the
+# references of a record is the one cost of `dead_ids` that grows with the
+# snapshot, and a table that cannot name a superseded record needs no walk.
+_NAMEABLE = {name: _named_prefixes(model) for name, model in TABLES}
+
+
+def _can_name(table: str, prefixes: frozenset[str]) -> bool:
+    """Whether a record of the table can name an id with one of the prefixes."""
+    named = _NAMEABLE[table]
+    return _ANY in named or _ANY in prefixes or bool(named & prefixes)
+
+
+def _standing_that_can_name(
+    snap: Snapshot, held: dict[str, Record]
+) -> Iterator[Record]:
+    """The records that are not in `held`, of the tables whose records can name one
+    of them."""
+    prefixes = frozenset(id_prefix(item) or _ANY for item in held)
+    for name, _ in TABLES:
+        if _can_name(name, prefixes):
+            yield from (r for r in getattr(snap, name) if r.id not in held)
+
+
 def _names(held: dict[str, Record], record: Record) -> list[str]:
     """The ids of `held` that the record names in one of its fields."""
     return [target for _, target in references(record) if target in held]
@@ -151,6 +191,33 @@ def _named_by(held: dict[str, Record], standing: Iterable[Record]) -> frozenset[
     return frozenset(named)
 
 
+def _without(held: dict[str, Record], ids: frozenset[str]) -> dict[str, Record]:
+    return {item: record for item, record in held.items() if item not in ids}
+
+
+def _decomposing(snap: Snapshot, held: dict[str, Record]) -> frozenset[str]:
+    """The ids of the superseded variables that are computed from a variable that
+    stands, or from another of these.
+
+    A variable that stands and is part of a superseded one would list as a variable
+    of its own without it: what lists the variables leaves out the parts of the
+    others."""
+    parents = {
+        item: frozenset(record.computed_from_variables)
+        for item, record in held.items()
+        if isinstance(record, Variable)
+    }
+    kept = {v.id for v in snap.variables if v.id not in held}
+    found: set[str] = set()
+    grown = True
+    while grown:
+        names = {item for item, parts in parents.items() if parts & kept}
+        grown = not names <= found
+        found |= names
+        kept |= names
+    return frozenset(found)
+
+
 def dead_ids(snap: Snapshot) -> frozenset[str]:
     """The ids of the records that a later answer to their question superseded:
     those that cite, in their provenance, an answer that is history, and that no
@@ -161,19 +228,15 @@ def dead_ids(snap: Snapshot) -> frozenset[str]:
     among the references of a record is enough to supersede it. A superseded record
     that a record which stands still names stays, with what it names in turn: the
     record that names it was made on it and moves on when its question is asked
-    again, so the snapshot holds no reference that does not resolve.
+    again, so the snapshot holds no reference that does not resolve. So does a
+    superseded variable that a variable which stands is a part of (see
+    `_decomposing`).
     """
     held = _superseded(snap)
     if not held:
         return frozenset()
-    standing = (r for r in all_records(snap) if r.id not in held)
-    return frozenset(held) - _named_by(held, standing)
-
-
-# The snapshot read last and its live snapshot. A pass reads one snapshot for each
-# action it enumerates and for each view it projects, and finding the records that
-# a record names is the one cost that grows with the snapshot.
-_latest: tuple[Snapshot, Snapshot] | None = None
+    held = _without(held, _decomposing(snap, held))
+    return frozenset(held) - _named_by(held, _standing_that_can_name(snap, held))
 
 
 def live_snapshot(snap: Snapshot) -> Snapshot:
@@ -181,17 +244,9 @@ def live_snapshot(snap: Snapshot) -> Snapshot:
     when no record is superseded. The ledger, the runs, the findings and the input
     stay as they are, so ids and revisions of what remains do not move.
 
-    The result of the last snapshot read is kept, so that a snapshot read again
-    costs a comparison of identity."""
-    global _latest
-    if _latest is not None and _latest[0] is snap:
-        return _latest[1]
-    live = _without_dead(snap)
-    _latest = (snap, live)
-    return live
-
-
-def _without_dead(snap: Snapshot) -> Snapshot:
+    Finding the records that a record names costs a walk of the snapshot, so a
+    caller that reads many subjects or views of one snapshot finds the live
+    snapshot once and hands it on."""
     dead = dead_ids(snap)
     if not dead:
         return snap

@@ -39,6 +39,15 @@ def _reads(subjects, key: str = "V-1"):
     return found.deps.collections
 
 
+def _enumerated_subjects(snap: Snapshot):
+    """What the engine enumerates for the action on `snap`."""
+    keys = tuple(
+        QuestionKey(action=ACTION, subject=s.key, scope=s.scope)
+        for s in by_name(ACTION).enumerate(snap)
+    )
+    return tuple(_enumerated(snap, keys).values())
+
+
 def test_a_subject_reads_the_variables_of_the_latest_answers_only(
     pay_snapshot_variables,
 ):
@@ -47,20 +56,20 @@ def test_a_subject_reads_the_variables_of_the_latest_answers_only(
     held = _reads(spec.enumerate(snap))
     gone = _reads(spec.enumerate(_without(snap, "X-3")))
     assert held != gone
-    assert _reads(spec.subjects(snap)) == gone
+    assert _reads(_enumerated_subjects(snap)) == gone
 
 
 def test_a_variable_of_the_latest_answer_is_read(pay_snapshot_variables):
     spec = by_name(ACTION)
     snap = _spent(pay_snapshot_variables, "X-3", "ANS-2")
-    assert _reads(spec.subjects(snap)) == _reads(spec.enumerate(snap))
+    assert _reads(_enumerated_subjects(snap)) == _reads(spec.enumerate(snap))
 
 
 def test_a_snapshot_without_history_gives_the_subjects_of_enumerate(
     pay_snapshot_variables,
 ):
     spec = by_name(ACTION)
-    assert spec.subjects(pay_snapshot_variables) == spec.enumerate(
+    assert _enumerated_subjects(pay_snapshot_variables) == spec.enumerate(
         pay_snapshot_variables
     )
 

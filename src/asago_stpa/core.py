@@ -62,6 +62,7 @@ from asago_stpa.ledger.generate import (
 )
 from asago_stpa.logic.checks import SEVERITIES, check_structure
 from asago_stpa.logic.claim_state import find_conflicts
+from asago_stpa.logic.current import live_snapshot
 from asago_stpa.logic.judgements import canonical, with_handles
 from asago_stpa.logic.ledger_state import (
     Change,
@@ -126,7 +127,7 @@ from asago_stpa.replies.compile import (
     restore_branch,
 )
 from asago_stpa.replies.schema import reply_schema
-from asago_stpa.views.project import project, view_ids
+from asago_stpa.views.project import project_live, view_ids_live
 
 # A reply child that the reply does not hold.
 _ABSENT = object()
@@ -1326,9 +1327,17 @@ def _enumerated(
     snap: Snapshot, keys: Iterable[QuestionKey]
 ) -> dict[QuestionKey, Subject]:
     """What each action of `keys` enumerates on `snap`, by question."""
+    return _enumerated_on(live_snapshot(snap), keys)
+
+
+def _enumerated_on(
+    live: Snapshot, keys: Iterable[QuestionKey]
+) -> dict[QuestionKey, Subject]:
+    """What each action of `keys` enumerates on `live`, the live snapshot of
+    the snapshot the questions are asked on."""
     found: dict[QuestionKey, Subject] = {}
     for action in dict.fromkeys(key.action for key in keys):
-        for subject in by_name(action).subjects(snap):
+        for subject in by_name(action).enumerate(live):
             key = QuestionKey(action=action, subject=subject.key, scope=subject.scope)
             found[key] = subject
     return found
@@ -1595,7 +1604,9 @@ def _with_run(
 
 def _subject_of(snap: Snapshot, spec: ActionSpec, key: QuestionKey) -> Subject:
     found = (
-        s for s in spec.subjects(snap) if (s.key, s.scope) == (key.subject, key.scope)
+        s
+        for s in spec.enumerate(live_snapshot(snap))
+        if (s.key, s.scope) == (key.subject, key.scope)
     )
     subject = next(found, None)
     if subject is None:
@@ -2017,9 +2028,11 @@ def _merged(refs: Iterable[ViewRefs]) -> ViewRefs:
     )
 
 
-def _view_refs(snap: Snapshot, family: str, asked: Sequence[_Asked]) -> ViewRefs:
-    """The ids that the views of the children show."""
-    return _merged(view_ids(snap, family, c.question.key, c.widened) for c in asked)
+def _view_refs(live: Snapshot, family: str, asked: Sequence[_Asked]) -> ViewRefs:
+    """The ids that the views of the children show, projected from `live`."""
+    return _merged(
+        view_ids_live(live, family, c.question.key, c.widened) for c in asked
+    )
 
 
 def _aliased(field: str, value: str, alias: Mapping[str, str]) -> str:
@@ -2058,16 +2071,16 @@ def _labels(snap: Snapshot, question: Question) -> tuple[str, ...]:
 
 
 def _render(
-    snap: Snapshot, family: str, asked: Sequence[_Asked], aliases: AliasTable
+    live: Snapshot, family: str, asked: Sequence[_Asked], aliases: AliasTable
 ) -> tuple[str, str]:
-    """The system prompt and the user prompt of the request. Each view shows the
-    kinds of context its own question asked for, and each correction shows with
-    its own question."""
+    """The system prompt and the user prompt of the request, with the views
+    projected from `live`. Each view shows the kinds of context its own question
+    asked for, and each correction shows with its own question."""
     children = tuple(
         (
             c.question.key,
             c.spec,
-            project(snap, family, c.question.key, aliases, c.widened),
+            project_live(live, family, c.question.key, aliases, c.widened),
         )
         for c in asked
     )
@@ -2151,14 +2164,15 @@ def prepare(snap: Snapshot, item: WorkItem) -> PreparedRequest:
     row for, and `KeyError` for an action no method defines.
     """
     family = _judgement_family(item)
-    found = _enumerated(snap, item.children)
+    live = live_snapshot(snap)
+    found = _enumerated_on(live, item.children)
     asked = tuple(
         _asked_child(snap, family, f"c{number}", key, found)
         for number, key in enumerate(item.children, 1)
     )
-    aliases = build_alias_table(snap, _view_refs(snap, family, asked))
+    aliases = build_alias_table(snap, _view_refs(live, family, asked))
     restrictions = {c.name: _in_aliases(_choices(snap, c), aliases) for c in asked}
-    system, user = _render(snap, family, asked, aliases)
+    system, user = _render(live, family, asked, aliases)
     extensions = frozenset().union(*(c.widened for c in asked))
     attempt = max(c.question.attempts for c in asked)
     return PreparedRequest(

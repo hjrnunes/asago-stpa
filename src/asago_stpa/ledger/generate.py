@@ -23,6 +23,7 @@ from collections.abc import Sequence
 from itertools import accumulate
 from typing import NamedTuple
 
+from asago_stpa.logic.current import live_snapshot
 from asago_stpa.logic.ledger_state import ended_on_invalid_replies, run_status, staled
 from asago_stpa.method.common import documents
 from asago_stpa.method.registry import ACTION_SPECS
@@ -100,8 +101,14 @@ def questions_for(snap: Snapshot, spec: ActionSpec) -> tuple[Question, ...]:
     outcome. A new question is `scheduled`, with its destination, when the
     subject belongs to a later action, and `open` otherwise.
     """
-    held = {question.key: question for question in snap.questions}
-    current = (_new_question(snap, spec, subject) for subject in spec.subjects(snap))
+    return _questions_on(live_snapshot(snap), spec)
+
+
+def _questions_on(live: Snapshot, spec: ActionSpec) -> tuple[Question, ...]:
+    """The questions of `questions_for` on `live`, the live snapshot: it holds the
+    ledger and the input as the snapshot does."""
+    held = {question.key: question for question in live.questions}
+    current = (_new_question(live, spec, subject) for subject in spec.enumerate(live))
     return tuple(
         _carried(held[question.key], question) if question.key in held else question
         for question in current
@@ -111,18 +118,18 @@ def questions_for(snap: Snapshot, spec: ActionSpec) -> tuple[Question, ...]:
 # What is complete and what is due.
 
 
-def _unrun(snap: Snapshot, spec: ActionSpec) -> tuple[Subject, ...]:
-    """The subjects of the deterministic action that no run covers: a run covers
-    a subject when it names the same action, subject and scope and its input
-    digest is the digest of what the subject reads now."""
+def _unrun(live: Snapshot, spec: ActionSpec) -> tuple[Subject, ...]:
+    """The subjects of the deterministic action on `live`, the live snapshot, that
+    no run covers: a run covers a subject when it names the same action, subject
+    and scope and its input digest is the digest of what the subject reads now."""
     ran = {
         (run.subject, run.scope, run.input_digest)
-        for run in snap.deterministic_runs
+        for run in live.deterministic_runs
         if run.action == spec.name
     }
     return tuple(
         subject
-        for subject in spec.subjects(snap)
+        for subject in spec.enumerate(live)
         if (subject.key, subject.scope, deps_digest(subject.deps)) not in ran
     )
 
@@ -161,27 +168,32 @@ class _Standing(NamedTuple):
     enumerated: frozenset[QuestionKey] = frozenset()
 
 
-def _standing(snap: Snapshot, spec: ActionSpec, done: frozenset[str]) -> _Standing:
+def _standing(live: Snapshot, spec: ActionSpec, done: frozenset[str]) -> _Standing:
     """Where `spec` stands, given the actions complete before it. An action whose
     requirements are not all complete is not complete, has nothing due and
     enumerates nothing."""
     if not done.issuperset(spec.requires):
         return _Standing()
     if spec.kind == "judgement":
-        wanted = frozenset(key_of(spec, s) for s in spec.subjects(snap))
-        return _Standing(_settled(snap, spec, wanted), enumerated=wanted)
-    pending = _unrun(snap, spec)
+        wanted = frozenset(key_of(spec, s) for s in spec.enumerate(live))
+        return _Standing(_settled(live, spec, wanted), enumerated=wanted)
+    pending = _unrun(live, spec)
     return _Standing(not pending, due=pending)
 
 
 def progress(snap: Snapshot) -> Progress:
     """Where the method stands on `snap`. Each action enumerates its subjects once
-    for the whole answer."""
+    for the whole answer, on the live snapshot."""
+    return _progress(live_snapshot(snap))
+
+
+def _progress(live: Snapshot) -> Progress:
+    """`progress` on `live`, the live snapshot."""
     done: frozenset[str] = frozenset()
     due: tuple[tuple[ActionSpec, Subject], ...] = ()
     enumerated: frozenset[QuestionKey] = frozenset()
     for spec in ACTION_SPECS:
-        standing = _standing(snap, spec, done)
+        standing = _standing(live, spec, done)
         due += tuple((spec, subject) for subject in standing.due)
         enumerated |= standing.enumerated
         done |= {spec.name} if standing.complete else frozenset()
@@ -308,8 +320,9 @@ def _deferred_count(snap: Snapshot) -> int:
 def _generated(snap: Snapshot) -> tuple[Question, ...]:
     """The question of every subject of every judgement action whose
     requirements are complete, in method order."""
-    ready = judgements_ready(completed_actions(snap))
-    return tuple(q for spec in ready for q in questions_for(snap, spec))
+    live = live_snapshot(snap)
+    ready = judgements_ready(_progress(live).done)
+    return tuple(q for spec in ready for q in _questions_on(live, spec))
 
 
 def sync_ledger(snap: Snapshot, budgets: Budgets) -> Snapshot:

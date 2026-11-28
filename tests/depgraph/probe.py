@@ -18,6 +18,7 @@ from depgraph.observe import TABLE_OF_TYPE
 from asago_stpa import core
 from asago_stpa.delta import CandidateDelta
 from asago_stpa.ledger import generate
+from asago_stpa.logic.current import live_snapshot
 from asago_stpa.logic.ledger_state import Change, mark_stale
 from asago_stpa.method.registry import ACTION_SPECS
 from asago_stpa.model.base import Record
@@ -75,10 +76,11 @@ def due_runs(snap: Snapshot) -> Counter[str]:
     covers now: those whose digest differs from every digest a run holds. A
     subject that no run names is new work, not a run gone stale."""
     ran = {(r.action, r.subject, r.scope) for r in snap.deterministic_runs}
+    live = live_snapshot(snap)
     return Counter(
         spec.name
         for spec in specs_of_kind("deterministic")
-        for s in generate._unrun(snap, spec)
+        for s in generate._unrun(live, spec)
         if (spec.name, s.key, s.scope) in ran
     )
 
