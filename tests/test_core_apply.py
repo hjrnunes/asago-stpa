@@ -53,6 +53,7 @@ from asago_stpa.logic.checks import (
     check_variable_hierarchy,
 )
 from asago_stpa.logic.ledger_state import Change
+from asago_stpa.method.define_purpose import vulnerability_read
 from asago_stpa.method.registry import by_name
 from asago_stpa.model.base import ProvenanceRef, QuestionDeps, references
 from asago_stpa.model.claims import AccessValue, Claim, ClaimScope, DomainValue
@@ -204,7 +205,11 @@ def test_answer_is_not_staled_by_its_own_revision(snap_vuln_review, delta_rewrit
     assert q.answer == "ANS-1"
     assert after.vulnerabilities[0].rev == 1
     assert after.vulnerabilities[0].condition.endswith("without approval.")
-    assert ("V-1", 1) in q.deps.records
+    assert q.deps.records == ()
+    assert (
+        dict(q.deps.collections)["vulnerabilities"]
+        == (vulnerability_read(after.vulnerabilities[0])[1])
+    )
     assert after.answers[0].premises == q.deps
 
 

@@ -14,6 +14,7 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
+from asago_stpa.aliasing import _order
 from asago_stpa.delta import CandidateDelta, Edit
 from asago_stpa.ids import constraint_id
 from asago_stpa.logic.checks import (
@@ -22,8 +23,8 @@ from asago_stpa.logic.checks import (
     check_variable_hierarchy,
 )
 from asago_stpa.logic.judgements import canonical
-from asago_stpa.method.common import UNSTATED_DOMAIN as UNSTATED_DOMAIN
 from asago_stpa.method.common import (
+    ANSWER_REF,
     added,
     cited_by_run,
     collection,
@@ -42,8 +43,9 @@ from asago_stpa.method.common import (
     template_path,
     words,
 )
+from asago_stpa.method.common import UNSTATED_DOMAIN as UNSTATED_DOMAIN
 from asago_stpa.method.replies import AnswerSchema, Handle, HandleOr
-from asago_stpa.method.spec import ActionSpec, Citation, Subject
+from asago_stpa.method.spec import ActionSpec, Citation, Subject, sha256_json
 from asago_stpa.model.base import (
     Frozen,
     LossId,
@@ -364,11 +366,39 @@ def vulnerability_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     return per_record(snap, snap.losses)
 
 
+def vulnerability_read(vulnerability: Vulnerability) -> tuple[str, str]:
+    """The collection read of a question that judges one vulnerability: the table
+    name and the digest of the fields the question reads, `system`, `condition`
+    and `losses`.
+
+    `about`, `parent` and the revision are left out. The variables action writes
+    `about`, so a question that depended on the revision would go stale on every
+    link it adds, and the stale question would ask the variables action again.
+    """
+    content = {
+        "system": vulnerability.system,
+        "condition": vulnerability.condition,
+        "losses": list(vulnerability.losses),
+    }
+    return ("vulnerabilities", sha256_json(content))
+
+
 def _vulnerabilities_by(snap: Snapshot, scopes: tuple[str, ...]) -> tuple[Subject, ...]:
-    """One subject per vulnerability and scope tag, vulnerability by vulnerability."""
+    """One subject per vulnerability and scope tag, vulnerability by vulnerability.
+
+    A subject reads the vulnerability by the digest of its content
+    (`vulnerability_read`), not by its revision. The table name stands in the
+    change of a step that edits the vulnerability, and the digest decides whether
+    the question reads something else afterwards.
+    """
     return tuple(
-        subject.model_copy(update={"scope": scope})
-        for subject in per_record(snap, snap.vulnerabilities)
+        Subject(
+            key=vulnerability.id,
+            scope=scope,
+            subjects=(vulnerability.id,),
+            deps=deps(snap, (), (vulnerability_read(vulnerability),)),
+        )
+        for vulnerability in snap.vulnerabilities
         for scope in scopes
     )
 
@@ -626,7 +656,12 @@ def wording_consequence(
     snap: Snapshot, subject: Subject, answer: ReviewVulnerabilityWordingAnswer
 ) -> CandidateDelta:
     """A rewrite revises the vulnerability. The count of vulnerabilities is a
-    finding to review, not a gate."""
+    finding to review, not a gate.
+
+    The finding cites the answer alone, not the vulnerability at its revision: the
+    variables action revises `about` later, and a citation of the old revision
+    would make the finding unavailable for an edit the question does not read.
+    """
     vulnerability = _held(snap.vulnerabilities, subject.key)
     rewrite = answer.rewrite
     changes = (
@@ -636,7 +671,7 @@ def wording_consequence(
     )
     return CandidateDelta(
         edits=revision_of(vulnerability, changes),
-        findings=_count_findings(snap, provenance(snap, subject)),
+        findings=_count_findings(snap, (ANSWER_REF,)),
     )
 
 
@@ -645,8 +680,16 @@ def constraint_consequence(
 ) -> CandidateDelta:
     """The id follows the vulnerability and the form the question names, so it
     is no handle. A question asked again revises the constraint it made: the new
-    answer states it and the constraint rests on that answer."""
-    origin = provenance(snap, subject)
+    answer states it and the constraint rests on that answer.
+
+    The constraint cites the answer alone, not the vulnerability at its revision.
+    The variables action revises `about` of the vulnerability, and a citation of the
+    old revision would make the constraint unavailable for an edit that leaves
+    the question as it is. The constraint still names the vulnerability in
+    `vulnerabilities`, and it stays available while the answer is the current one
+    on unchanged dependencies.
+    """
+    origin = (ANSWER_REF,)
     held = find(snap, constraint_id(subject.key, subject.scope))
     if held is not None:
         changes = (("statement", answer.statement),)
@@ -725,13 +768,28 @@ def _links(
     handles: list[str],
 ) -> tuple[str, ...]:
     """What the vulnerability is about: what it was, less the earlier variables,
-    plus the existing variables, the kept ones and the new ones."""
+    plus the existing variables, the kept ones and the new ones.
+
+    The links are a set, so they come back each once and sorted with each run of
+    digits read as a number. A new variable stands under a handle that `apply`
+    swaps for the next free id, which is higher than every id held, so the order
+    holds after the swap. When the set equals the one the vulnerability holds,
+    the held tuple comes back as it is, in whatever order it stands, so the same
+    set in another order is no edit.
+    """
     gone = {variable.id for variable in earlier}
-    return merged(
-        (linked for linked in vulnerability.about if linked not in gone),
-        answer.existing,
-        (variable.id for variable in kept),
-        handles,
+    named = set(
+        merged(
+            (linked for linked in vulnerability.about if linked not in gone),
+            answer.existing,
+            (variable.id for variable in kept),
+            handles,
+        )
+    )
+    return (
+        vulnerability.about
+        if named == set(vulnerability.about)
+        else tuple(sorted(named, key=_order))
     )
 
 
@@ -756,6 +814,9 @@ def variables_consequence(
     That variable stays, with the domain it has, and rests on the new answer: a
     superseded answer leaves what it made unavailable. A variable the new answer
     leaves out ceases to be linked to the vulnerability.
+
+    `about` is a set. The edit stores it sorted and each id once, and no edit, so
+    no new revision, comes when the reply names the set the vulnerability holds.
     """
     origin = provenance(snap, subject)
     vulnerability = _held(snap.vulnerabilities, subject.key)

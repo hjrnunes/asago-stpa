@@ -1790,8 +1790,7 @@ def test_a_rewrite_becomes_an_edit_that_the_answer_cites(vuln_review):
     assert finding.rule == "purpose.wording_review"
     cited = [p.ref for p in finding.derived_from if p.kind == "answer"]
     assert cited == [answer.id]
-    read = [(p.ref, p.rev) for p in finding.derived_from if p.kind == "record"]
-    assert read == [("V-1", 1)]
+    assert [p.kind for p in finding.derived_from] == ["answer"]
 
 
 def test_children_that_name_actors_get_distinct_actors(attack_pair):

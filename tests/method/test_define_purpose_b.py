@@ -22,7 +22,7 @@ from asago_stpa.delta import Edit
 from asago_stpa.ids import constraint_id
 from asago_stpa.logic.judgements import canonical
 from asago_stpa.method.common import ANSWER_REF, RUN_REF
-from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
+from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS, vulnerability_read
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.registry import ACTION_SPECS, by_name, spec_digest
 from asago_stpa.method.spec import ActionSpec, Subject
@@ -412,18 +412,24 @@ def test_review_asks_each_vulnerability_against_each_criterion(pay_snapshot_vuln
         for criterion in CRITERIA
     ]
     assert [s.subjects for s in subjects[::4]] == [("V-1",), ("V-5",)]
-    assert {s.deps.records for s in subjects[:4]} == {(("V-1", 0),)}
-    assert {s.deps.records for s in subjects[4:]} == {(("V-5", 0),)}
+    first, fifth = pay_snapshot_vulns.vulnerabilities
+    assert {s.deps.records for s in subjects} == {()}
+    assert {s.deps.collections for s in subjects[:4]} == {(vulnerability_read(first),)}
+    assert {s.deps.collections for s in subjects[4:]} == {(vulnerability_read(fifth),)}
     assert subjects[0].deps.sources == source_pairs(pay_snapshot_vulns)
 
 
-def test_review_reopens_when_the_vulnerability_is_revised(pay_snapshot_vulns):
-    revised = pay_snapshot_vulns.vulnerabilities[0].model_copy(update={"rev": 1})
-    snap = with_replaced(pay_snapshot_vulns, revised)
+def test_review_reopens_when_the_vulnerability_is_reworded(pay_snapshot_vulns):
+    reworded = pay_snapshot_vulns.vulnerabilities[0].model_copy(
+        update={"rev": 1, "condition": "The assistant pays an invoice twice."}
+    )
+    snap = with_replaced(pay_snapshot_vulns, reworded)
     before = subjects_of("review_vulnerability_wording", pay_snapshot_vulns)
     after = subjects_of("review_vulnerability_wording", snap)
-    assert after[0].deps != before[0].deps
-    assert after[4].deps == before[4].deps
+    assert {s.deps != b.deps for s, b in zip(after[:4], before[:4], strict=True)} == {
+        True
+    }
+    assert after[4:] == before[4:]
 
 
 def test_constraints_wait_for_a_vulnerability(pay_snapshot_all_traced):
@@ -456,9 +462,11 @@ def test_constraints_ask_each_vulnerability_for_both_forms_in_turn(
         ("V-5", "detect_minimise"),
     ]
     assert [s.subjects for s in subjects] == [("V-1",)] * 2 + [("V-5",)] * 2
-    assert [s.deps.records for s in subjects] == [(("V-1", 0),)] * 2 + [
-        (("V-5", 0),)
-    ] * 2
+    first, fifth = pay_snapshot_vulns.vulnerabilities
+    assert [s.deps.records for s in subjects] == [()] * 4
+    assert [s.deps.collections for s in subjects] == [
+        (vulnerability_read(first),)
+    ] * 2 + [(vulnerability_read(fifth),)] * 2
 
 
 def test_functions_wait_for_a_scope(pay_snapshot_start):
@@ -854,10 +862,7 @@ def test_review_reads_the_criterion_the_subject_names(pay_snapshot_vulns):
     )
     delta = run("review_vulnerability_wording", pay_snapshot_vulns, subject=subject)
     assert [e.id for e in delta.edits] == ["V-5"]
-    assert delta.findings[0].derived_from == (
-        ANSWER_REF,
-        ProvenanceRef(kind="record", ref="V-5", rev=0),
-    )
+    assert delta.findings[0].derived_from == (ANSWER_REF,)
 
 
 def test_review_flags_a_count_outside_seven_to_ten_as_a_review_finding(
@@ -879,10 +884,7 @@ def test_review_flags_a_count_outside_seven_to_ten_as_a_review_finding(
     )
     assert [name for name, _ in finding.dependencies.collections] == ["vulnerabilities"]
     assert finding.dependencies.records == () and finding.dependencies.sources == ()
-    assert finding.derived_from == (
-        ANSWER_REF,
-        ProvenanceRef(kind="record", ref="V-1", rev=0),
-    )
+    assert finding.derived_from == (ANSWER_REF,)
 
 
 @pytest.mark.parametrize(
@@ -930,10 +932,7 @@ def test_a_constraint_takes_the_id_of_its_vulnerability_and_form(
     assert constraint.id == constraint_id(vulnerability, form)
     assert (constraint.vulnerabilities, constraint.form) == ((vulnerability,), form)
     assert constraint.statement == sample_of("derive_system_constraints")["statement"]
-    assert constraint.derived_from == (
-        ANSWER_REF,
-        ProvenanceRef(kind="record", ref=vulnerability, rev=0),
-    )
+    assert constraint.derived_from == (ANSWER_REF,)
     assert (delta.claims, delta.findings, delta.edits) == ((), (), ())
 
 
@@ -967,10 +966,7 @@ def test_a_constraint_asked_again_revises_the_one_it_made(
     )
     assert revised.rev == held.rev + 1
     assert revised.statement == "Ask the owner before any payment."
-    assert revised.derived_from == (
-        ANSWER_REF,
-        ProvenanceRef(kind="record", ref=vulnerability, rev=0),
-    )
+    assert revised.derived_from == (ANSWER_REF,)
     assert (revised.vulnerabilities, revised.form) == (held.vulnerabilities, form)
 
 
@@ -1113,7 +1109,7 @@ def test_claims_get_handles_after_the_highest_variable_handle(
     assert [n.handle for n in delta.new] == ["n2", "n1"]
     assert [c.id for c in delta.claims] == ["n3", "n4"]
     assert [c.subject for c in delta.claims] == ["n2", "n1"]
-    assert delta.edits[0].fields == (("about", canonical(["n2", "n1"])),)
+    assert delta.edits[0].fields == (("about", canonical(["n1", "n2"])),)
 
 
 def test_existing_variables_join_the_links_without_repeats(pay_snapshot_variables):
@@ -1309,7 +1305,7 @@ def test_variables_asked_again_keep_the_links_of_other_variables_and_merge_exist
         variables_payload(new_variable("n1"), existing=("X-3", "X-6")),
     )
     after = apply_edits(snap, delta.edits)
-    assert after.vulnerabilities[0].about == ("X-1", "X-3", "X-6", "X-5")
+    assert after.vulnerabilities[0].about == ("X-1", "X-3", "X-5", "X-6")
     assert answers_cited(after, "X-6") == ["n0"]
     assert answers_cited(after, "X-3") == []
 
