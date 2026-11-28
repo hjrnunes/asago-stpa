@@ -37,7 +37,12 @@ from asago_stpa.logic.candidates import (
     shared_candidates,
 )
 from asago_stpa.logic.checks import check_scenario_grounding
-from asago_stpa.logic.current import current_factors, current_seeds, current_ucas
+from asago_stpa.logic.current import (
+    current_control_flows,
+    current_factors,
+    current_seeds,
+    current_ucas,
+)
 from asago_stpa.logic.render import Names, render_context
 from asago_stpa.logic.seeds import seed_scenarios
 from asago_stpa.method.common import (
@@ -598,7 +603,7 @@ def _hops(snap: Snapshot, via: Iterable[str], recipient: str) -> tuple[str, ...]
 
 def _carriers(snap: Snapshot, action: ControlAction) -> tuple[ControlFlow, ...]:
     """The control flows that carry the action."""
-    return tuple(f for f in snap.control_flows if f.action == action.id)
+    return tuple(f for f in current_control_flows(snap) if f.action == action.id)
 
 
 def _is_open(flow: ControlFlow) -> bool:
@@ -1051,7 +1056,7 @@ def _process_reads(
     besides the seed: the entities the control flows of the action end in, and
     the flows themselves."""
     action = _uca_of(snap, seed).action
-    flows = tuple(f for f in snap.control_flows if f.action == action)
+    flows = tuple(f for f in current_control_flows(snap) if f.action == action)
     named = (find(snap, f.recipient) for f in flows if isinstance(f.recipient, str))
     return (
         tuple(e for e in named if e is not None),

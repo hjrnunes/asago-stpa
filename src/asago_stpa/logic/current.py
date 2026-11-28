@@ -46,7 +46,7 @@ from asago_stpa.model.purpose import RiskDisposition
 from asago_stpa.model.requirements import Requirement
 from asago_stpa.model.scenarios import CausalFactor, LossScenario, ScenarioSeed
 from asago_stpa.model.snapshot import TABLES, Snapshot
-from asago_stpa.model.structure import Variable
+from asago_stpa.model.structure import ControlFlow, Variable
 from asago_stpa.model.ucas import (
     UCA,
     ContextKnowledgeAssessment,
@@ -502,6 +502,16 @@ def current_conflicts(snap: Snapshot) -> tuple[ControlConflict, ...]:
     return tuple(
         c for c in snap.control_conflicts if newest.issuperset(_cited_runs(c, held))
     )
+
+
+def current_control_flows(snap: Snapshot) -> tuple[ControlFlow, ...]:
+    """The control flows that no later answer to their question replaced. A question
+    asked again makes the flow of its new answer beside the flows of the answers
+    before; the live snapshot still holds a replaced flow that a record which
+    stands names, such as a decision rule on it, so a reader of the flows of an
+    action filters them here."""
+    answers = history_answers(snap)
+    return tuple(f for f in snap.control_flows if not _cites_answer(f, answers))
 
 
 def current_assessments(snap: Snapshot) -> tuple[ContextKnowledgeAssessment, ...]:

@@ -6,8 +6,8 @@ A subject names what a reviewer must judge, and the kind says how to read it:
 - `action_function_vulnerability`: an action that serves a system function can
   also bring about a vulnerability. The subject is (action, function,
   vulnerability).
-- `shared_responsibility`: more than one allocation gives one responsibility to
-  a holder. The subject is the responsibility.
+- `shared_responsibility`: more than one entity holds one responsibility. The
+  subject is the responsibility.
 - `shared_process_model`: beliefs of more than one holder represent one
   variable, so the holders' models can disagree. The subject is the variable.
 - `multi_process`: the control flows of a controller's actions reach more than
@@ -21,6 +21,7 @@ from collections.abc import Iterable
 from typing import Literal, get_args
 
 from asago_stpa.logic.claim_state import active_claims
+from asago_stpa.logic.current import current_control_flows
 from asago_stpa.model.base import Frozen
 from asago_stpa.model.snapshot import Snapshot
 
@@ -104,8 +105,12 @@ def _action_subjects(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
 
 
 def _shared_allocations(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
-    held = Counter(a.responsibility for a in snap.allocations)
-    return _subjects("shared_responsibility", ((r,) for r in held if held[r] > 1))
+    """The responsibilities that more than one entity holds. Two allocations of one
+    responsibility to one entity, with two shares, are one holder."""
+    held: dict[str, set[str]] = {}
+    for a in snap.allocations:
+        held.setdefault(a.responsibility, set()).add(a.holder)
+    return _subjects("shared_responsibility", ((r,) for r in held if len(held[r]) > 1))
 
 
 def _shared_models(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
@@ -129,7 +134,7 @@ def _entity_recipients(snap: Snapshot, action_id: str, entities: set[str]) -> se
     a recipient that is no entity counts for nothing."""
     return {
         f.recipient
-        for f in snap.control_flows
+        for f in current_control_flows(snap)
         if f.action == action_id
         and isinstance(f.recipient, str)
         and f.recipient in entities

@@ -30,6 +30,7 @@ from asago_stpa.logic.candidates import (
 )
 from asago_stpa.logic.claim_state import standings
 from asago_stpa.logic.current import (
+    current_control_flows,
     current_scenarios,
     current_table,
     current_ucas,
@@ -1172,7 +1173,7 @@ def _flows_touching(ctx: _Ctx, entity: str) -> tuple[Record, ...]:
 
 def _control_flows(ctx: _Ctx, actions: Iterable[ControlAction]) -> tuple[Record, ...]:
     wanted = {a.id for a in actions}
-    return tuple(f for f in ctx.snap.control_flows if f.action in wanted)
+    return tuple(f for f in current_control_flows(ctx.snap) if f.action in wanted)
 
 
 def _action_ids(ctx: _Ctx, action: ControlAction | None) -> tuple[str, ...]:

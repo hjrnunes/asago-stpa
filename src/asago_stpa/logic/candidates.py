@@ -17,6 +17,7 @@ purpose: one rule collects the variables of every belief of the issuer.
 
 from collections.abc import Iterable
 
+from asago_stpa.logic.current import current_control_flows
 from asago_stpa.model.base import Placeholder
 from asago_stpa.model.purpose import Vulnerability
 from asago_stpa.model.snapshot import Snapshot, find
@@ -78,7 +79,7 @@ def _named(flow: ControlFlow) -> frozenset[str]:
 def _path_variables(snap: Snapshot, action_id: str) -> frozenset[str]:
     """The variables of the entities that receive or carry the action."""
     named = frozenset().union(
-        *(_named(f) for f in snap.control_flows if f.action == action_id)
+        *(_named(f) for f in current_control_flows(snap) if f.action == action_id)
     )
     return frozenset(v.id for v in snap.variables if v.subject in named)
 

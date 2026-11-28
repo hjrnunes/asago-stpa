@@ -28,6 +28,7 @@ from asago_stpa.logic.checks import SEVERITIES
 from asago_stpa.logic.claim_state import find_conflicts, standings
 from asago_stpa.logic.current import (
     current_conflicts,
+    current_control_flows,
     current_requirements,
     current_scenarios,
     current_seeds,
@@ -171,7 +172,7 @@ def _factors_of(scenario: LossScenario) -> tuple[str, ...]:
 def _effects_of(snap: Snapshot, action: str) -> tuple[str, ...]:
     """The claim pairs that state what a control action does once it is issued."""
     return tuple(
-        _pair(f.id, "effect") for f in snap.control_flows if f.action == action
+        _pair(f.id, "effect") for f in current_control_flows(snap) if f.action == action
     )
 
 
