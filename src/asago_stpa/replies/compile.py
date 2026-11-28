@@ -1,10 +1,13 @@
 """Decode a reply, restore the branch of each child and resolve its aliases.
 
 A model answers in the flat wire format of `replies.schema`: it fills the fields
-of one branch and sets every other field to null. A blank string in a field of
-another branch counts as null. `decode` reads the text,
-`restore_branch` turns a flat child back into the shape of its model and
-`resolve_child` replaces each alias with the id it stands for.
+of one branch and sets every other field to null. A model also fills the fields
+of the other branches with blanks, text, empty lists and echoes of the kind, so
+`kind` wins: once it selects a branch, the fields that branch does not own stop
+counting (see `restore_branch`). `decode` reads the text, `restore_branch` turns
+a flat child back into the shape of its model and `resolve_child` replaces each
+alias with the id it stands for. A literal that the content model allows in a
+reference field, such as `system`, is no alias and stays as it is.
 """
 
 import json
@@ -24,6 +27,8 @@ from asago_stpa.method.replies import (
 from asago_stpa.model.base import Frozen
 from asago_stpa.replies.schema import admits_null, model_schema, path_steps
 
+# The wire fields that carry the non-answers, beside the content fields.
+_ENVELOPE = ("reason", "note", "missing_input", "needs")
 _NON_ANSWERS: dict[str, type[BaseModel]] = {
     "not_applicable": NotApplicable,
     "unknown": Unknown,
@@ -77,21 +82,32 @@ def decode(
 
 
 def restore_branch(payload: dict[str, Any], answer: AnswerSchema) -> dict[str, Any]:
-    """The child `payload` with the nulls of the other branches removed.
+    """The child `payload` with the fields of the other branches removed.
 
-    The `kind` of the child selects the branch. A null stays when the branch
-    needs the field or accepts null there. A null of any other field goes, so the
-    default of the field applies. When `kind` selects a branch, a blank string
-    (empty or only whitespace) in a top-level field that the branch lacks goes
-    as well, as a model fills the unused fields with blanks as often as with
-    nulls. Any other value that is not null stays, so validation rejects a field
-    of another branch.
+    The `kind` of the child selects the branch, and `kind` wins over the fields
+    of the other branches. A null stays when the branch needs the field or
+    accepts null there. A null of any other field goes, so the default of the
+    field applies. When `kind` selects a branch:
+
+    - Each of `reason`, `note`, `missing_input` and `needs` that the branch does
+      not own goes, whatever its value. A content field of the same name stays.
+    - A blank string (empty or only whitespace) in any other top-level field that
+      the branch lacks goes.
+    - Under a non-answer `kind`, any other top-level field that the branch lacks
+      also goes when it is empty (`[]`, `{}`, `false`) or repeats the kind. A
+      field with content stays, so validation rejects it.
+    - Under `answer`, an unknown field with any other value stays, so validation
+      rejects it.
+
+    A null item of a list goes when the item type does not accept null. A list
+    that is then too short fails validation.
     """
-    model = _branch_model(payload.get("kind"), answer)
+    kind = payload.get("kind")
+    model = _branch_model(kind, answer)
     if model is None:
         return _restore_object(payload, {})
     schema = model_schema(model)
-    return _restore_object(_without_blank_strangers(payload, schema), schema)
+    return _restore_object(_without_strangers(payload, schema, kind), schema)
 
 
 def resolve_child(
@@ -104,18 +120,24 @@ def resolve_child(
 
     Resolution touches exactly the fields of `answer.references()`, so free text
     that looks like an alias stays as it is. A handle (`n1`) in an element field
-    names a new element and stays. `restrictions` pair a field with the values it
-    may take, checked before resolution.
+    names a new element and stays. A literal that the content model allows in a
+    reference field (`system` in `subject: EntityId | Literal["system"]`) stays.
+    `restrictions` pair a field with the values it may take, checked before
+    resolution.
 
     Raises `RestrictionError` for a value outside its set, `AliasError` for an
     alias that names nothing or belongs to another namespace, and a pydantic
     `ValidationError` when the payload does not fit the model.
     """
     _check_restrictions(payload, restrictions)
+    references = answer.references()
     resolved = payload
-    for ref in answer.references():
-        resolve = _resolver(aliases, ref.namespace)
-        resolved = _resolve_at(resolved, path_steps(ref.path), resolve)
+    if references:
+        schema = model_schema(answer.content)
+        for ref in references:
+            steps = path_steps(ref.path)
+            resolve = _resolver(aliases, ref.namespace, _literals_at(schema, steps))
+            resolved = _resolve_at(resolved, steps, resolve)
     return answer.validate(resolved)
 
 
@@ -138,12 +160,29 @@ def _is_blank(value: Any) -> bool:
     return isinstance(value, str) and not value.strip()
 
 
-def _without_blank_strangers(
-    payload: dict[str, Any], schema: dict[str, Any]
+def _is_idle(value: Any, kind: str) -> bool:
+    """Whether a field that a non-answer lacks says nothing: it is empty or it
+    repeats the kind."""
+    empty = value is False or (isinstance(value, list | dict) and not value)
+    return empty or value == kind
+
+
+def _is_stray(key: str, value: Any, props: dict[str, Any], kind: str) -> bool:
+    """Whether the top-level field is one that the selected branch lacks and that
+    `kind` overrules."""
+    if key in props:
+        return False
+    if key in _ENVELOPE or _is_blank(value):
+        return True
+    return kind != "answer" and _is_idle(value, kind)
+
+
+def _without_strangers(
+    payload: dict[str, Any], schema: dict[str, Any], kind: str
 ) -> dict[str, Any]:
-    """`payload` without the blank strings of the fields the schema lacks."""
+    """`payload` without the fields of other branches that `kind` overrules."""
     props = schema["properties"]
-    return {k: v for k, v in payload.items() if k in props or not _is_blank(v)}
+    return {k: v for k, v in payload.items() if not _is_stray(k, v, props, kind)}
 
 
 def _restore_object(value: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
@@ -170,8 +209,15 @@ def _restore(value: Any, schema: dict[str, Any]) -> Any:
         return _restore_object(value, _holding(schema, "properties"))
     if isinstance(value, list):
         items = _holding(schema, "items").get("items", {})
-        return [_restore(item, items) for item in value]
+        return [_restore(item, items) for item in _without_nulls(value, items)]
     return value
+
+
+def _without_nulls(values: list[Any], items: dict[str, Any]) -> list[Any]:
+    """`values` without its nulls when the item schema is known and refuses null."""
+    if not items or admits_null(items):
+        return values
+    return [value for value in values if value is not None]
 
 
 def _holding(schema: dict[str, Any], key: str) -> dict[str, Any]:
@@ -189,13 +235,40 @@ def _check_restrictions(
             raise RestrictionError(field, value, allowed)
 
 
-def _resolver(aliases: AliasTable, namespace: str) -> Callable[[str], str]:
+def _resolver(
+    aliases: AliasTable, namespace: str, literals: frozenset[str] = frozenset()
+) -> Callable[[str], str]:
     def resolve(alias: str) -> str:
-        if namespace == "element" and is_handle(alias):
+        if alias in literals or (namespace == "element" and is_handle(alias)):
             return alias
         return aliases.resolve(alias, namespace)
 
     return resolve
+
+
+def _schema_at(schema: dict[str, Any], steps: tuple[str, ...]) -> dict[str, Any]:
+    """The schema that `steps` reach, or an empty schema when they reach none."""
+    if not steps:
+        return schema
+    head, rest = steps[0], steps[1:]
+    if head == "[]":
+        return _schema_at(_holding(schema, "items").get("items", {}), rest)
+    props = _holding(schema, "properties").get("properties", {})
+    return _schema_at(props.get(head, {}), rest)
+
+
+def _branch_literals(branch: dict[str, Any]) -> frozenset[str]:
+    values = [branch.get("const"), *branch.get("enum", ())]
+    return frozenset(value for value in values if isinstance(value, str))
+
+
+def _literals_at(schema: dict[str, Any], steps: tuple[str, ...]) -> frozenset[str]:
+    """The texts that the content model allows at `steps` beside an id: the
+    `const` or `enum` strings of the branches of the field."""
+    reached = _schema_at(schema, steps)
+    return frozenset().union(
+        *(_branch_literals(branch) for branch in [reached, *reached.get("anyOf", ())])
+    )
 
 
 def _resolve_at(

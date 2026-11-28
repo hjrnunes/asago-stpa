@@ -163,6 +163,36 @@ class Deep(Frozen):
     rows: tuple[Row, ...] = ()
 
 
+class Place(Frozen):
+    subject: EntityId | Literal["system"]
+
+
+class Anyone(Frozen):
+    """References that also allow literals: one, a list, a nested one and a list
+    of nested ones, plus a reference that allows none."""
+
+    kind: Literal["answer"]
+    subject: EntityId | Literal["system"]
+    peers: tuple[EntityId | Literal["all", "none"], ...] = ()
+    where: Place | None = None
+    places: tuple[Place, ...] = ()
+    backup: EntityId | None = None
+
+
+class Mark(Frozen):
+    spans: tuple[SpanId, ...] = ()
+
+
+class Marked(Frozen):
+    """Lists whose items refuse null, admit null or say nothing about it."""
+
+    kind: Literal["answer"]
+    names: tuple[str, ...] = Field(min_length=1)
+    marks: tuple[str | None, ...] = ()
+    loose: tuple[Any, ...] = ()
+    rows: tuple[Mark, ...] = ()
+
+
 def answer_of(model: type[Frozen]) -> AnswerSchema:
     return AnswerSchema(content=model)
 

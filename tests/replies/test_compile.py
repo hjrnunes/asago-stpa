@@ -247,11 +247,11 @@ def test_a_null_in_a_required_nested_field_stays():
 
 def test_lists_of_lists_and_lists_of_scalars_pass_through():
     payload = flat(
-        PLAN, kind="answer", steps=[], grid=[["X-1"], []], losses=["n1", None]
+        PLAN, kind="answer", steps=[], grid=[["X-1"], []], losses=["n1", "L-1"]
     )
     restored = restore_branch(payload, PLAN)
     assert restored["grid"] == [["X-1"], []]
-    assert restored["losses"] == ["n1", None]
+    assert restored["losses"] == ["n1", "L-1"]
 
 
 def test_a_nested_object_in_an_optional_field_is_restored():
@@ -260,7 +260,7 @@ def test_a_nested_object_in_an_optional_field_is_restored():
     restored = restore_branch(payload, DEEP)
     assert restored["rows"] == [
         {"tool": "T1", "inner": {"risk": None}},
-        {"tool": "T2", "cells": [None]},
+        {"tool": "T2", "cells": []},
     ]
     assert restored["kind"] == "answer" and restored["top"] is None
 
@@ -299,12 +299,13 @@ def test_a_non_answer_with_a_null_in_its_own_field_keeps_it():
         PLAIN.validate(restored)
 
 
-def test_a_value_of_another_branch_is_kept_so_validation_rejects_it():
+def test_a_content_field_with_content_under_a_non_answer_is_kept_for_validation():
     payload = flat(PLAIN, kind="unknown", note="x", reason="y", score=1)
     restored = restore_branch(payload, PLAIN)
-    assert restored == {"kind": "unknown", "note": "x", "reason": "y", "score": 1}
-    with pytest.raises(ValidationError):
+    assert restored == {"kind": "unknown", "note": "x", "score": 1}
+    with pytest.raises(ValidationError) as caught:
         PLAIN.validate(restored)
+    assert [item["type"] for item in caught.value.errors()] == ["extra_forbidden"]
 
 
 def test_a_field_the_model_lacks_loses_its_nulls_at_every_depth():
@@ -384,17 +385,21 @@ def test_a_blank_in_any_field_of_another_branch_is_removed(field, blank):
 
 
 @pytest.mark.parametrize("text", ["x", " x ", "0", ".", "\tx\n"])
-def test_a_text_in_a_field_of_another_branch_is_kept_so_validation_rejects_it(text):
-    payload = flat(PLAIN, kind="answer", score=3, note=text)
+def test_a_text_in_an_unknown_field_of_an_answer_is_kept_so_validation_rejects_it(
+    text,
+):
+    payload = {**flat(PLAIN, kind="answer", score=3), "extra": text}
     restored = restore_branch(payload, PLAIN)
-    assert restored == {"kind": "answer", "score": 3, "note": text}
-    with pytest.raises(ValidationError):
+    assert restored == {"kind": "answer", "score": 3, "extra": text}
+    with pytest.raises(ValidationError) as caught:
         PLAIN.validate(restored)
+    assert [item["type"] for item in caught.value.errors()] == ["extra_forbidden"]
 
 
-def test_a_text_stays_beside_the_blanks_that_go():
-    payload = flat(PLAIN, kind="answer", score=3, reason="", note="x", needs=" ")
-    assert restore_branch(payload, PLAIN) == {"kind": "answer", "score": 3, "note": "x"}
+def test_a_text_in_an_unknown_field_stays_beside_the_blanks_that_go():
+    payload = {**flat(PLAIN, kind="answer", score=3, reason="", needs=" "), "a": "x"}
+    payload = {**payload, "b": ""}
+    assert restore_branch(payload, PLAIN) == {"kind": "answer", "score": 3, "a": "x"}
 
 
 def test_a_blank_content_field_of_another_branch_goes_from_a_non_answer():
@@ -467,15 +472,20 @@ def test_a_blank_kind_still_fails_on_the_discriminator(kind):
 
 @pytest.mark.parametrize("value", [0, [], {}, False, 0.0])
 def test_a_value_that_is_no_string_is_no_blank(value):
-    restored = restore_branch(flat(PLAIN, kind="answer", score=3, reason=value), PLAIN)
-    assert restored == {"kind": "answer", "score": 3, "reason": value}
-    assert type(restored["reason"]) is type(value)
-
-
-def test_a_blank_inside_a_value_of_another_branch_stays():
-    payload = flat(PLAIN, kind="answer", score=3, note={"a": "", "b": None}, needs=[""])
+    payload = {**flat(PLAIN, kind="answer", score=3), "extra": value}
     restored = restore_branch(payload, PLAIN)
-    assert restored == {"kind": "answer", "score": 3, "note": {"a": ""}, "needs": [""]}
+    assert restored == {"kind": "answer", "score": 3, "extra": value}
+    assert type(restored["extra"]) is type(value)
+
+
+def test_a_blank_inside_a_value_of_an_unknown_field_stays():
+    payload = {
+        **flat(PLAIN, kind="answer", score=3),
+        "a": {"a": "", "b": None},
+        "b": [""],
+    }
+    restored = restore_branch(payload, PLAIN)
+    assert restored == {"kind": "answer", "score": 3, "a": {"a": ""}, "b": [""]}
 
 
 def test_a_blank_in_a_nested_object_stays():
@@ -1193,7 +1203,8 @@ def _blanked(reply, blank=""):
     }
 
 
-def _strayed(reply):
+def _filled(reply):
+    """A reply that fills every envelope field the answer does not own."""
     return {
         **reply,
         "reason": "r",
@@ -1201,6 +1212,11 @@ def _strayed(reply):
         "missing_input": "m",
         "needs": "spans",
     }
+
+
+def _strayed(reply):
+    """A reply with a field that no branch owns."""
+    return {**reply, "remark": "answer text"}
 
 
 @pytest.mark.parametrize("blank", ["", " "])
@@ -1228,7 +1244,19 @@ def test_a_child_outcome_of_a_blanked_reply_is_an_answer(three_children):
     assert outcome.update.correction is None
 
 
-def test_a_child_that_fills_the_other_fields_is_corrected_with_the_hint(three_children):
+def test_a_child_that_fills_the_envelope_fields_of_other_branches_is_answered(
+    three_children,
+):
+    prepared = three_children.prepared
+    replies = three_replies(prepared)
+    delta = _compile(three_children, {**replies, "c2": _filled(replies["c2"])})
+    assert [u.status for u in delta.question_updates] == ["answered"] * 3
+    assert [u.correction for u in delta.question_updates] == [None] * 3
+
+
+def test_a_child_with_a_field_that_no_branch_owns_is_corrected_with_the_hint(
+    three_children,
+):
     prepared = three_children.prepared
     replies = three_replies(prepared)
     delta = _compile(three_children, {**replies, "c2": _strayed(replies["c2"])})
@@ -1238,12 +1266,7 @@ def test_a_child_that_fills_the_other_fields_is_corrected_with_the_hint(three_ch
         "answered",
     ]
     correction = delta.question_updates[1].correction
-    assert correction == (
-        "answer.note: Extra inputs are not permitted; "
-        "answer.missing_input: Extra inputs are not permitted; "
-        "answer.needs: Extra inputs are not permitted. "
-        f"{HINT}"
-    )
+    assert correction == f"answer.remark: Extra inputs are not permitted. {HINT}"
 
 
 def test_a_correction_that_is_no_stray_field_has_no_hint(three_children):
@@ -1254,7 +1277,7 @@ def test_a_correction_that_is_no_stray_field_has_no_hint(three_children):
     assert "empty string" not in delta.question_updates[1].correction
 
 
-def test_a_child_corrected_for_its_stray_text_is_answered_once_the_text_is_blank(
+def test_a_child_corrected_for_its_stray_field_is_answered_once_the_field_is_gone(
     prepared_one_child, snap
 ):
     first = relate_reply(prepared_one_child.children[0], "A loss.")
