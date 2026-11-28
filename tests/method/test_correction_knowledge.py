@@ -73,15 +73,57 @@ def test_the_check_after_an_adequate_assessment_finds_the_pair_adequate(
     assert due(snap, CHECK) == ()
 
 
-def test_an_assessment_that_is_inadequate_again_gives_a_new_finding(
-    pay_snapshot_rendered,
-):
+def test_an_identical_assessment_again_changes_nothing(pay_snapshot_rendered):
+    """The answer says what the answer before said, so no record is made, no
+    question or finding goes stale, and the check has nothing new to run."""
     snap = _inadequate(pay_snapshot_rendered)
     (before,) = open_findings(snap, INADEQUATE, ("UCA-1", "X-1"))
-    again = checked(_assessed(snap, "UCA-1+X-1", "inadequate"), CHECK)
+    again = _assessed(snap, "UCA-1+X-1", "inadequate")
+    assert len(again.answers) == len(snap.answers)
+    assert _ids(again.context_knowledge) == _ids(snap.context_knowledge)
+    assert statuses(again) == statuses(snap)
+    assert [q.status for q in again.questions] == [q.status for q in snap.questions]
+    assert due(again, CHECK) == ()
+    (held,) = open_findings(again, INADEQUATE, ("UCA-1", "X-1"))
+    assert held.id == before.id
+
+
+def test_an_assessment_that_is_inadequate_again_after_an_adequate_one_is_new(
+    pay_snapshot_rendered,
+):
+    """The newest answer is the adequate one, so the verdict that comes back is
+    a change: the finding of the first assessment is stale and a new one stands."""
+    snap = _inadequate(pay_snapshot_rendered)
+    (before,) = open_findings(snap, INADEQUATE, ("UCA-1", "X-1"))
+    adequate = checked(_assessed(snap, "UCA-1+X-1", "adequate"), CHECK)
+    assert open_findings(adequate, INADEQUATE, ("UCA-1", "X-1")) == ()
+    again = checked(_assessed(adequate, "UCA-1+X-1", "inadequate"), CHECK)
     (held,) = open_findings(again, INADEQUATE, ("UCA-1", "X-1"))
     assert held.id != before.id
     assert statuses(again)[before.id] == "stale"
+    assert len(again.answers) == len(adequate.answers) + 1
+
+
+def test_an_assessment_with_another_reason_gives_a_new_finding(pay_snapshot_rendered):
+    """The same verdict with other words is another answer: the finding of the
+    assessment before goes stale and the next check reports a new one."""
+    snap = _inadequate(pay_snapshot_rendered)
+    (before,) = open_findings(snap, INADEQUATE, ("UCA-1", "X-1"))
+    other = answered(
+        snap,
+        ASSESS,
+        "UCA-1+X-1",
+        beliefs=[],
+        flows=[],
+        verdict="inadequate",
+        reason="Judged again, in other words.",
+        spans=[],
+    )
+    assert len(other.answers) == len(snap.answers) + 1
+    assert statuses(other)[before.id] == "stale"
+    again = checked(other, CHECK)
+    (held,) = open_findings(again, INADEQUATE, ("UCA-1", "X-1"))
+    assert held.id != before.id
 
 
 def test_a_new_assessment_leaves_the_assessment_of_another_pair(pay_snapshot_rendered):
