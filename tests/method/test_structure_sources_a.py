@@ -428,12 +428,14 @@ def test_a_tag_may_name_an_entity_more_than_once():
 def test_the_assignment_declares_each_handle_once():
     answer = named("assign_responsibilities").answer
     sample = sample_of("assign_responsibilities")
-    clash = {
-        **sample,
-        "entities": [{**sample["entities"][0], "handle": "n1"}],
-    }
-    with pytest.raises(ValidationError, match="twice"):
+    entity = sample["entities"][0]
+    clash = {**sample, "entities": [entity, {**entity, "name": "auditor"}]}
+    with pytest.raises(ValidationError, match="entity handle n3 is declared twice"):
         answer.validate(clash)
+    first = sample["responsibilities"][0]
+    twice = {**sample, "responsibilities": [first, first]}
+    with pytest.raises(ValidationError, match="responsibility handle n1 is declared"):
+        answer.validate(twice)
 
 
 def test_a_holder_names_a_held_entity_or_a_declared_one():
