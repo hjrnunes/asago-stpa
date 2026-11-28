@@ -246,6 +246,21 @@ def _domain_findings(
     )
 
 
+def _unlinked_findings(snap: Snapshot) -> tuple[Finding, ...]:
+    """A finding for each vulnerability that no variable is about. It reads the
+    vulnerability, whose `about` the variables action revises."""
+    return tuple(
+        _finding(
+            "structure.vulnerability_unlinked",
+            (v.id,),
+            f"vulnerability {v.id} has no variable",
+            QuestionDeps(records=_at(v)),
+        )
+        for v in snap.vulnerabilities
+        if not v.about
+    )
+
+
 def check_variable_hierarchy(
     snap: Snapshot, depth: int = 1, domain_min: int = 2, domain_max: int = 4
 ) -> tuple[Finding, ...]:
@@ -254,12 +269,15 @@ def check_variable_hierarchy(
     A variable is too deep when its decomposition chain exceeds `depth`. A
     variable has a domain outside the caps when the values its domain claims
     assert number fewer than `domain_min` or more than `domain_max`; a variable
-    with no domain claim states no domain and passes. Depth findings come first.
+    with no domain claim states no domain and passes. A vulnerability with no
+    variable is a coverage gap. Depth findings come first, then domain findings,
+    then the vulnerabilities.
     """
     return with_handles(
         (
             *_depth_findings(snap, depth),
             *_domain_findings(snap, domain_min, domain_max),
+            *_unlinked_findings(snap),
         )
     )
 

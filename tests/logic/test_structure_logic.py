@@ -745,6 +745,29 @@ def test_a_hierarchy_within_the_caps_has_no_finding(complete_snapshot):
     assert check_variable_hierarchy(complete_snapshot) == ()
 
 
+def test_a_vulnerability_no_variable_is_about_is_a_coverage_gap(complete_snapshot):
+    snap = revised(complete_snapshot, "V-1", about=())
+    (found,) = check_variable_hierarchy(snap)
+    assert (found.rule, found.kind, found.severity, found.subjects) == (
+        "structure.vulnerability_unlinked",
+        "coverage_gap",
+        "warning",
+        ("V-1",),
+    )
+    assert found.dependencies == QuestionDeps(records=(("V-1", 1),))
+
+
+def test_the_unlinked_findings_come_after_the_depth_and_domain_findings(
+    complete_snapshot,
+):
+    snap = revised(complete_snapshot, "V-1", about=())
+    snap = revised(snap, "X-2", computed_from_variables=("X-3",))
+    assert [f.rule for f in check_variable_hierarchy(snap)] == [
+        "structure.cap_reached",
+        "structure.vulnerability_unlinked",
+    ]
+
+
 def test_a_variable_decomposed_below_the_depth_cap_is_a_finding(complete_snapshot):
     snap = revised(complete_snapshot, "X-2", computed_from_variables=("X-3",))
     (found,) = check_variable_hierarchy(snap)

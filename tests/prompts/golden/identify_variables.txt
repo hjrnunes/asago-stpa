@@ -45,7 +45,7 @@ Stating what a variable is a function of: the finer variables that fix its value
 
 Subject: V-1
 
-The subject is one vulnerability, shown as the subject record, with the system constraints that address it. Name the states of the system that someone must know or control to enforce those constraints. A variable is one such state.
+The subject is one vulnerability, shown as the subject record, with the system constraints that address it. Name the states of the system that someone must know or control to enforce those constraints. A variable is one such state. For a constraint of the form "If ... occurs, then ...", name the states that show whether the condition occurs and the states the measures act on, not detection, prevention or flagging, which are beliefs and control actions.
 
 The view lists every variable of the analysis by name, and the values of the variables this vulnerability already has. Name a variable again when it states the same thing.
 
@@ -60,10 +60,11 @@ Reply fields:
 Procedure:
 1. Read the vulnerability and its constraints.
 2. List the states of the system that someone must know or control to enforce each constraint.
-3. Reuse a variable the analysis already holds when it names the same state, and list it under the existing variables.
-4. Declare each new variable under a handle, with a name that states what is true of the system.
-5. List the values each new variable may take.
-6. Cite the sentences that mention the state.
+3. For a constraint of the form "If ... occurs, then ...", list the states that show whether the condition occurs and the states the measures act on, not detection, prevention or flagging, which are beliefs and control actions.
+4. Reuse a variable the analysis already holds when it names the same state, and list it under the existing variables.
+5. Declare each new variable under a handle, with a name that states what is true of the system.
+6. List the values each new variable may take.
+7. Cite the sentences that mention the state.
 
 Sources:
 - Thomas thesis, section 3.2, Table 5
@@ -106,7 +107,7 @@ Subject: X-1
 The subject is one variable, shown as the subject record. Say what its value is a function of: which other states fix it. Stop at one level. The view lists the parts that the variable already has; when it still needs one of them, name it again in the words the view gives it, and add a part only when the view lacks the state.
 
 Reply fields:
-- `observable`: true when someone can observe or control the variable directly and it has no parts, false when it has parts.
+- `observable`: true when someone can observe or control the variable directly and it has no parts, false when it has parts. Mark a variable observable when no sentence explains how its value is fixed.
 - `parts`: the states the variable is a function of. Leave it empty for an observable variable.
   - `handle`: a handle such as n1.
   - `name`: a name that states what is true of the system.

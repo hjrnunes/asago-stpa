@@ -31,6 +31,7 @@ class RuleSpec(Frozen):
 RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="structure.responsibility_unallocated", kind="coverage_gap"),
     RuleSpec(name="structure.cap_reached", kind="coverage_gap"),
+    RuleSpec(name="structure.vulnerability_unlinked", kind="coverage_gap"),
     RuleSpec(name="structure.dangling_reference", kind="document_error", blocking=True),
     RuleSpec(name="structure.constraint_unenforced", kind="system_deficiency"),
     RuleSpec(name="structure.enforcement_undocumented", kind="coverage_gap"),

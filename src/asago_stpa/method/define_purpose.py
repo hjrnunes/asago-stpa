@@ -590,15 +590,18 @@ def decomposition_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
 
 def hierarchy_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject over every variable, domain claim and claim resolution; it
-    runs again when any changes. A resolution moves the domain without a new
-    claim, because it settles which claims stand."""
+    """One subject over every variable, vulnerability, domain claim and claim
+    resolution; it runs again when any changes. A resolution moves the domain
+    without a new claim, because it settles which claims stand."""
     domains = collection(
         "domain_claims", (claim for claim in snap.claims if claim.attribute == "domain")
     )
     resolutions = collection("claim_resolutions", snap.claim_resolutions)
     reads = QuestionDeps(
-        records=tuple((v.id, v.rev) for v in snap.variables),
+        records=tuple(
+            (record.id, record.rev)
+            for record in (*snap.variables, *snap.vulnerabilities)
+        ),
         collections=(domains, resolutions),
     )
     subjects = tuple(v.id for v in snap.variables)
@@ -1492,6 +1495,10 @@ IDENTIFY_VULNERABILITY_VARIABLES = ActionSpec(
         "Read the vulnerability and its constraints.",
         "List the states of the system that someone must know or control to "
         "enforce each constraint.",
+        'For a constraint of the form "If ... occurs, then ...", list the '
+        "states that show whether the condition occurs and the states the "
+        "measures act on, not detection, prevention or flagging, which are "
+        "beliefs and control actions.",
         "Reuse a variable the analysis already holds when it names the same "
         "state, and list it under the existing variables.",
         "Declare each new variable under a handle, with a name that states "
@@ -1581,6 +1588,7 @@ CHECK_VARIABLE_HIERARCHY = ActionSpec(
         "Collect the values that the domain claims of each variable assert.",
         "Raise one finding for each variable whose domain has fewer than two "
         "or more than four values.",
+        "Raise one finding for each vulnerability that no variable is about.",
     ),
     enumerate=hierarchy_subjects,
     view=None,

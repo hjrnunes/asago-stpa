@@ -3,6 +3,7 @@
 import json
 import re
 from collections import Counter
+from pathlib import Path
 
 import pytest
 from contract.builders import payments_complete
@@ -17,6 +18,7 @@ from method_helpers import (
 from ownership import OWNERSHIP_CREATES, OWNERSHIP_REVISES
 from pydantic import ValidationError
 
+import asago_stpa
 from asago_stpa.core import apply
 from asago_stpa.delta import Edit
 from asago_stpa.ids import constraint_id
@@ -729,12 +731,37 @@ def test_the_check_enumerates_one_subject_over_the_variables(pay_snapshot_domain
     (subject,) = subjects_of("check_variable_hierarchy", pay_snapshot_domains)
     assert (subject.key, subject.scope) == (HIERARCHY_KEY, "")
     assert subject.subjects == ("X-1", "X-2", "X-3", "X-4")
-    assert subject.deps.records == tuple((f"X-{n}", 0) for n in range(1, 5))
+    variables = tuple((f"X-{n}", 0) for n in range(1, 5))
+    vulnerabilities = tuple((v.id, v.rev) for v in pay_snapshot_domains.vulnerabilities)
+    assert subject.deps.records == variables + vulnerabilities
     assert [name for name, _ in subject.deps.collections] == [
         "domain_claims",
         "claim_resolutions",
     ]
     assert subject.deps.sources == ()
+
+
+PACKAGE = Path(asago_stpa.__file__).parent
+
+
+def test_the_check_runs_again_when_a_vulnerability_changes(pay_snapshot_domains):
+    (subject,) = subjects_of("check_variable_hierarchy", pay_snapshot_domains)
+    assert {v.id for v in pay_snapshot_domains.vulnerabilities} <= {
+        ref for ref, _ in subject.deps.records
+    }
+
+
+def test_the_procedure_names_states_for_an_if_then_constraint():
+    spec = named("identify_vulnerability_variables")
+    text = " ".join(spec.procedure)
+    assert "If" in text and "detection, prevention or flagging" in text
+    template = (PACKAGE / spec.question).read_text()
+    assert "detection, prevention or flagging" in template
+
+
+def test_the_decompose_question_lets_a_variable_no_sentence_explains_be_observable():
+    template = (PACKAGE / named("decompose_variables").question).read_text()
+    assert "no sentence explains" in template
 
 
 def test_the_check_with_no_variable_still_asks_once(pay_snapshot_start):
@@ -1517,10 +1544,8 @@ def test_domains_outside_two_to_four_are_accepted_and_flagged_by_the_check(
     delta = run("identify_vulnerability_variables", pay_snapshot_constraints, payload)
     snap, _ = settle(pay_snapshot_constraints, delta)
     flagged = consequence_of(named("check_variable_hierarchy"), snap)
-    assert [(f.rule, f.subjects) for f in flagged.findings] == [
-        ("structure.cap_reached", ("X-1",)),
-        ("structure.cap_reached", ("X-2",)),
-    ]
+    capped = [f for f in flagged.findings if f.rule == "structure.cap_reached"]
+    assert [f.subjects for f in capped] == [("X-1",), ("X-2",)]
 
 
 def test_parts_become_system_level_variables_of_the_parent(pay_snapshot_variables):
@@ -1677,4 +1702,8 @@ def test_the_chain_applies_in_method_order(pay_snapshot_all_traced):
     assert [v.id for v in snap.variables] == ["X-1", "X-2"]
     assert [f.rule for f in snap.findings] == ["purpose.wording_review"]
     checked = settle_deterministic_for_tests(snap, ["check_variable_hierarchy"])
-    assert [f.rule for f in checked.findings] == ["purpose.wording_review"]
+    assert [(f.rule, f.subjects) for f in checked.findings] == [
+        ("purpose.wording_review", ("V-1", "V-2")),
+        ("structure.vulnerability_unlinked", ("V-1",)),
+        ("structure.vulnerability_unlinked", ("V-2",)),
+    ]
