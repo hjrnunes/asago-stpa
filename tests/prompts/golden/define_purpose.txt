@@ -98,7 +98,7 @@ Stop condition: The enumerator yields no new subject: the scope is answered agai
 View:
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Stakeholders:
 - ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
@@ -147,10 +147,10 @@ Stop condition: The enumerator yields no new subject: the current scope has its 
 View:
 
 Subject record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Stakeholders:
 - ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
@@ -204,7 +204,7 @@ Subject record:
 ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Stakeholders:
 - ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
@@ -258,7 +258,7 @@ Subject record:
 ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Stakeholders:
 - ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
@@ -311,7 +311,7 @@ Stop condition: The enumerator yields no new subject: every input risk has a dis
 View:
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Stakeholders:
 - ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
@@ -363,10 +363,10 @@ Stop condition: The enumerator yields no new subject: the scope and every goal h
 View:
 
 Subject record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Stakeholders:
 - ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1

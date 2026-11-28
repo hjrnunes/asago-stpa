@@ -77,7 +77,7 @@ Subject record:
 ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Losses:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
@@ -124,7 +124,7 @@ Subject record:
 ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Losses:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
@@ -168,7 +168,7 @@ Subject record:
 ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Losses:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2

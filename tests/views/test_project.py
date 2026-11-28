@@ -1298,7 +1298,7 @@ def test_the_scope_view_of_a_subject_that_is_a_record_names_it(
     )
     assert view.subject.ref == "ST-1"
     assert view.subject.kind == "Stakeholder"
-    assert view.scope.text == "Pay invoices only with the owner's approval."
+    assert view.scope.text.startswith("purpose: Pay invoices only with the owner's")
 
 
 def test_the_assignment_view_lists_the_tools_as_seeds(

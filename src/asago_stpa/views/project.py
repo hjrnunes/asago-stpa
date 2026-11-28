@@ -48,7 +48,7 @@ from asago_stpa.model.base import (
 from asago_stpa.model.claims import CLAIM_ATTRIBUTES, Claim
 from asago_stpa.model.inputs import Span, ToolElement, ToolSpec
 from asago_stpa.model.ledger import QuestionKey
-from asago_stpa.model.purpose import SystemConstraint, Vulnerability
+from asago_stpa.model.purpose import Scope, SystemConstraint, Vulnerability
 from asago_stpa.model.requirements import Requirement
 from asago_stpa.model.scenarios import LossScenario, ScenarioSeed
 from asago_stpa.model.snapshot import Snapshot, all_records
@@ -645,9 +645,26 @@ def _own_words(record: object) -> str:
     return next((str(w) for f in _WORDS if (w := getattr(record, f, None))), "")
 
 
+def _scope_text(scope: Scope) -> str:
+    """The purpose of a scope, then its system, properties and boundary: what
+    lies inside, the environment and what the analysis leaves out. A part the
+    scope leaves empty stays out."""
+    parts = (
+        ("purpose", scope.purpose),
+        ("system", scope.system),
+        ("properties", "; ".join(scope.properties)),
+        ("inside", "; ".join(scope.inside)),
+        ("environment", "; ".join(scope.environment)),
+        ("exclusions", "; ".join(scope.exclusions)),
+    )
+    return " | ".join(f"{name}: {words}" for name, words in parts if words)
+
+
 def _wording(ctx: _Ctx, record: Record) -> str:
     """The words of a record, else the words of the record it carries: a flow
     carries an item and a control flow an action."""
+    if isinstance(record, Scope):
+        return _scope_text(record)
     carried = getattr(record, "item", None) or getattr(record, "action", None)
     return _own_words(record) or _own_words(ctx.index.get(carried or ""))
 
