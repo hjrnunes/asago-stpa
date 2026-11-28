@@ -1274,6 +1274,15 @@ def _enumerated(
     return found
 
 
+def _attempts_after(question: Question, update: QuestionUpdate, orphaned: bool) -> int:
+    """The attempts of the question once the update applies: none for a question
+    that goes stale from another status, one more for a correction, else the
+    same."""
+    if orphaned and question.status != "stale":
+        return 0
+    return question.attempts + (update.correction is not None)
+
+
 def _rebound(
     question: Question, update: QuestionUpdate, subject: Subject | None
 ) -> Question:
@@ -1281,20 +1290,21 @@ def _rebound(
 
     A question that ends settled reads what its subject reads now, or goes
     stale when no action enumerates the subject any more. A correction counts
-    as one more attempt.
+    as one more attempt. A question that goes stale from another status has its
+    attempts back at none.
     """
     settled = update.status in TERMINAL
+    orphaned = settled and subject is None
     changes: dict[str, Any] = {
-        "status": "stale" if settled and subject is None else update.status,
+        "status": "stale" if orphaned else update.status,
         "answer": update.answer,
         "reason": update.reason,
         "correction": update.correction,
         "discharged_by": update.discharged_by,
+        "attempts": _attempts_after(question, update, orphaned),
     }
     if settled and subject is not None:
         changes["deps"] = subject.deps
-    if update.correction is not None:
-        changes["attempts"] = question.attempts + 1
     return question.model_copy(update=changes)
 
 

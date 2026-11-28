@@ -44,6 +44,7 @@ from asago_stpa.logic.ledger_state import (
     reblocked,
     refresh_blocks,
     run_status,
+    staled,
 )
 from asago_stpa.model.base import QuestionDeps
 from asago_stpa.model.ledger import TERMINAL, QuestionKey, QuestionStatus
@@ -345,7 +346,79 @@ def test_marking_stale_keeps_the_rest_of_the_question(ledger_snap):
     ).model_copy(update={"attempts": 2, "reason": "because"})
     snap = with_questions(ledger_snap([]), answered)
     changed = row_of(mark_stale(snap, Change(records=frozenset({NAME}))), "ask", "S-1")
-    assert changed == answered.model_copy(update={"status": "stale"})
+    assert changed == answered.model_copy(update={"status": "stale", "attempts": 0})
+
+
+@pytest.mark.parametrize("attempts", [0, 1, 2, 3])
+@pytest.mark.parametrize("status", TERMINAL)
+def test_a_question_that_goes_stale_has_its_corrections_again(
+    ledger_snap, status, attempts
+):
+    spent = question_row(
+        key("ask", "S-1"), READS["records"], status=status, answer="ANS-1"
+    ).model_copy(update={"attempts": attempts, "reason": "why", "correction": "fix"})
+    snap = with_questions(ledger_snap([]), spent)
+    changed = row_of(mark_stale(snap, Change(records=frozenset({NAME}))), "ask", "S-1")
+    assert changed == spent.model_copy(update={"status": "stale", "attempts": 0})
+
+
+def test_a_question_the_change_does_not_stale_keeps_its_attempts(ledger_snap):
+    reading = question_row(key("ask", "S-1"), READS["records"])
+    other = question_row(key("ask", "S-2"), READS["sources"], status="open")
+    kept = tuple(q.model_copy(update={"attempts": 2}) for q in (reading, other))
+    snap = with_questions(ledger_snap([]), *kept)
+    changed = mark_stale(snap, Change(records=frozenset({NAME})))
+    assert [(q.status, q.attempts) for q in changed.questions] == [
+        ("stale", 0),
+        ("open", 2),
+    ]
+
+
+@pytest.mark.parametrize("status", [s for s in ALL_STATUSES if s not in TERMINAL])
+def test_a_question_without_an_outcome_keeps_its_attempts_when_touched(
+    ledger_snap, status
+):
+    held = question_row(key("ask", "S-1"), READS["records"], status=status)
+    spent = held.model_copy(update={"attempts": 2})
+    changed = mark_stale(
+        with_questions(ledger_snap([]), spent), Change(records=frozenset({NAME}))
+    )
+    assert row_of(changed, "ask", "S-1") == spent
+
+
+def test_an_excluded_question_keeps_its_attempts(ledger_snap):
+    spent = question_row(key("ask", "S-1"), READS["records"]).model_copy(
+        update={"attempts": 2}
+    )
+    changed = mark_stale(
+        with_questions(ledger_snap([]), spent),
+        Change(records=frozenset({NAME})),
+        exclude=frozenset({spent.key}),
+    )
+    assert row_of(changed, "ask", "S-1") == spent
+
+
+@pytest.mark.parametrize("attempts", [0, 1, 2, 3])
+def test_a_stale_question_stays_as_it_is(attempts):
+    held = question_row(key("ask", "S-1"), READS["records"], status="stale")
+    held = held.model_copy(update={"attempts": attempts, "correction": "fix"})
+    assert staled(held) is held
+
+
+@pytest.mark.parametrize("status", [s for s in ALL_STATUSES if s != "stale"])
+def test_staled_resets_the_attempts_of_a_question_in_any_other_status(status):
+    held = question_row(key("ask", "S-1"), READS["records"], status=status)
+    held = held.model_copy(update={"attempts": 2, "reason": "why", "answer": "ANS-1"})
+    assert staled(held) == held.model_copy(update={"status": "stale", "attempts": 0})
+
+
+def test_marking_stale_twice_changes_nothing_the_second_time(ledger_snap):
+    spent = question_row(key("ask", "S-1"), READS["records"]).model_copy(
+        update={"attempts": 2}
+    )
+    change = Change(records=frozenset({NAME}))
+    once = mark_stale(with_questions(ledger_snap([]), spent), change)
+    assert mark_stale(once, change) == once
 
 
 def test_excluded_keys_stay_as_they_are(ledger_snap):
@@ -524,6 +597,36 @@ def test_an_unblocked_question_loses_its_blocked_by_and_keeps_the_rest(
     )
     assert before.blocked_by == ("CCF-1",)
     assert after == before.model_copy(update={"status": "stale", "blocked_by": ()})
+
+
+@pytest.mark.parametrize("attempts", [0, 1, 2, 3])
+def test_an_unblocked_question_has_its_corrections_again(
+    blocked_then_resolved, attempts
+):
+    name = ("assess_context_knowledge", "UCA-1|X-1")
+    spent = row_of(blocked_then_resolved, *name).model_copy(
+        update={"attempts": attempts}
+    )
+    snap = with_questions(
+        blocked_then_resolved,
+        *(spent if q.key == spent.key else q for q in blocked_then_resolved.questions),
+    )
+    after = row_of(refresh_blocks(snap), *name)
+    assert (after.status, after.attempts) == ("stale", 0)
+    assert after == spent.model_copy(
+        update={"status": "stale", "blocked_by": (), "attempts": 0}
+    )
+
+
+@pytest.mark.parametrize("status", ["answered", "open", "stale", "unknown"])
+def test_a_question_that_is_not_unblocked_keeps_its_attempts(conflicted, status):
+    reading = asked("ask", "S-1", status).model_copy(update={"attempts": 2})
+    other = asked("ask", "S-2", status, READS_NOTHING_CONFLICTED).model_copy(
+        update={"attempts": 2}
+    )
+    after = refresh_blocks(with_questions(conflicted, reading, other))
+    assert row_of(after, "ask", "S-1").attempts == 2
+    assert row_of(after, "ask", "S-2").attempts == 2
 
 
 @pytest.mark.parametrize(

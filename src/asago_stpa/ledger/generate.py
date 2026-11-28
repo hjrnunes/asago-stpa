@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from itertools import accumulate
 from typing import NamedTuple
 
+from asago_stpa.logic.ledger_state import staled
 from asago_stpa.method.common import documents
 from asago_stpa.method.registry import ACTION_SPECS
 from asago_stpa.method.spec import ActionSpec, Subject, spec_digest
@@ -80,7 +81,7 @@ def _carried(held: Question, current: Question) -> Question:
     something else now."""
     changed = deps_digest(held.deps) != deps_digest(current.deps)
     if changed and held.status in TERMINAL:
-        return held.model_copy(update={"status": "stale"})
+        return staled(held)
     return held
 
 

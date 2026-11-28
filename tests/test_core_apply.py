@@ -9,6 +9,7 @@ from core_helpers import (
     FIRST_RISK,
     SECOND_RISK,
     access_claim,
+    asked,
     attack_reply,
     delta_of,
     flat_of,
@@ -840,6 +841,52 @@ def test_bind_answers_stales_a_settled_question_whose_subject_is_gone():
     assert bound.answers[0].premises == QuestionDeps()
 
 
+@pytest.mark.parametrize("attempts", [0, 1, 2, 3])
+@pytest.mark.parametrize("status", ["answered", "not_applicable", "unknown"])
+def test_bind_answers_gives_a_question_with_no_subject_its_corrections_again(
+    attempts, status
+):
+    snap = payments_complete().snapshot
+    key = QuestionKey(action="define_scope", subject="doc-gone")
+    held = _with_question(
+        snap, key, attempts=attempts, correction="Before.", reason="Old reason."
+    )
+    update = QuestionUpdate(key=key, status=status, reason="New reason.")
+    bound = bind_answers(held, CandidateDelta(question_updates=(update,)))
+    question = _question(bound, key)
+    assert (question.status, question.attempts) == ("stale", 0)
+    assert (question.correction, question.reason) == (None, "New reason.")
+
+
+def test_bind_answers_leaves_the_attempts_of_a_stale_question_with_no_subject():
+    snap = payments_complete().snapshot
+    key = QuestionKey(action="define_scope", subject="doc-gone")
+    held = _with_question(snap, key, status="stale", attempts=2)
+    update = QuestionUpdate(key=key, status="answered")
+    bound = bind_answers(held, CandidateDelta(question_updates=(update,)))
+    question = _question(bound, key)
+    assert (question.status, question.attempts) == ("stale", 2)
+
+
+def test_bind_answers_keeps_the_attempts_of_a_settled_question_with_a_subject():
+    snap = payments_complete().snapshot
+    subject = by_name("define_scope").enumerate(snap)[0]
+    key = QuestionKey(action="define_scope", subject=subject.key, scope=subject.scope)
+    held = _with_question(snap, key, attempts=2)
+    update = QuestionUpdate(key=key, status="unknown", reason="no")
+    bound = bind_answers(held, CandidateDelta(question_updates=(update,)))
+    question = _question(bound, key)
+    assert (question.status, question.attempts) == ("unknown", 2)
+
+
+def test_bind_answers_counts_a_correction_of_a_stale_question(payments_input):
+    snap = _with_question(_bare(payments_input), KEY, status="stale", attempts=0)
+    update = QuestionUpdate(key=KEY, status="open", correction="Again.")
+    bound = bind_answers(snap, CandidateDelta(question_updates=(update,)))
+    question = _question(bound, KEY)
+    assert (question.status, question.attempts) == ("open", 1)
+
+
 def test_bind_answers_refuses_a_question_the_ledger_lacks(payments_input):
     update = QuestionUpdate(key=KEY, status="open", correction="Again.")
     with pytest.raises(ValueError, match="no question define_scope\\|doc-use-case\\|"):
@@ -1455,6 +1502,65 @@ def test_the_corrections_end_in_unknown(one_child):
     assert question.attempts == 2
     assert question.reason.startswith("invalid_after_corrections: ")
     assert question.correction is None
+
+
+def _invalid(snap, prepared, number):
+    """`snap` after the one child of `prepared` got an invalid reply, which
+    differs for each `number`, so that no reply repeats another."""
+    bad = flat_of(prepared.children[0], kind="answer", status=f"bogus-{number}")
+    delta = compile_submission(snap, prepared, submission(prepared, c1=bad))
+    return apply(snap, delta)
+
+
+def _stale_after_spending_its_corrections(snap, prepared, attempts):
+    """`snap` where the question of `prepared` had `attempts` corrections, ended
+    unknown, and a change to the losses it reads then made it stale."""
+    spent = asked(
+        snap,
+        prepared,
+        status="unknown",
+        reason="invalid_after_corrections: no",
+        attempts=attempts,
+    )
+    change = Change(collections=frozenset({"losses"}))
+    return apply(spent, CandidateDelta(base_rev=spent.rev, change=change))
+
+
+@pytest.mark.parametrize("attempts", [0, 1, 2, 3])
+def test_a_question_that_went_stale_through_a_delta_has_its_corrections_again(
+    one_child, attempts
+):
+    snap, prepared = one_child
+    after = _stale_after_spending_its_corrections(snap, prepared, attempts)
+    question = _question(after, prepared.children[0])
+    assert (question.status, question.attempts) == ("stale", 0)
+    assert question.reason == "invalid_after_corrections: no"
+
+
+def test_a_stale_question_is_corrected_twice_before_it_ends_unknown(one_child):
+    snap, prepared = one_child
+    key = prepared.children[0]
+    snap = _stale_after_spending_its_corrections(snap, prepared, 2)
+    prepared = reprepared(snap, prepared)
+    seen = []
+    for number in range(3):
+        snap = _invalid(snap, prepared, number)
+        question = _question(snap, key)
+        seen.append((question.status, question.attempts))
+        prepared = reprepared(snap, prepared)
+    assert seen == [("open", 1), ("open", 2), ("unknown", 2)]
+    assert question.reason.startswith("invalid_after_corrections: ")
+    assert question.correction is None
+
+
+def test_a_stale_question_gets_a_correction_on_its_first_invalid_reply(one_child):
+    snap, prepared = one_child
+    key = prepared.children[0]
+    snap = _stale_after_spending_its_corrections(snap, prepared, 2)
+    after = _invalid(snap, reprepared(snap, prepared), 0)
+    question = _question(after, key)
+    assert (question.status, question.attempts) == ("open", 1)
+    assert question.correction
 
 
 def test_the_same_invalid_reply_twice_ends_unknown_at_once(one_child):

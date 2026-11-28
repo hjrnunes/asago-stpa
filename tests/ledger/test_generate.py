@@ -163,6 +163,67 @@ def test_changed_dependencies_make_a_terminal_question_stale(
     assert found == held.model_copy(update={"status": expected})
 
 
+def _read_elsewhere(snap):
+    """The first question of the beliefs action and a held copy of it that read
+    something else, so that `questions_for` finds its dependencies changed."""
+    first, *_ = h.rows(snap, "identify_beliefs", "open")
+    read = first.deps.model_copy(update={"claims": frozenset({"R-1|beliefs"})})
+    assert deps_digest(read) != deps_digest(first.deps)
+    return first, read
+
+
+@pytest.mark.parametrize("attempts", [0, 1, 2, 3])
+@pytest.mark.parametrize("status", TERMINAL)
+def test_a_question_that_went_stale_has_its_corrections_again(
+    status, attempts, pay_snapshot_structure
+):
+    first, read = _read_elsewhere(pay_snapshot_structure)
+    held = h.with_status(
+        first,
+        status,
+        deps=read,
+        answer="ANS-7",
+        reason="why",
+        correction="fix",
+        attempts=attempts,
+    )
+    snap = h.with_rows(pay_snapshot_structure, held)
+    (found, *_) = questions_for(snap, by_name("identify_beliefs"))
+    assert found == held.model_copy(update={"status": "stale", "attempts": 0})
+
+
+@pytest.mark.parametrize("status", [s for s in STATUSES if s not in TERMINAL])
+def test_a_question_without_an_outcome_keeps_its_attempts_when_its_subject_changed(
+    status, pay_snapshot_structure
+):
+    first, read = _read_elsewhere(pay_snapshot_structure)
+    held = h.with_status(first, status, deps=read, attempts=2)
+    snap = h.with_rows(pay_snapshot_structure, held)
+    (found, *_) = questions_for(snap, by_name("identify_beliefs"))
+    assert found == held
+
+
+def test_a_question_whose_subject_did_not_change_keeps_its_attempts(
+    pay_snapshot_structure,
+):
+    first, _ = _read_elsewhere(pay_snapshot_structure)
+    held = h.with_status(first, "unknown", attempts=2)
+    snap = h.with_rows(pay_snapshot_structure, held)
+    (found, *_) = questions_for(snap, by_name("identify_beliefs"))
+    assert found == held
+
+
+def test_a_stale_question_stays_as_it_is_when_its_subject_changed_again(
+    pay_snapshot_structure,
+):
+    first, read = _read_elsewhere(pay_snapshot_structure)
+    held = h.with_status(first, "answered", deps=read, attempts=2)
+    once = h.with_rows(pay_snapshot_structure, held)
+    (stale, *_) = questions_for(once, by_name("identify_beliefs"))
+    again = h.with_rows(pay_snapshot_structure, stale)
+    assert questions_for(again, by_name("identify_beliefs"))[0] == stale
+
+
 def test_a_held_question_matches_by_key_only(pay_snapshot_structure):
     spec = by_name("identify_beliefs")
     elsewhere = h.question("identify_beliefs", "R-1", "answered", "category=other")

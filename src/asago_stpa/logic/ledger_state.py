@@ -85,13 +85,25 @@ def finding_touched(f: Finding, change: Change) -> bool:
     ).isdisjoint(change.retired)
 
 
+def staled(q: Question) -> Question:
+    """The question stale, with its corrections to spend again.
+
+    A question goes stale because what it reads changed, which is a new
+    situation: the corrections it spent on the old one do not count against it.
+    A question that is stale already comes back as it is.
+    """
+    if q.status == "stale":
+        return q
+    return q.model_copy(update={"status": "stale", "attempts": 0})
+
+
 def staled_question(
     q: Question, change: Change, exclude: frozenset[QuestionKey]
 ) -> Question:
     """The question, stale when it has an answer and `change` touches it."""
     if q.key in exclude or q.status not in TERMINAL or not question_touched(q, change):
         return q
-    return q.model_copy(update={"status": "stale"})
+    return staled(q)
 
 
 def staled_finding(f: Finding, change: Change) -> Finding:
@@ -131,7 +143,8 @@ def reblocked(snap: Snapshot, q: Question, edges: Edges | None = None) -> Questi
     """The question blocked by the open conflicts its dependencies reach.
 
     A blocked question that reaches none any more becomes stale, so it is asked
-    again. `edges` are the dependency edges of `snap`, built here when omitted.
+    again with its corrections to spend. `edges` are the dependency edges of
+    `snap`, built here when omitted.
     """
     if q.status in UNBLOCKABLE_STATUSES:
         return q
@@ -141,7 +154,7 @@ def reblocked(snap: Snapshot, q: Question, edges: Edges | None = None) -> Questi
             update={"status": "blocked_conflict", "blocked_by": conflicts}
         )
     if q.status == "blocked_conflict":
-        return q.model_copy(update={"status": "stale", "blocked_by": ()})
+        return staled(q).model_copy(update={"blocked_by": ()})
     return q
 
 

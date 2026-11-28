@@ -19,6 +19,7 @@ from rerun_helpers import open_findings
 
 from asago_stpa.core import apply, compile_submission, failure_delta, run_deterministic
 from asago_stpa.logic.current import current_region_judgements
+from asago_stpa.logic.ledger_state import staled
 from asago_stpa.model.ledger import Budgets
 from asago_stpa.model.snapshot import get, with_added
 from asago_stpa.runner import settle_deterministic
@@ -118,6 +119,43 @@ def test_a_new_table_has_corrections_of_its_own(pay_snapshot_tabled):
     snap, _ = _rounds(pay_snapshot_tabled, 3, 2)
     _, seen = _rounds(_on_a_newer_table(snap), 3, 2)
     assert seen == [("open", 3), ("open", 4), ("answered", 4)]
+
+
+# The stop rule counts the runs of the check, not the attempts of the question.
+
+
+def _gone_stale(snap):
+    """`snap` with the judging question stale and its attempts back at none, as
+    the ledger leaves a question whose inputs changed."""
+    held = question_of(snap, JUDGE, "CA-1")
+    kept = tuple(staled(held) if q.key == held.key else q for q in snap.questions)
+    return snap.model_copy(update={"questions": kept})
+
+
+@pytest.mark.parametrize("before", [0, 1, 2, 3])
+def test_a_question_that_goes_stale_does_not_get_more_corrections_of_the_check(
+    pay_snapshot_tabled, before
+):
+    snap, seen = _rounds(pay_snapshot_tabled, before, 2)
+    snap = _gone_stale(snap) if before else snap
+    _, rest = _rounds(snap, 4 - before, 2)
+    reopened = [status for status, _ in (*seen, *rest)].count("open")
+    assert reopened == 2
+    assert rest[-1][0] == "answered"
+
+
+def test_the_attempts_reset_leaves_the_corrections_of_the_check_counted(
+    pay_snapshot_tabled,
+):
+    snap, seen = _rounds(pay_snapshot_tabled, 2, 2)
+    assert seen == [("open", 1), ("open", 2)]
+    snap = _gone_stale(snap)
+    assert question_of(snap, JUDGE, "CA-1").attempts == 0
+    snap = _contradicted(answered(snap, JUDGE, "CA-1", regions=CLASH), 2)
+    row = question_of(snap, JUDGE, "CA-1")
+    assert (row.status, row.attempts) == ("answered", 0)
+    (held,) = open_findings(snap, CONTRADICTORY)
+    assert held.subjects == ("CA-1", "CT-1", "V-1")
 
 
 # An invalid reply is not a correction of the check.
