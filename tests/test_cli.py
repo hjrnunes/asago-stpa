@@ -1414,7 +1414,8 @@ def test_the_api_key_appears_nowhere(
         )
         == []
     )
-    assert not (tmp_path / "b").exists() and not (tmp_path / "c").exists()
+    for failed in ("b", "c"):
+        assert [p.name for p in (tmp_path / failed).iterdir()] == ["diagnostics.jsonl"]
     assert not record.exists()
     assert "temprature" in seen[9] and "temperature" in seen[11]
 
@@ -1457,7 +1458,9 @@ def test_a_live_miss_goes_to_the_profile_and_a_failed_transport_aborts(
     )
     result = run_cli(args)
     assert result.status == 1 and result.err.startswith("error:")
-    assert not (tmp_path / "o").exists()
+    assert not (tmp_path / "o" / "analysis.json").exists()
+    (line,) = (tmp_path / "o" / "diagnostics.jsonl").read_text().splitlines()
+    assert json.loads(line)["outcome"] == "transport_error"
 
 
 def test_a_replay_with_no_miss_never_calls_the_profile(tmp_path, offline, fam_profiles):
