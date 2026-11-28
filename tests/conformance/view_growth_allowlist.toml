@@ -1,0 +1,299 @@
+# Views that grow with a whole table, by family, field and table.
+#
+# tests/conformance/test_view_growth.py probes every view on the three recorded
+# cases (tests/depgraph/view_growth.py) and fails when a field lists a whole
+# table without relating it to the question's subject and no entry names it
+# here, or when an entry matches no such field. Run
+# `uv run --frozen python tests/depgraph/view_growth.py` for the tables.
+#
+# status = benign: the input or a method rule bounds the table.
+# status = hazard: a live model inflates the table, or each child repeats it.
+#                  A hazard names its fix, under the rule that a view lists what
+#                  the question needs, scoped to its subject, and a request
+#                  repeats shared context once.
+
+[[entry]]
+family = "define_purpose"
+field = "spans"
+table = "spans"
+status = "benign"
+reason = "The sentences of the use case. The input bounds the table and no model adds a span. Each of the up to 25 children repeats the list, which the request table shows as the cost."
+
+[[entry]]
+family = "define_purpose"
+field = "supporting_sources"
+table = "spans"
+status = "benign"
+reason = "The sentences of the supporting documents, shown only when a child asks for them. The input bounds the table."
+
+[[entry]]
+family = "identify_variables"
+field = "spans"
+table = "spans"
+status = "benign"
+reason = "The use case sentences and the sentences the variables cite, shown only when a child asks for them. The input bounds the table."
+
+[[entry]]
+family = "define_purpose"
+field = "stakeholders"
+table = "stakeholders"
+status = "benign"
+reason = "The use case names the stakeholders: 2 to 3 records in every recorded case. The purpose step fixes the table before the structure step starts."
+
+[[entry]]
+family = "define_purpose"
+field = "values"
+table = "values"
+status = "benign"
+reason = "The values come from the use case and stakeholders: 4 to 5 records in the recorded cases. The purpose step fixes the table before the structure step starts."
+
+[[entry]]
+family = "define_purpose"
+field = "losses"
+table = "losses"
+status = "benign"
+reason = "One or more losses per value: 4 to 6 records in the recorded cases. The purpose step fixes the table before the structure step starts."
+
+[[entry]]
+family = "identify_vulnerabilities"
+field = "losses"
+table = "losses"
+status = "benign"
+reason = "The losses of the purpose step, 4 to 6 records in the recorded cases, bounded by the values of the use case."
+
+[[entry]]
+family = "assign_responsibilities"
+field = "tool_seeds"
+table = "tool_elements"
+status = "benign"
+reason = "One line per tool of the input catalog. The catalog bounds the list; the model adds no tool."
+
+[[entry]]
+family = "identify_beliefs_and_updates"
+field = "tools"
+table = "tool_elements"
+status = "benign"
+reason = "One line per tool of the input catalog, repeated for each responsibility. The catalog bounds the list."
+
+[[entry]]
+family = "identify_beliefs_and_updates"
+field = "tool_schema"
+table = "tool_elements"
+status = "benign"
+reason = "The full schema of every catalog tool, shown only when a child asks for it, and repeated for each responsibility. The catalog bounds the text but each schema is long."
+
+[[entry]]
+family = "judge_control_actions"
+field = "tool_schema"
+table = "tool_elements"
+status = "benign"
+reason = "The schema of the tool that the action uses, shown only when a child asks for it. The argument list matches elements by tool name, which the dangling variant leaves intact, so the probe flags a list that the tool scopes: the catalog bounds it."
+
+[[entry]]
+family = "explain_path_and_process_causes"
+field = "tool_schema"
+table = "tool_elements"
+status = "benign"
+reason = "The schema of the tool that the action uses, shown only when a child asks for it. The argument list matches elements by tool name, which the dangling variant leaves intact, so the probe flags a list that the tool scopes: the catalog bounds it."
+
+[[entry]]
+family = "derive_requirements"
+field = "tool_schema"
+table = "tool_elements"
+status = "benign"
+reason = "The schema of the tool that the action uses, shown only when a child asks for it. The argument list matches elements by tool name, which the dangling variant leaves intact, so the probe flags a list that the tool scopes: the catalog bounds it."
+
+[[entry]]
+family = "define_purpose"
+field = "risk_cards"
+table = "input_risks"
+status = "benign"
+reason = "One card per risk of the input. The input bounds the list, but each of the up to 25 children repeats it: 74 cards in klarna-degraded."
+
+[[entry]]
+family = "identify_vulnerabilities"
+field = "risk_cards"
+table = "input_risks"
+status = "benign"
+reason = "One card per risk of the input, shown only when a child asks for it. The input bounds the list, but each child repeats it."
+
+[[entry]]
+family = "identify_vulnerabilities"
+field = "vulnerabilities"
+table = "vulnerabilities"
+status = "hazard"
+reason = "review_vulnerability_wording asks one child per vulnerability and each child lists every vulnerability, so a request grows with children x vulnerabilities (25 children share one request)."
+fix = "Show the vulnerability under review in full and the others once per request as shared context, or by id only."
+
+[[entry]]
+family = "assign_responsibilities"
+field = "constraints"
+table = "system_constraints"
+status = "hazard"
+reason = "Every child repeats every system constraint: 22 in live run 5 against 14 in the scripted case."
+fix = "List the constraints once per request as shared context and give each child only the constraints that trace to its subject."
+
+[[entry]]
+family = "assign_responsibilities"
+field = "functions"
+table = "system_functions"
+status = "hazard"
+reason = "Every child repeats every system function: 10 in live run 5 against 4 in the scripted case."
+fix = "List the functions once per request as shared context and give each child only the functions its subject serves."
+
+[[entry]]
+family = "assign_responsibilities"
+field = "entities"
+table = "entities"
+status = "hazard"
+reason = "Every child repeats every entity: 48 in live run 5 against 9 in the scripted case, in 22 children."
+fix = "List the entities once per request as shared context and give each child only the entities its subject names."
+
+[[entry]]
+family = "assign_responsibilities"
+field = "responsibilities"
+table = "responsibilities"
+status = "hazard"
+reason = "Every child repeats every responsibility: 48 in live run 5 against 17 in the scripted case, in 22 children."
+fix = "List the responsibilities once per request as shared context and give each child only the ones its subject names."
+
+[[entry]]
+family = "identify_variables"
+field = "variables"
+table = "variables"
+status = "hazard"
+reason = "Every child lists every variable of the snapshot, so a request grows with groups x variables. A live model made 274 variables with 232 duplicate names."
+fix = "List the variables once per request, deduplicated by name, and give each child the variables of its vulnerability group."
+
+[[entry]]
+family = "identify_beliefs_and_updates"
+field = "variables"
+table = "variables"
+status = "hazard"
+reason = "Every responsibility lists every variable of the snapshot, so a request grows with responsibilities x variables. A live model made 274 variables with 232 duplicate names."
+fix = "List the variables once per request and give each child the variables its beliefs and flows name."
+
+[[entry]]
+family = "explain_uncited_vulnerabilities"
+field = "ucas"
+table = "ucas"
+status = "hazard"
+reason = "Every vulnerability lists every unsafe control action that does not cite it, so the lists grow with vulnerabilities x UCAs. UCAs follow the control actions, which a live model made 217 of against 6 in the scripted case."
+fix = "List the UCAs once per request as shared context, with the ids each child may cite, and give each child its vulnerability only."
+
+[[entry]]
+family = "review_control_structure"
+field = "structure"
+table = "entities"
+status = "hazard"
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
+
+[[entry]]
+family = "review_control_structure"
+field = "structure"
+table = "responsibilities"
+status = "hazard"
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
+
+[[entry]]
+family = "review_control_structure"
+field = "structure"
+table = "allocations"
+status = "hazard"
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
+
+[[entry]]
+family = "review_control_structure"
+field = "structure"
+table = "responsibility_constraints"
+status = "hazard"
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
+
+[[entry]]
+family = "review_control_structure"
+field = "structure"
+table = "variables"
+status = "hazard"
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
+
+[[entry]]
+family = "review_control_structure"
+field = "structure"
+table = "beliefs"
+status = "hazard"
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
+
+[[entry]]
+family = "review_control_structure"
+field = "structure"
+table = "control_actions"
+status = "hazard"
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
+
+[[entry]]
+family = "review_control_structure"
+field = "structure"
+table = "control_flows"
+status = "hazard"
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
+
+[[entry]]
+family = "review_control_structure"
+field = "structure"
+table = "information_items"
+status = "hazard"
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
+
+[[entry]]
+family = "review_control_structure"
+field = "structure"
+table = "information_flows"
+status = "hazard"
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
+
+[[entry]]
+family = "review_control_structure"
+field = "structure"
+table = "belief_updates"
+status = "hazard"
+reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
+fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
+
+# A family whose worst baseline request has a user prompt over 60,000 characters
+# needs a ceiling. The ceiling is the baseline rounded up with a margin of about 5%;
+# the test fails when a request passes it, and when a family falls under 60,000
+# characters so the entry no longer applies.
+[[ceiling]]
+family = "define_purpose"
+chars = 660000
+reason = "Each of up to 25 children repeats every use case sentence and every risk card, because the family asks one child per risk and the view lists both in full: klarna-degraded has 66 sentences and 74 risk cards."
+
+[[ceiling]]
+family = "identify_vulnerabilities"
+chars = 90000
+reason = "Up to 25 wording reviews share one request, and each child lists every loss and every vulnerability."
+
+[[ceiling]]
+family = "assign_responsibilities"
+chars = 195000
+reason = "Up to 25 children share one request, and each child lists every constraint, function, entity and responsibility; the live run 5 requests reached 137,000 to 149,000 tokens this way."
+
+[[ceiling]]
+family = "profile_controllers"
+chars = 75000
+reason = "One child per controller, and each child lists the flows that touch its entity along with its responsibilities, actions and beliefs; the request is the sum over 13 controllers."
+
+[[ceiling]]
+family = "explain_path_and_process_causes"
+chars = 75000
+reason = "One child per class 3 or 4 seed, and each child lists its UCA, the seeds that invert it, the path records and the effect claims; the request is the sum over 14 children."
