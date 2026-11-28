@@ -280,6 +280,11 @@ def deps_digest(d: QuestionDeps) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def deps_changed(held: QuestionDeps, current: QuestionDeps) -> bool:
+    """Whether `current` reads something other than `held`, by digest."""
+    return deps_digest(held) != deps_digest(current)
+
+
 class Interval(Frozen):
     """A closed range of seconds."""
 

@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from asago_stpa.core import (
     StaleBase,
     _cites_edits,
+    _current_deps,
     _sole,
     add_outputs,
     allocate_handles,
@@ -43,6 +44,7 @@ from asago_stpa.core import (
 )
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
 from asago_stpa.ids import next_ids
+from asago_stpa.ledger.generate import questions_for
 from asago_stpa.logic.availability import ref_satisfied, unavailable_ids
 from asago_stpa.logic.checks import (
     check_risk_loss_tracing,
@@ -1512,15 +1514,39 @@ def _invalid(snap, prepared, number):
     return apply(snap, delta)
 
 
+def _read_losses_before(snap):
+    """`snap` where each question read the losses at another digest than they hold
+    now. A change that names the losses touches a question by the digest it read,
+    not by the name alone."""
+    older = tuple(
+        q.model_copy(
+            update={
+                "deps": q.deps.model_copy(
+                    update={
+                        "collections": tuple(
+                            (name, "older" if name == "losses" else digest)
+                            for name, digest in q.deps.collections
+                        )
+                    }
+                )
+            }
+        )
+        for q in snap.questions
+    )
+    return snap.model_copy(update={"questions": older})
+
+
 def _stale_after_spending_its_corrections(snap, prepared, attempts):
     """`snap` where the question of `prepared` had `attempts` corrections, ended
     unknown, and a change to the losses it reads then made it stale."""
-    spent = asked(
-        snap,
-        prepared,
-        status="unknown",
-        reason="invalid_after_corrections: no",
-        attempts=attempts,
+    spent = _read_losses_before(
+        asked(
+            snap,
+            prepared,
+            status="unknown",
+            reason="invalid_after_corrections: no",
+            attempts=attempts,
+        )
     )
     change = Change(collections=frozenset({"losses"}))
     return apply(spent, CandidateDelta(base_rev=spent.rev, change=change))
@@ -1960,3 +1986,81 @@ def test_each_new_conflict_gets_one_finding_and_no_old_one_is_recorded_again(
     )
     assert again.claim_conflicts == snap.claim_conflicts
     assert again.findings == snap.findings
+
+
+# Staleness by the digest of a collection.
+
+
+def _settled(snap, action):
+    """`snap` whose ledger holds the questions `action` enumerates, all answered."""
+    held = questions_for(snap, by_name(action))
+    rows = tuple(q.model_copy(update={"status": "answered"}) for q in held)
+    return snap.model_copy(update={"questions": rows})
+
+
+def _statuses_by_subject(snap):
+    found = {}
+    for q in snap.questions:
+        found.setdefault(q.key.subject, set()).add(q.status)
+    return found
+
+
+def test_a_delta_that_names_the_collections_a_question_read_leaves_it_answered():
+    snap = _settled(payments_complete().snapshot, "identify_beliefs")
+    change = Change(collections=frozenset({"control_actions", "variables"}))
+    after = apply(snap, CandidateDelta(base_rev=snap.rev, change=change))
+    assert _statuses_by_subject(after) == {"R-1": {"answered"}, "R-2": {"answered"}}
+
+
+def test_an_edit_of_one_issuers_action_stales_the_questions_of_that_issuer_only():
+    snap = _settled(payments_complete().snapshot, "identify_beliefs")
+    edit = Edit(id="CA-1", rev=0, fields=(("label", '"settle_invoice"'),))
+    after = apply(snap, CandidateDelta(base_rev=snap.rev, edits=(edit,)))
+    assert after.control_actions[0].issuer == "R-2"
+    assert _statuses_by_subject(after) == {"R-1": {"answered"}, "R-2": {"stale"}}
+
+
+def test_the_digest_a_question_reads_is_the_one_the_delta_leaves(one_child):
+    snap, prepared = one_child
+    spent = asked(snap, prepared, status="answered")
+    unchanged = Change(collections=frozenset({"losses"}))
+    same = apply(spent, CandidateDelta(base_rev=spent.rev, change=unchanged))
+    adds = NewRecord(handle="n1", record=_loss("n1"))
+    more = apply(spent, CandidateDelta(base_rev=spent.rev, new=(adds,)))
+    assert [q.status for q in same.questions if q.key in prepared.children] == [
+        "answered"
+    ]
+    assert [q.status for q in more.questions if q.key in prepared.children] == ["stale"]
+
+
+def test_a_question_that_no_action_enumerates_goes_stale_on_the_collection_name(
+    one_child,
+):
+    snap, prepared = one_child
+    gone = QuestionKey(action="relate_risks_to_losses", subject="RK-gone")
+    reader = Question(
+        key=gone,
+        status="answered",
+        deps=QuestionDeps(collections=(("losses", "x"),)),
+        subjects=(),
+        template_hash="t",
+    )
+    held = snap.model_copy(update={"questions": (*snap.questions, reader)})
+    change = Change(collections=frozenset({"losses"}))
+    after = apply(held, CandidateDelta(base_rev=held.rev, change=change))
+    assert _question(after, gone).status == "stale"
+
+
+def test_only_the_actions_of_the_questions_that_read_a_collection_are_enumerated():
+    snap = payments_complete().snapshot
+    beliefs = _settled(snap, "identify_beliefs").questions
+    actions = _settled(snap, "identify_control_actions").questions
+    held = snap.model_copy(update={"questions": (*beliefs, *actions)})
+    delta = CandidateDelta(base_rev=snap.rev)
+    change = Change(collections=frozenset({"variables"}))
+    found = _current_deps(held, change, frozenset(), delta)
+    assert found
+    assert {key.action for key in found} == {"identify_beliefs"}
+    assert _current_deps(held, Change(), frozenset(), delta) == {}
+    exclude = frozenset(q.key for q in beliefs)
+    assert _current_deps(held, change, exclude, delta) == {}

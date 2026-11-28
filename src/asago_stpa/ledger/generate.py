@@ -23,7 +23,7 @@ from asago_stpa.logic.ledger_state import staled
 from asago_stpa.method.common import documents
 from asago_stpa.method.registry import ACTION_SPECS
 from asago_stpa.method.spec import ActionSpec, Subject, spec_digest
-from asago_stpa.model.base import deps_digest
+from asago_stpa.model.base import deps_changed, deps_digest
 from asago_stpa.model.ledger import TERMINAL, Budgets, Question, QuestionKey
 from asago_stpa.model.snapshot import Snapshot
 
@@ -79,8 +79,7 @@ def _new_question(snap: Snapshot, spec: ActionSpec, subject: Subject) -> Questio
 def _carried(held: Question, current: Question) -> Question:
     """The held question, stale when it has an outcome and its subject reads
     something else now."""
-    changed = deps_digest(held.deps) != deps_digest(current.deps)
-    if changed and held.status in TERMINAL:
+    if deps_changed(held.deps, current.deps) and held.status in TERMINAL:
         return staled(held)
     return held
 

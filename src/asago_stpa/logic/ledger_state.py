@@ -4,9 +4,16 @@ Each function reads a snapshot and returns a new one, or a status, and reads
 nothing else. `mark_stale` reacts to a `Change`, `refresh_blocks` to the open
 claim conflicts and `discharge_scheduled` to the questions the ledger holds.
 The run status reads the ledger, the open conflicts and the budget flag.
+
+A `Change` names the collections a step touched, but a question reads a view of
+a collection, and only the digest of that view says whether it moved. So a
+question that a change touches only through a collection name goes stale when
+the dependencies its subject has after the change differ in digest from the ones
+it holds, which `mark_stale` reads from `current_deps`. A finding is never
+enumerated again, so it goes stale on the name alone.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from asago_stpa.logic.availability import (
     Edges,
@@ -14,7 +21,7 @@ from asago_stpa.logic.availability import (
     dependency_edges,
 )
 from asago_stpa.logic.claim_state import open_conflicts
-from asago_stpa.model.base import Frozen, QuestionDeps, SortedSet
+from asago_stpa.model.base import Frozen, QuestionDeps, SortedSet, deps_changed
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.ledger import TERMINAL, Question, QuestionKey, RunStatus
 from asago_stpa.model.snapshot import Snapshot
@@ -36,8 +43,13 @@ class Change(Frozen):
 
     `records` and `collections` hold record ids and query names,
     `claim_pairs` hold `<subject>|<attribute>`, `sources` hold document ids
-    and `spec_digests` the digests of the action specs that changed. A name
-    stands for every revision or digest of it.
+    and `spec_digests` the digests of the action specs that changed. A record,
+    source or claim name stands for every revision or digest of it.
+
+    A collection name carries no digest, because a question reads a view of the
+    collection and the change cannot say which. A finding that reads the name
+    goes stale. A question goes stale only when the dependencies its subject has
+    after the change differ from the ones it holds (see `mark_stale`).
 
     `retired` holds the ids of records that become history. A finding that reads
     one goes stale. A question does not: the seeds and scenarios of a record in
@@ -61,20 +73,66 @@ def heads(pairs: Iterable[tuple[str, object]]) -> frozenset[str]:
     return frozenset(head for head, _ in pairs)
 
 
-def deps_touched(deps: QuestionDeps, change: Change) -> bool:
-    """Whether `change` names anything `deps` read."""
+# What each question reads after a change, by question: the dependencies its
+# subject has once the output of the step is in.
+CurrentDeps = Mapping[QuestionKey, QuestionDeps]
+
+
+def reads_touched(deps: QuestionDeps, change: Change) -> bool:
+    """Whether `change` names a claim pair, record, source or spec that `deps`
+    read."""
     return (
         not deps.claims.isdisjoint(change.claim_pairs)
         or not heads(deps.records).isdisjoint(change.records)
-        or not heads(deps.collections).isdisjoint(change.collections)
         or not heads(deps.sources).isdisjoint(change.sources)
         or deps.spec_digest in change.spec_digests
     )
 
 
-def question_touched(q: Question, change: Change) -> bool:
-    """Whether `change` names anything the question read."""
-    return deps_touched(q.deps, change)
+def collections_touched(deps: QuestionDeps, change: Change) -> bool:
+    """Whether `change` names a collection that `deps` read, whatever its digest."""
+    return not heads(deps.collections).isdisjoint(change.collections)
+
+
+def deps_touched(deps: QuestionDeps, change: Change) -> bool:
+    """Whether `change` names anything `deps` read. A collection counts by its
+    name."""
+    return reads_touched(deps, change) or collections_touched(deps, change)
+
+
+def question_touched(
+    q: Question, change: Change, current_deps: CurrentDeps | None = None
+) -> bool:
+    """Whether `change` touches what the question read.
+
+    A claim pair, record, source or spec the change names touches it. A
+    collection it names touches it only when `current_deps` holds the
+    dependencies of its subject and they differ in digest from the ones the
+    question holds, or when `current_deps` holds none for it: its subject is
+    gone, or the caller has no enumeration, and then the name decides.
+    """
+    if reads_touched(q.deps, change):
+        return True
+    if not collections_touched(q.deps, change):
+        return False
+    now = (current_deps or {}).get(q.key)
+    return now is None or deps_changed(q.deps, now)
+
+
+def collection_readers(
+    snap: Snapshot, change: Change, exclude: frozenset[QuestionKey] = frozenset()
+) -> tuple[QuestionKey, ...]:
+    """The keys of the questions that `change` touches through a collection name
+    alone and that `staled_question` would stale on that name: the questions whose
+    fate depends on the digest of what they read."""
+    return tuple(
+        q.key
+        for q in snap.questions
+        if q.key not in exclude
+        and q.status in TERMINAL
+        and not reads_touched(q.deps, change)
+        and collections_touched(q.deps, change)
+    )
 
 
 def finding_touched(f: Finding, change: Change) -> bool:
@@ -98,10 +156,15 @@ def staled(q: Question) -> Question:
 
 
 def staled_question(
-    q: Question, change: Change, exclude: frozenset[QuestionKey]
+    q: Question,
+    change: Change,
+    exclude: frozenset[QuestionKey],
+    current_deps: CurrentDeps | None = None,
 ) -> Question:
     """The question, stale when it has an answer and `change` touches it."""
-    if q.key in exclude or q.status not in TERMINAL or not question_touched(q, change):
+    if q.key in exclude or q.status not in TERMINAL:
+        return q
+    if not question_touched(q, change, current_deps):
         return q
     return staled(q)
 
@@ -117,7 +180,10 @@ def staled_finding(f: Finding, change: Change) -> Finding:
 
 
 def mark_stale(
-    snap: Snapshot, change: Change, exclude: frozenset[QuestionKey] = frozenset()
+    snap: Snapshot,
+    change: Change,
+    exclude: frozenset[QuestionKey] = frozenset(),
+    current_deps: CurrentDeps | None = None,
 ) -> Snapshot:
     """The snapshot with every question and finding that read `change` stale.
 
@@ -125,11 +191,17 @@ def mark_stale(
     `stale` and is asked again. Questions waiting on a conflict stay blocked,
     and the `exclude`d keys, which the triggering step itself answers, stay as
     they are. Only an open finding becomes stale.
+
+    A question that the change touches through a collection name alone stays
+    as it is when `current_deps` holds its dependencies after the change and
+    their digest equals the one it holds. Without `current_deps`, and for a
+    finding, the name decides.
     """
     return snap.model_copy(
         update={
             "questions": tuple(
-                staled_question(q, change, exclude) for q in snap.questions
+                staled_question(q, change, exclude, current_deps)
+                for q in snap.questions
             ),
             "findings": tuple(staled_finding(f, change) for f in snap.findings),
         }

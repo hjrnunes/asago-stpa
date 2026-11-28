@@ -9,6 +9,8 @@ from contract.builders import (
     payments_complete,
     payments_partial,
 )
+from hypothesis import given
+from hypothesis import strategies as st
 from logic_helpers import (
     finding_record,
     finding_status,
@@ -33,6 +35,8 @@ from asago_stpa.logic.ledger_state import (
     DESTINATION_STEPS,
     INCOMPLETE_STATUSES,
     Change,
+    collection_readers,
+    deps_touched,
     destination_done,
     discharge_scheduled,
     discharger,
@@ -562,6 +566,176 @@ def test_mark_stale_leaves_its_input_and_the_revision_alone(ledger_snap):
     changed = mark_stale(snap, Change(records=frozenset({NAME})))
     assert snap.model_dump_json() == before
     assert changed.rev == snap.rev
+
+
+# Staleness by the digest of a collection.
+
+VIEW = "view"
+SEEN = QuestionDeps(collections=((VIEW, "digest-1"),))
+VIEW_NAMED = Change(collections=frozenset({VIEW}))
+ASKED = key("ask", "S-1")
+
+
+def now_reading(digest, name=VIEW):
+    """What the question reads after the change, as `mark_stale` is given it."""
+    return {ASKED: QuestionDeps(collections=((name, digest),))}
+
+
+def reading_view(ledger_snap, deps=SEEN, **fields):
+    return with_questions(ledger_snap([]), question_row(ASKED, deps, **fields))
+
+
+def test_a_collection_with_the_same_digest_leaves_the_question_answered(ledger_snap):
+    snap = reading_view(ledger_snap)
+    changed = mark_stale(snap, VIEW_NAMED, current_deps=now_reading("digest-1"))
+    assert changed == snap
+
+
+def test_a_collection_with_another_digest_stales_the_question(ledger_snap):
+    snap = reading_view(ledger_snap)
+    changed = mark_stale(snap, VIEW_NAMED, current_deps=now_reading("digest-2"))
+    assert status_of(changed, "ask", "S-1") == "stale"
+
+
+def test_another_collection_name_leaves_the_question_answered_whatever_the_digest(
+    ledger_snap,
+):
+    snap = reading_view(ledger_snap)
+    other = Change(collections=frozenset({"other"}))
+    changed = mark_stale(snap, other, current_deps=now_reading("digest-2"))
+    assert changed == snap
+
+
+@pytest.mark.parametrize(
+    "current",
+    [None, {}, {key("ask", "S-2"): SEEN}],
+    ids=["omitted", "empty", "another-question"],
+)
+def test_a_question_with_no_current_dependencies_goes_stale_on_the_name(
+    ledger_snap, current
+):
+    snap = reading_view(ledger_snap)
+    changed = mark_stale(snap, VIEW_NAMED, current_deps=current)
+    assert status_of(changed, "ask", "S-1") == "stale"
+
+
+def test_the_lookup_matches_the_whole_key_of_the_question(ledger_snap):
+    snap = reading_view(ledger_snap)
+    keys = (key("other", "S-1"), key("ask", "S-2"), key("ask", "S-1", "other"))
+    current = {k: SEEN for k in keys}
+    changed = mark_stale(snap, VIEW_NAMED, current_deps=current)
+    assert status_of(changed, "ask", "S-1") == "stale"
+
+
+@pytest.mark.parametrize("field", ["records", "claim_pairs", "sources", "spec_digests"])
+def test_any_other_kind_of_read_stales_the_question_whatever_the_digest(
+    ledger_snap, field
+):
+    reads = READS[field].model_copy(update={"collections": SEEN.collections})
+    snap = with_questions(ledger_snap([]), question_row(ASKED, reads))
+    change = Change(**{field: frozenset({NAME})})
+    changed = mark_stale(snap, change, current_deps={ASKED: reads})
+    assert status_of(changed, "ask", "S-1") == "stale"
+
+
+def test_a_digest_that_differs_in_what_the_change_does_not_name_still_stales(
+    ledger_snap,
+):
+    reads = QuestionDeps(collections=((VIEW, "digest-1"), ("other", "digest-1")))
+    now = QuestionDeps(collections=((VIEW, "digest-1"), ("other", "digest-2")))
+    snap = reading_view(ledger_snap, reads)
+    changed = mark_stale(snap, VIEW_NAMED, current_deps={ASKED: now})
+    assert status_of(changed, "ask", "S-1") == "stale"
+
+
+def test_a_question_whose_dependencies_are_equal_after_a_change_keeps_its_attempts(
+    ledger_snap,
+):
+    snap = reading_view(ledger_snap)
+    spent = snap.questions[0].model_copy(update={"attempts": 2})
+    changed = mark_stale(
+        with_questions(snap, spent), VIEW_NAMED, current_deps=now_reading("digest-1")
+    )
+    assert row_of(changed, "ask", "S-1") == spent
+
+
+def test_a_changed_digest_stales_the_question_with_its_corrections_again(ledger_snap):
+    snap = reading_view(ledger_snap)
+    spent = snap.questions[0].model_copy(update={"attempts": 2})
+    changed = mark_stale(
+        with_questions(snap, spent), VIEW_NAMED, current_deps=now_reading("digest-2")
+    )
+    assert row_of(changed, "ask", "S-1") == spent.model_copy(
+        update={"status": "stale", "attempts": 0}
+    )
+
+
+def test_an_excluded_question_stays_answered_though_its_digest_changed(ledger_snap):
+    snap = reading_view(ledger_snap)
+    changed = mark_stale(
+        snap,
+        VIEW_NAMED,
+        exclude=frozenset({ASKED}),
+        current_deps=now_reading("digest-2"),
+    )
+    assert changed == snap
+
+
+@pytest.mark.parametrize("status", [s for s in ALL_STATUSES if s not in TERMINAL])
+def test_a_question_without_an_outcome_is_not_staled_by_a_changed_digest(
+    ledger_snap, status
+):
+    snap = reading_view(ledger_snap, status=status)
+    changed = mark_stale(snap, VIEW_NAMED, current_deps=now_reading("digest-2"))
+    assert changed == snap
+
+
+def test_a_finding_goes_stale_on_the_collection_name_whatever_the_lookup(ledger_snap):
+    snap = with_added(ledger_snap([]), finding_record("FND-1", "open", SEEN))
+    changed = mark_stale(snap, VIEW_NAMED, current_deps=now_reading("digest-1"))
+    assert finding_status(changed, "uca.functional_conflict") == "stale"
+
+
+def test_the_touched_helpers_read_the_digest_of_a_collection():
+    reading = question_row(ASKED, SEEN)
+    assert question_touched(reading, VIEW_NAMED)
+    assert question_touched(reading, VIEW_NAMED, now_reading("digest-2"))
+    assert not question_touched(reading, VIEW_NAMED, now_reading("digest-1"))
+    assert not question_touched(reading, Change(), now_reading("digest-2"))
+    other = Change(collections=frozenset({"other"}))
+    assert not question_touched(reading, other, now_reading("digest-2"))
+    assert deps_touched(SEEN, VIEW_NAMED)
+    assert not deps_touched(SEEN, other)
+
+
+@given(st.text(max_size=4), st.text(max_size=4))
+def test_a_named_collection_stales_a_question_exactly_when_its_digest_moved(
+    held, current
+):
+    reading = question_row(ASKED, QuestionDeps(collections=((VIEW, held),)))
+    assert question_touched(reading, VIEW_NAMED, now_reading(current)) == (
+        held != current
+    )
+
+
+def test_collection_readers_are_the_unexcluded_outcomes_a_name_alone_touches():
+    both = QuestionDeps(records=((NAME, 3),), collections=SEEN.collections)
+    rows = {
+        "alone": question_row(key("a", "S-1"), SEEN),
+        "unknown": question_row(key("b", "S-1"), SEEN, status="unknown"),
+        "excluded": question_row(key("c", "S-1"), SEEN),
+        "open": question_row(key("d", "S-1"), SEEN, status="open"),
+        "also_record": question_row(key("e", "S-1"), both),
+        "other_name": question_row(
+            key("f", "S-1"), QuestionDeps(collections=(("other", "d"),))
+        ),
+        "nothing": question_row(key("g", "S-1"), QuestionDeps()),
+    }
+    snap = with_questions(payments_complete().snapshot, *rows.values())
+    change = Change(collections=frozenset({VIEW}), records=frozenset({NAME}))
+    found = collection_readers(snap, change, frozenset({rows["excluded"].key}))
+    assert found == (rows["alone"].key, rows["unknown"].key)
+    assert collection_readers(snap, Change()) == ()
 
 
 # Blocking.

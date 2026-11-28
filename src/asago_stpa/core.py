@@ -63,7 +63,13 @@ from asago_stpa.ledger.generate import (
 from asago_stpa.logic.checks import SEVERITIES, check_structure
 from asago_stpa.logic.claim_state import find_conflicts
 from asago_stpa.logic.judgements import canonical, with_handles
-from asago_stpa.logic.ledger_state import Change, mark_stale, refresh_blocks
+from asago_stpa.logic.ledger_state import (
+    Change,
+    CurrentDeps,
+    collection_readers,
+    mark_stale,
+    refresh_blocks,
+)
 from asago_stpa.method.common import PENDING
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.identify_ucas import (
@@ -1397,10 +1403,33 @@ def _answered(delta: CandidateDelta) -> frozenset[QuestionKey]:
     return frozenset(answer.question for answer in delta.answers)
 
 
+def _current_deps(
+    snap: Snapshot,
+    change: Change,
+    exclude: frozenset[QuestionKey],
+    delta: CandidateDelta,
+) -> CurrentDeps:
+    """What the questions that `change` touches through a collection name alone
+    read once `delta` is in, by question.
+
+    Only the actions of those questions enumerate their subjects, on the
+    snapshot the delta leaves: the output added, the answers bound and the
+    claim conflicts recorded. A question whose subject no action enumerates
+    any more has no entry.
+    """
+    keys = collection_readers(snap, change, exclude)
+    if not keys:
+        return {}
+    after = record_conflicts(bind_answers(add_outputs(snap, delta), delta))
+    return {key: subject.deps for key, subject in _enumerated(after, keys).items()}
+
+
 def _applied(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
     """The steps of `apply` after the checks, in order."""
     allocated = allocate_handles(snap, delta)
-    marked = mark_stale(snap, change_of(snap, allocated), _answered(allocated))
+    change, exclude = change_of(snap, allocated), _answered(allocated)
+    current = _current_deps(snap, change, exclude, allocated)
+    marked = mark_stale(snap, change, exclude, current)
     bound = bind_answers(add_outputs(marked, allocated), allocated)
     return finish(refresh_blocks(record_conflicts(bound)), allocated)
 
@@ -1414,10 +1443,11 @@ def apply(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
     questions and records that have moved, and one from a later revision cannot
     belong to this snapshot. The steps then run in order: allocate the ids
     (`allocate_handles`), mark the questions that read what the delta changes
-    stale (`change_of`), add the output (`add_outputs`), bind the answers
-    (`bind_answers`), record the new claim conflicts (`record_conflicts`),
-    block the questions that wait on a conflict and move to the next revision
-    (`finish`).
+    stale (`change_of`; a question that reads a collection goes stale only when
+    its dependencies after the delta differ in digest), add the output
+    (`add_outputs`), bind the answers (`bind_answers`), record the new claim
+    conflicts (`record_conflicts`), block the questions that wait on a conflict
+    and move to the next revision (`finish`).
     """
     if already_applied(snap, delta):
         return snap

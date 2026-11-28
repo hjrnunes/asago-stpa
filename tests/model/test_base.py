@@ -39,6 +39,7 @@ from asago_stpa.model.base import (
     add,
     compare,
     cube,
+    deps_changed,
     deps_digest,
     reference_fields,
     references,
@@ -548,3 +549,27 @@ def test_deps_digest_ignores_how_the_claim_set_was_built():
 )
 def test_deps_digest_changes_with_every_field(changes):
     assert deps_digest(make_deps(**changes)) != deps_digest(make_deps())
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"claims": frozenset({"a|x"})},
+        {"records": (("L-1", 1),)},
+        {"collections": (("q", "e"),)},
+        {"collections": (("r", "d"),)},
+        {"spec_digest": "t"},
+        {"sources": (("doc", "dh"),)},
+    ],
+)
+def test_deps_changed_is_true_when_any_field_differs(changes):
+    assert deps_changed(make_deps(), make_deps(**changes))
+    assert deps_changed(make_deps(**changes), make_deps())
+
+
+def test_deps_changed_is_false_for_equal_deps_however_they_were_built():
+    names = [f"s{i}|attr" for i in range(10)]
+    forward = make_deps(claims=frozenset(names))
+    backward = make_deps(claims=frozenset(reversed(names)))
+    assert not deps_changed(forward, backward)
+    assert not deps_changed(make_deps(), make_deps())

@@ -1356,7 +1356,7 @@ MOVED = {
     "X-1": {"name": "The payee is listed"},
     "B-1": {"category": "capabilities"},
     "II-1": {"label": "The supplier names"},
-    "IF-1": {"role": "descriptive"},
+    "IF-1": {"role": "required"},
     "BU-1": {"flow": "IF-2"},
 }
 
@@ -1368,3 +1368,14 @@ def test_a_record_the_review_only_shows_stales_it_when_it_moves(
     reviewed = _reviewed_in_a_run(pay_snapshot_controllers)
     after = apply(reviewed, _editing(reviewed, subject, **MOVED[subject]))
     assert _status_of_review(after) == "stale"
+
+
+@pytest.mark.parametrize("subject", MOVED)
+def test_an_edit_that_sets_what_a_shown_record_holds_leaves_the_review_answered(
+    pay_snapshot_controllers, subject
+):
+    reviewed = _reviewed_in_a_run(pay_snapshot_controllers)
+    held = {name: getattr(get(reviewed, subject), name) for name in MOVED[subject]}
+    after = apply(reviewed, _editing(reviewed, subject, **held))
+    assert get(after, subject).rev == get(reviewed, subject).rev + 1
+    assert _status_of_review(after) == "answered"
