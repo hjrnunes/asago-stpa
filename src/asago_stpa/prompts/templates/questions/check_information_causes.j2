@@ -7,7 +7,7 @@
   "unusable_form": "The information is in a form the controller cannot use. It reaches the controller in a format, a unit or a level of detail that the controller cannot read.",
   "overloaded": "The information overloads the controller. So much arrives that the controller cannot find or use the part that it needs.",
 } %}
-The subject is one scenario seed of class 2, in which the controller issues the unsafe control action because the information it receives misleads it. The view shows the seed and the unsafe control action.
+The subject is one scenario seed of class 2, in which the controller issues the unsafe control action because the information it receives misleads it. The view shows the seed, the unsafe control action, the flows and the entities at their ends. A marked question also shows the responsibility or the controller it names.
 
 {% if child.scope.startswith("scheduled=") %}
 {% set marked = child.scope.removeprefix("scheduled=").split(":", 1) %}

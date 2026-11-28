@@ -804,8 +804,15 @@ def _flow_ids(seed: ScenarioSeed) -> tuple[str, ...]:
     return () if isinstance(seed.flows, Placeholder) else seed.flows
 
 
+def _ends_of(snap: Snapshot, flow: Record) -> tuple[Record, ...]:
+    """The entities at the ends of the flow, which the view names."""
+    ends = (find(snap, e) for e in (flow.source, flow.sink) if isinstance(e, str))
+    return tuple(e for e in ends if isinstance(e, Entity))
+
+
 def _flow_questions(snap: Snapshot, seed: ScenarioSeed) -> tuple[Subject, ...]:
-    """One subject per flow of the seed, or one for the open placeholder."""
+    """One subject per flow of the seed, or one for the open placeholder. It
+    reads the flow and the entities at its ends."""
     flows = _flow_ids(seed)
     if not flows:
         return (
@@ -821,7 +828,7 @@ def _flow_questions(snap: Snapshot, seed: ScenarioSeed) -> tuple[Subject, ...]:
             key=seed.id,
             scope=f"flow={flow}",
             subjects=(seed.id, flow),
-            deps=deps(snap, (seed, get(snap, flow))),
+            deps=deps(snap, (seed, held := get(snap, flow), *_ends_of(snap, held))),
         )
         for flow in flows
     )
@@ -834,6 +841,27 @@ def flow_subjects(snap: Snapshot) -> tuple[Subject, ...]:
         for seed in _class_of(snap, 2)
         for question in _flow_questions(snap, seed)
     )
+
+
+def _with_access(snap: Snapshot, subject: Subject) -> Subject:
+    """The subject, reading also the actors and the claims about who can reach
+    the flow it names."""
+    pairs = frozenset(f"{flow}|access" for flow in subject.subjects[1:])
+    base = subject.deps
+    reads = base.model_copy(
+        update={
+            "claims": base.claims | pairs,
+            "collections": (*base.collections, collection("actors", snap.actors)),
+        }
+    )
+    return subject.model_copy(update={"deps": reads})
+
+
+def attack_subjects(snap: Snapshot) -> tuple[Subject, ...]:
+    """The questions about each flow of each class 2 seed, as the questions about
+    the causes of its information, that also read the actors and the claims on who
+    can reach the flow."""
+    return tuple(_with_access(snap, s) for s in flow_subjects(snap))
 
 
 def _scheduled(snap: Snapshot, destination: str) -> tuple[Subject, ...]:
@@ -871,11 +899,14 @@ def _marked_questions(
 
 def information_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """For each class 2 seed one subject per cause of faulty information, then
-    the marked sensor questions of its controller."""
+    the marked sensor questions of its controller. It reads the seed, its flows and
+    the entities at their ends."""
     scheduled = _scheduled(snap, INFORMATION_ACTION)
     subjects = []
     for seed in _class_of(snap, 2):
-        reads = deps(snap, (seed,))
+        flows = tuple(get(snap, f) for f in _flow_ids(seed))
+        ends = tuple(e for f in flows for e in _ends_of(snap, f))
+        reads = deps(snap, (seed, *flows, *ends))
         subjects.extend(
             Subject(
                 key=seed.id,
@@ -1756,7 +1787,7 @@ EXPLAIN_MISLEADING_INFORMATION = ActionSpec(
     enumerate=flow_subjects,
     view=INFORMATION_FAMILY,
     concepts=("loss_scenario", "information_flow", "context", "locus"),
-    allowed_extensions=("spans", "access_evidence"),
+    allowed_extensions=("spans",),
     question=template_path(MISLEADING_ACTION),
     answer=AnswerSchema(content=ExplainMisleadingInformationAnswer),
     consequence=misleading_consequence,
@@ -1801,7 +1832,7 @@ CHECK_INFORMATION_CAUSES = ActionSpec(
     enumerate=information_subjects,
     view=INFORMATION_FAMILY,
     concepts=("loss_scenario", "information_flow", "sensor", "locus"),
-    allowed_extensions=("spans", "access_evidence"),
+    allowed_extensions=("spans",),
     question=template_path(INFORMATION_ACTION),
     answer=AnswerSchema(content=CheckInformationCausesAnswer),
     consequence=information_consequence,
@@ -1841,10 +1872,10 @@ CONSIDER_ATTACKED_INFORMATION = ActionSpec(
         "no sentence does, mark the capability hypothetical, cite no sentence and "
         "give the rationale for assuming it.",
     ),
-    enumerate=flow_subjects,
+    enumerate=attack_subjects,
     view=INFORMATION_FAMILY,
     concepts=("actor", "access", "adversary_assumption", "information_flow"),
-    allowed_extensions=("spans", "access_evidence"),
+    allowed_extensions=("spans",),
     question=template_path(ATTACKED_INFORMATION_ACTION),
     answer=AnswerSchema(content=ConsiderAttackedInformationAnswer),
     consequence=attacked_information_consequence,

@@ -1,4 +1,4 @@
-The subject is one scenario seed of class 2, in which the controller issues the unsafe control action because the information it receives misleads it. The view shows the seed and the unsafe control action. Ask whether an adversary could alter, block or expose the information. An adversary is an actor that you assume to be hostile.
+The subject is one scenario seed of class 2, in which the controller issues the unsafe control action because the information it receives misleads it. The view shows the seed, the unsafe control action, the actors the analysis holds, the claims about who can reach the flows and the sentences that those claims cite. Ask whether an adversary could alter, block or expose the information. An adversary is an actor that you assume to be hostile.
 
 {% if child.scope == "flow=none" %}
 The sources leave open which flows feed the controller, and the view says what is not yet known. Ask the question of that open place: take the information that would show the context to the controller, whatever flow carries it.
@@ -6,7 +6,7 @@ The sources leave open which flows feed the controller, and the view says what i
 The scope names one information flow that feeds the controller, and the view shows it. Ask the question of the information that this flow carries.
 {% endif %}
 
-Name no assumption when no adversary could. Otherwise name one assumption for each attack: an actor that the analysis holds, the verbs the actor needs, the element that they apply to and one sentence that explains the attack. The verbs are `read` the content, `modify` it, `inject` content that nobody sent, `impersonate` another actor, `delay` the content, `suppress` it, `replay` an earlier message, and `disclose` it to someone who must not see it. An actor that fits appears in the access claims that the view shows. When no actor the analysis holds fits, name no assumption for that attack.
+Name no assumption when no adversary could. Otherwise name one assumption for each attack: an actor that the analysis holds, the verbs the actor needs, the element that they apply to and one sentence that explains the attack. The verbs are `read` the content, `modify` it, `inject` content that nobody sent, `impersonate` another actor, `delay` the content, `suppress` it, `replay` an earlier message, and `disclose` it to someone who must not see it. An actor that fits is one of the actors the view shows, and the access claims say which of them can reach the flows. When no actor the analysis holds fits, name no assumption for that attack.
 
 Cite the sentences of the sources that give the actor that access. When no sentence does, mark the capability hypothetical, cite no sentence and give the rationale for assuming it.
 

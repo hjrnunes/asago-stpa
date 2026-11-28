@@ -384,13 +384,24 @@ class ExplainControllerCausesView(Frozen):
 
 
 class ExplainInformationCausesView(Frozen):
+    """What the questions about the information a controller receives read.
+
+    `ends` are the entities at the ends of the flows. `scheduled` is the
+    responsibility or the controller whose sensors a marked question asks about.
+    `actors` and `access_evidence` hold `None` unless the question asks whether
+    an adversary can attack the information.
+    """
+
     seed: Item | None
     uca: Item | None
     flows: tuple[Item, ...]
+    ends: tuple[Item, ...]
     missing: str | None
+    scheduled: Item | None
     claims: tuple[ClaimLine, ...]
+    actors: tuple[Item, ...] | None
+    access_evidence: tuple[ClaimLine, ...] | None
     spans: tuple[SpanLine, ...] | None = None
-    access_evidence: tuple[ClaimLine, ...] | None = None
 
 
 class ExplainPathAndProcessCausesView(Frozen):
@@ -463,7 +474,7 @@ EXTENSIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("assess_context_knowledge", ("spans",)),
     ("explain_uncited_vulnerabilities", ()),
     ("explain_controller_causes", ("spans",)),
-    ("explain_information_causes", ("spans", "access_evidence")),
+    ("explain_information_causes", ("spans",)),
     ("explain_path_and_process_causes", ("spans", "tool_schema")),
     ("assemble_scenarios", ()),
     ("derive_requirements", ("spans", "tool_schema")),
@@ -1546,6 +1557,38 @@ def _controller_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Base
     )
 
 
+def _flow_ends(ctx: _Ctx, flows: Iterable[InformationFlow]) -> tuple[Record, ...]:
+    """The entities at the ends of the flows: where each comes from and goes to."""
+    ends = (e for f in flows for e in (f.source, f.sink) if isinstance(e, str))
+    return tuple(r for r in _ordered(ctx, ends) if isinstance(r, Entity))
+
+
+def _scheduled_item(ctx: _Ctx, key: QuestionKey) -> Item | None:
+    """The responsibility or the controller that a question marked by an earlier
+    step names: the holder of the sensors or the actuators it asks about."""
+    if not key.scope.startswith(SCHEDULED):
+        return None
+    named = key.scope.removeprefix(SCHEDULED).split(":", 1)[0]
+    return _one(ctx, ctx.index.get(named))
+
+
+def _information_spans(
+    ctx: _Ctx,
+    key: QuestionKey,
+    ext: frozenset[str],
+    flows: Iterable[Record],
+    claims: Iterable[Claim],
+    access: Iterable[Claim],
+) -> tuple[SpanLine, ...] | None:
+    """The sentences the flows and their claims cite, on request. The question
+    about an attack on the information also shows those the access claims cite."""
+    attacked = key.action == ATTACKED_INFORMATION_ACTION
+    if not attacked and "spans" not in ext:
+        return None
+    asked = (*flows, *claims) if "spans" in ext else ()
+    return _cited(ctx, (*asked, *(access if attacked else ())))
+
+
 def _information_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     seed = _typed(ctx, _part(key, 0), ScenarioSeed)
     link = getattr(seed, "flows", ())
@@ -1554,16 +1597,18 @@ def _information_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Bas
     on = (*(f.id for f in flows), *(u.id for u in updates))
     claims = _claims_on(ctx, on, _NOT_ACCESS)
     access = _claims_on(ctx, (f.id for f in flows), {"access"})
+    attacked = key.action == ATTACKED_INFORMATION_ACTION
     return ExplainInformationCausesView(
         seed=_one(ctx, seed),
         uca=_one(ctx, _uca_of(ctx, seed)),
         flows=_items(ctx, flows),
+        ends=_items(ctx, _flow_ends(ctx, flows)),
         missing=_gap(link),
+        scheduled=_scheduled_item(ctx, key),
         claims=_claim_lines(ctx, claims),
-        spans=_when(ext, "spans", lambda: _cited(ctx, (*flows, *claims))),
-        access_evidence=_when(
-            ext, "access_evidence", lambda: _claim_lines(ctx, access)
-        ),
+        actors=_items(ctx, ctx.snap.actors) if attacked else None,
+        access_evidence=_claim_lines(ctx, access) if attacked else None,
+        spans=_information_spans(ctx, key, ext, flows, claims, access),
     )
 
 
