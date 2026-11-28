@@ -22,6 +22,7 @@ from reply_helpers import (
     Tree,
     answer_of,
     flat,
+    lean,
     step,
 )
 
@@ -121,13 +122,35 @@ def test_a_judgement_reply_schema_is_strict_and_portable(spec, pay_aliases):
 
 
 @pytest.mark.parametrize("spec", JUDGEMENT, ids=lambda spec: spec.name)
-def test_a_judgement_child_lists_every_property_as_required(spec, pay_aliases):
+def test_a_judgement_child_requires_the_kind_and_the_content_fields_only(
+    spec, pay_aliases
+):
     child = child_of(one_child(spec, pay_aliases))
+    content = set(spec.answer.content.model_fields)
     assert child["additionalProperties"] is False
     assert child["type"] == "object"
     assert len(child["required"]) == len(set(child["required"]))
-    assert set(child["required"]) == set(child["properties"])
-    assert {"kind", *WIRE_ORDER} <= set(child["properties"])
+    assert child["required"][0] == "kind"
+    assert set(child["required"]) == content
+    assert set(child["properties"]) == content | set(WIRE_ORDER)
+    assert (
+        set(child["properties"]) - set(child["required"]) == set(WIRE_ORDER) - content
+    )
+
+
+def test_some_judgement_actions_name_a_content_field_like_an_envelope_field():
+    shared = {
+        spec.name: set(spec.answer.content.model_fields) & set(WIRE_ORDER)
+        for spec in JUDGEMENT
+    }
+    assert {name for name, fields in shared.items() if fields} == {
+        "relate_risks_to_losses",
+        "assess_constraint_enforcement",
+        "assess_coordination",
+        "assess_context_knowledge",
+        "explain_uncited_vulnerabilities",
+    }
+    assert all(fields <= {"reason"} for fields in shared.values())
 
 
 @pytest.mark.parametrize("spec", JUDGEMENT, ids=lambda spec: spec.name)
@@ -233,7 +256,7 @@ def test_a_plain_answer_has_one_flat_object(empty_aliases):
             "missing_input": STRING_OR_NULL,
             "needs": {"enum": [None]},
         },
-        "required": ["kind", "score", "reason", "note", "missing_input", "needs"],
+        "required": ["kind", "score"],
         "additionalProperties": False,
     }
 
@@ -258,7 +281,51 @@ def test_every_field_but_the_kind_is_nullable(pay_aliases):
     child = wire_schema(answer_of(Plan), pay_aliases, ("spans",))
     for name, schema in child["properties"].items():
         assert accepts(schema, None) == (name != "kind"), name
-    assert child["required"] == list(child["properties"])
+
+
+def test_the_content_fields_are_required_and_the_envelope_is_optional(pay_aliases):
+    child = wire_schema(answer_of(Plan), pay_aliases, ("spans",))
+    assert child["required"] == ["kind", "steps", "losses", "owner", "grid", "text"]
+    assert list(child["properties"])[-4:] == WIRE_ORDER
+
+
+@pytest.mark.parametrize("extensions", [(), ("spans",), ("spans", "tool_schema")])
+def test_the_envelope_fields_are_optional_with_or_without_extensions(
+    extensions, empty_aliases
+):
+    child = wire_schema(answer_of(Plain), empty_aliases, extensions)
+    assert child["required"] == ["kind", "score"]
+    assert set(WIRE_ORDER) <= set(child["properties"])
+    assert not set(WIRE_ORDER) & set(child["required"])
+    assert child["properties"]["needs"] == {"enum": [*extensions, None]}
+
+
+def test_a_child_that_leaves_out_every_envelope_field_is_accepted(empty_aliases):
+    answer = answer_of(Plain)
+    child = wire_schema(answer, empty_aliases, ("spans",))
+    assert accepts(child, {"kind": "answer", "score": 3})
+    assert accepts(child, {"kind": "unknown", "score": None, "note": "x"})
+    assert accepts(child, {"kind": "missing_context", "score": None, "needs": "spans"})
+    assert accepts(child, lean(answer, kind="not_assessable", missing_input="x"))
+
+
+@pytest.mark.parametrize("name", ["kind", "score"])
+def test_a_child_that_leaves_out_a_required_field_is_refused(name, empty_aliases):
+    child = wire_schema(answer_of(Plain), empty_aliases, ())
+    ok = {"kind": "answer", "score": 3}
+    assert accepts(child, ok)
+    assert not accepts(child, {k: v for k, v in ok.items() if k != name})
+
+
+@pytest.mark.parametrize("name", WIRE_ORDER)
+def test_an_envelope_field_that_a_child_does_write_keeps_its_schema(
+    name, empty_aliases
+):
+    child = wire_schema(answer_of(Plain), empty_aliases, ())
+    ok = {"kind": "answer", "score": 3}
+    assert accepts(child, {**ok, name: None})
+    assert accepts(child, {**ok, name: "x"}) == (name != "needs")
+    assert not accepts(child, {**ok, name: 5})
 
 
 def test_every_object_forbids_extra_properties(pay_aliases):
@@ -332,13 +399,14 @@ def test_a_reply_that_cites_outside_the_request_is_refused(change, pay_aliases):
     assert not accepts(child, {**ok, **change})
 
 
-def test_a_reply_with_a_missing_property_is_refused(pay_aliases):
+def test_a_reply_with_a_missing_content_property_is_refused(pay_aliases):
     answer = answer_of(Plan)
     child = wire_schema(answer, pay_aliases, ())
     ok = flat(answer, kind="unknown", note="x")
     assert accepts(child, ok)
     for name in ok:
-        assert not accepts(child, {k: v for k, v in ok.items() if k != name}), name
+        without = {k: v for k, v in ok.items() if k != name}
+        assert accepts(child, without) == (name in WIRE_ORDER), name
 
 
 # wire_schema: reference fields.
@@ -442,6 +510,20 @@ def test_a_field_the_content_names_like_a_wire_field_keeps_its_own_schema(
     assert props["note"] == STRING_OR_NULL
 
 
+def test_a_field_the_content_names_like_a_wire_field_stays_required(empty_aliases):
+    child = wire_schema(answer_of(Reasoned), empty_aliases, ())
+    assert child["required"] == ["kind", "reason", "score"]
+    assert accepts(child, {"kind": "answer", "reason": "x", "score": 1})
+    assert not accepts(child, {"kind": "answer", "score": 1})
+    assert portable_problems(child) == ()
+    Draft202012Validator.check_schema(child)
+
+
+def test_a_restricted_shared_field_stays_required(empty_aliases):
+    child = wire_schema(answer_of(Reasoned), empty_aliases, (), (("reason", ("a",)),))
+    assert child["required"] == ["kind", "reason", "score"]
+
+
 # wire_schema: portable keywords.
 
 
@@ -514,7 +596,7 @@ def test_a_restriction_replaces_the_field_with_an_enum_and_null(pay_aliases):
         child["properties"]["spans"]
         == wire_schema(answer, pay_aliases, ())["properties"]["spans"]
     )
-    assert child["required"] == list(child["properties"])
+    assert child["required"] == ["kind", "binding", "summary", "spans"]
 
 
 def test_a_restricted_field_takes_only_its_values_and_null(pay_aliases):

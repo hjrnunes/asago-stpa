@@ -115,7 +115,7 @@ def test_an_envelope_field_that_the_content_owns_goes_under_a_branch_without_it(
     assert restored == {"kind": "unknown", "note": "n", "score": 2}
 
 
-@pytest.mark.parametrize("value", ["because", " ", ["a"]])
+@pytest.mark.parametrize("value", ["because", ["a"]])
 def test_an_envelope_field_the_branch_owns_keeps_its_value(value):
     payload = flat(PLAIN, kind="not_applicable", reason=value, note="n")
     assert restore_branch(payload, PLAIN) == {"kind": "not_applicable", "reason": value}

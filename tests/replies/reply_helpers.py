@@ -211,6 +211,18 @@ def flat(answer: AnswerSchema, **fields: Any) -> dict[str, Any]:
     return {name: fields.get(name) for name in names}
 
 
+def lean(answer: AnswerSchema, **fields: Any) -> dict[str, Any]:
+    """A wire child as a model writes it under the optional envelope: every
+    content field present and null except `fields`, and only the envelope fields
+    that `fields` names."""
+    full = flat(answer, **fields)
+    return {
+        name: value
+        for name, value in full.items()
+        if name in answer.content.model_fields or name in fields
+    }
+
+
 def rendered(**fields: Any) -> RenderedRequest:
     """A request over two children, with `fields` replacing the defaults."""
     keys = (

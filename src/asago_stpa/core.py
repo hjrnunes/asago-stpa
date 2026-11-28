@@ -136,8 +136,8 @@ _FAILED_OUTCOMES = ("partial", "decode_failed")
 MISSING_CONTEXT = "missing_context:"
 # The sentence that ends a correction about a field of another branch.
 _STRAY_FIELD_HINT = (
-    "Set every field that the kind you chose does not use to null, "
-    "not to an empty string."
+    "Leave out every field that the kind you chose does not use, "
+    "or set it to null, not to an empty string."
 )
 # The field of each non-answer that says why.
 _REASON_FIELD = {

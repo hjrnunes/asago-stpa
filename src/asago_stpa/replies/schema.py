@@ -2,8 +2,12 @@
 
 A request asks its children in one reply. The reply schema holds one flat object
 per child. The object has a `kind`, the fields of the action's content model and
-four fields that carry the non-answers. Every field but `kind` is nullable, so a
-model fills the fields of the branch `kind` names and sets the others to null.
+four fields that carry the non-answers. The content fields are required and
+nullable, so a model fills the fields of the branch `kind` names and sets the
+other content fields to null. The four non-answer fields are optional: a model
+leaves out those its branch does not own. A required key that no branch needs
+leaves a grammar-constrained decoder with no legal end of the object until the
+model writes all of them.
 
 Each reference field is an `enum` of the aliases of its namespace, so a model
 can cite only what the request shows. The schema uses the subset of JSON Schema
@@ -11,7 +15,8 @@ that grammar-constrained decoders accept: no union of objects, none of the
 keywords in `XGRAMMAR_REJECTED`, and no `pattern` beside a length.
 
 A content field that shares its name with a non-answer field (`reason`, `note`,
-`missing_input` or `needs`) keeps its own schema in that slot.
+`missing_input` or `needs`) keeps its own schema in that slot and stays
+required.
 """
 
 import re
@@ -71,20 +76,26 @@ def wire_schema(
     `restrictions` pair a content field with the values it may take. The field
     becomes an enum of those values plus null.
 
+    `required` lists `kind` and the content fields. A non-answer field that no
+    content field shares a name with is optional.
+
     Raises `ValueError` when the content model has no portable flat schema.
     """
     name = answer.content.__name__
     fields = _restrict(_content_fields(answer, aliases), restrictions, name)
-    props = {
+    content = {
         "kind": _kind(extensions),
         **{field: schema for field, schema in fields.items() if field != "kind"},
     }
-    for field, schema in _non_answer_fields(extensions).items():
-        props.setdefault(field, schema)
+    envelope = {
+        field: schema
+        for field, schema in _non_answer_fields(extensions).items()
+        if field not in content
+    }
     child = {
         "type": "object",
-        "properties": props,
-        "required": list(props),
+        "properties": {**content, **envelope},
+        "required": list(content),
         "additionalProperties": False,
     }
     problems = portable_problems(child)

@@ -115,8 +115,8 @@ DEEP = answer_of(Deep)
 BINDING = answer_of(Binding)
 REASONED = answer_of(Reasoned)
 HINT = (
-    "Set every field that the kind you chose does not use to null, "
-    "not to an empty string."
+    "Leave out every field that the kind you chose does not use, "
+    "or set it to null, not to an empty string."
 )
 
 

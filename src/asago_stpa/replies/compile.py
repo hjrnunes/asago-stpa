@@ -1,10 +1,13 @@
 """Decode a reply, restore the branch of each child and resolve its aliases.
 
 A model answers in the flat wire format of `replies.schema`: it fills the fields
-of one branch and sets every other field to null. A model also fills the fields
-of the other branches with blanks, text, empty lists and echoes of the kind, so
-`kind` wins: once it selects a branch, the fields that branch does not own stop
-counting (see `restore_branch`). `decode` reads the text, `restore_branch` turns
+of one branch, sets the other content fields to null and leaves out the
+non-answer fields its branch does not own. A model also fills the fields of the
+other branches with blanks, text, empty lists and echoes of the kind, and it
+may put the explanation of a non-answer in another non-answer field. So `kind`
+wins: once it selects a branch, the fields that branch does not own stop
+counting, and a lone explanation moves to the field the branch owns (see
+`restore_branch`). `decode` reads the text, `restore_branch` turns
 a flat child back into the shape of its model and `resolve_child` replaces each
 alias with the id it stands for. A literal that the content model allows in a
 reference field, such as `system`, is no alias and stays as it is.
@@ -31,6 +34,12 @@ from asago_stpa.replies.schema import admits_null, model_schema, path_steps
 _ENVELOPE = ("reason", "note", "missing_input", "needs")
 # The non-answers whose `needs` can turn them into a request for context.
 _READ_AS_REQUEST = ("unknown", "not_assessable")
+# The text field that each non-answer owns.
+_EXPLANATION_OF = {
+    "not_applicable": "reason",
+    "unknown": "note",
+    "not_assessable": "missing_input",
+}
 _NON_ANSWERS: dict[str, type[BaseModel]] = {
     "not_applicable": NotApplicable,
     "unknown": Unknown,
@@ -93,6 +102,12 @@ def restore_branch(payload: dict[str, Any], answer: AnswerSchema) -> dict[str, A
 
     - Each of `reason`, `note`, `missing_input` and `needs` that the branch does
       not own goes, whatever its value. A content field of the same name stays.
+    - Under `not_applicable`, `unknown` and `not_assessable`, when the field the
+      branch owns (`reason`, `note` or `missing_input`) is absent, null or blank
+      and exactly one of the other two of these three holds text, that text
+      becomes the owned field. Text is a string with a non-blank character.
+      `needs` never moves and `missing_context` is not touched. With two
+      sources, or with text already in the owned field, nothing moves.
     - A blank string (empty or only whitespace) in any other top-level field that
       the branch lacks goes.
     - Under a non-answer `kind`, any other top-level field that the branch lacks
@@ -109,7 +124,8 @@ def restore_branch(payload: dict[str, Any], answer: AnswerSchema) -> dict[str, A
     if model is None:
         return _restore_object(payload, {})
     schema = model_schema(model)
-    return _restore_object(_without_strangers(payload, schema, kind), schema)
+    promoted = _promote_explanation(payload, kind)
+    return _restore_object(_without_strangers(promoted, schema, kind), schema)
 
 
 def names_context(payload: dict[str, Any]) -> bool:
@@ -194,6 +210,30 @@ def _branch_model(kind: Any, answer: AnswerSchema) -> type[BaseModel] | None:
 
 def _is_blank(value: Any) -> bool:
     return isinstance(value, str) and not value.strip()
+
+
+def _promote_explanation(payload: dict[str, Any], kind: str) -> dict[str, Any]:
+    """`payload` with a lone explanation moved to the field `kind` owns.
+
+    The explanation is the text of the one field among `reason`, `note` and
+    `missing_input` that the branch does not own. The field that the branch owns
+    must be absent, null or blank.
+    """
+    owned = _EXPLANATION_OF.get(kind)
+    if owned is None or not _lacks_text(payload.get(owned)):
+        return payload
+    sources = _texts_beside(payload, owned)
+    return {**payload, owned: sources[0]} if len(sources) == 1 else payload
+
+
+def _lacks_text(value: Any) -> bool:
+    return value is None or _is_blank(value)
+
+
+def _texts_beside(payload: dict[str, Any], owned: str) -> list[str]:
+    """The non-blank strings of the explanation fields other than `owned`."""
+    others = (payload.get(key) for key in _EXPLANATION_OF.values() if key != owned)
+    return [value for value in others if isinstance(value, str) and value.strip()]
 
 
 def _is_idle(value: Any, kind: str) -> bool:
