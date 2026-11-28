@@ -1929,14 +1929,14 @@ def test_the_rows_of_one_controller_read_the_same_records(pay_snapshot_controlle
     assert ("R-1", held["R-1"]) in deps.records
     assert "RAL-2" not in {item for item, _ in deps.records}
     assert collection_names(subjects[0]) == [
-        "entities",
         "control_actions",
         "control_flows",
         "beliefs",
         "belief_updates",
         "information_flows",
-        "variables",
     ]
+    read = {item for item, _ in deps.records}
+    assert {"E-2", "X-3"} <= read
 
 
 def test_a_new_belief_reopens_only_the_controller_that_holds_it(
@@ -1961,11 +1961,36 @@ def test_a_new_action_reopens_only_the_controller_that_issues_it(
         assert (new.deps == old.deps) == (old.key == "E-2")
 
 
-def test_a_revised_controller_reopens_only_its_own_rows(pay_snapshot_controllers):
+@pytest.mark.parametrize(
+    ("revised", "reopened"),
+    [
+        ("E-1", {"E-1", "E-2"}),
+        ("E-3", {"E-2"}),
+        ("E-4", set()),
+    ],
+)
+def test_a_revised_entity_reopens_the_rows_of_the_controllers_that_show_it(
+    pay_snapshot_controllers, revised, reopened
+):
+    """A controller shows itself and the entities its flows name. A row reads each
+    by its revision, so an entity that no flow of the controller names leaves it."""
     before = subjects_of(PROFILE, pay_snapshot_controllers)
-    after = subjects_of(PROFILE, bump(pay_snapshot_controllers, "E-1"))
-    for old, new in zip(before, after, strict=True):
-        assert (new.deps == old.deps) == (old.key == "E-2")
+    after = subjects_of(PROFILE, bump(pay_snapshot_controllers, revised))
+    changed = {o.key for o, n in zip(before, after, strict=True) if o.deps != n.deps}
+    assert changed == reopened
+
+
+def test_a_new_entity_or_variable_the_controller_does_not_show_reopens_no_row(
+    pay_snapshot_controllers,
+):
+    snap = pay_snapshot_controllers
+    before = subjects_of(PROFILE, snap)
+    extra = (
+        get(snap, "E-4").model_copy(update={"id": "E-9"}),
+        get(snap, "X-3").model_copy(update={"id": "X-9"}),
+    )
+    after = subjects_of(PROFILE, with_added(snap, *extra))
+    assert [s.deps for s in after] == [s.deps for s in before]
 
 
 def test_a_classification_of_a_cited_sentence_reopens_the_controllers_citing_it(

@@ -42,6 +42,7 @@ from asago_stpa.method.common import (
     provenance,
     recited,
     revision_of,
+    structure_variables,
     template_path,
     words,
 )
@@ -713,7 +714,7 @@ def belief_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     responsibility. The actuator and sensor categories name the action that asks
     them later. A question reads the responsibility, the actions it issues and
     the variables, so a new action or variable reopens it."""
-    variables = collection("variables", snap.variables)
+    variables = collection("variables", structure_variables(snap))
     return tuple(
         subject
         for responsibility in snap.responsibilities
@@ -752,7 +753,10 @@ def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     carry, and the entities the reply may name as source or sink, so a new flow
     about the variables the belief represents, or a renamed entity, reopens it.
     An item no flow carries is no part of the view, and the answer to the question
-    of another belief makes its item before it makes its flow, so it reads none."""
+    of another belief makes its item before it makes its flow, so it reads none.
+    The items are a collection, not records: a question asked again that states
+    its flow again cites its item again, which would move the revision of an item
+    that another belief reads and reopen that belief, without end."""
     entities = collection("entities", snap.entities)
     return tuple(
         Subject(
@@ -788,7 +792,7 @@ def path_subjects(snap: Snapshot) -> tuple[Subject, ...]:
         snap,
         (action for action in snap.control_actions if action.confirmed),
         collection("entities", snap.entities),
-        collection("variables", snap.variables),
+        collection("variables", structure_variables(snap)),
         collection("tool_catalog", _inventory(snap)),
     )
 
@@ -852,7 +856,7 @@ def _information_of(
 def _represented_by(snap: Snapshot, beliefs: Iterable[Belief]) -> tuple[Variable, ...]:
     """The variables the beliefs represent."""
     named = {item for belief in beliefs for item in belief.represents}
-    return _among(snap.variables, lambda v: v.id, named)
+    return _among(structure_variables(snap), lambda v: v.id, named)
 
 
 def _held(snap: Snapshot, entity: str) -> _Held:
@@ -945,19 +949,25 @@ def flow_ends(
 def _profile_reads(
     snap: Snapshot, held: _Held, entity: str
 ) -> tuple[tuple[str, str], ...]:
-    """The collections a profile question reads: the entities its flows name,
-    which a row may name, and the rest limited to what the controller holds or
-    receives."""
-    flows = (*held.flows, *held.received, *held.information)
+    """The collections a profile question reads, limited to what the controller
+    holds or receives. It reads the entities its flows name, which a row may name,
+    and the variables its beliefs represent as records (`_profile_records`)."""
     return (
-        collection("entities", flow_ends(snap, flows, entity)),
         collection("control_actions", held.actions),
         collection("control_flows", (*held.flows, *held.received)),
         collection("beliefs", held.beliefs),
         collection("belief_updates", held.updates),
         collection("information_flows", held.information),
-        collection("variables", held.variables),
     )
+
+
+def _profile_records(snap: Snapshot, held: _Held, entity: str) -> tuple[Record, ...]:
+    """The records a profile question reads at their revisions: the entities its
+    flows name and the variables its beliefs represent. A new entity or variable
+    that no flow or belief names is no part of the view, so a collection of the
+    table would reopen the rows for it."""
+    flows = (*held.flows, *held.received, *held.information)
+    return (*flow_ends(snap, flows, entity), *held.variables)
 
 
 def _profile_rows(
@@ -968,7 +978,13 @@ def _profile_rows(
     cited = _cited_classifications(controller, classified)
     reads = deps(
         snap,
-        (controller, *held.allocations, *held.responsibilities, *cited),
+        (
+            controller,
+            *held.allocations,
+            *held.responsibilities,
+            *cited,
+            *_profile_records(snap, held, controller.id),
+        ),
         _profile_reads(snap, held, controller.id),
         (f"{variable.id}|domain" for variable in held.variables),
     )

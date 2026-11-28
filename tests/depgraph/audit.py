@@ -200,7 +200,12 @@ def assemble(specs: Sequence[ActionSpec], cases: Sequence[CaseObservation]) -> A
     declared = {
         s.name: (declared_tables(s.creates), declared_tables(s.revises)) for s in specs
     }
-    writes = {n: graph.with_declared(observed[n], *declared[n]) for n in observed}
+    writes = {
+        n: graph.with_declared(
+            observed[n], *declared[n], graph.UNSEEN_CLAIMS.get(n, frozenset())
+        )
+        for n in observed
+    }
     outside = tuple(
         (name, what)
         for name in observed

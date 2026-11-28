@@ -54,6 +54,7 @@ from asago_stpa.method.common import (
     numbered,
     provenance,
     revision_of,
+    structure_variables,
     template_path,
 )
 from asago_stpa.method.replies import AnswerSchema
@@ -252,11 +253,16 @@ def _asked(
     records: Iterable[Record],
     reads: tuple[tuple[str, str], ...],
     claims: Callable[[Record], Iterable[str]] = lambda _: (),
+    shared: Iterable[Record] = (),
 ) -> tuple[Subject, ...]:
     """One subject per record, keyed by its id; each also reads `reads` and the
-    claims `claims` names for the record."""
+    claims `claims` names for the record, and the records of `shared` at their
+    revisions."""
+    held = tuple(shared)
     return tuple(
-        Subject(key=r.id, subjects=(r.id,), deps=deps(snap, (r,), reads, claims(r)))
+        Subject(
+            key=r.id, subjects=(r.id,), deps=deps(snap, (r, *held), reads, claims(r))
+        )
         for r in records
     )
 
@@ -394,12 +400,12 @@ def loop_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
 def enforcement_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per system constraint. It reads the vulnerabilities the
-    constraint prevents and the variables they are about, the actions, flows and
-    responsibilities that could enforce it, the holders of the responsibilities
-    and the domain claims of the variables."""
+    constraint prevents and the variables they are about, each at its revision, the
+    actions, flows and responsibilities that could enforce it, the holders of the
+    responsibilities and the domain claims of the variables. A variable that no
+    vulnerability is about is no part of the view, so a new one reopens nothing."""
     reads = (
         collection("vulnerabilities", snap.vulnerabilities),
-        collection("variables", snap.variables),
         collection("control_actions", snap.control_actions),
         collection("control_flows", snap.control_flows),
         collection("responsibilities", snap.responsibilities),
@@ -411,6 +417,7 @@ def enforcement_subjects(snap: Snapshot) -> tuple[Subject, ...]:
         snap.system_constraints,
         reads,
         lambda c: _domains_prevented(snap, c.vulnerabilities),
+        _vulnerability_variables(snap),
     )
 
 
@@ -432,13 +439,12 @@ def _coordination_tables(snap: Snapshot) -> tuple[tuple[str, str], ...]:
 
 def _neighbourhood_tables(snap: Snapshot) -> tuple[tuple[str, str], ...]:
     """What a question about one subject reads: the tables the subjects come
-    from, and the belief updates, information flows and variables that the view
-    shows of the subject's neighbourhood."""
+    from, and the belief updates and information flows that the view shows of the
+    subject's neighbourhood. The variables it shows it reads one by one."""
     return (
         *_coordination_tables(snap),
         collection("belief_updates", snap.belief_updates),
         collection("information_flows", snap.information_flows),
-        collection("variables", snap.variables),
     )
 
 
@@ -456,13 +462,24 @@ def enumeration_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     )
 
 
-def _domain_pairs(snap: Snapshot, found: CoordinationSubject) -> frozenset[str]:
-    """The `<variable>|domain` pair of each variable the view of a subject
-    shows: the variables it names and those its vulnerability is about."""
+def _distinct(records: Iterable[Record]) -> tuple[Record, ...]:
+    """The records without a repeat of an id, in the order of first sight."""
+    return tuple({r.id: r for r in records}.values())
+
+
+def _shown_variables(snap: Snapshot, found: CoordinationSubject) -> tuple[Record, ...]:
+    """The variables the view of a subject shows: the variables it names
+    and those its vulnerability is about."""
     named = tuple(find(snap, item) for item in found.subjects)
     about = (x for r in named if isinstance(r, Vulnerability) for x in r.about)
-    shown = {*about, *found.subjects} & {v.id for v in snap.variables}
-    return frozenset(f"{v}|domain" for v in shown)
+    wanted = {*about, *found.subjects}
+    return tuple(v for v in structure_variables(snap) if v.id in wanted)
+
+
+def _domain_pairs(snap: Snapshot, found: CoordinationSubject) -> frozenset[str]:
+    """The `<variable>|domain` pair of each variable the view of a subject
+    shows."""
+    return frozenset(f"{v.id}|domain" for v in _shown_variables(snap, found))
 
 
 def _coordination_subject(
@@ -479,7 +496,9 @@ def _coordination_subject(
         subjects=found.subjects,
         deps=deps(
             snap,
-            (r for r in named if r is not None),
+            _distinct(
+                (*(r for r in named if r is not None), *_shown_variables(snap, found))
+            ),
             tables,
             effect_pairs_of(snap, found) | _domain_pairs(snap, found),
         ),
