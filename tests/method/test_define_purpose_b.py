@@ -746,8 +746,12 @@ def test_identify_vulnerabilities_rejects_an_item_with_no_loss_or_no_wording(pay
 @pytest.mark.parametrize(
     "payload",
     [
-        {"adequate": True, "rewrite": {"system": "s", "condition": "c"}},
         {"adequate": True, "issues": ["x"]},
+        {
+            "adequate": True,
+            "issues": ["x"],
+            "rewrite": {"system": "s", "condition": "c"},
+        },
         {"adequate": False},
         {"adequate": False, "rewrite": {"system": "s", "condition": "c"}},
         {"adequate": "maybe"},
@@ -765,6 +769,7 @@ def test_review_rejects_an_inconsistent_reply(payload):
     "payload",
     [
         {"adequate": True},
+        {"adequate": True, "rewrite": {"system": "s", "condition": "c"}},
         {"adequate": False, "issues": ["x"]},
         {
             "adequate": False,
