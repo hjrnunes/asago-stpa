@@ -214,6 +214,19 @@ class RequirementLine(Frozen):
     loss_scenarios: tuple[LsId, ...]
 
 
+class ScenarioLine(Frozen):
+    """A loss scenario by the factors it joins: `requires` all hold and one factor
+    of each group of `alternatives` holds."""
+
+    ref: LsId
+    seeds: tuple[SeedId, ...]
+    requires: tuple[FactorId, ...]
+    alternatives: tuple[tuple[FactorId, ...], ...]
+    vulnerabilities: tuple[VulnId, ...]
+    mode: str
+    assumptions: tuple[str, ...]
+
+
 # Views, one per request family.
 
 
@@ -431,7 +444,7 @@ class AssembleScenariosView(Frozen):
 class DeriveRequirementsView(Frozen):
     requirement: RequirementLine | None
     ucas: tuple[Item, ...]
-    scenarios: tuple[Item, ...]
+    scenarios: tuple[ScenarioLine, ...]
     factors: tuple[Item, ...]
     constraints: tuple[Item, ...]
     effects: tuple[ClaimLine, ...]
@@ -1696,7 +1709,23 @@ def _scenarios_of(ctx: _Ctx, record: Record | None) -> tuple[LossScenario, ...]:
     mine = {
         s.id for s in ctx.snap.seeds if s.derived_from_uca == _rid(_uca_of(ctx, record))
     }
-    return tuple(s for s in ctx.snap.loss_scenarios if mine & set(s.seeds))
+    return tuple(
+        s
+        for s in current_scenarios(ctx.snap)
+        if s.status == "refined" and mine & set(s.seeds)
+    )
+
+
+def _scenario_line(scenario: LossScenario) -> ScenarioLine:
+    return ScenarioLine(
+        ref=scenario.id,
+        seeds=scenario.seeds,
+        vulnerabilities=scenario.vulnerabilities,
+        requires=scenario.requires,
+        alternatives=scenario.alternatives,
+        mode=scenario.mode,
+        assumptions=scenario.assumptions,
+    )
 
 
 def _ucas_of(
@@ -1775,6 +1804,16 @@ def _constraints_for(ctx: _Ctx, ucas: Iterable[UCA]) -> tuple[Record, ...]:
     return tuple(c for c in ctx.snap.controller_constraints if c.uca in held)
 
 
+def _requirement_spans(
+    ctx: _Ctx, key: QuestionKey, ext: frozenset[str], read: Iterable[object]
+) -> tuple[SpanLine, ...] | None:
+    """The sentences the requirement and the claims cite: always for the question
+    that judges what evidence shows it, else on request."""
+    if key.action != OBSERVABILITY_ACTION and "spans" not in ext:
+        return None
+    return _cited(ctx, read)
+
+
 def _derive_requirements(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     requirement = _typed(ctx, _part(key, 0), Requirement)
     cluster = _cluster(ctx, _at(ctx, key, 0))
@@ -1784,7 +1823,7 @@ def _derive_requirements(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
     return DeriveRequirementsView(
         requirement=_opt(_requirement_line, ctx, requirement),
         ucas=_items(ctx, cluster.ucas),
-        scenarios=_items(ctx, cluster.scenarios),
+        scenarios=tuple(_scenario_line(s) for s in cluster.scenarios),
         factors=_items(ctx, factors),
         constraints=_items(ctx, _constraints_for(ctx, cluster.ucas)),
         effects=_claim_lines(ctx, seen.effects),
@@ -1792,12 +1831,8 @@ def _derive_requirements(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
         freshness=_claim_lines(ctx, seen.freshness),
         tool_outputs=_tool_outputs(ctx, tools),
         feedback=_items(ctx, cluster.feedback),
-        spans=_when(
-            ext,
-            "spans",
-            lambda: _cited(
-                ctx, (requirement, *seen.effects, *seen.bindings, *seen.freshness)
-            ),
+        spans=_requirement_spans(
+            ctx, key, ext, (requirement, *seen.effects, *seen.bindings, *seen.freshness)
         ),
         tool_schema=_when(ext, "tool_schema", lambda: _tool_schemas(ctx, tools)),
     )
