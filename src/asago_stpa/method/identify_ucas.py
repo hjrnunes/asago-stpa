@@ -1093,6 +1093,23 @@ def _claims_read(snap: Snapshot, pairs: frozenset[str]) -> tuple[tuple[str, str]
     )
 
 
+def _shown_chain(snap: Snapshot, uca_id: str, variable: str) -> tuple[Record, ...]:
+    """What the view of the question shows of the chain: the beliefs of the issuer
+    about the variable, their updates, the flows of the updates and the items the
+    flows carry."""
+    issuer = get(snap, get(snap, uca_id).action).issuer
+    beliefs = tuple(
+        b for b in snap.beliefs if b.holder == issuer and variable in b.represents
+    )
+    held = {b.id for b in beliefs}
+    updates = tuple(u for u in snap.belief_updates if u.belief in held)
+    named = {u.flow for u in updates}
+    flows = tuple(f for f in snap.information_flows if f.id in named)
+    carried = {f.item for f in flows}
+    items = tuple(i for i in snap.information_items if i.id in carried)
+    return (*beliefs, *updates, *flows, *items)
+
+
 def _chain_deps(
     snap: Snapshot, uca_id: str, variable: str, reads_assessments: bool
 ) -> QuestionDeps:
@@ -1104,6 +1121,7 @@ def _chain_deps(
     skipped = set() if reads_assessments else {a.id for a in snap.context_knowledge}
     records = {(item, rev) for item, rev in read.records if item not in skipped}
     records.add((variable, get(snap, variable).rev))
+    records |= {(r.id, r.rev) for r in _shown_chain(snap, uca_id, variable)}
     claims = (
         (*read.collections, *_claims_read(snap, read.claims))
         if reads_assessments

@@ -339,10 +339,15 @@ class JudgeControlActionsView(Frozen):
 
 
 class AssessContextKnowledgeView(Frozen):
+    """The beliefs of the issuer about the variable, the updates that feed them,
+    the flows of those updates and the information items the flows carry."""
+
     uca: Item | None
     variable: VariableLine | None
     beliefs: tuple[Item, ...]
+    updates: tuple[Item, ...]
     flows: tuple[Item, ...]
+    items: tuple[Item, ...]
     claims: tuple[ClaimLine, ...]
     spans: tuple[SpanLine, ...] | None = None
 
@@ -1399,17 +1404,25 @@ def _losses_of(
 
 def _context_knowledge(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     uca = _typed(ctx, _part(key, 0), UCA)
+    variable = _typed(ctx, _part(key, 1), Variable)
     action = _typed(ctx, getattr(uca, "action", None), ControlAction)
-    beliefs = _beliefs_of(ctx, getattr(action, "issuer", None) or "")
+    beliefs = tuple(
+        b
+        for b in _beliefs_of(ctx, getattr(action, "issuer", None) or "")
+        if _rid(variable) in b.represents
+    )
     updates = _updates_of(ctx, beliefs)
     flows = _among(ctx.snap.information_flows, (u.flow for u in updates))
+    items = _among(ctx.snap.information_items, (f.item for f in flows))
     subjects = (*(b.id for b in beliefs), *(f.id for f in flows))
     claims = _claims_on(ctx, (*subjects, *(u.id for u in updates)))
     return AssessContextKnowledgeView(
         uca=_one(ctx, uca),
-        variable=_opt(_variable_line, ctx, _typed(ctx, _part(key, 1), Variable)),
+        variable=_opt(_variable_line, ctx, variable),
         beliefs=_items(ctx, beliefs),
+        updates=_items(ctx, updates),
         flows=_items(ctx, flows),
+        items=_items(ctx, items),
         claims=_claim_lines(ctx, claims),
         spans=_when(ext, "spans", lambda: _cited(ctx, (*beliefs, *flows, *claims))),
     )
