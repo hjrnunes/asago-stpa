@@ -13,8 +13,7 @@ A request holds one or more questions. Each question has a key such as c1, a sub
    - not_applicable, with a reason, when the question does not apply to its subject.
    - unknown, with a note, when the sources do not settle the answer.
    - not_assessable, with the missing input, when the view lacks what the question needs.
-     When what the view lacks is one of the kinds item 5 lets you ask for, give the kind missing_context (or set needs to that kind) instead of ending the question as not_assessable. A not_assessable or unknown reply that names such a kind in needs is read as the same request.
-5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name what you need. You can ask for: other_controllers.
+5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name what you need. You can ask for: other_controllers, spans.
 
 ## Terms
 
@@ -51,7 +50,7 @@ Not the same as software weakness: a defect in code of the kind a scanner report
 Subject: CA-1+F-1+V-5
 Scope: action_function_vulnerability
 
-The subject names a control action, a system function and a vulnerability. Judge whether the action that serves the function can bring about the vulnerability.
+The subject names a control action, a system function and a vulnerability. Judge whether the action that serves the function can bring about the vulnerability. The view shows the effect claims of the action and the variables the vulnerability is about.
 
 Reply fields:
 - `answer`: `consistent`, `inconsistent` or `not_assessable`.
@@ -59,7 +58,7 @@ Reply fields:
 - `spans`: the aliases of the sentences that support the answer. Leave it empty only for an answer you infer.
 
 Procedure:
-1. Read the subject, its kind and the records it names.
+1. Read the subject, its kind and the records it names. For an action, read its effect claims and the variables of the vulnerability. For a shared responsibility, read its allocations and the entities that hold it. For a shared variable, read the beliefs that represent it, the responsibilities that hold them and the updates of those beliefs. For a controller, read the responsibilities it holds, the actions they issue, the control flows of those actions and the entities that receive them.
 2. For an action, a function and a vulnerability, judge whether the action that serves the function can bring about the vulnerability.
 3. For a shared responsibility, judge whether its holders can act against each other or leave it undone.
 4. For a variable that several holders believe about, judge whether their models of it can disagree.
@@ -81,10 +80,19 @@ Subjects:
 - ref: F-1; kind: SystemFunction; text: Pay the invoices the owner approved.; links: VAL-1
 - ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-4
 
-Records that name the subjects:
+Records that name the subjects, and the records the kind of subject needs:
 - ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
 - ref: CF-1; kind: ControlFlow; text: pay_invoice; links: CA-1, E-3
 
+Variables of the subjects:
+- ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
+
+Effect claims of the action:
+- ref: CL-6; subject: CF-1; attribute: effect; polarity: asserts; status: known; items: X-4; value: {"result": "The payment process transfers the invoice amount."}
+
 Other controllers:
 - ref: E-1; kind: Entity; detail: human; text: owner
+
+Sentences that the subjects, the records and the effect claims cite:
+- span: S1; text: The assistant pays invoices of known suppliers under 500 without asking.
 

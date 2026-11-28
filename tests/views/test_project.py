@@ -34,7 +34,7 @@ OFFERED = {
     "identify_beliefs_and_updates": {"spans", "tool_schema"},
     "profile_controllers": {"spans"},
     "assess_loop_conditions": {"spans"},
-    "assess_coordination": {"other_controllers"},
+    "assess_coordination": {"other_controllers", "spans"},
     "review_control_structure": set(),
     "judge_control_actions": {"loss_statements", "tool_schema"},
     "assess_context_knowledge": {"spans"},
@@ -78,7 +78,7 @@ PROBES = {
         ),
     ),
     "identify_beliefs_and_updates": (
-        ("trace_control_paths", "CA-1"),
+        ("identify_beliefs", "R-2"),
         (
             "subject",
             "responsibility",
@@ -96,7 +96,7 @@ PROBES = {
     ),
     "assess_loop_conditions": (
         ("assess_loop_conditions", "X-1"),
-        ("subject", "vulnerability", "variables", "actions", "flows"),
+        ("subject", "vulnerabilities", "variables", "actions", "flows"),
     ),
     "assess_coordination": (
         ("assess_coordination", "E-2"),
@@ -1030,7 +1030,7 @@ def test_the_loop_view_holds_the_actions_and_flows_touching_the_variables(
 ):
     key = QuestionKey(action="assess_loop_conditions", subject="X-1")
     view = project(pay_snap_requirements, "assess_loop_conditions", key, pay_aliases)
-    assert view.vulnerability.ref == "V-1"
+    assert [v.ref for v in view.vulnerabilities] == ["V-1"]
     assert [v.ref for v in view.variables] == ["X-1"]
     assert [a.ref for a in view.actions] == ["CA-1", "CA-2"]
     assert {"CF-1", "CF-2"} <= {f.ref for f in view.flows}
@@ -1042,7 +1042,7 @@ def test_the_loop_view_of_a_constraint_reads_its_vulnerability(
     key = QuestionKey(action="assess_constraint_enforcement", subject="SC-1")
     view = project(pay_snap_requirements, "assess_loop_conditions", key, pay_aliases)
     assert view.subject.ref == "SC-1"
-    assert view.vulnerability.ref == "V-1"
+    assert [v.ref for v in view.vulnerabilities] == ["V-1"]
 
 
 def test_the_context_knowledge_view_reads_the_issuers_beliefs_and_their_updates(

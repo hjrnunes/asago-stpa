@@ -100,6 +100,7 @@ from asago_stpa.model.structure import (
     Responsibility,
     ResponsibilityAllocation,
     ResponsibilityConstraint,
+    Variable,
 )
 
 SOURCE = "STPA Handbook"
@@ -720,20 +721,29 @@ def belief_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     )
 
 
-def _candidate_flows(snap: Snapshot, belief: Belief) -> tuple[InformationFlow, ...]:
-    """The flows held that carry information about a variable the belief
+def candidate_items(snap: Snapshot, belief: Belief) -> tuple[InformationItem, ...]:
+    """The information items held that describe a variable the belief
     represents."""
-    carried = {
-        item.id
+    return tuple(
+        item
         for item in snap.information_items
         if not set(item.describes).isdisjoint(belief.represents)
-    }
+    )
+
+
+def candidate_flows(snap: Snapshot, belief: Belief) -> tuple[InformationFlow, ...]:
+    """The flows held that carry information about a variable the belief
+    represents."""
+    carried = {item.id for item in candidate_items(snap, belief)}
     return tuple(flow for flow in snap.information_flows if flow.item in carried)
 
 
 def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per belief. It reads the candidate flows, so a new flow about
-    the variables the belief represents reopens it."""
+    """One subject per belief. It reads the candidate flows and the items they
+    carry, and the entities the reply may name as source or sink, so a new flow
+    about the variables the belief represents, or a renamed entity, reopens
+    it."""
+    entities = collection("entities", snap.entities)
     return tuple(
         Subject(
             key=belief.id,
@@ -741,7 +751,11 @@ def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
             deps=deps(
                 snap,
                 (belief,),
-                (collection("information_flows", _candidate_flows(snap, belief)),),
+                (
+                    collection("information_flows", candidate_flows(snap, belief)),
+                    collection("information_items", candidate_items(snap, belief)),
+                    entities,
+                ),
             ),
         )
         for belief in snap.beliefs
@@ -804,9 +818,11 @@ class _Held(NamedTuple):
     responsibilities: tuple[Responsibility, ...]
     actions: tuple[ControlAction, ...]
     flows: tuple[ControlFlow, ...]
+    received: tuple[ControlFlow, ...]
     beliefs: tuple[Belief, ...]
     updates: tuple[BeliefUpdate, ...]
     information: tuple[InformationFlow, ...]
+    variables: tuple[Variable, ...]
 
 
 def _held(snap: Snapshot, entity: str) -> _Held:
@@ -824,10 +840,19 @@ def _held(snap: Snapshot, entity: str) -> _Held:
         flows=_among(
             snap.control_flows, lambda f: f.action, {action.id for action in actions}
         ),
+        received=_among(snap.control_flows, lambda f: f.recipient, {entity}),
         beliefs=beliefs,
         updates=updates,
-        information=_among(
-            snap.information_flows, lambda f: f.id, {update.flow for update in updates}
+        information=tuple(
+            f
+            for f in snap.information_flows
+            if f.id in {update.flow for update in updates}
+            or entity in (f.source, f.sink)
+        ),
+        variables=_among(
+            snap.variables,
+            lambda v: v.id,
+            {item for belief in beliefs for item in belief.represents},
         ),
     )
 
@@ -880,15 +905,37 @@ def _marked_for(row: int, named: frozenset[str]) -> str | None:
     return marked[1]
 
 
-def _profile_reads(held: _Held) -> tuple[tuple[str, str], ...]:
-    """The collections a profile question reads, each limited to what the
-    controller holds."""
+def flow_ends(
+    snap: Snapshot, flows: Iterable[ControlFlow | InformationFlow], besides: str
+) -> tuple[Entity, ...]:
+    """The entities, but the one named `besides`, that the flows name as recipient,
+    route, source or sink, in the order the snapshot lists them."""
+    named: set[str] = set()
+    for flow in flows:
+        if isinstance(flow, ControlFlow):
+            via = flow.via if isinstance(flow.via, tuple) else ()
+            ends = (flow.recipient, *via)
+        else:
+            ends = (flow.source, flow.sink)
+        named.update(end for end in ends if isinstance(end, str))
+    return _among(snap.entities, lambda e: e.id, named - {besides})
+
+
+def _profile_reads(
+    snap: Snapshot, held: _Held, entity: str
+) -> tuple[tuple[str, str], ...]:
+    """The collections a profile question reads: the entities its flows name,
+    which a row may name, and the rest limited to what the controller holds or
+    receives."""
+    flows = (*held.flows, *held.received, *held.information)
     return (
+        collection("entities", flow_ends(snap, flows, entity)),
         collection("control_actions", held.actions),
-        collection("control_flows", held.flows),
+        collection("control_flows", (*held.flows, *held.received)),
         collection("beliefs", held.beliefs),
         collection("belief_updates", held.updates),
         collection("information_flows", held.information),
+        collection("variables", held.variables),
     )
 
 
@@ -901,7 +948,8 @@ def _profile_rows(
     reads = deps(
         snap,
         (controller, *held.allocations, *held.responsibilities, *cited),
-        _profile_reads(held),
+        _profile_reads(snap, held, controller.id),
+        (f"{variable.id}|domain" for variable in held.variables),
     )
     named = frozenset(role for answer in cited for role in _tag_roles(answer))
     return tuple(
@@ -2240,7 +2288,7 @@ IDENTIFY_BELIEF_UPDATES = ActionSpec(
         "implementation",
         "confidentiality",
     ),
-    allowed_extensions=("spans", "tool_schema"),
+    allowed_extensions=("tool_schema",),
     question=template_path("identify_belief_updates"),
     answer=AnswerSchema(content=IdentifyBeliefUpdatesAnswer),
     consequence=belief_updates_consequence,
@@ -2284,7 +2332,8 @@ TRACE_CONTROL_PATHS = ActionSpec(
         "once issued. Leave a delay empty when the sentences give none.",
         "Choose the binding from the values the question lists: a tool of the "
         "inventory, none_bound or unknown. Bind a tool only when its name, its "
-        "arguments or the sentences show that it carries out this action.",
+        "description, its arguments (when the view shows them) or the sentences "
+        "show that it carries out this action.",
         "List each item of information the action carries to the recipient, "
         "with the variables the item describes.",
         "Cite the sentences that support the reply; leave the citation empty "
@@ -2303,7 +2352,7 @@ TRACE_CONTROL_PATHS = ActionSpec(
         "information_flow",
         "confidentiality",
     ),
-    allowed_extensions=("spans", "tool_schema"),
+    allowed_extensions=("tool_schema",),
     question=template_path("trace_control_paths"),
     answer=AnswerSchema(content=TraceControlPathsAnswer),
     consequence=path_consequence,
@@ -2336,9 +2385,10 @@ PROFILE_CONTROLLERS = ActionSpec(
         "controller.",
     ),
     procedure=(
-        "Read the controller, the responsibilities it holds and the control "
-        "actions, control flows, beliefs and belief updates of those "
-        "responsibilities.",
+        "Read the controller, the entities, the responsibilities it holds and "
+        "the control actions, control flows, beliefs and belief updates of "
+        "those responsibilities, the variables the beliefs represent with the "
+        "values they take, and the control flows the controller receives.",
         "Take the row the question names and list the elements of the "
         "analysis that belong in that row, each by its id.",
         "Answer none when nothing belongs in the row. Name only elements the "
@@ -2417,7 +2467,7 @@ ASSESS_BELIEF_UPDATES = ActionSpec(
         "freshness",
         "variable",
     ),
-    allowed_extensions=("spans", "tool_schema"),
+    allowed_extensions=("tool_schema",),
     question=template_path("assess_belief_updates"),
     answer=AnswerSchema(content=AssessBeliefUpdatesAnswer),
     consequence=assessment_consequence,

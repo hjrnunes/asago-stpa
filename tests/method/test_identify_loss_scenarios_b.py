@@ -790,7 +790,10 @@ def test_a_question_about_the_open_path_reads_the_seed_alone(
     snap = pay_snapshot_open_path
     changed = reopened(CONTROL_PATH, snap, bump(snap, "SD-3"))
     assert changed == [True] * 10 + [False] * 10
-    assert reopened(CONTROL_PATH, snap, bump(snap, "E-3")) == [False] * 20
+    # Only the marked question of each seed, the profile row of the controller,
+    # reads the name of E-3, which a flow of the controller reaches.
+    marked = [False] * 9 + [True]
+    assert reopened(CONTROL_PATH, snap, bump(snap, "E-3")) == marked + marked
 
 
 def test_a_cause_in_the_path_is_a_factor_of_the_class_3_seed(pay_snapshot_seeded):

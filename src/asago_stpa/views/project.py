@@ -26,6 +26,7 @@ from asago_stpa.logic.claim_state import standings
 from asago_stpa.logic.current import current_ucas
 from asago_stpa.method.common import documents, listed_variables
 from asago_stpa.method.identify_ucas import KEY_JOINER
+from asago_stpa.method.structure_sources import candidate_flows, flow_ends
 from asago_stpa.model.base import (
     CAId,
     ClaimId,
@@ -137,6 +138,16 @@ class VariableLine(Frozen):
     name: str
     subject: EntityId | Literal["system"]
     domain: tuple[str, ...]
+
+
+class HolderLine(Frozen):
+    """One allocation: the entity that holds a responsibility, by name, and the
+    share it holds."""
+
+    responsibility: RespId
+    holder: EntityId
+    name: str
+    share: str
 
 
 class ParamLine(Frozen):
@@ -280,6 +291,7 @@ class IdentifyBeliefsAndUpdatesView(Frozen):
     actions: tuple[Item, ...]
     beliefs: tuple[Item, ...]
     variables: tuple[VariableLine, ...]
+    entities: tuple[Item, ...]
     flows: tuple[Item, ...]
     tools: tuple[ToolLine, ...]
     spans: tuple[SpanLine, ...] | None = None
@@ -291,15 +303,22 @@ class ProfileControllersView(Frozen):
     responsibilities: tuple[Item, ...]
     actions: tuple[Item, ...]
     beliefs: tuple[Item, ...]
+    updates: tuple[Item, ...]
+    variables: tuple[VariableLine, ...]
+    entities: tuple[Item, ...]
     flows: tuple[Item, ...]
     spans: tuple[SpanLine, ...] | None = None
 
 
 class AssessLoopConditionsView(Frozen):
     subject: Item | None
-    vulnerability: Item | None
+    vulnerabilities: tuple[Item, ...]
     variables: tuple[VariableLine, ...]
+    responsibilities: tuple[Item, ...]
+    holders: tuple[HolderLine, ...]
     actions: tuple[Item, ...]
+    beliefs: tuple[Item, ...]
+    updates: tuple[Item, ...]
     flows: tuple[Item, ...]
     spans: tuple[SpanLine, ...] | None = None
 
@@ -307,7 +326,10 @@ class AssessLoopConditionsView(Frozen):
 class AssessCoordinationView(Frozen):
     subjects: tuple[Item, ...]
     records: tuple[Item, ...]
+    variables: tuple[VariableLine, ...]
+    effects: tuple[ClaimLine, ...]
     other_controllers: tuple[Item, ...] | None = None
+    spans: tuple[SpanLine, ...] | None = None
 
 
 class ReviewControlStructureView(Frozen):
@@ -429,7 +451,7 @@ EXTENSIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("identify_beliefs_and_updates", ("spans", "tool_schema")),
     ("profile_controllers", ("spans",)),
     ("assess_loop_conditions", ("spans",)),
-    ("assess_coordination", ("other_controllers",)),
+    ("assess_coordination", ("other_controllers", "spans")),
     ("review_control_structure", ()),
     ("judge_control_actions", ("loss_statements", "tool_schema")),
     ("assess_context_knowledge", ("spans",)),
@@ -688,7 +710,12 @@ def _wording(ctx: _Ctx, record: Record) -> str:
 
 
 def _detail(record: Record) -> str:
-    return str(getattr(record, "kind", None) or getattr(record, "type", None) or "")
+    return str(
+        getattr(record, "kind", None)
+        or getattr(record, "type", None)
+        or getattr(record, "share", None)
+        or ""
+    )
 
 
 def _item(ctx: _Ctx, record: Record) -> Item:
@@ -1179,13 +1206,45 @@ def _assign_responsibilities(
     )
 
 
+# The questions of the belief family that read the sentences of the sources, and
+# those that name entities. The other questions of the family do not.
+_READS_SENTENCES = frozenset(
+    {"identify_belief_updates", "trace_control_paths", "assess_belief_updates"}
+)
+_NAMES_ENTITIES = frozenset({"identify_belief_updates", "trace_control_paths"})
+
+
+def _belief_flows(
+    ctx: _Ctx, action: str, record: Record | None, holder: str | None
+) -> tuple[Record, ...]:
+    """The flows a belief question reads: for the update of a belief, the flows
+    about the variables of the belief; for the assessment of an update, the flow
+    that feeds the belief; for the others, the flows into the holder."""
+    if action == "identify_belief_updates" and isinstance(record, Belief):
+        return candidate_flows(ctx.snap, record)
+    if action == "assess_belief_updates" and isinstance(record, BeliefUpdate):
+        return _among(ctx.snap.information_flows, (record.flow,))
+    return _flows_into(ctx, holder)
+
+
+def _belief_spans(
+    ctx: _Ctx, key: QuestionKey, ext: frozenset[str], cited: Iterable[object]
+) -> tuple[SpanLine, ...] | None:
+    """The sentences of the sources for a question that reads them; for the
+    others, the sentences the records cite, when a request asks."""
+    if key.action in _READS_SENTENCES:
+        return _lines(ctx, ctx.snap.spans)
+    return _when(ext, "spans", lambda: _cited(ctx, cited))
+
+
 def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
-    responsibility = _typed(
-        ctx, _owner(ctx, ctx.index.get(_part(key, 0))), Responsibility
-    )
+    record = ctx.index.get(_part(key, 0))
+    responsibility = _typed(ctx, _owner(ctx, record), Responsibility)
     holder = ctx.holders.get(_rid(responsibility))
     actions = _issued_by(ctx, _rid(responsibility))
     beliefs = _beliefs_of(ctx, _rid(responsibility))
+    flows = _belief_flows(ctx, key.action, record, holder)
+    entities = ctx.snap.entities if key.action in _NAMES_ENTITIES else ()
     return IdentifyBeliefsAndUpdatesView(
         subject=_subject(ctx, key),
         responsibility=_one(ctx, responsibility),
@@ -1193,12 +1252,40 @@ def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
         actions=_items(ctx, actions),
         beliefs=_items(ctx, beliefs),
         variables=_variable_lines(ctx, ctx.snap.variables),
-        flows=_items(ctx, _flows_into(ctx, holder)),
+        entities=_items(ctx, entities),
+        flows=_items(ctx, flows),
         tools=_tool_lines(ctx, ctx.tools),
-        spans=_when(
-            ext, "spans", lambda: _cited(ctx, (responsibility, *actions, *beliefs))
-        ),
+        spans=_belief_spans(ctx, key, ext, (responsibility, *actions, *beliefs)),
         tool_schema=_when(ext, "tool_schema", lambda: _tool_schemas(ctx, ctx.tools)),
+    )
+
+
+def _distinct(records: Iterable[Record]) -> tuple[Record, ...]:
+    """The records without a repeat of an id, in the order of first sight."""
+    return tuple({r.id: r for r in records}.values())
+
+
+def _received(ctx: _Ctx, entity: str) -> tuple[Record, ...]:
+    """The control flows whose recipient is the entity."""
+    return tuple(f for f in ctx.snap.control_flows if f.recipient == entity)
+
+
+def _profile_flows(
+    ctx: _Ctx,
+    entity: str,
+    actions: Iterable[ControlAction],
+    updates: Iterable[BeliefUpdate],
+) -> tuple[Record, ...]:
+    """The flows of a profile: the control flows the controller issues and
+    receives, and the information flows that leave or reach it or update its
+    beliefs."""
+    return _distinct(
+        (
+            *_control_flows(ctx, actions),
+            *_received(ctx, entity),
+            *_flows_touching(ctx, entity),
+            *_among(ctx.snap.information_flows, (u.flow for u in updates)),
+        )
     )
 
 
@@ -1209,12 +1296,17 @@ def _profile_controllers(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
     )
     actions = tuple(a for r in held for a in _issued_by(ctx, r.id))
     beliefs = tuple(b for r in held for b in _beliefs_of(ctx, r.id))
-    flows = (*_control_flows(ctx, actions), *_flows_touching(ctx, _rid(entity)))
+    updates = _updates_of(ctx, beliefs)
+    represented = _among(ctx.snap.variables, (v for b in beliefs for v in b.represents))
+    flows = _profile_flows(ctx, _rid(entity), actions, updates)
     return ProfileControllersView(
         controller=_one(ctx, entity),
         responsibilities=_items(ctx, held),
         actions=_items(ctx, actions),
         beliefs=_items(ctx, beliefs),
+        updates=_items(ctx, updates),
+        variables=_variable_lines(ctx, represented),
+        entities=_items(ctx, flow_ends(ctx.snap, flows, _rid(entity))),
         flows=_items(ctx, flows),
         spans=_when(
             ext, "spans", lambda: _cited(ctx, (entity, *held, *actions, *beliefs))
@@ -1222,14 +1314,73 @@ def _profile_controllers(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
     )
 
 
+# The loop question that reads the beliefs of a variable; the other one, on the
+# enforcement of a constraint, reads the responsibilities that trace to it.
+_LOOP_ACTION = "assess_loop_conditions"
+
+
+def _loop_vulnerabilities(
+    ctx: _Ctx, record: Record | None
+) -> tuple[Vulnerability, ...]:
+    """The vulnerabilities a loop question concerns: the one it names, the ones
+    that name its variable or the ones its constraint prevents."""
+    if isinstance(record, Vulnerability):
+        return (record,)
+    return tuple(v for v in ctx.snap.vulnerabilities if _concerns(v, record))
+
+
 def _loop_variables(
-    ctx: _Ctx, vulnerability: Vulnerability | None, head: str
+    ctx: _Ctx, record: Record | None, vulnerabilities: Iterable[Vulnerability]
 ) -> tuple[Variable, ...]:
-    """The variable a question names, else the variables of its vulnerability."""
-    record = ctx.index.get(head)
+    """The variable a question names, else the variables its vulnerabilities
+    are about."""
     if isinstance(record, Variable):
         return (record,)
-    return _among(ctx.snap.variables, getattr(vulnerability, "about", ()))
+    return _among(ctx.snap.variables, (x for v in vulnerabilities for x in v.about))
+
+
+def _covering(
+    ctx: _Ctx, record: Record | None, vulnerabilities: Iterable[Vulnerability]
+) -> tuple[Responsibility, ...]:
+    """The responsibilities that trace to the constraint a question names, else
+    to a constraint that prevents one of its vulnerabilities."""
+    if isinstance(record, SystemConstraint):
+        wanted = {record.id}
+    else:
+        named = {v.id for v in vulnerabilities}
+        wanted = {
+            c.id for c in ctx.snap.system_constraints if named & set(c.vulnerabilities)
+        }
+    return tuple(r for r in ctx.snap.responsibilities if wanted & set(r.traces_to))
+
+
+def _loop_actions(
+    ctx: _Ctx, variables: Iterable[str], issuers: Iterable[Responsibility], action: str
+) -> tuple[ControlAction, ...]:
+    """The actions that act on the variables; for the enforcement of a
+    constraint, also the actions its responsibilities issue."""
+    chosen = {a.id for a in _acting_on(ctx, variables)}
+    if action == "assess_constraint_enforcement":
+        chosen |= {a.id for r in issuers for a in _issued_by(ctx, r.id)}
+    return _among(ctx.snap.control_actions, chosen)
+
+
+def _holder_lines(
+    ctx: _Ctx, responsibilities: Iterable[Responsibility]
+) -> tuple[HolderLine, ...]:
+    """The allocations of the responsibilities, each holder by name."""
+    wanted = {r.id for r in responsibilities}
+    names = {e.id: e.name for e in ctx.snap.entities}
+    return tuple(
+        HolderLine(
+            responsibility=a.responsibility,
+            holder=a.holder,
+            name=names.get(a.holder, ""),
+            share=a.share,
+        )
+        for a in ctx.snap.allocations
+        if a.responsibility in wanted
+    )
 
 
 def _loop_flows(
@@ -1258,19 +1409,37 @@ def _describing(ctx: _Ctx, wanted: set[str]) -> set[str]:
     return {f.id for f in ctx.snap.information_flows if f.item in items}
 
 
+def _loop_beliefs(ctx: _Ctx, variables: Iterable[str]) -> tuple[Belief, ...]:
+    """The beliefs that represent one of the variables."""
+    wanted = set(variables)
+    return tuple(b for b in ctx.snap.beliefs if wanted & set(b.represents))
+
+
 def _loop_conditions(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
-    head = _part(key, 0)
-    vulnerability = _vulnerability_of(ctx, head)
-    variables = _loop_variables(ctx, vulnerability, head)
+    record = _at(ctx, key, 0)
+    vulnerabilities = _loop_vulnerabilities(ctx, record)
+    variables = _loop_variables(ctx, record, vulnerabilities)
     ids = [v.id for v in variables]
-    actions = _acting_on(ctx, ids)
+    covering = _covering(ctx, record, vulnerabilities)
+    actions = _loop_actions(ctx, ids, covering, key.action)
+    beliefs = _loop_beliefs(ctx, ids) if key.action == _LOOP_ACTION else ()
+    shown = (a.issuer for a in actions) if key.action == _LOOP_ACTION else ()
+    responsibilities = _among(
+        ctx.snap.responsibilities, (*(r.id for r in covering), *shown)
+    )
     return AssessLoopConditionsView(
         subject=_subject(ctx, key),
-        vulnerability=_one(ctx, vulnerability),
+        vulnerabilities=_items(ctx, vulnerabilities),
         variables=_variable_lines(ctx, variables),
+        responsibilities=_items(ctx, responsibilities),
+        holders=_holder_lines(ctx, responsibilities),
         actions=_items(ctx, actions),
+        beliefs=_items(ctx, beliefs),
+        updates=_items(ctx, _updates_of(ctx, beliefs)),
         flows=_items(ctx, _loop_flows(ctx, ids, actions)),
-        spans=_when(ext, "spans", lambda: _cited(ctx, (*variables, *actions))),
+        spans=_when(
+            ext, "spans", lambda: _cited(ctx, (*variables, *actions, *beliefs))
+        ),
     )
 
 
@@ -1298,18 +1467,89 @@ def _other_controllers(
     )
 
 
+def _controller_scope(ctx: _Ctx, entity: Record | None) -> tuple[Record, ...]:
+    """What a controller does: the responsibilities it holds, the actions they
+    issue, the control flows of those actions and the entities that receive
+    them."""
+    held = tuple(
+        r for r in ctx.snap.responsibilities if ctx.holders.get(r.id) == _rid(entity)
+    )
+    actions = tuple(a for r in held for a in _issued_by(ctx, r.id))
+    flows = _control_flows(ctx, actions)
+    reached = (f.recipient for f in flows if isinstance(f.recipient, str))
+    return (*held, *actions, *flows, *_among(ctx.snap.entities, reached))
+
+
+def _holder_entities(ctx: _Ctx, responsibility: Record | None) -> tuple[Record, ...]:
+    """The entities that hold a responsibility."""
+    held = {
+        a.holder
+        for a in ctx.snap.allocations
+        if a.responsibility == _rid(responsibility)
+    }
+    return _among(ctx.snap.entities, held)
+
+
+def _model_scope(ctx: _Ctx, variable: Record | None) -> tuple[Record, ...]:
+    """Who models a variable: the responsibilities whose beliefs represent it
+    and the entities that hold them, then the updates and flows of those
+    beliefs."""
+    beliefs = tuple(b for b in ctx.snap.beliefs if _rid(variable) in b.represents)
+    holders = _among(ctx.snap.responsibilities, (b.holder for b in beliefs))
+    updates = _updates_of(ctx, beliefs)
+    flows = _among(ctx.snap.information_flows, (u.flow for u in updates))
+    entities = _among(ctx.snap.entities, (ctx.holders.get(r.id) for r in holders))
+    return (*holders, *entities, *updates, *flows)
+
+
+def _coordination_scope(
+    ctx: _Ctx, kind: str, subjects: tuple[Record, ...]
+) -> tuple[Record, ...]:
+    """The records beyond the ones that name the subjects that a kind of
+    subject needs to be judged."""
+    first = next(iter(subjects), None)
+    if kind == "multi_process":
+        return _controller_scope(ctx, first)
+    if kind == "shared_responsibility":
+        return _holder_entities(ctx, first)
+    if kind == "shared_process_model":
+        return _model_scope(ctx, first)
+    return ()
+
+
+def _coordination_variables(
+    ctx: _Ctx, subjects: Iterable[Record]
+) -> tuple[Variable, ...]:
+    """The variables a subject is, or that its vulnerability is about."""
+    named = {
+        x
+        for r in subjects
+        for x in (r.about if isinstance(r, Vulnerability) else (r.id,))
+    }
+    return _among(ctx.snap.variables, named)
+
+
 def _coordination(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     ids = key.subject.split(KEY_JOINER)
     subjects = tuple(ctx.index[i] for i in ids if i in ctx.index)
     related = _referrers(ctx, ids)
+    scope = tuple(
+        r for r in _coordination_scope(ctx, key.scope, subjects) if r.id not in ids
+    )
+    records = _distinct((*related, *scope))
+    action = next((s for s in subjects if isinstance(s, ControlAction)), None)
+    effects = _claims_on(ctx, _action_ids(ctx, action), {"effect"})
     return AssessCoordinationView(
         subjects=_items(ctx, subjects),
-        records=_items(ctx, related),
+        records=_items(ctx, records),
+        variables=_variable_lines(ctx, _coordination_variables(ctx, subjects)),
+        effects=_claim_lines(ctx, effects),
         other_controllers=_when(
             ext,
             "other_controllers",
-            lambda: _items(ctx, _other_controllers(ctx, ids, (*subjects, *related))),
+            lambda: _items(ctx, _other_controllers(ctx, ids, (*subjects, *records))),
         ),
+        spans=_when(ext, "spans", lambda: _cited(ctx, (*subjects, *records, *effects))),
     )
 
 

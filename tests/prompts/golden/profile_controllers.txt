@@ -64,7 +64,7 @@ The subject is one controller, shown as the controller in the view, and the ques
 
 Row 1: the controller itself: the element that stands for this controller.
 
-Name only elements that the view shows, each by its id.
+The view lists the entities, the responsibilities, control actions, beliefs and belief updates of the controller, the variables the beliefs represent with the values they take, and the flows: the control flows the controller issues or receives and the information flows that touch it. Name only elements that the view shows, each by its id.
 
 Reply fields:
 - `refs`: the ids of the elements that belong in the row. Leave it empty when you answer `none`.
@@ -76,7 +76,7 @@ Reply fields:
   - `outcome`: `issue` when the controller issues the action, `withhold` when it holds the action back, `ask` when it asks someone first.
 
 Procedure:
-1. Read the controller, the responsibilities it holds and the control actions, control flows, beliefs and belief updates of those responsibilities.
+1. Read the controller, the entities, the responsibilities it holds and the control actions, control flows, beliefs and belief updates of those responsibilities, the variables the beliefs represent with the values they take, and the control flows the controller receives.
 2. Take the row the question names and list the elements of the analysis that belong in that row, each by its id.
 3. Answer none when nothing belongs in the row. Name only elements the analysis holds.
 4. On the row of the control algorithm, name the control flows it governs and give the rule: the beliefs and inputs it tests and whether the controller then issues the action, withholds it or asks.
@@ -101,7 +101,17 @@ Control actions:
 Beliefs:
 - ref: B-2; kind: Belief; text: other_controllers; links: R-1, X-1, X-3
 
-Flows:
+Belief updates:
+- ref: BU-2; kind: BeliefUpdate; links: IF-2, B-2
+
+Variables the beliefs represent:
+- ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
+- ref: X-3; name: approval reply received; subject: E-2; domain: not received, received
+
+Entities:
+- ref: E-2; kind: Entity; detail: llm_agent; text: assistant
+
+Flows: the control flows the controller issues or receives and the information flows that touch it:
 - ref: CF-2; kind: ControlFlow; text: send_email; links: CA-2, E-2
 - ref: IF-1; kind: InformationFlow; text: supplier names; links: II-1, E-1, E-2
 - ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2

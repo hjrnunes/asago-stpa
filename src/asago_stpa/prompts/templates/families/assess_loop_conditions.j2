@@ -2,9 +2,15 @@
 {% for child in children %}
 {{ frame(child) }}
 {{ field("Subject record", child.view.subject) -}}
-{{ field("Vulnerability", child.view.vulnerability) -}}
+{{ field("Vulnerabilities", child.view.vulnerabilities) -}}
 {{ field("Variables", child.view.variables) -}}
-{{ field("Control actions that act on the variables", child.view.actions) -}}
+{{ field("Responsibilities", child.view.responsibilities) -}}
+{{ field("Holders of the responsibilities", child.view.holders) -}}
+{{ field("Control actions", child.view.actions) -}}
+{% if child.key.action == "assess_loop_conditions" %}
+{{ field("Beliefs that represent the variables", child.view.beliefs) -}}
+{{ field("Belief updates of those beliefs", child.view.updates) -}}
+{% endif %}
 {{ field("Flows of the loop", child.view.flows) -}}
-{{ field("Sentences that the variables and actions cite", child.view.spans) -}}
+{{ field("Sentences that the variables, actions and beliefs cite", child.view.spans) -}}
 {% endfor %}

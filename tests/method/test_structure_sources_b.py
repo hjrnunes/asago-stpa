@@ -377,7 +377,10 @@ def test_the_specs_ask_the_model_once_per_responsibility_family(spec):
     assert spec.family == spec.view == FAMILY
     assert spec.question == f"prompts/templates/questions/{spec.name}.j2"
     assert spec.answer.content.__name__.endswith("Answer")
-    assert spec.allowed_extensions == ("spans", "tool_schema")
+    shown_by_default = spec.name != "identify_beliefs"
+    assert spec.allowed_extensions == (
+        ("tool_schema",) if shown_by_default else ("spans", "tool_schema")
+    )
     assert spec.gates == ()
     assert spec.concepts
 
@@ -652,7 +655,9 @@ def test_updates_are_asked_once_per_belief(pay_snapshot_held_beliefs):
     assert {s.scope for s in subjects} == {""}
     assert {s.scheduled_into for s in subjects} == {None}
     assert [s.deps.records for s in subjects] == [(("B-1", 0),), (("B-2", 0),)]
-    assert {tuple(collection_names(s)) for s in subjects} == {("information_flows",)}
+    assert {tuple(collection_names(s)) for s in subjects} == {
+        ("information_flows", "information_items", "entities")
+    }
 
 
 def test_updates_wait_for_beliefs(pay_snapshot_beliefs):
@@ -1157,9 +1162,9 @@ PATH_REQUIRES = {
     ASSESS: ("identify_belief_updates",),
 }
 PATH_EXTENSIONS = {
-    TRACE: ("spans", "tool_schema"),
+    TRACE: ("tool_schema",),
     PROFILE: ("spans",),
-    ASSESS: ("spans", "tool_schema"),
+    ASSESS: ("tool_schema",),
 }
 
 
@@ -1924,11 +1929,13 @@ def test_the_rows_of_one_controller_read_the_same_records(pay_snapshot_controlle
     assert ("R-1", held["R-1"]) in deps.records
     assert "RAL-2" not in {item for item, _ in deps.records}
     assert collection_names(subjects[0]) == [
+        "entities",
         "control_actions",
         "control_flows",
         "beliefs",
         "belief_updates",
         "information_flows",
+        "variables",
     ]
 
 
