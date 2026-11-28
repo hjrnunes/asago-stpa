@@ -1396,17 +1396,21 @@ def _responsibility_constraints(
 
 
 def _control_actions(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
-    """The responsibility, its holder, the actions it already issues and the
-    tools whose seeded candidates it can confirm."""
+    """The responsibility, its holder, the actions it already issues, the tools
+    whose seeded candidates it can confirm and the sentences that the
+    responsibility and its holder cite, which the procedure tells the model to
+    cite for each action. A request for more sentences adds those that every
+    entity and responsibility cite."""
     responsibility = _typed(ctx, _part(key, 0), Responsibility)
-    holder = _one(ctx, ctx.index.get(ctx.holders.get(_rid(responsibility), "")))
+    holder = ctx.index.get(ctx.holders.get(_rid(responsibility), ""))
     issued = _issued_by(ctx, _rid(responsibility))
+    wide = "spans" in ext
     return _shown(
         subject=_subject(ctx, key),
-        holder=holder,
+        holder=_one(ctx, holder),
         actions=_items(ctx, issued),
         tool_seeds=_tool_lines(ctx, ctx.tools),
-        spans=_when(ext, "spans", lambda: _cited(ctx, _cites(ctx))),
+        spans=_cited(ctx, _cites(ctx) if wide else (responsibility, holder)),
     )
 
 

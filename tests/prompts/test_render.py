@@ -76,9 +76,12 @@ FAMILY_NAMES = tuple(f.name for f in FAMILIES)
 WIDENED_FAMILIES = tuple(f for f in FAMILY_NAMES if extensions_of(f))
 # The questions that show a field group of their family without being asked and
 # still offer it: the attack question shows the sentences of the access claims,
-# and the group adds those of the flows and their claims.
+# and the group adds those of the flows and their claims. The control-action
+# question shows the sentences the responsibility and its holder cite, and the
+# group adds those of every entity and responsibility.
 SHOWN_BY_DEFAULT = {
     ("explain_information_causes", "spans"): ("consider_attacked_information",),
+    ("assign_responsibilities", "spans"): ("identify_control_actions",),
 }
 TEMPLATES = Path(asago_stpa.__file__).parent / "prompts" / "templates"
 GOLDEN = "tests/prompts/golden"
