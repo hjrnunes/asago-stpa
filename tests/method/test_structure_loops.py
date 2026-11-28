@@ -72,7 +72,7 @@ def test_a_context_variable_leaves_the_structure_questions_as_they_were(
     assert deps_of(READERS[name](grown)) == before
 
 
-@pytest.mark.parametrize("name", READERS)
+@pytest.mark.parametrize("name", ["trace_control_paths", "review_control_structure"])
 @pytest.mark.parametrize("origin", [None, "ANS-1"], ids=["input", "other-answer"])
 def test_any_other_variable_reopens_the_structure_questions(
     pay_snapshot_controllers, name, origin

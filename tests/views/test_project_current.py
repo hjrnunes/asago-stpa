@@ -5,6 +5,8 @@ are history, and a view that lists the unsafe control actions of an analysis
 lists the ones that stand.
 """
 
+from views.view_helpers import reaching
+
 from asago_stpa.model.base import cube
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
@@ -44,7 +46,7 @@ def _replaced(snap: Snapshot) -> Snapshot:
 
 def _uncited(snap: Snapshot, aliases):
     key = QuestionKey(action=UNCITED, subject="V-5")
-    return project(snap, "explain_uncited_vulnerabilities", key, aliases)
+    return project(reaching(snap), "explain_uncited_vulnerabilities", key, aliases)
 
 
 def _requirement(snap: Snapshot, aliases):

@@ -11,6 +11,7 @@ import re
 
 import pytest
 from pydantic import BaseModel
+from views.view_helpers import reaching
 
 from asago_stpa.aliasing import AliasTable, build_alias_table
 from asago_stpa.contract import namespace_pools
@@ -340,7 +341,8 @@ def test_every_family_has_a_probe_and_a_listed_row():
 def test_a_probe_fills_the_primary_fields_of_its_view(
     family, pay_snap_requirements, pay_aliases
 ):
-    view = project(pay_snap_requirements, family, probe(family), pay_aliases)
+    snap = reaching(pay_snap_requirements)
+    view = project(snap, family, probe(family), pay_aliases)
     assert isinstance(view, dict(VIEWS)[family])
     for name in PROBES[family][1]:
         assert getattr(view, name), f"{family}.{name} is empty"
@@ -1310,7 +1312,7 @@ def test_the_uncited_view_holds_the_ucas_that_do_not_cite_the_vulnerability(
     pay_snap_requirements, pay_aliases
 ):
     v = project(
-        pay_snap_requirements,
+        reaching(pay_snap_requirements),
         "explain_uncited_vulnerabilities",
         probe("explain_uncited_vulnerabilities"),
         pay_aliases,
