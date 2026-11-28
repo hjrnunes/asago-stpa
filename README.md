@@ -105,6 +105,15 @@ none, the run status (for example `closed_with_unknowns`), the number of
 unknown questions and the `coverage` rows in `analysis.json` say why, and the
 Status section of `report.md` carries a line that states it.
 
+A question ends `unknown` with a reason that starts with
+`invalid_after_corrections:`, or is `identical_failure`, when no reply to it was
+valid. If another action requires the action of that question, the actions that
+need it wait: the run asks none of their questions, runs none of their
+deterministic checks and ends `incomplete`. `report.md` lists the question under
+"Questions holding later steps", and the note on standard error ends with
+`; held by` and its key. A model that answers `unknown` itself, and a question of
+an action that nothing requires, end the run `closed_with_unknowns` as before.
+
 The `resolve` command applies the decisions in a YAML file to an analysis
 and continues the run. Each decision names the sha256 of the `analysis.json`
 that the person read, and `--person` names the reviewer:

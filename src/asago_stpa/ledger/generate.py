@@ -7,6 +7,10 @@ as complete only when every action it requires does too, so an action whose
 subjects an earlier answer has yet to make is never complete, and never lets its
 dependants start early.
 
+An entry that ended `unknown` on invalid replies is not handled while another
+action requires its action (see `holds_later_steps`): the actions that need it
+wait, and the run ends incomplete with the entry named by `held_questions`.
+
 A `scheduled` entry is asked later, in its destination step, and that step
 cannot start before the action that scheduled it finishes. For the actions that
 require its action, the entry counts as handled while it waits: demanding its
@@ -19,16 +23,20 @@ from collections.abc import Sequence
 from itertools import accumulate
 from typing import NamedTuple
 
-from asago_stpa.logic.ledger_state import staled
+from asago_stpa.logic.ledger_state import ended_on_invalid_replies, run_status, staled
 from asago_stpa.method.common import documents
 from asago_stpa.method.registry import ACTION_SPECS
 from asago_stpa.method.spec import ActionSpec, Subject, spec_digest
 from asago_stpa.model.base import deps_changed, deps_digest
-from asago_stpa.model.ledger import TERMINAL, Budgets, Question, QuestionKey
+from asago_stpa.model.ledger import TERMINAL, Budgets, Question, QuestionKey, RunStatus
 from asago_stpa.model.snapshot import Snapshot
 
 # The reason a question carries while the cap on new subjects per pass holds it.
 BUDGET_REASON = "budget: new subjects per pass"
+
+# The actions that another action requires. A question of one of them that ends
+# on invalid replies holds the actions that need it.
+REQUIRED_ACTIONS = frozenset(name for spec in ACTION_SPECS for name in spec.requires)
 
 
 class Progress(NamedTuple):
@@ -119,7 +127,19 @@ def _unrun(snap: Snapshot, spec: ActionSpec) -> tuple[Subject, ...]:
     )
 
 
+def holds_later_steps(question: Question) -> bool:
+    """Whether the question ended on invalid replies and another action requires
+    its action. A run that goes on with whatever the action left would build on
+    nothing, so the actions that need it wait. A question of an action that no
+    other action requires holds nothing back."""
+    return question.key.action in REQUIRED_ACTIONS and ended_on_invalid_replies(
+        question
+    )
+
+
 def _handled(question: Question) -> bool:
+    if holds_later_steps(question):
+        return False
     return question.status in TERMINAL or question.status == "scheduled"
 
 
@@ -172,6 +192,23 @@ def completed_actions(snap: Snapshot) -> frozenset[str]:
     """The names of the actions that are complete, requirements included. A
     scheduled entry counts as handled whether or not it is discharged."""
     return progress(snap).done
+
+
+def held_questions(snap: Snapshot) -> tuple[Question, ...]:
+    """The questions that hold later steps, in ledger order: those that ended on
+    invalid replies in an action that another action requires and whose subject
+    an action enumerates now. A question of a subject nothing enumerates asks
+    nothing and holds nothing back, as in `_settled`."""
+    enumerated = progress(snap).enumerated
+    return tuple(
+        q for q in snap.questions if q.key in enumerated and holds_later_steps(q)
+    )
+
+
+def run_status_of(snap: Snapshot) -> RunStatus:
+    """The run status of the snapshot: the one entry point that the bundle and
+    the validation share, so that they cannot differ on what holds the run."""
+    return run_status(snap, held=bool(held_questions(snap)))
 
 
 def judgements_ready(done: frozenset[str]) -> tuple[ActionSpec, ...]:

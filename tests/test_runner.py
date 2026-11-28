@@ -20,8 +20,7 @@ from asago_stpa.acquire.protocol import ChildInfo, RenderedRequest, TransportErr
 from asago_stpa.acquire.replay import ReplayAcquirer, ReplayMiss
 from asago_stpa.core import deterministic_items, pending_work
 from asago_stpa.invariants import InvariantError
-from asago_stpa.ledger.generate import completed_steps
-from asago_stpa.logic.ledger_state import run_status
+from asago_stpa.ledger.generate import completed_steps, held_questions, run_status_of
 from asago_stpa.model.ledger import Budgets, QuestionKey, RequestRecord
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.runner import (
@@ -45,13 +44,13 @@ from asago_stpa.testing.scripted import ScriptedAcquirer, ScriptEntry
 
 def test_unscripted_run_ends_with_unknowns(pay_input):
     res = asyncio.run(run(pay_input, ScriptedAcquirer(()), Budgets()))
-    assert run_status(res.snapshot) in ("closed_with_unknowns", "incomplete")
+    assert run_status_of(res.snapshot) in ("closed_with_unknowns", "incomplete")
     assert res.requests > 0 and res.questions > res.requests
 
 
 def test_request_budget_stops_incomplete(pay_input):
     res = asyncio.run(run(pay_input, ScriptedAcquirer(()), Budgets(max_requests=3)))
-    assert res.snapshot.budget_exhausted and run_status(res.snapshot) == "incomplete"
+    assert res.snapshot.budget_exhausted and run_status_of(res.snapshot) == "incomplete"
     assert res.requests == 3
 
 
@@ -91,7 +90,7 @@ def test_resume_equals_uninterrupted(pay_input):
 def test_pass_budget_exhaustion_is_reported(pay_input):
     res = asyncio.run(run(pay_input, ScriptedAcquirer(()), Budgets(max_passes=1)))
     assert res.snapshot.pass_index == 1 and res.snapshot.budget_exhausted
-    assert run_status(res.snapshot) == "incomplete"
+    assert run_status_of(res.snapshot) == "incomplete"
 
 
 def test_settle_bound():
@@ -281,7 +280,7 @@ def test_a_pass_budget_one_short_stops_the_run(pay_input):
     )
     assert short.snapshot.pass_index == passes - 1
     assert short.snapshot.budget_exhausted
-    assert run_status(short.snapshot) == "incomplete"
+    assert run_status_of(short.snapshot) == "incomplete"
 
 
 @pytest.mark.parametrize(
@@ -670,7 +669,7 @@ def test_an_unscripted_run_counts_questions_and_calls_apart(
     monkeypatch.chdir(cwd)
     acq = CountingAcquirer()
     res = asyncio.run(run(pay_input, acq, Budgets()))
-    assert run_status(res.snapshot) in ("closed_with_unknowns", "incomplete")
+    assert run_status_of(res.snapshot) in ("closed_with_unknowns", "incomplete")
     assert res.requests > 5
     assert res.requests == len(res.snapshot.requests) == len(acq.calls)
     assert res.questions == len(res.snapshot.questions) > res.requests
@@ -691,7 +690,7 @@ def test_the_model_never_sees_a_hidden_id(pay_input):
 def test_each_budget_ends_the_run_with_the_state_the_contract_names(pay_input):
     capped = _stopped(3)
     assert (capped.requests, capped.snapshot.budget_exhausted) == (3, True)
-    assert run_status(capped.snapshot) == "incomplete"
+    assert run_status_of(capped.snapshot) == "incomplete"
     tokens = asyncio.run(
         run(pay_input, CountingAcquirer(tokens_per_call=600), Budgets(max_tokens=1000))
     )
@@ -702,5 +701,88 @@ def test_each_budget_ends_the_run_with_the_state_the_contract_names(pay_input):
     ]
     passes = asyncio.run(run(pay_input, ScriptedAcquirer(()), Budgets(max_passes=1)))
     assert (passes.snapshot.pass_index, passes.snapshot.budget_exhausted) == (1, True)
-    assert run_status(passes.snapshot) == "incomplete"
+    assert run_status_of(passes.snapshot) == "incomplete"
     assert settle_bound() == 441 and issubclass(InvariantError, RuntimeError)
+
+
+# A question that ended on invalid replies holds the actions that need it.
+
+# The actions a run asks about while every reply is invalid: the scope and the
+# source spans need nothing the run has not built, and every action after them
+# needs one of the two.
+ASKED_WHILE_HELD = {"define_scope", "classify_source_spans"}
+
+
+@cache
+def _invalid() -> RunResult:
+    """The run in which every reply is no valid answer."""
+    return asyncio.run(
+        run(payments_run_input(), ConstantAcquirer("not json"), Budgets())
+    )
+
+
+def _asked(snap: Snapshot) -> set[str]:
+    return {key.action for r in snap.requests for key in r.children}
+
+
+def test_a_run_of_invalid_replies_ends_incomplete_on_its_own():
+    snap = _invalid().snapshot
+    assert run_status_of(snap) == "incomplete"
+    assert not snap.budget_exhausted
+    assert len(snap.requests) == 8 < Budgets().max_requests
+    assert next_pass(snap, Budgets()) is None
+
+
+def test_no_request_is_made_for_an_action_that_needs_a_held_question():
+    snap = _invalid().snapshot
+    assert _asked(snap) == ASKED_WHILE_HELD
+    assert {q.key.action for q in snap.questions} == ASKED_WHILE_HELD
+    assert {q.status for q in snap.questions} == {"unknown"}
+    assert snap.deterministic_runs and "check_risk_loss_tracing" not in {
+        r.action for r in snap.deterministic_runs
+    }
+
+
+def test_the_run_names_the_questions_that_hold_it():
+    snap = _invalid().snapshot
+    held = held_questions(snap)
+    assert held == snap.questions
+    assert len(held) == 61
+    assert {q.reason for q in held} == {"identical_failure"}
+
+
+def test_a_run_that_ended_held_does_not_ask_again_when_resumed():
+    snap = _invalid().snapshot
+    again = asyncio.run(resume(snap, FailingAcquirer(), Budgets()))
+    assert again.snapshot.model_dump_json() == snap.model_dump_json()
+
+
+def test_a_genuine_unknown_lets_the_actions_that_need_it_go_on():
+    snap = _full().snapshot
+    assert run_status_of(snap) == "closed_with_unknowns"
+    assert held_questions(snap) == ()
+    assert {q.reason for q in snap.questions} == {"not scripted in fixture"}
+    assert {"define_scope", "relate_risks_to_losses"} <= _asked(snap)
+    assert next_pass(snap, Budgets()) is None
+
+
+@pytest.mark.parametrize(
+    ("max_requests", "exhausted"), [(3, True), (7, True), (8, False), (400, False)]
+)
+def test_the_request_budget_ends_a_held_run_incomplete(max_requests, exhausted):
+    budgets = Budgets(max_requests=max_requests)
+    res = asyncio.run(run(payments_run_input(), ConstantAcquirer("not json"), budgets))
+    assert res.snapshot.budget_exhausted is exhausted
+    assert len(res.snapshot.requests) == min(max_requests, 8)
+    assert run_status_of(res.snapshot) == "incomplete"
+
+
+@pytest.mark.parametrize(
+    ("max_passes", "exhausted"), [(1, True), (2, False), (64, False)]
+)
+def test_the_pass_budget_ends_a_held_run_without_a_loop_error(max_passes, exhausted):
+    budgets = Budgets(max_passes=max_passes)
+    res = asyncio.run(run(payments_run_input(), ConstantAcquirer("not json"), budgets))
+    assert res.snapshot.budget_exhausted is exhausted
+    assert res.snapshot.pass_index == min(max_passes, 2)
+    assert run_status_of(res.snapshot) == "incomplete"

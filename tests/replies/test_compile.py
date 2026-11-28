@@ -85,7 +85,7 @@ from asago_stpa.core import (
 )
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
 from asago_stpa.logic.checks import check_structure
-from asago_stpa.logic.ledger_state import Change
+from asago_stpa.logic.ledger_state import Change, ended_on_invalid_replies
 from asago_stpa.method.registry import ACTION_SPECS, by_name
 from asago_stpa.method.replies import MissingContext, NotApplicable, Unknown
 from asago_stpa.model.base import ProvenanceRef
@@ -2098,6 +2098,28 @@ def test_a_repeated_reply_ends_unknown_whatever_the_attempts(three_children):
     outcome = invalid_outcome(snap, rnd, key, "bad")
     assert outcome == identical_failure(key)
     assert outcome.update.reason == "identical_failure" and outcome.failed
+
+
+def test_the_reasons_core_gives_a_failed_child_are_the_ones_the_hold_recognises(
+    three_children,
+):
+    """A change to either reason in core must change `ended_on_invalid_replies`
+    with it, or a run that ends on invalid replies stops holding the steps that
+    need it."""
+    snap, prepared = three_children
+    key = prepared.children[0]
+    rnd = Round(prepared=prepared, max_corrections=2, repeated=False)
+    spent = invalid_outcome(asked(snap, prepared, attempts=2), rnd, key, "bad")
+    repeated = identical_failure(key)
+    template = next(q for q in asked(snap, prepared).questions if q.key == key)
+    for outcome in (spent, repeated):
+        ended = template.model_copy(
+            update={"status": outcome.update.status, "reason": outcome.update.reason}
+        )
+        assert ended_on_invalid_replies(ended)
+    sooner = invalid_outcome(asked(snap, prepared, attempts=1), rnd, key, "bad")
+    reopened = template.model_copy(update={"status": sooner.update.status})
+    assert not ended_on_invalid_replies(reopened)
 
 
 def test_a_question_the_snapshot_lacks_starts_at_no_attempts(three_children):

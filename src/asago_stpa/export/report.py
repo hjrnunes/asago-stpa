@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from typing import NamedTuple
 
+from asago_stpa.ledger.generate import held_questions
 from asago_stpa.logic.claim_state import active_claims, open_conflicts, standings
 from asago_stpa.logic.current import (
     current_conflicts,
@@ -631,8 +632,23 @@ def _conflict_groups(snap: Snapshot) -> list[tuple[str, list[str]]]:
     ]
 
 
+def _held_line(question: Question) -> str:
+    reason = prose(question.reason or "No reason recorded")
+    return f"- {prose(question.key.text())} ({question.status}): {reason}"
+
+
+def _held_groups(snap: Snapshot) -> list[tuple[str, list[str]]]:
+    """The group of the questions that hold later steps. A run with none has no
+    group, so its report reads as it always did."""
+    held = held_questions(snap)
+    if not held:
+        return []
+    return [("Questions holding later steps", [_held_line(q) for q in held])]
+
+
 def _work_groups(snap: Snapshot) -> list[tuple[str, list[str]]]:
-    """The disputes no one has settled and the questions that are not done."""
+    """The disputes no one has settled, the questions that are not done and the
+    questions that hold later steps."""
     disputes = [
         f for f in snap.findings if f.rule == DISPUTE_RULE and f.status == "open"
     ]
@@ -645,6 +661,7 @@ def _work_groups(snap: Snapshot) -> list[tuple[str, list[str]]]:
             "Unfinished questions",
             [_question_line(q) for q in snap.questions if question_unfinished(q)],
         ),
+        *_held_groups(snap),
     ]
 
 

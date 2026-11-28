@@ -10,6 +10,7 @@ from contract.builders import (
     payments_complete,
     payments_partial,
 )
+from ledger import ledger_helpers as h
 from logic.history_helpers import (
     judged,
     loss_scenario,
@@ -795,6 +796,49 @@ def test_a_complete_run_names_no_conflict_and_no_blocked_work():
         "Not applicable loss scenarios",
     ):
         assert _group(section, label) == "None."
+
+
+# Questions that hold later steps.
+
+
+def _labels(section: str) -> list[str]:
+    """The group labels of a section, in order."""
+    lines = section.splitlines()
+    return [x for x in lines if x.endswith(":") and not x.startswith("- ")]
+
+
+HELD_LABEL = "Questions holding later steps"
+
+
+def test_a_question_that_holds_later_steps_is_listed_under_its_own_group():
+    section = _section(render_report(h.held_bundle()), "Conflicts and blocked work")
+    assert _group(section, HELD_LABEL) == (
+        "- define_scope|doc-use-case| (unknown): "
+        "invalid_after_corrections: the reply names no scope"
+    )
+    assert _group(section, "Unfinished questions") == "None."
+    labels = _labels(section)
+    assert labels.index(f"{HELD_LABEL}:") == labels.index("Unfinished questions:") + 1
+    assert labels.index("Withheld from the handoff:") == (
+        labels.index(f"{HELD_LABEL}:") + 1
+    )
+
+
+@pytest.mark.parametrize(
+    "build", [payments_complete, payments_partial, payments_blocked, empty_complete]
+)
+def test_a_run_with_no_held_question_has_no_such_group(build):
+    report = render_report(build())
+    assert HELD_LABEL not in report
+    assert _labels(_section(report, "Conflicts and blocked work")) == [
+        "Open claim conflicts:",
+        "Control conflicts:",
+        "Unresolved disputes between judgements:",
+        "Unfinished questions:",
+        "Withheld from the handoff:",
+        "Open loss scenarios:",
+        "Not applicable loss scenarios:",
+    ]
 
 
 def test_a_resolved_claim_conflict_is_no_longer_open():

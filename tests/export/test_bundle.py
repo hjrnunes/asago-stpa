@@ -19,6 +19,7 @@ from contract.builders import (
     payments_partial,
 )
 from jsonschema import Draft202012Validator
+from ledger import ledger_helpers as h
 from runner_helpers import RISK_IDS
 
 from asago_stpa.contract import ContractError, validate_bundle
@@ -605,3 +606,35 @@ def test_a_failing_second_replace_restores_the_files_it_found(
     assert sorted(p.name for p in tmp_path.iterdir()) == ["analysis.json", "report.md"]
     assert (tmp_path / "analysis.json").read_bytes() == bundle_bytes(empty_complete())
     assert (tmp_path / "report.md").read_text(encoding="utf-8") == "# old\n"
+
+
+# A run that a question holds.
+
+
+def test_a_held_question_makes_the_bundle_incomplete():
+    held = h.held_bundle()
+    assert payments_complete().run.status == "closed_with_unknowns"
+    assert held.run.status == "incomplete"
+    assert not held.run.budget_exhausted
+
+
+def test_a_bundle_of_a_held_run_is_valid_and_is_written(tmp_path):
+    held = h.held_bundle()
+    assert validate_bundle(json.loads(bundle_bytes(held))) == ()
+    write_outputs(held, "# r\n", tmp_path)
+    written = json.loads((tmp_path / "analysis.json").read_text(encoding="utf-8"))
+    assert written["run"]["status"] == "incomplete"
+    questions = {q["key"]["action"]: q for q in written["snapshot"]["questions"]}
+    assert questions["define_scope"]["status"] == "unknown"
+    assert questions["define_scope"]["reason"].startswith("invalid_after_corrections:")
+
+
+def test_a_bundle_that_calls_a_held_run_closed_with_unknowns_is_not_written(tmp_path):
+    held = h.held_bundle()
+    stated = held.model_copy(
+        update={"run": held.run.model_copy(update={"status": "closed_with_unknowns"})}
+    )
+    with pytest.raises(ContractError) as caught:
+        write_outputs(stated, "# r\n", tmp_path)
+    assert [issue.code for issue in caught.value.issues] == ["run.mismatch"]
+    assert list(tmp_path.iterdir()) == []

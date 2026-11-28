@@ -15,7 +15,7 @@ from case_replays import replayed
 
 from asago_stpa.acquire.replay import ReplayAcquirer
 from asago_stpa.export.bundle import build_bundle
-from asago_stpa.logic.ledger_state import run_status
+from asago_stpa.ledger.generate import run_status_of
 from asago_stpa.model.bundle import AnalysisBundle
 from asago_stpa.model.ledger import Budgets
 from asago_stpa.runner import resume, run
@@ -64,7 +64,7 @@ def test_resuming_a_stopped_run_reproduces_the_uninterrupted_run(case, stop):
         run(loaded.input, _replay(case), STOPS[stop](full.run.requests))
     )
     assert stopped.snapshot.budget_exhausted
-    assert run_status(stopped.snapshot) == "incomplete"
+    assert run_status_of(stopped.snapshot) == "incomplete"
     reopened = stopped.snapshot.model_copy(update={"budget_exhausted": False})
     resumed = asyncio.run(resume(reopened, _replay(case), Budgets()))
     assert resumed.snapshot.model_dump_json() == full.snapshot.model_dump_json()

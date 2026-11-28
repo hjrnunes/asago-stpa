@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import get_args
 
 from asago_stpa.contract import ContractError, validate_bundle
+from asago_stpa.ledger.generate import run_status_of
 from asago_stpa.logic.availability import unavailable_ids
 from asago_stpa.logic.eligibility import build_handoff
-from asago_stpa.logic.ledger_state import run_status
 from asago_stpa.logic.trace import risk_branches
 from asago_stpa.method.registry import ACTION_SPECS, method_digest
 from asago_stpa.method.spec import ActionSpec
@@ -155,7 +155,7 @@ def run_info(snap: Snapshot, budgets: Budgets, replay: ReplayInfo | None) -> Run
     acquirer, profile = run_identity(snap.requests)
     input_tokens, output_tokens = token_totals(snap.requests)
     return RunInfo(
-        status=run_status(snap),
+        status=run_status_of(snap),
         budgets=budgets,
         budget_exhausted=snap.budget_exhausted,
         acquirer=acquirer,

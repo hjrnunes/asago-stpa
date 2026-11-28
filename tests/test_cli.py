@@ -6,6 +6,7 @@ at run time, and a test that reaches the live path fails closed before any
 request goes out.
 """
 
+import asyncio
 import hashlib
 import io
 import json
@@ -21,17 +22,22 @@ from pathlib import Path
 
 import pytest
 import yaml
+from contract.builders import payments_partial
+from ledger import ledger_helpers as h
+from runner_helpers import ConstantAcquirer, payments_run_input
 
 from asago_stpa import cli
 from asago_stpa.acquire.approval import ENV_VAR
 from asago_stpa.cli import build_parser, load_analysis_input, main
-from asago_stpa.contract import ContractError, ContractIssue
+from asago_stpa.contract import ContractError, ContractIssue, validate_bundle
 from asago_stpa.export.bundle import coverage_rows
 from asago_stpa.export.schema import schema_bytes
 from asago_stpa.logic.trace import risk_branches
 from asago_stpa.method.registry import ACTION_SPECS, method_digest
 from asago_stpa.model.bundle import AnalysisBundle
+from asago_stpa.model.ledger import Budgets
 from asago_stpa.prompts.render import template_hashes
+from asago_stpa.runner import run
 from asago_stpa.testing.cases import comparable, load_case
 
 CASES_DIR = Path(__file__).parent / "cases"
@@ -366,6 +372,50 @@ def test_a_closed_run_prints_no_incomplete_note(replayed):
     ran = replayed["klarna-degraded"]
     assert ran.first.out.splitlines()[0] == "run status: closed_with_unknowns"
     assert ran.first.err == ""
+
+
+# The note of a run that a question holds.
+
+HELD_NOTE = (
+    "note: the run is incomplete: 0 unfinished questions, 0 open conflicts; "
+    "the handoff is partial; held by define_scope|doc-use-case|"
+)
+
+
+def test_the_note_of_a_run_that_a_question_holds_names_the_question():
+    assert cli.incomplete_note(h.held_bundle()) == HELD_NOTE
+
+
+def test_the_note_of_another_incomplete_run_is_what_it_was():
+    bundle = payments_partial()
+    assert cli.held_note(bundle.snapshot) == ""
+    assert cli.incomplete_note(bundle) == (
+        "note: the run is incomplete: 0 unfinished questions, 1 open conflicts; "
+        "the handoff is partial"
+    )
+
+
+def test_a_run_of_invalid_replies_prints_the_note_with_the_questions_that_hold_it(
+    tmp_path, capsys
+):
+    inp = payments_run_input()
+    acquirer = ConstantAcquirer("not json")
+    result = asyncio.run(run(inp, acquirer, Budgets()))
+    assert cli.publish_run(result, inp, Budgets(), acquirer, tmp_path) == 0
+    printed = capsys.readouterr()
+    assert printed.out.splitlines()[:2] == [
+        "run status: incomplete",
+        "handoff status: blocked",
+    ]
+    head = (
+        "note: the run is incomplete: 0 unfinished questions, 0 open conflicts; "
+        "the handoff is blocked; held by define_scope|doc-use-case|, "
+        "classify_source_spans|SP-1|, "
+    )
+    assert printed.err.startswith(head)
+    assert printed.err.count("classify_source_spans|SP-") == 4
+    assert printed.err.endswith(" and 56 more\n")
+    assert validate_bundle(json.loads((tmp_path / "analysis.json").read_text())) == ()
 
 
 # resolve.

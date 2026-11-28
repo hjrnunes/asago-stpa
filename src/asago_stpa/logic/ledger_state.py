@@ -3,7 +3,8 @@
 Each function reads a snapshot and returns a new one, or a status, and reads
 nothing else. `mark_stale` reacts to a `Change`, `refresh_blocks` to the open
 claim conflicts and `discharge_scheduled` to the questions the ledger holds.
-The run status reads the ledger, the open conflicts and the budget flag.
+The run status reads the ledger, the open conflicts, the budget flag and
+whether a question holds later steps.
 
 A `Change` names the collections a step touched, but a question reads a view of
 a collection, and only the digest of that view says whether it moved. So a
@@ -23,7 +24,14 @@ from asago_stpa.logic.availability import (
 from asago_stpa.logic.claim_state import open_conflicts
 from asago_stpa.model.base import Frozen, QuestionDeps, SortedSet, deps_changed
 from asago_stpa.model.findings import Finding
-from asago_stpa.model.ledger import TERMINAL, Question, QuestionKey, RunStatus
+from asago_stpa.model.ledger import (
+    IDENTICAL_FAILURE,
+    INVALID_AFTER_CORRECTIONS,
+    TERMINAL,
+    Question,
+    QuestionKey,
+    RunStatus,
+)
 from asago_stpa.model.snapshot import Snapshot
 
 # A question in one of these statuses needs more work before the run can close.
@@ -36,6 +44,10 @@ UNBLOCKABLE_STATUSES = frozenset({"scheduled", "deferred"})
 UNKNOWN_STATUSES = frozenset({"unknown", "not_assessable"})
 
 NO_QUESTION_REASON = "no question generated for this element"
+
+# The start of the reason of a question that ended on invalid replies after its
+# corrections.
+INVALID_REPLY_PREFIX = f"{INVALID_AFTER_CORRECTIONS}:"
 
 
 class Change(Frozen):
@@ -335,10 +347,25 @@ def question_unfinished(q: Question) -> bool:
     return q.status in INCOMPLETE_STATUSES
 
 
-def has_incomplete_work(snap: Snapshot) -> bool:
-    """Whether a question, an open conflict or a spent budget leaves work."""
+def ended_on_invalid_replies(q: Question) -> bool:
+    """Whether the question ended `unknown` because no reply to it was valid:
+    its reason is exactly `identical_failure`, or starts with
+    `invalid_after_corrections:`. A model that answers `unknown` itself, and any
+    other reason, do not count."""
+    reason = q.reason
     return (
-        snap.budget_exhausted
+        q.status == "unknown"
+        and reason is not None
+        and (reason == IDENTICAL_FAILURE or reason.startswith(INVALID_REPLY_PREFIX))
+    )
+
+
+def has_incomplete_work(snap: Snapshot, held: bool) -> bool:
+    """Whether a question, an open conflict, a spent budget or a question that
+    `held` says holds later steps leaves work."""
+    return (
+        held
+        or snap.budget_exhausted
         or any(question_unfinished(q) for q in snap.questions)
         or bool(open_conflicts(snap))
     )
@@ -349,9 +376,13 @@ def has_unknowns(snap: Snapshot) -> bool:
     return any(q.status in UNKNOWN_STATUSES for q in snap.questions)
 
 
-def run_status(snap: Snapshot) -> RunStatus:
-    """Where the run stands: incomplete, then closed with unknowns, then closed."""
-    if has_incomplete_work(snap):
+def run_status(snap: Snapshot, held: bool) -> RunStatus:
+    """Where the run stands: incomplete, then closed with unknowns, then closed.
+
+    `held` says that a question ended on invalid replies and later steps wait
+    for it (see `ledger.generate.held_questions`). The snapshot alone cannot say,
+    because only the method knows which actions depend on which."""
+    if has_incomplete_work(snap, held):
         return "incomplete"
     if has_unknowns(snap):
         return "closed_with_unknowns"

@@ -302,16 +302,16 @@ def _expandable(snap):
     return h.settled(before, ("judge_timing", "judge_duration"))
 
 
-def _ended(snap, name):
-    """`snap` with the question of the action `name` ended unknown, as the engine
-    ends a question whose replies stay invalid."""
+def _ended(snap, name, reason="no basis in the table"):
+    """`snap` with the question of the action `name` ended unknown with `reason`,
+    a model's own unknown unless the caller gives another."""
     held = question_of(snap, name, "CA-1")
-    ended = h.with_status(held, "unknown", reason="invalid_after_corrections: none")
+    ended = h.with_status(held, "unknown", reason=reason)
     kept = tuple(ended if q.key == held.key else q for q in snap.questions)
     return snap.model_copy(update={"questions": kept})
 
 
-def test_a_question_the_engine_ended_is_not_reopened_by_a_run_another_judge_caused(
+def test_a_question_that_ended_unknown_is_not_reopened_by_a_run_another_judge_caused(
     pay_snapshot_tabled,
 ):
     snap = settle_deterministic(_both_clash(_expandable(pay_snapshot_tabled)), 20, 2)
@@ -324,6 +324,22 @@ def test_a_question_the_engine_ended_is_not_reopened_by_a_run_another_judge_caus
     assert _state(snap, JUDGE) == ("unknown", 1)
     (held,) = open_findings(snap, CONTRADICTORY)
     assert held.subjects == ("CA-1", "CT-1", "V-1")
+
+
+@pytest.mark.parametrize(
+    "reason", ["invalid_after_corrections: none", "identical_failure"]
+)
+def test_a_judging_question_that_ended_on_invalid_replies_holds_the_check(
+    pay_snapshot_tabled, reason
+):
+    snap = settle_deterministic(_both_clash(_expandable(pay_snapshot_tabled)), 20, 2)
+    ended = _ended(snap, JUDGE, reason)
+    unrelated = [region("hazardous", ["revoked"])]
+    snap = settle_deterministic(
+        answered(ended, OTHER, "CA-1", regions=unrelated), 20, 2
+    )
+    assert _state(snap, JUDGE) == ("unknown", 1)
+    assert not open_findings(snap, CONTRADICTORY)
 
 
 def test_a_check_that_nothing_changed_for_sends_nothing(pay_snapshot_tabled):

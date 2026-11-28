@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+from ledger import ledger_helpers as h
 
 from asago_stpa.contract import (
     BUNDLE_CHECKS,
@@ -40,6 +41,7 @@ from asago_stpa.contract import (
     validate_bundle,
     value_difference,
 )
+from asago_stpa.export.bundle import bundle_bytes
 from asago_stpa.export.schema import bundle_json_schema
 from asago_stpa.model.base import RefField, cube, references
 from asago_stpa.model.bundle import AnalysisBundle
@@ -882,6 +884,30 @@ def test_only_the_computed_run_status_passes(name, wrong):
                 f"run.status is {wrong!r}; the snapshot gives {stated!r}",
             ),
         )
+
+
+@pytest.mark.parametrize("wrong", ["closed", "closed_with_unknowns"])
+def test_a_held_run_passes_only_as_incomplete(wrong):
+    held = h.held_bundle()
+    assert held.run.status == "incomplete"
+    assert check_run(held) == ()
+    edited = held.model_copy(
+        update={"run": held.run.model_copy(update={"status": wrong})}
+    )
+    assert check_run(edited) == (
+        issue(
+            "run.mismatch",
+            "/run/status",
+            f"run.status is {wrong!r}; the snapshot gives 'incomplete'",
+        ),
+    )
+
+
+def test_the_document_of_a_held_run_validates_and_a_closed_status_does_not():
+    doc = json.loads(bundle_bytes(h.held_bundle()))
+    assert validate_bundle(doc) == ()
+    doc["run"]["status"] = "closed_with_unknowns"
+    assert codes(doc) == {"run.mismatch"}
 
 
 def test_edited_run_status_names_both_values(partial_doc):

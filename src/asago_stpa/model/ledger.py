@@ -25,6 +25,12 @@ QuestionStatus = Literal[
 # The statuses that need no further work on the question.
 TERMINAL = ("answered", "not_applicable", "unknown", "not_assessable")
 
+# The reasons a question carries when it ends `unknown` because no reply to it
+# was valid. The first is followed by `: ` and the problem of the last reply; the
+# second is the whole reason.
+INVALID_AFTER_CORRECTIONS = "invalid_after_corrections"
+IDENTICAL_FAILURE = "identical_failure"
+
 
 class QuestionKey(Frozen):
     """The identity of a question: its action, subject and scope."""

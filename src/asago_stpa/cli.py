@@ -39,6 +39,7 @@ from asago_stpa.export.schema import schema_bytes
 from asago_stpa.inputs.risks import load_risks
 from asago_stpa.inputs.tools import load_catalog
 from asago_stpa.invariants import InvariantError
+from asago_stpa.ledger.generate import held_questions
 from asago_stpa.logic.claim_state import open_conflicts
 from asago_stpa.logic.ledger_state import question_unfinished
 from asago_stpa.method.registry import ACTION_SPECS
@@ -46,6 +47,7 @@ from asago_stpa.method.spec import ActionSpec, StepName
 from asago_stpa.model.bundle import AnalysisBundle, ReplayInfo
 from asago_stpa.model.inputs import AnalysisInput, SourceDocument, ToolCatalog
 from asago_stpa.model.ledger import Budgets
+from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.resolve import load_resolutions, resolve
 from asago_stpa.runner import RunAborted, RunResult, resume, run
 
@@ -363,6 +365,19 @@ def capped(budgets: Budgets, max_requests: int | None) -> Budgets:
 # Reporting.
 
 
+HELD_NOTE_KEYS = 5
+
+
+def held_note(snap: Snapshot) -> str:
+    """`; held by ` and the keys of the first questions that hold later steps,
+    with the number of the others, or an empty string when none does."""
+    held = held_questions(snap)
+    shown = ", ".join(q.key.text() for q in held[:HELD_NOTE_KEYS])
+    more = len(held) - HELD_NOTE_KEYS
+    rest = f" and {more} more" if more > 0 else ""
+    return f"; held by {shown}{rest}" if held else ""
+
+
 def incomplete_note(bundle: AnalysisBundle) -> str | None:
     """A line that says why an incomplete run is, or None for any other run."""
     if bundle.run.status != "incomplete":
@@ -373,7 +388,7 @@ def incomplete_note(bundle: AnalysisBundle) -> str | None:
     return (
         f"note: the run is incomplete: {cause}{unfinished} unfinished questions, "
         f"{len(open_conflicts(snap))} open conflicts; "
-        f"the handoff is {bundle.handoff.status}"
+        f"the handoff is {bundle.handoff.status}{held_note(snap)}"
     )
 
 

@@ -34,12 +34,14 @@ from asago_stpa.logic.claim_state import (
 from asago_stpa.logic.ledger_state import (
     DESTINATION_STEPS,
     INCOMPLETE_STATUSES,
+    INVALID_REPLY_PREFIX,
     Change,
     collection_readers,
     deps_touched,
     destination_done,
     discharge_scheduled,
     discharger,
+    ended_on_invalid_replies,
     finding_touched,
     has_incomplete_work,
     has_unknowns,
@@ -51,7 +53,13 @@ from asago_stpa.logic.ledger_state import (
     staled,
 )
 from asago_stpa.model.base import QuestionDeps
-from asago_stpa.model.ledger import TERMINAL, QuestionKey, QuestionStatus
+from asago_stpa.model.ledger import (
+    IDENTICAL_FAILURE,
+    INVALID_AFTER_CORRECTIONS,
+    TERMINAL,
+    QuestionKey,
+    QuestionStatus,
+)
 from asago_stpa.model.snapshot import get, with_added
 
 ALL_STATUSES = get_args(QuestionStatus)
@@ -87,9 +95,14 @@ def discharged(snap):
 
 
 def test_statuses_are_mutually_exclusive(ledger_snap):
-    assert run_status(ledger_snap(["answered", "not_applicable"])) == "closed"
-    assert run_status(ledger_snap(["answered", "unknown"])) == "closed_with_unknowns"
-    assert run_status(ledger_snap(["answered", "deferred"])) == "incomplete"
+    assert (
+        run_status(ledger_snap(["answered", "not_applicable"]), held=False) == "closed"
+    )
+    assert (
+        run_status(ledger_snap(["answered", "unknown"]), held=False)
+        == "closed_with_unknowns"
+    )
+    assert run_status(ledger_snap(["answered", "deferred"]), held=False) == "incomplete"
 
 
 def test_the_status_table_names_every_question_status():
@@ -98,7 +111,7 @@ def test_the_status_table_names_every_question_status():
 
 @pytest.mark.parametrize("status", ALL_STATUSES)
 def test_each_question_status_gives_one_run_status(ledger_snap, status):
-    assert run_status(ledger_snap([status])) == STATUS_TO_RUN[status]
+    assert run_status(ledger_snap([status]), held=False) == STATUS_TO_RUN[status]
 
 
 @pytest.mark.parametrize(
@@ -118,7 +131,7 @@ def test_each_question_status_gives_one_run_status(ledger_snap, status):
 def test_incomplete_work_beats_unknowns_and_unknowns_beat_closed(
     ledger_snap, statuses, expected
 ):
-    assert run_status(ledger_snap(statuses)) == expected
+    assert run_status(ledger_snap(statuses), held=False) == expected
 
 
 def test_incomplete_statuses_are_the_four_that_need_work():
@@ -126,9 +139,12 @@ def test_incomplete_statuses_are_the_four_that_need_work():
 
 
 def test_discharged_scheduled_question_counts_as_done(ledger_snap):
-    assert run_status(discharged(ledger_snap(["answered", "scheduled"]))) == "closed"
     assert (
-        run_status(discharged(ledger_snap(["unknown", "scheduled"])))
+        run_status(discharged(ledger_snap(["answered", "scheduled"])), held=False)
+        == "closed"
+    )
+    assert (
+        run_status(discharged(ledger_snap(["unknown", "scheduled"])), held=False)
         == "closed_with_unknowns"
     )
 
@@ -136,60 +152,147 @@ def test_discharged_scheduled_question_counts_as_done(ledger_snap):
 def test_one_undischarged_scheduled_question_keeps_the_run_incomplete(ledger_snap):
     snap = ledger_snap(["scheduled", "scheduled"])
     one = question_changed(snap, key("act_1", "S-1"), discharged_by="act|S-1|x")
-    assert run_status(one) == "incomplete"
+    assert run_status(one, held=False) == "incomplete"
     both = question_changed(one, key("act_2", "S-2"), discharged_by="act|S-2|x")
-    assert run_status(both) == "closed"
+    assert run_status(both, held=False) == "closed"
 
 
 @pytest.mark.parametrize("statuses", [[], ["answered"], ["unknown"]])
 def test_budget_exhaustion_makes_the_run_incomplete(ledger_snap, statuses):
     snap = ledger_snap(statuses)
-    assert run_status(snap) != "incomplete"
-    assert run_status(snap.model_copy(update={"budget_exhausted": True})) == (
-        "incomplete"
-    )
+    assert run_status(snap, held=False) != "incomplete"
+    assert run_status(
+        snap.model_copy(update={"budget_exhausted": True}), held=False
+    ) == ("incomplete")
 
 
 def test_open_conflict_alone_makes_run_incomplete(ledger_snap, open_conflict):
     assert (
-        run_status(with_added(ledger_snap(["answered"]), open_conflict)) == "incomplete"
+        run_status(with_added(ledger_snap(["answered"]), open_conflict), held=False)
+        == "incomplete"
     )
 
 
 def test_open_conflict_beats_unknowns(ledger_snap, open_conflict):
     snap = with_added(ledger_snap(["unknown"]), open_conflict)
-    assert run_status(snap) == "incomplete"
+    assert run_status(snap, held=False) == "incomplete"
 
 
 def test_a_conflict_that_is_not_open_leaves_the_run_closed(ledger_snap, open_conflict):
     recorded = with_added(ledger_snap(["answered"]), open_conflict)
-    assert run_status(recorded) == "incomplete"
+    assert run_status(recorded, held=False) == "incomplete"
     resolved = with_added(recorded, resolution(recorded, "keep", keep=["CL-1"]))
     assert not open_conflicts(resolved)
-    assert run_status(resolved) == "closed"
+    assert run_status(resolved, held=False) == "closed"
     moved = open_conflict.model_copy(update={"claims": (("CL-1", 1), ("CL-2", 1))})
     historical = with_added(ledger_snap(["answered"]), moved)
     assert not open_conflicts(historical)
-    assert run_status(historical) == "closed"
+    assert run_status(historical, held=False) == "closed"
 
 
 def test_undischarged_scheduled_is_incomplete_then_discharged(sched_snap):
-    assert run_status(sched_snap) == "incomplete"
+    assert run_status(sched_snap, held=False) == "incomplete"
     done = discharge_scheduled(sched_snap, frozenset({"identify_loss_scenarios"}))
-    assert run_status(done) == "closed"
+    assert run_status(done, held=False) == "closed"
 
 
 def test_has_incomplete_work_and_has_unknowns_read_the_ledger(ledger_snap):
-    assert has_incomplete_work(ledger_snap(["open"]))
-    assert not has_incomplete_work(ledger_snap(["unknown", "answered"]))
+    assert has_incomplete_work(ledger_snap(["open"]), held=False)
+    assert not has_incomplete_work(ledger_snap(["unknown", "answered"]), held=False)
     assert has_unknowns(ledger_snap(["answered", "not_assessable"]))
     assert not has_unknowns(ledger_snap(["answered", "deferred"]))
+
+
+# A question that ended on invalid replies.
+
+INVALID_REASONS = [
+    ("identical_failure", True),
+    ("invalid_after_corrections: the reply names no loss", True),
+    ("invalid_after_corrections: ", True),
+    ("invalid_after_corrections:", True),
+    (None, False),
+    ("", False),
+    ("no basis", False),
+    ("missing_context: spans (asked twice)", False),
+    ("identical_failure2", False),
+    ("identical_failure: x", False),
+    ("identical_failure ", False),
+    (" identical_failure", False),
+    ("xidentical_failure", False),
+    ("Identical_failure", False),
+    ("invalid_after_corrections", False),
+    ("invalid_after_corrections x", False),
+    ("xinvalid_after_corrections: x", False),
+    ("note: invalid_after_corrections: x", False),
+    (" invalid_after_corrections: x", False),
+    ("INVALID_AFTER_CORRECTIONS: x", False),
+]
+
+
+def with_reason(status, reason):
+    held = question_row(key("act_1", "S-1"), QuestionDeps(), status=status)
+    return held.model_copy(update={"reason": reason})
+
+
+def test_the_reasons_are_the_ones_core_writes():
+    assert IDENTICAL_FAILURE == "identical_failure"
+    assert INVALID_AFTER_CORRECTIONS == "invalid_after_corrections"
+    assert INVALID_REPLY_PREFIX == "invalid_after_corrections:"
+
+
+@pytest.mark.parametrize(("reason", "ended"), INVALID_REASONS)
+def test_an_unknown_ends_on_invalid_replies_only_for_the_two_reasons(reason, ended):
+    assert ended_on_invalid_replies(with_reason("unknown", reason)) is ended
+
+
+@pytest.mark.parametrize("status", [s for s in ALL_STATUSES if s != "unknown"])
+@pytest.mark.parametrize(
+    "reason", ["identical_failure", "invalid_after_corrections: x"]
+)
+def test_a_status_other_than_unknown_never_ends_on_invalid_replies(status, reason):
+    assert not ended_on_invalid_replies(with_reason(status, reason))
+
+
+@pytest.mark.parametrize(
+    "statuses", [[], ["answered"], ["unknown"], ["not_assessable"]]
+)
+def test_a_held_question_makes_the_run_incomplete_over_every_other_status(
+    ledger_snap, statuses
+):
+    snap = ledger_snap(statuses)
+    assert has_incomplete_work(snap, held=True)
+    assert run_status(snap, held=True) == "incomplete"
+
+
+@pytest.mark.parametrize(
+    ("statuses", "expected"),
+    [
+        ([], "closed"),
+        (["answered"], "closed"),
+        (["unknown"], "closed_with_unknowns"),
+        (["not_assessable"], "closed_with_unknowns"),
+        (["answered", "open"], "incomplete"),
+    ],
+)
+def test_without_a_held_question_the_status_is_the_one_the_ledger_gives(
+    ledger_snap, statuses, expected
+):
+    snap = ledger_snap(statuses)
+    assert run_status(snap, held=False) == expected
+    assert has_incomplete_work(snap, held=False) is (expected == "incomplete")
+
+
+def test_a_held_question_is_incomplete_work_without_a_budget_or_conflict(ledger_snap):
+    snap = ledger_snap(["unknown"])
+    assert not snap.budget_exhausted and not open_conflicts(snap)
+    assert has_incomplete_work(snap, held=True)
+    assert not has_incomplete_work(snap, held=False)
 
 
 @pytest.mark.parametrize("build", BUILDERS)
 def test_run_status_matches_the_published_bundles(build):
     bundle = build()
-    assert run_status(bundle.snapshot) == bundle.run.status
+    assert run_status(bundle.snapshot, held=False) == bundle.run.status
 
 
 @pytest.mark.parametrize(
@@ -204,10 +307,10 @@ def test_run_status_matches_the_published_bundles(build):
 )
 def test_one_edited_question_moves_a_closed_run(status, expected):
     snap = empty_complete().snapshot
-    assert run_status(snap) == "closed"
+    assert run_status(snap, held=False) == "closed"
     first = snap.questions[0].model_copy(update={"status": status})
     edited = with_questions(snap, first, *snap.questions[1:])
-    assert run_status(edited) == expected
+    assert run_status(edited, held=False) == expected
 
 
 def test_scheduled_with_no_destination_question_closes_when_its_step_is_done():
@@ -216,10 +319,10 @@ def test_scheduled_with_no_destination_question_closes_when_its_step_is_done():
         update={"status": "scheduled", "scheduled_into": "explain_control_path"}
     )
     edited = with_questions(snap, first, *snap.questions[1:])
-    assert run_status(edited) == "incomplete"
+    assert run_status(edited, held=False) == "incomplete"
     done = discharge_scheduled(edited, frozenset({"explain_control_path"}))
     assert done.questions[0].discharged_by == NO_QUESTION
-    assert run_status(done) == "closed"
+    assert run_status(done, held=False) == "closed"
 
 
 # Staleness.
@@ -897,7 +1000,7 @@ def test_conflict_blocks_and_resolution_unblocks_on_the_partial_run():
     stuck = [q for q in blocked.questions if q.status == "blocked_conflict"]
     assert [q.key for q in stuck] == [added.key]
     assert all("CCF-1" in blocking_conflicts(start, q.key) for q in stuck)
-    assert run_status(blocked) == "incomplete"
+    assert run_status(blocked, held=False) == "incomplete"
 
     resolved = apply_resolution(blocked, resolution(blocked, "keep", keep=["CL-1"]))
     after = refresh_blocks(resolved)
@@ -1042,7 +1145,7 @@ def test_an_answered_destination_question_discharges_the_scheduled_one(ledger_sn
         "explain_control_path|EL-1|path"
     )
     assert row_of(out, INTO, "EL-1") == destination_row("answered")
-    assert run_status(out) == "closed"
+    assert run_status(out, held=False) == "closed"
 
 
 @pytest.mark.parametrize("status", TERMINAL)

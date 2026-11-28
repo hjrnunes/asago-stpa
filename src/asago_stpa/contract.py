@@ -20,7 +20,6 @@ from pydantic import BaseModel, ValidationError
 from asago_stpa.ids import id_prefix
 from asago_stpa.logic.availability import unavailable_ids
 from asago_stpa.logic.eligibility import build_handoff
-from asago_stpa.logic.ledger_state import run_status
 from asago_stpa.model.base import Frozen, RefField, reference_fields, references
 from asago_stpa.model.bundle import SCHEMA_VERSION, AnalysisBundle
 from asago_stpa.model.ledger import Question
@@ -250,7 +249,11 @@ def check_references(b: AnalysisBundle) -> Issues:
 
 def check_run(b: AnalysisBundle) -> Issues:
     """The stated run status must equal the one the snapshot gives."""
-    expected = run_status(b.snapshot)
+    # The method registry imports `logic.checks`, which imports this module, so
+    # the import waits until the check runs.
+    from asago_stpa.ledger.generate import run_status_of
+
+    expected = run_status_of(b.snapshot)
     if b.run.status == expected:
         return ()
     return one_issue(

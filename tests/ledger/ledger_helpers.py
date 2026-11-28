@@ -13,6 +13,7 @@ from method.structure_inputs import catalog_of
 
 from asago_stpa.core import WorkItem
 from asago_stpa.delta import CandidateDelta, NewRecord
+from asago_stpa.export.bundle import build_bundle
 from asago_stpa.ids import next_ids
 from asago_stpa.inputs.spans import segment
 from asago_stpa.ledger.generate import questions_for
@@ -20,9 +21,11 @@ from asago_stpa.method.common import documents
 from asago_stpa.method.registry import ACTION_SPECS, by_name
 from asago_stpa.method.spec import ActionSpec, Subject, spec_digest
 from asago_stpa.model.base import QuestionDeps, deps_digest
+from asago_stpa.model.bundle import AnalysisBundle
 from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.inputs import SourceDocument
 from asago_stpa.model.ledger import (
+    Budgets,
     DeterministicRun,
     Question,
     QuestionKey,
@@ -31,6 +34,7 @@ from asago_stpa.model.ledger import (
 from asago_stpa.model.purpose import RiskDisposition
 from asago_stpa.model.snapshot import Snapshot, all_records, get, with_added
 from asago_stpa.model.structure import ContextSelection
+from asago_stpa.runner import RunResult
 
 # The statuses of the entries that pending work never returns.
 WITHHELD = ("blocked_conflict", "scheduled", "deferred")
@@ -280,6 +284,27 @@ def without_runs(snap: Snapshot, *names: str) -> Snapshot:
     """`snap` without the runs of the named actions."""
     kept = tuple(r for r in snap.deterministic_runs if r.action not in names)
     return snap.model_copy(update={"deterministic_runs": kept})
+
+
+def held_snapshot() -> Snapshot:
+    """The payments snapshot of the contract builders, with an entry for the
+    read of the use case that ended `unknown` on invalid replies. Every action
+    that needs the scope waits for it, so the run is incomplete."""
+    snap = payments_complete().snapshot
+    spec = by_name("define_scope")
+    (subject,) = spec.enumerate(snap)
+    held = with_status(
+        row(snap, spec, subject),
+        "unknown",
+        reason="invalid_after_corrections: the reply names no scope",
+    )
+    return with_rows(snap, held)
+
+
+def held_bundle() -> AnalysisBundle:
+    """The bundle of a run that ended on `held_snapshot`."""
+    snap = held_snapshot()
+    return build_bundle(RunResult(snapshot=snap), snap.input, Budgets())
 
 
 # Snapshots with many subjects.

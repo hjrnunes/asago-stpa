@@ -27,9 +27,10 @@ from stale_helpers import (
 
 from asago_stpa.core import apply
 from asago_stpa.delta import CandidateDelta
+from asago_stpa.ledger.generate import run_status_of
 from asago_stpa.logic.claim_state import open_conflicts
 from asago_stpa.logic.current import current_ucas
-from asago_stpa.logic.ledger_state import question_unfinished, run_status
+from asago_stpa.logic.ledger_state import question_unfinished
 from asago_stpa.method.registry import by_name
 from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.ledger import Budgets
@@ -192,4 +193,4 @@ def test_the_run_status_stays_incomplete_while_only_unenumerated_questions_are_s
     assert [q.status for q in left] == ["stale"]
     spec = by_name("assess_loop_conditions")
     assert left[0].key not in {h.key_of(spec, s) for s in spec.enumerate(ended)}
-    assert run_status(ended) == "incomplete"
+    assert run_status_of(ended) == "incomplete"
