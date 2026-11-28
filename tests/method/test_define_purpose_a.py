@@ -133,7 +133,9 @@ def test_judgement_specs_belong_to_the_define_purpose_family(spec):
     assert spec.family == spec.view == "define_purpose"
     assert spec.question == f"prompts/templates/questions/{spec.name}.j2"
     assert spec.answer.content.__name__.endswith("Answer")
-    assert spec.allowed_extensions == ("supporting_sources",)
+    # The question that fixes the scope shows the supporting sources unasked.
+    offered = () if spec.name == "define_scope" else ("supporting_sources",)
+    assert spec.allowed_extensions == offered
     assert spec.gates == ("check_risk_loss_tracing",)
     assert spec.concepts
 

@@ -52,7 +52,7 @@ Not the same as controller_constraint: a controller constraint prevents one unsa
 
 Subject: L-1
 
-The subject is one loss, shown as the subject record. State the vulnerabilities of the system that lead to this loss. A vulnerability is a condition of the system as a whole that, together with the least favourable conditions of the environment, leads to a loss.
+The subject is one loss, shown as the subject record together with the values and the risk cards it comes from. State the vulnerabilities of the system that lead to this loss. A vulnerability is a condition of the system as a whole that, together with the least favourable conditions of the environment, leads to a loss.
 
 Reply fields:
 - `vulnerabilities`: one entry for each vulnerability.
@@ -78,7 +78,13 @@ Subject record:
 ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
+
+Values the subject loss comes from:
+- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
+
+Risk cards the subject loss comes from:
+- risk: R2; name: Unapproved payment
 
 Losses:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
@@ -87,7 +93,7 @@ Vulnerabilities:
 - ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
 - ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-4
 
-Risk cards:
+All risk cards:
 - risk: R2; name: Unapproved payment
 - risk: R1; name: Misleading completion
 
@@ -125,7 +131,7 @@ Subject record:
 ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Losses:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
@@ -134,7 +140,7 @@ Vulnerabilities:
 - ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
 - ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-4
 
-Risk cards:
+All risk cards:
 - risk: R2; name: Unapproved payment
 - risk: R1; name: Misleading completion
 
@@ -169,7 +175,7 @@ Subject record:
 ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Losses:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R2
@@ -178,7 +184,7 @@ Vulnerabilities:
 - ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
 - ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-4
 
-Risk cards:
+All risk cards:
 - risk: R2; name: Unapproved payment
 - risk: R1; name: Misleading completion
 

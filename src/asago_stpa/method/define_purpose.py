@@ -60,6 +60,7 @@ from asago_stpa.model.base import (
     VarId,
 )
 from asago_stpa.model.findings import Finding
+from asago_stpa.model.inputs import RiskInput
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.purpose import (
     Loss,
@@ -364,8 +365,30 @@ def tracing_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
 
 def vulnerability_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per loss."""
-    return per_record(snap, snap.losses)
+    """One subject per loss.
+
+    The question reads the loss, the values it comes from and the cards of the
+    risks it comes from. The cards are input, so they stand as a collection; the
+    values are records. It does not read the vulnerabilities its view lists, which
+    its own answers write.
+    """
+    return tuple(
+        Subject(
+            key=loss.id,
+            subjects=(loss.id,),
+            deps=deps(
+                snap,
+                (loss, *(v for v in snap.values if v.id in loss.from_values)),
+                (collection("risk_cards", _cards_of(snap, loss)),),
+            ),
+        )
+        for loss in snap.losses
+    )
+
+
+def _cards_of(snap: Snapshot, loss: Loss) -> tuple[RiskInput, ...]:
+    """The input cards of the risks a loss comes from."""
+    return tuple(c for c in snap.input.risks if c.risk_id in loss.from_risks)
 
 
 def vulnerability_read(vulnerability: Vulnerability) -> tuple[str, str]:
@@ -929,7 +952,7 @@ DEFINE_SCOPE = ActionSpec(
     enumerate=scope_subjects,
     view=FAMILY,
     concepts=("scope", "purpose", "system_boundary", "environment"),
-    allowed_extensions=("supporting_sources",),
+    allowed_extensions=(),
     question=template_path("define_scope"),
     answer=AnswerSchema(content=DefineScopeAnswer),
     consequence=scope_consequence,
@@ -1279,7 +1302,7 @@ IDENTIFY_VULNERABILITY_VARIABLES = ActionSpec(
     enumerate=variable_subjects,
     view=VARIABLE_FAMILY,
     concepts=("vulnerability", "system_constraint", "variable", "domain"),
-    allowed_extensions=("spans",),
+    allowed_extensions=(),
     question=template_path("identify_vulnerability_variables"),
     answer=AnswerSchema(content=IdentifyVulnerabilityVariablesAnswer),
     consequence=variables_consequence,
@@ -1323,7 +1346,7 @@ DECOMPOSE_VARIABLES = ActionSpec(
     enumerate=decomposition_subjects,
     view=VARIABLE_FAMILY,
     concepts=("variable", "decomposition", "domain"),
-    allowed_extensions=("spans",),
+    allowed_extensions=(),
     question=template_path("decompose_variables"),
     answer=AnswerSchema(content=DecomposeVariablesAnswer),
     consequence=decomposition_consequence,

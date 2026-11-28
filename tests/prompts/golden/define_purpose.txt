@@ -70,7 +70,7 @@ A task that a person or organisation hands to the system to carry out on their b
 
 Subject: doc-use-case
 
-Fix the scope of the analysis from the sentences of the use case and, when the view shows them, the sentences of the supporting sources. The scope says what the analysis is for, which system it studies and where that system ends.
+Fix the scope of the analysis from the sentences of the use case and the sentences of the supporting sources. The scope says what the analysis is for, which system it studies and where that system ends.
 
 Reply fields:
 - `purpose`: one sentence that says which kinds of loss the analysis guards against.
@@ -99,7 +99,7 @@ Stop condition: The enumerator yields no new subject: the scope is answered agai
 View:
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Stakeholders:
 - ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
@@ -148,10 +148,10 @@ Stop condition: The enumerator yields no new subject: the current scope has its 
 View:
 
 Subject record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Stakeholders:
 - ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
@@ -205,7 +205,7 @@ Subject record:
 ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Stakeholders:
 - ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
@@ -259,7 +259,7 @@ Subject record:
 ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Stakeholders:
 - ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
@@ -312,7 +312,7 @@ Stop condition: The enumerator yields no new subject: every input risk has a dis
 View:
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Stakeholders:
 - ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
@@ -364,10 +364,10 @@ Stop condition: The enumerator yields no new subject: the scope and every goal h
 View:
 
 Subject record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Scope record:
-ref: SCO-1; kind: Scope; text: Pay invoices only with the owner's approval.
+ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
 Stakeholders:
 - ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
