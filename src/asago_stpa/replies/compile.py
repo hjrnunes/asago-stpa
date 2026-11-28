@@ -14,6 +14,7 @@ reference field, such as `system`, is no alias and stays as it is.
 """
 
 import json
+import re
 from collections.abc import Callable, Collection, Sequence
 from typing import Any
 
@@ -70,17 +71,68 @@ class RestrictionError(ValueError):
         )
 
 
+# A reply that ends in this many whitespace characters is a runaway: the decoder
+# kept writing blanks until the token cap. A valid reply never ends so, however
+# it is indented.
+RUNAWAY_WHITESPACE = 256
+
+_ROOT = re.compile(r'\s*\{\s*"children"\s*:\s*\{')
+_SEPARATOR = re.compile(r"\s*(,)?\s*")
+_COLON = re.compile(r"\s*:\s*")
+
+
+def _is_runaway(raw: str) -> bool:
+    tail = raw[-RUNAWAY_WHITESPACE:]
+    return len(tail) == RUNAWAY_WHITESPACE and not tail.strip()
+
+
+def _finished_children(raw: str) -> dict[str, Any] | None:
+    """The children of a runaway reply that the model wrote in full, or None.
+
+    A model that runs away stops writing JSON at some point and then writes
+    blanks. Each child up to that point is a complete value, so it keeps its
+    answer; the child that was under way is dropped, never closed, so no
+    guessed text reaches validation. The dropped children are missing from the
+    reply, and each reopens its question.
+    """
+    root = _ROOT.match(raw)
+    if root is None:
+        return None
+    scan = json.JSONDecoder().raw_decode
+    children: dict[str, Any] = {}
+    pos = root.end()
+    try:
+        while True:
+            pos = _SEPARATOR.match(raw, pos).end()  # type: ignore[union-attr]
+            if raw.startswith("}", pos):
+                break
+            name, pos = scan(raw, pos)
+            if not isinstance(name, str):
+                break
+            pos = _COLON.match(raw, pos).end()  # type: ignore[union-attr]
+            value, pos = scan(raw, pos)
+            children[name] = value
+    except (json.JSONDecodeError, AttributeError):
+        pass
+    return children or None
+
+
 def decode(
     raw: str, children: tuple[str, ...], request_id: str = ""
 ) -> dict[str, Any] | DecodeFailure:
     """The reply object in `raw`, or the failure that says why there is none.
 
     The reply must be a JSON object that holds a `children` object. `children`
-    are the reply keys the request expects, which the failure names.
+    are the reply keys the request expects, which the failure names. A reply that
+    is not valid JSON and ends in a whitespace runaway (`RUNAWAY_WHITESPACE`)
+    keeps the children written in full before it.
     """
     try:
         reply = json.loads(raw)
     except json.JSONDecodeError as error:
+        finished = _finished_children(raw) if _is_runaway(raw) else None
+        if finished is not None:
+            return {"children": finished}
         problem = f"{error.msg} at line {error.lineno}, column {error.colno}"
         return DecodeFailure(request_id=request_id, problems=(problem,))
     except RecursionError:
