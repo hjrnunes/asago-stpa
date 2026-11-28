@@ -3,7 +3,9 @@
 {{ frame(child) }}
 {{ field("Subject record", child.view.subject) -}}
 {{ field("Scope record", child.view.scope) -}}
+{{ field("Values the subject loss comes from", child.view.loss_values) -}}
+{{ field("Risk cards the subject loss comes from", child.view.loss_risk_cards) -}}
 {{ field("Losses", child.view.losses) -}}
 {{ field("Vulnerabilities", child.view.vulnerabilities) -}}
-{{ field("Risk cards", child.view.risk_cards) -}}
+{{ field("All risk cards", child.view.risk_cards) -}}
 {% endfor %}

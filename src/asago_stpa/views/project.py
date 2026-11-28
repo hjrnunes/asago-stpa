@@ -46,9 +46,9 @@ from asago_stpa.model.base import (
     references,
 )
 from asago_stpa.model.claims import CLAIM_ATTRIBUTES, Claim
-from asago_stpa.model.inputs import Span, ToolElement, ToolSpec
+from asago_stpa.model.inputs import RiskInput, Span, ToolElement, ToolSpec
 from asago_stpa.model.ledger import QuestionKey
-from asago_stpa.model.purpose import Scope, SystemConstraint, Vulnerability
+from asago_stpa.model.purpose import Loss, Scope, SystemConstraint, Vulnerability
 from asago_stpa.model.requirements import Requirement
 from asago_stpa.model.scenarios import LossScenario, ScenarioSeed
 from asago_stpa.model.snapshot import Snapshot, all_records
@@ -63,6 +63,9 @@ from asago_stpa.model.structure import (
 from asago_stpa.model.ucas import UCA
 
 Alias = Callable[[str, str], str]
+
+# The action whose question reads more of its family's view than the others.
+FINDING_ACTION = "identify_vulnerabilities"
 
 # The record tables of the control structure, in the order a reader takes them.
 _STRUCTURE = (
@@ -224,8 +227,18 @@ class DefinePurposeView(Frozen):
 
 
 class IdentifyVulnerabilitiesView(Frozen):
+    """What the vulnerability questions read.
+
+    `loss_values` and `loss_risk_cards` hold the values and the risk cards the
+    subject loss comes from; the question that finds the vulnerabilities of a
+    loss shows them, and the questions about one vulnerability leave them
+    `None`. The extension `risk_cards` adds every input risk card.
+    """
+
     subject: Item | None
     scope: Item | None
+    loss_values: tuple[Item, ...] | None
+    loss_risk_cards: tuple[RiskCard, ...] | None
     losses: tuple[Item, ...]
     vulnerabilities: tuple[Item, ...]
     risk_cards: tuple[RiskCard, ...] | None = None
@@ -734,15 +747,19 @@ def _document_spans(ctx: _Ctx, kind: str) -> tuple[SpanLine, ...]:
     return _lines(ctx, (s for s in ctx.snap.spans if ctx.kinds.get(s.document) == kind))
 
 
-def _risk_cards(ctx: _Ctx) -> tuple[RiskCard, ...]:
+def _cards(ctx: _Ctx, cards: Iterable[RiskInput]) -> tuple[RiskCard, ...]:
     return tuple(
         RiskCard(
             risk=ctx.alias("risk", card.risk_id),
             name=card.name,
             description=card.description,
         )
-        for card in ctx.snap.input.risks
+        for card in cards
     )
+
+
+def _risk_cards(ctx: _Ctx) -> tuple[RiskCard, ...]:
+    return _cards(ctx, ctx.snap.input.risks)
 
 
 # Tools.
@@ -1064,13 +1081,27 @@ def _identify_vulnerabilities(
     ctx: _Ctx, key: QuestionKey, ext: frozenset[str]
 ) -> BaseModel:
     snap = ctx.snap
+    loss = _typed(ctx, _part(key, 0), Loss) if key.action == FINDING_ACTION else None
     return IdentifyVulnerabilitiesView(
         subject=_subject(ctx, key),
         scope=_first(ctx, snap.scopes),
+        loss_values=_opt(_loss_values, ctx, loss),
+        loss_risk_cards=_opt(_loss_cards, ctx, loss),
         losses=_items(ctx, snap.losses),
         vulnerabilities=_items(ctx, snap.vulnerabilities),
         risk_cards=_when(ext, "risk_cards", lambda: _risk_cards(ctx)),
     )
+
+
+def _loss_values(ctx: _Ctx, loss: Loss) -> tuple[Item, ...]:
+    """The values a loss comes from."""
+    return _items(ctx, _among(ctx.snap.values, loss.from_values))
+
+
+def _loss_cards(ctx: _Ctx, loss: Loss) -> tuple[RiskCard, ...]:
+    """The risk cards a loss comes from, in the order of the cards."""
+    wanted = set(loss.from_risks)
+    return _cards(ctx, (c for c in ctx.snap.input.risks if c.risk_id in wanted))
 
 
 def _concerns(vulnerability: Vulnerability, record: Record | None) -> bool:

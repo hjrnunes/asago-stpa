@@ -395,7 +395,10 @@ def test_identify_vulnerabilities_asks_per_loss(pay_snapshot_all_traced):
     subjects = subjects_of("identify_vulnerabilities", snap)
     assert [s.key for s in subjects] == ["L-1", "L-2"]
     assert [s.subjects for s in subjects] == [("L-1",), ("L-2",)]
-    assert [s.deps.records for s in subjects] == [(("L-1", 0),), (("L-2", 3),)]
+    assert [s.deps.records for s in subjects] == [
+        (("L-1", 0), ("VAL-1", 0)),
+        (("L-2", 3), ("VAL-1", 0)),
+    ]
     assert {s.scope for s in subjects} == {""}
     assert subjects[0].deps.sources == source_pairs(snap)
 
