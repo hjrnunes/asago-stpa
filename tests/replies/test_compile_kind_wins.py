@@ -26,7 +26,9 @@ from asago_stpa.replies.compile import (
     RestrictionError,
     _literals_at,
     _schema_at,
+    as_context_request,
     decode,
+    names_context,
     resolve_child,
     restore_branch,
 )
@@ -613,6 +615,83 @@ def test_a_control_action_with_a_null_span_is_read(pay_aliases):
     child = flat(answer, kind="answer", actions=[action, other], reason="", note="")
     model = _read("identify_control_actions", child, pay_aliases)
     assert [item.spans for item in model.actions] == [(), ("SP-1",)]
+
+
+# A non-answer that names an offered kind of context asks for it.
+
+OFFERED = ("spans", "tool_schema")
+
+
+@pytest.mark.parametrize("kind", ["not_assessable", "unknown"])
+@pytest.mark.parametrize("needs", OFFERED)
+def test_a_non_answer_that_names_an_offered_kind_asks_for_it(kind, needs):
+    payload = flat(PLAIN, kind=kind, needs=needs, **{OWN[kind]: "text"})
+    asked = as_context_request(payload, OFFERED, ())
+    assert asked == {**payload, "kind": "missing_context"}
+    restored = restore_branch(asked, PLAIN)
+    assert restored == {"kind": "missing_context", "needs": needs}
+    assert PLAIN.validate(restored) == MissingContext(
+        kind="missing_context", needs=needs
+    )
+
+
+@pytest.mark.parametrize("kind", ["not_assessable", "unknown"])
+def test_a_kind_the_view_already_shows_leaves_the_non_answer(kind):
+    payload = flat(PLAIN, kind=kind, needs="spans", **{OWN[kind]: "text"})
+    assert as_context_request(payload, OFFERED, ("spans",)) is payload
+    other = as_context_request(payload, OFFERED, ("tool_schema",))
+    assert other["kind"] == "missing_context"
+
+
+@pytest.mark.parametrize("kind", ["not_assessable", "unknown"])
+@pytest.mark.parametrize(
+    "needs", [None, "", " ", "\n", "access_evidence", 3, ["spans"]]
+)
+def test_a_needs_that_names_no_offered_kind_leaves_the_non_answer(kind, needs):
+    payload = flat(PLAIN, kind=kind, needs=needs, **{OWN[kind]: "text"})
+    assert as_context_request(payload, OFFERED, ()) is payload
+    assert restore_branch(payload, PLAIN) == {"kind": kind, OWN[kind]: "text"}
+
+
+@pytest.mark.parametrize("kind", ["not_applicable", "missing_context", "answer", None])
+def test_only_not_assessable_and_unknown_are_read_as_a_request(kind):
+    payload = flat(PLAIN, kind=kind, needs="spans")
+    assert as_context_request(payload, OFFERED, ()) is payload
+
+
+@pytest.mark.parametrize(
+    ("payload", "named"),
+    [
+        ({"kind": "unknown", "needs": "spans"}, True),
+        ({"kind": "not_assessable", "needs": " x "}, True),
+        ({"kind": "unknown", "needs": " "}, False),
+        ({"kind": "unknown", "needs": None}, False),
+        ({"kind": "unknown"}, False),
+        ({"kind": "not_applicable", "needs": "spans"}, False),
+        ({"needs": "spans"}, False),
+    ],
+)
+def test_a_non_answer_names_context_with_a_text_in_needs(payload, named):
+    assert names_context(payload) is named
+
+
+@given(
+    kind=st.sampled_from(["answer", *NON_ANSWERS, "bogus", None]),
+    needs=st.one_of(st.none(), st.sampled_from([*OFFERED, "", " ", "other"])),
+    offered=st.sets(st.sampled_from([*OFFERED, "other"])),
+    widened=st.sets(st.sampled_from([*OFFERED, "other"])),
+)
+def test_a_child_changes_only_its_kind_and_only_to_missing_context(
+    kind, needs, offered, widened
+):
+    payload = {"kind": kind, "needs": needs, "note": "n"}
+    read = as_context_request(payload, offered, widened)
+    asks = (
+        kind in ("unknown", "not_assessable")
+        and needs in offered
+        and needs not in widened
+    )
+    assert read == ({**payload, "kind": "missing_context"} if asks else payload)
 
 
 def test_an_unknown_field_under_an_answer_is_still_refused(pay_aliases):
