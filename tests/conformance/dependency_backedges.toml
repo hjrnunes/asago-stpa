@@ -29,10 +29,10 @@ writer = "relate_risks_to_losses"
 reader = "relate_risks_to_losses"
 mechanism = "collection"
 resource = "losses"
-via = "*+create"
-status = "hazard"
-reason = "unsure: Each risk-card subject reads the whole `losses` collection (`risk_subjects`), whose digest shows every field but provenance. The action edits `Loss.from_risks` (`_link_edits`), so one answer can reopen the sibling cards (49 on klarna-degraded). The recorded answers show only the declared `*` edit, so no data shows the cascade."
-fix = "Read the losses through a digest without `from_risks`, as `vulnerability_read` leaves out `about`."
+via = "create"
+status = "benign"
+reason = "Each risk-card subject reads the losses through `losses_read` (id, statement and values, as its view shows them), so the `from_risks` link that an answer adds reopens no sibling card. A loss that one answer creates does reopen them, rightly: a sibling card must read it to say whether it expresses the risk. The next run adds no loss unless the model names one."
+fix = ""
 cycle = true
 
 [[backedge]]

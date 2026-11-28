@@ -8,6 +8,11 @@ a correction when one exists and the view the question reads.
 A template shows an alias for every risk, sentence and tool, never the id the
 input gave it. The views already hold aliases; the renderer aliases the subject
 and the scope of each key, which are the only ids it writes itself.
+
+A view field that every question of a request shows with the same value is stated
+once, in a shared section before the questions, when the family lists the field
+in `SHARED_FIELDS`. The aliases belong to the request, so one alias names the
+same item in the shared section and in every question.
 """
 
 import hashlib
@@ -51,6 +56,30 @@ class Section(NamedTuple):
     scope: str
     correction: str | None
     template: str
+
+
+# The view fields of each family that a request states once instead of with each
+# question, when all its questions show the same value. A field that varies with
+# the question (its subject, the records of its subject) stays out.
+SHARED_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "define_purpose",
+        (
+            "scope",
+            "stakeholders",
+            "values",
+            "losses",
+            "spans",
+            "risk_cards",
+            "supporting_sources",
+        ),
+    ),
+    (
+        "identify_vulnerabilities",
+        ("scope", "losses", "vulnerabilities", "risk_cards"),
+    ),
+    ("identify_variables", ("variables", "spans")),
+)
 
 
 def _loader() -> jinja2.PackageLoader:
@@ -206,6 +235,22 @@ def _extensions(family_name: str, specs: Sequence[ActionSpec]) -> tuple[str, ...
     return tuple(dict.fromkeys(kind for group in offered for kind in group))
 
 
+def _common(sections: Sequence[Section], name: str) -> bool:
+    """Whether every question shows the same filled value of the view field."""
+    values = [getattr(s.view, name) for s in sections]
+    return bool(values[0]) and all(value == values[0] for value in values)
+
+
+def shared_fields(family_name: str, sections: Sequence[Section]) -> frozenset[str]:
+    """The view fields of the family that the request states once: those in
+    `SHARED_FIELDS` that all its questions show with one filled value. A request
+    of one question shares nothing."""
+    if len(sections) < 2:
+        return frozenset()
+    listed = dict(SHARED_FIELDS).get(family_name, ())
+    return frozenset(name for name in listed if _common(sections, name))
+
+
 def render_request(
     family: Family,
     children: Sequence[tuple[QuestionKey, ActionSpec, BaseModel]],
@@ -218,6 +263,8 @@ def render_request(
     keys that the reply schema uses. `corrections` maps a question key to the
     correction its question carries; a key that no child has is ignored. The
     system prompt offers the kinds of context in `offered_extensions`, once each.
+    The fields of `shared_fields` stand once in a shared section before the
+    questions, and the system prompt says so only then.
 
     Raises `ValueError` for an id of the input that `aliases` lacks and for an
     action without a question, and `jinja2.TemplateNotFound` for a family
@@ -227,11 +274,14 @@ def render_request(
     targets, fixes = _targets(aliases), corrections or {}
     sections = [_section(n, c, targets, fixes) for n, c in enumerate(children, 1)]
     specs = [spec for _, spec, _ in children]
+    shared = shared_fields(family.name, sections)
     user = env.get_template(f"families/{family.name}.j2").render(
-        family=family, children=sections
+        family=family, children=sections, shared=shared
     )
     system = env.get_template("base.j2").render(
-        entries=_entries(specs), extensions=_extensions(family.name, specs)
+        entries=_entries(specs),
+        extensions=_extensions(family.name, specs),
+        shared=bool(shared),
     )
     return system, user
 

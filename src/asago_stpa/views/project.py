@@ -256,7 +256,9 @@ class DefinePurposeView(Frozen):
 
     `spans` holds the sentences of the use case. The extension
     `supporting_sources` adds the sentences of the supporting documents; the
-    question that fixes the scope shows them without being asked.
+    question that fixes the scope shows them without being asked. A loss shows its
+    words and its values, not the risks it comes from: the risk questions write
+    those links.
     """
 
     subject: Item | None
@@ -1144,7 +1146,7 @@ def _define_purpose(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseMod
         scope=_latest(ctx, snap.scopes),
         stakeholders=_items(ctx, snap.stakeholders),
         values=_items(ctx, snap.values),
-        losses=_items(ctx, snap.losses),
+        losses=_listed_losses(ctx),
         spans=_document_spans(ctx, "use_case"),
         risk_cards=_risk_cards(ctx),
         supporting_sources=_when(
@@ -1152,6 +1154,15 @@ def _define_purpose(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseMod
             "supporting_sources",
             lambda: _document_spans(ctx, "supporting"),
         ),
+    )
+
+
+def _listed_losses(ctx: _Ctx) -> tuple[Item, ...]:
+    """The losses with their words and the values they come from, and not the
+    risks they come from: the risk questions write those links, so a view that
+    showed them would change under the siblings of each answer."""
+    return tuple(
+        _item(ctx, loss).model_copy(update={"risks": ()}) for loss in ctx.snap.losses
     )
 
 

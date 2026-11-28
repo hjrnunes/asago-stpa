@@ -1,4 +1,4 @@
-{% macro frame(child) %}
+{% macro frame(child, shared=false) %}
 ## Question {{ child.label }}: {{ child.spec.title }}
 
 Subject: {{ child.subject }}
@@ -27,6 +27,9 @@ Correction: {{ child.correction }}
 
 {% endif %}
 View:
+{% if shared %}
+The shared context above is part of this view.
+{% endif %}
 {% endmacro %}
 
 {% macro field(label, value) %}
@@ -35,6 +38,18 @@ View:
 {{ value | context_text or "none" }}
 
 {% endif %}
+{% endmacro %}
+
+{% macro part(shared, name, label, value, stated_once) %}
+{% if (name in shared) == stated_once %}
+{{ field(label, value) -}}
+{% endif %}
+{% endmacro %}
+
+{% macro shared_head() %}
+## Shared context
+
+The views of all the questions below hold the records and sentences that follow. They are stated once here; read them as part of the view of each question.
 {% endmacro %}
 
 {% macro gap(missing) %}

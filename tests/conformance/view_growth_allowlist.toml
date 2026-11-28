@@ -17,7 +17,7 @@ family = "define_purpose"
 field = "spans"
 table = "spans"
 status = "benign"
-reason = "The sentences of the use case. The input bounds the table and no model adds a span. Each of the up to 25 children repeats the list, which the request table shows as the cost."
+reason = "The sentences of the use case. The input bounds the table and no model adds a span. The request states the list once for all children in its shared section."
 
 [[entry]]
 family = "define_purpose"
@@ -108,22 +108,22 @@ family = "define_purpose"
 field = "risk_cards"
 table = "input_risks"
 status = "benign"
-reason = "One card per risk of the input. The input bounds the list, but each of the up to 25 children repeats it: 74 cards in klarna-degraded."
+reason = "One card per risk of the input. The input bounds the list, and the request states it once for all children in its shared section: 74 cards in klarna-degraded."
 
 [[entry]]
 family = "identify_vulnerabilities"
 field = "risk_cards"
 table = "input_risks"
 status = "benign"
-reason = "One card per risk of the input, shown only when a child asks for it. The input bounds the list, but each child repeats it."
+reason = "One card per risk of the input, shown only when a child asks for it. The input bounds the list, and the request states it once for all children in its shared section."
 
 [[entry]]
 family = "identify_vulnerabilities"
 field = "vulnerabilities"
 table = "vulnerabilities"
 status = "hazard"
-reason = "review_vulnerability_wording asks one child per vulnerability and each child lists every vulnerability, so a request grows with children x vulnerabilities (25 children share one request)."
-fix = "Show the vulnerability under review in full and the others once per request as shared context, or by id only."
+reason = "review_vulnerability_wording asks one child per vulnerability and each child lists every vulnerability. The request states the list once in its shared section, so it grows with vulnerabilities, not with children x vulnerabilities; a live model that inflates the table still inflates the request."
+fix = "Show the others by id only, or cap the list by count and ids, so the shared list stays small when a live model inflates the table."
 
 [[entry]]
 family = "assign_responsibilities"
@@ -162,8 +162,8 @@ family = "identify_variables"
 field = "variables"
 table = "variables"
 status = "hazard"
-reason = "Every child lists every variable of the snapshot, so a request grows with groups x variables. A live model made 274 variables with 232 duplicate names."
-fix = "List the variables once per request, deduplicated by name, and give each child the variables of its vulnerability group."
+reason = "Every child lists every variable of the snapshot. The request states the list once in its shared section, so it grows with variables, not with groups x variables. A live model made 274 variables with 232 duplicate names, and the shared list still carries them."
+fix = "Deduplicate the variables by name, and give each child the variables of its vulnerability group."
 
 [[entry]]
 family = "identify_beliefs_and_updates"
@@ -275,13 +275,8 @@ fix = "Review one controller at a time, or show the tables beyond a cap by count
 # characters so the entry no longer applies.
 [[ceiling]]
 family = "define_purpose"
-chars = 660000
-reason = "Each of up to 25 children repeats every use case sentence and every risk card, because the family asks one child per risk and the view lists both in full: klarna-degraded has 66 sentences and 74 risk cards."
-
-[[ceiling]]
-family = "identify_vulnerabilities"
-chars = 90000
-reason = "Up to 25 wording reviews share one request, and each child lists every loss and every vulnerability."
+chars = 70000
+reason = "The family asks one child per risk and every view lists the whole use case and every risk card: klarna-degraded has 66 sentences and 74 risk cards. The request states what the views have in common once, in its shared section, so the cost is the sentences and the cards plus the up to 25 subjects, not 25 copies of them. Before the shared section the same request ran to 648,597 characters."
 
 [[ceiling]]
 family = "assign_responsibilities"

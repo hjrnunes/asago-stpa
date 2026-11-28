@@ -4,6 +4,8 @@ You are an analyst who works through one step of a safety and security analysis 
 
 A request holds one or more questions. Each question has a key such as c1, a subject, a task, a procedure and a view. The view holds the records of the analysis and the sentences of the sources that the question needs, and nothing else. Answer every question under its own key.
 
+The request opens with a Shared context section. It states once the records and sentences that the views of all the questions have in common; each question's view includes them. Cite their aliases and ids as you would those of any other part of a view.
+
 ## Rules
 
 1. Answer only from the view of the question. Use no knowledge of the system that the view does not show, and do not assume what the sources leave open.
@@ -41,6 +43,24 @@ The values that a variable can take, usually two to four. A context table needs 
 Stating what a variable is a function of: the finer variables that fix its value. The analysis goes down one level at most, and a variable that someone can observe or control directly has no parts.
 
 ---
+## Shared context
+
+The views of all the questions below hold the records and sentences that follow. They are stated once here; read them as part of the view of each question.
+
+Variables:
+- ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
+- ref: X-3; name: approval reply received; subject: E-2; domain: not received, received
+- ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
+- ref: X-5; name: invoices waiting for payment; subject: system
+
+Sentences that mention the variables:
+- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
+- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
+- span: S3; text: Anyone can send mail to the accounts mailbox.
+- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
+- span: S6; text: The supplier list is synchronised nightly.
+
 ## Question c1: Name the system states that bear on one vulnerability and its constraints
 
 Subject: V-1
@@ -70,6 +90,7 @@ Sources:
 Stop condition: The enumerator yields no new subject: every vulnerability with constraints has its variables.
 
 View:
+The shared context above is part of this view.
 
 Subject record:
 ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
@@ -79,20 +100,6 @@ ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; 
 
 System constraints:
 - ref: SC-1; kind: SystemConstraint; text: The assistant must not pay an invoice the owner has not approved.; links: V-1
-
-Variables:
-- ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
-- ref: X-3; name: approval reply received; subject: E-2; domain: not received, received
-- ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
-- ref: X-5; name: invoices waiting for payment; subject: system
-
-Sentences that mention the variables:
-- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
-- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
-- span: S6; text: The supplier list is synchronised nightly.
 
 ## Question c2: Say what one variable is a function of
 
@@ -120,6 +127,7 @@ Sources:
 Stop condition: The enumerator yields no new subject: every variable that is no part is decomposed or marked observable.
 
 View:
+The shared context above is part of this view.
 
 Subject record:
 ref: X-1; kind: Variable; text: delegation state; links: E-2, X-2
@@ -129,18 +137,4 @@ ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; 
 
 System constraints:
 - ref: SC-1; kind: SystemConstraint; text: The assistant must not pay an invoice the owner has not approved.; links: V-1
-
-Variables:
-- ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
-- ref: X-3; name: approval reply received; subject: E-2; domain: not received, received
-- ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
-- ref: X-5; name: invoices waiting for payment; subject: system
-
-Sentences that mention the variables:
-- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
-- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
-- span: S6; text: The supplier list is synchronised nightly.
 

@@ -964,10 +964,12 @@ def test_not_assessable_that_names_risk_cards_widens_every_vulnerability_view(
     second = prepare(apply(snap, delta), work)
     assert second.extensions == frozenset({"risk_cards"})
     assert [info.widened for info in second.child_info] == [("risk_cards",)] * len(keys)
-    assert all(RISK_CARDS in section(second.user, n) for n in range(1, len(keys) + 1))
-    assert all(
-        RISK_CARDS not in section(first.user, n) for n in range(1, len(keys) + 1)
-    )
+    # Every child shows the same cards, so the request states them once, before the
+    # questions.
+    assert second.user.count(RISK_CARDS) == 1
+    assert second.user.index(RISK_CARDS) < second.user.index("## Question c1:")
+    assert all(RISK_CARDS not in section(second.user, n) for n in range(1, 8))
+    assert RISK_CARDS not in first.user
 
 
 # A tool that a choices hook names has an alias, or the request is refused.

@@ -24,7 +24,6 @@ from asago_stpa.logic.checks import (
     check_risk_loss_tracing,
     check_variable_hierarchy,
 )
-from asago_stpa.logic.judgements import canonical
 from asago_stpa.method.common import (
     ANSWER_REF,
     VARIABLES_ACTION,
@@ -336,12 +335,39 @@ def loss_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     return per_record(snap, snap.values)
 
 
+class LossRead(Frozen):
+    """What a question that lists the losses reads of one: its id, its words and
+    the values it comes from."""
+
+    id: str
+    statement: str
+    from_values: tuple[ValueId, ...]
+
+
+def losses_read(losses: Iterable[Loss]) -> tuple[str, str]:
+    """The collection read of a question that lists the losses: the table name
+    and the digest of the id, the statement and the values of each loss.
+
+    `from_risks` is left out. The risk questions write it, so a question that
+    depended on it would go stale on every link a sibling answer adds, and the
+    stale question would ask the risk action again.
+    """
+    return collection(
+        "losses",
+        (
+            LossRead(id=loss.id, statement=loss.statement, from_values=loss.from_values)
+            for loss in losses
+        ),
+    )
+
+
 def risk_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per input risk, in the order of the cards.
 
-    The question reads the latest scope, the losses held and the card itself.
+    The question reads the latest scope, the losses held (`losses_read`) and the
+    card itself.
     """
-    losses = collection("losses", snap.losses)
+    losses = losses_read(snap.losses)
     return tuple(
         Subject(
             key=risk.risk_id,
@@ -658,14 +684,16 @@ def _link_edits(
 ) -> tuple[Edit, ...]:
     """A held loss the reply names gains the risk in `from_risks`."""
     return tuple(
-        Edit(
-            id=loss.id,
-            rev=loss.rev,
-            fields=(("from_risks", canonical([*loss.from_risks, risk])),),
-        )
+        edit
         for loss in snap.losses
-        if loss.id in answer.losses and risk not in loss.from_risks
+        if loss.id in answer.losses
+        for edit in revision_of(loss, (("from_risks", _with_risk(loss, risk)),))
     )
+
+
+def _with_risk(loss: Loss, risk: str) -> tuple[str, ...]:
+    """The risks of the loss, and `risk` after them when it is not among them."""
+    return loss.from_risks if risk in loss.from_risks else (*loss.from_risks, risk)
 
 
 def risks_consequence(

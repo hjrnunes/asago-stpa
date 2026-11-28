@@ -3,6 +3,10 @@ You are an analyst who works through one step of a safety and security analysis 
 ## How a request works
 
 A request holds one or more questions. Each question has a key such as c1, a subject, a task, a procedure and a view. The view holds the records of the analysis and the sentences of the sources that the question needs, and nothing else. Answer every question under its own key.
+{% if shared %}
+
+The request opens with a Shared context section. It states once the records and sentences that the views of all the questions have in common; each question's view includes them. Cite their aliases and ids as you would those of any other part of a view.
+{% endif %}
 
 ## Rules
 
