@@ -442,7 +442,7 @@ def _scope_lines(scope: Scope) -> list[str]:
 
 
 def _scope(bundle: AnalysisBundle) -> list[str]:
-    scopes = bundle.snapshot.scopes
+    scopes = bundle.snapshot.scopes[-1:]
     return _section("Scope", (line for s in scopes for line in _scope_lines(s)))
 
 

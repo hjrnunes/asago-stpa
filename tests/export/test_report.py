@@ -295,6 +295,16 @@ def test_the_scope_losses_and_vulnerabilities_are_listed():
     assert "- V-1: The assistant pays an unapproved invoice. (losses: L-1)" in report
 
 
+def test_the_scope_section_lists_only_the_current_scope():
+    bundle = payments_complete()
+    second = get(bundle.snapshot, "SCO-1").model_copy(
+        update={"id": "SCO-2", "purpose": "Pay invoices after a second review."}
+    )
+    scope = _section(render_report(_with(bundle, second)), "Scope")
+    assert "- SCO-2: Pay invoices after a second review." in scope
+    assert "SCO-1" not in scope
+
+
 def test_a_section_without_records_says_none():
     report = render_report(empty_complete())
     assert _section(report, "System constraints").strip() == "None."
