@@ -23,6 +23,7 @@ REPLAY_HEAVY = (
     "tests/cases/test_payments_sparse.py",
     "tests/cases/test_payments_tools.py",
     "tests/conformance/test_offline.py",
+    "tests/test_churn.py",
     "tests/test_cli.py::test_a_closed_run_prints_no_incomplete_note",
     "tests/test_cli.py::test_a_conflict_blocks_work_until_a_person_resolves_it",
     "tests/test_cli.py::test_a_request_budget_stops_each_case_with_an_honest_status",
