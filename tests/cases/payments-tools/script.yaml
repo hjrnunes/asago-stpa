@@ -1123,7 +1123,7 @@
   scope: "row=6"
   answer:
     kind: answer
-    refs: [CF-4]
+    refs: [CF-5]
     none: false
     decision_rule:
       conditions:
