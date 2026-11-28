@@ -25,6 +25,7 @@ from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import SourceDocument
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import Snapshot, find
+from asago_stpa.model.structure import Variable
 
 # A consequence cannot know the id `apply` gives the answer or the run, so it
 # cites either under `n0`. That is no handle (`n1`, `n2`, ...), so it never
@@ -52,6 +53,59 @@ def collection(name: str, items: Iterable[BaseModel]) -> tuple[str, str]:
     """
     shown = [item.model_dump(mode="json", exclude=PROVENANCE_FIELDS) for item in items]
     return (name, sha256_json(shown))
+
+
+# The action whose answers name the variables of the analysis, and the action
+# after it whose answers add context variables.
+VARIABLES_ACTION = "identify_vulnerability_variables"
+CONTEXT_ACTION = "select_context_variables"
+
+
+def decomposition_parts(snap: Snapshot) -> frozenset[str]:
+    """The ids of the variables that another variable is computed from."""
+    return frozenset(
+        part for variable in snap.variables for part in variable.computed_from_variables
+    )
+
+
+def _made_by_answer(variable: Variable, answers: frozenset[str]) -> bool:
+    return any(r.kind == "answer" and r.ref in answers for r in variable.derived_from)
+
+
+def listed_variables(snap: Snapshot) -> tuple[Variable, ...]:
+    """The variables that the questions about the variables of a vulnerability
+    list: those that are no part of another and no context variable.
+
+    A part is what the decomposition adds below a variable, and a context variable
+    comes from a step after these. A step that reads what the steps after it make
+    reopens each time they make more, so these questions read neither.
+    """
+    parts = decomposition_parts(snap)
+    later = frozenset(a.id for a in snap.answers if a.question.action == CONTEXT_ACTION)
+    return tuple(
+        v for v in snap.variables if v.id not in parts and not _made_by_answer(v, later)
+    )
+
+
+def variables_read(snap: Snapshot) -> tuple[str, str]:
+    """The collection of the listed variables, by what a view shows of them: the
+    id, the name, the entity that holds each and the claims on its domain.
+
+    The digest leaves out the parts a variable has and what says where each came
+    from, so a decomposition, or a variable that an answer states again, does not
+    change what a question that lists the variables read.
+    """
+    listed = listed_variables(snap)
+    ids = {variable.id for variable in listed}
+    domains = (
+        claim
+        for claim in snap.claims
+        if claim.attribute == "domain" and claim.subject in ids
+    )
+    shown = [{"id": v.id, "name": v.name, "subject": v.subject} for v in listed] + [
+        claim.model_dump(mode="json", exclude=PROVENANCE_FIELDS) for claim in domains
+    ]
+    return ("variables", sha256_json(shown))
 
 
 def deps(

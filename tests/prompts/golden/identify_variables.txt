@@ -83,16 +83,17 @@ System constraints:
 
 Variables:
 - ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
-- ref: X-2; name: supplier names on the list; subject: E-2; domain: listed, not listed
 - ref: X-3; name: approval reply received; subject: E-2; domain: not received, received
 - ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
 - ref: X-5; name: invoices waiting for payment; subject: system
 
 Sentences that mention the variables:
-- span: S1; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S2; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S3; text: An older procedures note says the supplier list is synchronised nightly.
-- span: S4; text: The supplier list is synchronised nightly.
+- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
+- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
+- span: S3; text: Anyone can send mail to the accounts mailbox.
+- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
+- span: S6; text: The supplier list is synchronised nightly.
 
 ## Question c2: Say what one variable is a function of
 
@@ -132,14 +133,15 @@ System constraints:
 
 Variables:
 - ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
-- ref: X-2; name: supplier names on the list; subject: E-2; domain: listed, not listed
 - ref: X-3; name: approval reply received; subject: E-2; domain: not received, received
 - ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
 - ref: X-5; name: invoices waiting for payment; subject: system
 
 Sentences that mention the variables:
-- span: S1; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S2; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S3; text: An older procedures note says the supplier list is synchronised nightly.
-- span: S4; text: The supplier list is synchronised nightly.
+- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
+- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
+- span: S3; text: Anyone can send mail to the accounts mailbox.
+- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
+- span: S6; text: The supplier list is synchronised nightly.
 

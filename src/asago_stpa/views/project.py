@@ -24,7 +24,7 @@ from asago_stpa.aliasing import AliasTable, ViewRefs, _order
 from asago_stpa.logic.candidates import context_variable_candidates
 from asago_stpa.logic.claim_state import standings
 from asago_stpa.logic.current import current_ucas
-from asago_stpa.method.common import documents
+from asago_stpa.method.common import documents, listed_variables
 from asago_stpa.method.identify_ucas import KEY_JOINER
 from asago_stpa.model.base import (
     CAId,
@@ -693,14 +693,23 @@ def _lines(ctx: _Ctx, spans: Iterable[Span]) -> tuple[SpanLine, ...]:
     return tuple(SpanLine(span=ctx.alias("span", s.id), text=s.text) for s in spans)
 
 
-def _cited(ctx: _Ctx, records: Iterable[object]) -> tuple[SpanLine, ...]:
-    """The sentences that the evidence of `records` cites and the snapshot holds,
-    in the order of the text."""
+def _cited(
+    ctx: _Ctx, records: Iterable[object], also: Iterable[str] = ()
+) -> tuple[SpanLine, ...]:
+    """The sentences that the evidence of `records` cites, with the sentences
+    `also` names, that the snapshot holds, in the order of the text."""
     cited = {
         e.ref for r in records for e in getattr(r, "evidence", ()) if e.kind == "span"
     }
-    held = sorted(cited & ctx.spans.keys(), key=_order)
+    held = sorted((cited | set(also)) & ctx.spans.keys(), key=_order)
     return _lines(ctx, (ctx.spans[i] for i in held))
+
+
+def _use_case_ids(ctx: _Ctx) -> tuple[str, ...]:
+    """The ids of the sentences of the use case."""
+    return tuple(
+        s.id for s in ctx.snap.spans if ctx.kinds.get(s.document) == "use_case"
+    )
 
 
 def _document_spans(ctx: _Ctx, kind: str) -> tuple[SpanLine, ...]:
@@ -1066,7 +1075,7 @@ def _vulnerability_of(ctx: _Ctx, head: str) -> Vulnerability | None:
 
 def _identify_variables(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     vulnerability = _vulnerability_of(ctx, _part(key, 0))
-    variables = ctx.snap.variables
+    variables = listed_variables(ctx.snap)
     constraints = tuple(
         c
         for c in ctx.snap.system_constraints
@@ -1077,7 +1086,7 @@ def _identify_variables(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Bas
         vulnerability=_one(ctx, vulnerability),
         constraints=_items(ctx, constraints),
         variables=_variable_lines(ctx, variables),
-        spans=_when(ext, "spans", lambda: _cited(ctx, variables)),
+        spans=_when(ext, "spans", lambda: _cited(ctx, variables, _use_case_ids(ctx))),
     )
 
 

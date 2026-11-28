@@ -25,6 +25,7 @@ from asago_stpa.logic.checks import (
 from asago_stpa.logic.judgements import canonical
 from asago_stpa.method.common import (
     ANSWER_REF,
+    VARIABLES_ACTION,
     added,
     cited_by_run,
     collection,
@@ -32,6 +33,7 @@ from asago_stpa.method.common import (
     documents,
     domain_claim,
     evidence,
+    listed_variables,
     made_by,
     merged,
     next_handles,
@@ -41,6 +43,7 @@ from asago_stpa.method.common import (
     recited,
     revision_of,
     template_path,
+    variables_read,
     words,
 )
 from asago_stpa.method.common import UNSTATED_DOMAIN as UNSTATED_DOMAIN
@@ -76,7 +79,6 @@ THESIS = "Thomas thesis"
 FAMILY = "define_purpose"
 VULNERABILITY_FAMILY = "identify_vulnerabilities"
 VARIABLE_FAMILY = "identify_variables"
-VARIABLES_ACTION = "identify_vulnerability_variables"
 # The scope tag of the question about one risk card.
 RISK_SCOPE = "risks"
 TRACING_KEY = "risks_and_losses"
@@ -433,9 +435,9 @@ def _constraints_of(
 
 def variable_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per vulnerability that has constraints: the vulnerability
-    and its constraints. It reads the variables held, so a new variable
-    reopens it."""
-    held = collection("variables", snap.variables)
+    and its constraints. It reads the variables the view lists, so a new variable
+    reopens it and a part does not."""
+    held = variables_read(snap)
     asked = ((v, _constraints_of(snap, v)) for v in snap.vulnerabilities)
     return tuple(
         Subject(
@@ -448,11 +450,32 @@ def variable_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     )
 
 
+def _decomposition_reads(snap: Snapshot, variable: Variable) -> tuple[Record, ...]:
+    """The vulnerability that is first about the variable, which is the one the
+    view of its question shows, and the constraints of that vulnerability."""
+    about = tuple(v for v in snap.vulnerabilities if variable.id in v.about)[:1]
+    return (*about, *(c for v in about for c in _constraints_of(snap, v)))
+
+
 def decomposition_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per variable that is no part of another: the decomposition
-    stops at depth one."""
-    parts = {part for v in snap.variables for part in v.computed_from_variables}
-    return per_record(snap, (v for v in snap.variables if v.id not in parts))
+    stops at depth one.
+
+    The question reads the vulnerability its variable is about, the constraints
+    of that vulnerability and the variables the view lists. It does not read its
+    variable by revision: the answer to it, and every answer that cites the
+    variable again, revises the variable without changing what the question
+    shows of it.
+    """
+    held = variables_read(snap)
+    return tuple(
+        Subject(
+            key=variable.id,
+            subjects=(variable.id,),
+            deps=deps(snap, _decomposition_reads(snap, variable), (held,)),
+        )
+        for variable in listed_variables(snap)
+    )
 
 
 def hierarchy_subjects(snap: Snapshot) -> tuple[Subject, ...]:

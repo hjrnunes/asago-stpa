@@ -905,6 +905,44 @@ def test_the_variable_view_finds_the_vulnerability_from_a_variable_or_a_constrai
         assert [c.ref for c in view.constraints] == ["SC-1"]
 
 
+def test_the_variable_view_lists_no_part_of_a_variable(
+    pay_snap_requirements, pay_aliases
+):
+    key = QuestionKey(action="identify_vulnerability_variables", subject="V-1")
+    held = pay_snap_requirements.variables
+    parent, part = held[0], held[1]
+    owner = parent.model_copy(
+        update={"rev": parent.rev + 1, "computed_from_variables": (part.id,)}
+    )
+    snap = with_replaced(pay_snap_requirements, owner)
+    view = project(snap, "identify_variables", key, pay_aliases)
+    shown = [line.ref for line in view.variables]
+    assert part.id not in shown
+    assert parent.id in shown
+
+
+def test_the_variable_view_offers_the_sentences_of_the_use_case(
+    pay_snap_requirements, pay_aliases
+):
+    key = QuestionKey(action="identify_vulnerability_variables", subject="V-1")
+    base = project(pay_snap_requirements, "identify_variables", key, pay_aliases)
+    wide = project(
+        pay_snap_requirements,
+        "identify_variables",
+        key,
+        pay_aliases,
+        frozenset({"spans"}),
+    )
+    use_case = [
+        s.text
+        for s in pay_snap_requirements.spans
+        if s.document == pay_snap_requirements.input.use_case.id
+    ]
+    assert base.spans is None
+    assert use_case != []
+    assert {line.text for line in wide.spans} >= set(use_case)
+
+
 def test_the_source_view_holds_one_span_and_the_kind_of_its_document(
     pay_snap_requirements, pay_aliases
 ):

@@ -552,12 +552,96 @@ def test_decompose_asks_about_each_variable_that_is_no_part(pay_snapshot_variabl
     subjects = subjects_of("decompose_variables", pay_snapshot_variables)
     assert [s.key for s in subjects] == ["X-1", "X-3", "X-4"]
     assert [s.subjects for s in subjects] == [("X-1",), ("X-3",), ("X-4",)]
-    assert [s.deps.records for s in subjects] == [
-        (("X-1", 0),),
-        (("X-3", 0),),
-        (("X-4", 0),),
-    ]
+    assert subjects[0].deps.records == (("V-1", 1), ("SC-1a", 0), ("SC-1b", 0))
+    assert [name for name, _ in subjects[0].deps.collections] == ["variables"]
     assert {s.scope for s in subjects} == {""}
+
+
+def _with_part(snap: Snapshot, parent: str, part: str) -> Snapshot:
+    """`snap` with the variable `part` added and `parent` computed from it, at
+    the next revision, as an answer to the decomposition leaves it."""
+    held = {v.id: v for v in snap.variables}
+    made = held["X-3"].model_copy(update={"id": part, "name": "a part of " + parent})
+    owner = held[parent]
+    parts = (*owner.computed_from_variables, part)
+    revised = owner.model_copy(
+        update={"rev": owner.rev + 1, "computed_from_variables": parts}
+    )
+    return with_replaced(with_added(snap, made), revised)
+
+
+def _reads(snap: Snapshot) -> dict[str, QuestionDeps]:
+    """What each question of the two variable actions reads, by key."""
+    return {
+        f"{name}|{s.key}": s.deps
+        for name in ("identify_vulnerability_variables", "decompose_variables")
+        for s in subjects_of(name, snap)
+    }
+
+
+def test_a_decomposition_changes_nothing_the_variable_questions_read(
+    pay_snapshot_variables,
+):
+    after = _with_part(pay_snapshot_variables, "X-1", "X-9")
+    assert _reads(after) == _reads(pay_snapshot_variables)
+    again = _with_part(after, "X-4", "X-10")
+    assert _reads(again) == _reads(pay_snapshot_variables)
+
+
+def test_a_context_variable_changes_nothing_the_variable_questions_read(
+    pay_snapshot_variables,
+):
+    answer = Answer(
+        id="ANS-90",
+        question=QuestionKey(action="select_context_variables", subject="CA-1"),
+        request_id="REQ-90",
+        content_digest="digest",
+        payload_json="{}",
+        premises=QuestionDeps(),
+    )
+    made = pay_snapshot_variables.variables[0].model_copy(
+        update={
+            "id": "X-9",
+            "name": "a context variable",
+            "derived_from": (ProvenanceRef(kind="answer", ref="ANS-90", rev=0),),
+        }
+    )
+    after = with_added(with_added(pay_snapshot_variables, answer), made)
+    assert _reads(after) == _reads(pay_snapshot_variables)
+
+
+def test_a_variable_that_an_answer_states_again_changes_nothing_the_questions_read(
+    pay_snapshot_variables,
+):
+    first = pay_snapshot_variables.variables[0]
+    cited = first.model_copy(
+        update={"rev": first.rev + 1, "derived_from": (ANSWER_REF, RUN_REF)}
+    )
+    after = with_replaced(pay_snapshot_variables, cited)
+    assert _reads(after) == _reads(pay_snapshot_variables)
+
+
+def test_the_variable_questions_reopen_when_a_listed_variable_changes(
+    pay_snapshot_variables,
+):
+    first = pay_snapshot_variables.variables[0]
+    renamed = first.model_copy(update={"rev": first.rev + 1, "name": "another name"})
+    after = with_replaced(pay_snapshot_variables, renamed)
+    held, now = _reads(pay_snapshot_variables), _reads(after)
+    assert held.keys() == now.keys()
+    assert all(now[key] != held[key] for key in held)
+
+
+def test_the_variable_questions_reopen_when_a_domain_claim_changes(
+    pay_snapshot_domains,
+):
+    claim = next(c for c in pay_snapshot_domains.claims if c.attribute == "domain")
+    edited = claim.model_copy(
+        update={"rev": claim.rev + 1, "scope": ClaimScope(items=frozenset({"never"}))}
+    )
+    after = with_replaced(pay_snapshot_domains, edited)
+    held, now = _reads(pay_snapshot_domains), _reads(after)
+    assert any(now[key] != held[key] for key in held)
 
 
 def test_decompose_skips_a_part_of_a_part(pay_snapshot_variables):
