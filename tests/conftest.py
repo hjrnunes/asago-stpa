@@ -1,5 +1,6 @@
 """Shared pytest configuration."""
 
+import os
 import socket
 from collections.abc import Callable
 from pathlib import Path
@@ -88,6 +89,24 @@ def network_closed():
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(socket.socket, "connect", refuse_connect)
         patch.setattr(socket.socket, "connect_ex", refuse_connect)
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def no_system_proxy_lookup():
+    """Keep the macOS system proxy lookup out of the whole session.
+
+    `urllib.request.getproxies` asks the system configuration for proxies only
+    when no `*_proxy` variable holds a value. Building an HTTP client in a test
+    reaches that call, and in a process that mutmut forked it crashes inside
+    CoreFoundation (SIGSEGV), which the mutation gate reads as `segfault`. A
+    `no_proxy` value counts as an environment proxy setting, so the lookup
+    stops there. A value the developer already set stays.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        for name in ("no_proxy", "NO_PROXY"):
+            if not os.environ.get(name):
+                patch.setenv(name, "*")
         yield
 
 
