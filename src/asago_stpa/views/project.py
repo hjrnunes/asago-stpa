@@ -405,10 +405,16 @@ class ExplainInformationCausesView(Frozen):
 
 
 class ExplainPathAndProcessCausesView(Frozen):
+    """`process` is the entity that the control action reaches. `scheduled` is the
+    responsibility or the controller whose actuators a marked question asks
+    about."""
+
     uca: Item | None
     seeds: tuple[Item, ...]
     path: tuple[Item, ...]
+    process: tuple[Item, ...]
     missing: str | None
+    scheduled: Item | None
     effects: tuple[ClaimLine, ...]
     spans: tuple[SpanLine, ...] | None = None
     tool_schema: tuple[ToolSchema, ...] | None = None
@@ -1623,11 +1629,21 @@ def _path_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
         uca=_one(ctx, uca),
         seeds=_items(ctx, seeds),
         path=_items(ctx, path),
+        process=_items(ctx, _recipients(ctx, action)),
         missing=_path_gap(key, seeds),
+        scheduled=_scheduled_item(ctx, key),
         effects=_claim_lines(ctx, effects),
         spans=_when(ext, "spans", lambda: _cited(ctx, (*path, *effects))),
         tool_schema=_when(ext, "tool_schema", lambda: _tool_schemas(ctx, (tool,))),
     )
+
+
+def _recipients(ctx: _Ctx, action: ControlAction | None) -> tuple[Record, ...]:
+    """The entities the control flows of the action end in: what the action
+    reaches, the controlled process."""
+    flows = _control_flows(ctx, () if action is None else (action,))
+    named = (r for f in flows if isinstance(r := getattr(f, "recipient", None), str))
+    return _ordered(ctx, named)
 
 
 def _path_gap(key: QuestionKey, seeds: Iterable[ScenarioSeed]) -> str | None:

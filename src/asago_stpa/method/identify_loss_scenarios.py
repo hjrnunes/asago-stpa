@@ -925,6 +925,21 @@ def _path_elements(seed: ScenarioSeed) -> tuple[str, ...]:
     return () if isinstance(seed.path, Placeholder) else seed.path
 
 
+def _process_reads(
+    snap: Snapshot, seed: ScenarioSeed
+) -> tuple[tuple[Record, ...], tuple[tuple[str, str], ...]]:
+    """What the view of the path and the process shows of the controlled process
+    besides the seed: the entities the control flows of the action end in, and
+    the flows themselves."""
+    action = _uca_of(snap, seed).action
+    flows = tuple(f for f in snap.control_flows if f.action == action)
+    named = (find(snap, f.recipient) for f in flows if isinstance(f.recipient, str))
+    return (
+        tuple(e for e in named if e is not None),
+        (collection("control_flows", flows),),
+    )
+
+
 def _path_question(
     snap: Snapshot, seed: ScenarioSeed, element: str | None, scope: str
 ) -> Subject:
@@ -937,7 +952,7 @@ def _path_question(
         key=seed.id,
         scope=held,
         subjects=tuple(r.id for r in read),
-        deps=deps(snap, read),
+        deps=_widened(deps(snap, read), *_process_reads(snap, seed)),
     )
 
 
@@ -961,8 +976,16 @@ def path_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     subjects = []
     for seed in _class_of(snap, 3):
         subjects.extend(_path_questions(snap, seed))
-        subjects.extend(_marked_questions(snap, seed, scheduled, _path_elements(seed)))
+        marked = _marked_questions(snap, seed, scheduled, _path_elements(seed))
+        subjects.extend(_with_process(snap, seed, s) for s in marked)
     return tuple(subjects)
+
+
+def _with_process(snap: Snapshot, seed: ScenarioSeed, subject: Subject) -> Subject:
+    """`subject` that also reads the controlled process its view shows."""
+    return subject.model_copy(
+        update={"deps": _widened(subject.deps, *_process_reads(snap, seed))}
+    )
 
 
 def process_subjects(snap: Snapshot) -> tuple[Subject, ...]:
@@ -974,7 +997,7 @@ def process_subjects(snap: Snapshot) -> tuple[Subject, ...]:
             key=seed.id,
             scope=scope,
             subjects=(seed.id,),
-            deps=deps(snap, (seed,)),
+            deps=_widened(deps(snap, (seed,)), *_process_reads(snap, seed)),
         )
         for seed in _class_of(snap, 4)
         for scope in scopes
