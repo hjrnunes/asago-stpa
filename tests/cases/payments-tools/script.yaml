@@ -1109,6 +1109,7 @@
         rationale: "An invoice the owner approves is paid after the approval."
 - action: assess_context_knowledge
   subject_label: "The invoice amount is under"
+  subject: "UCA-2+X-3"
   needs: spans
   answer:
     kind: answer

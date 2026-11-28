@@ -561,3 +561,15 @@ def test_a_new_acquirer_counts_from_nothing():
 def test_an_entry_numbers_its_answer_from_one(nth):
     with pytest.raises(ValueError, match="nth_answer"):
         ScriptEntry(action="a", subject_label="", nth_answer=nth, answer={})
+
+
+def test_an_entry_with_a_subject_answers_only_the_question_of_that_subject():
+    other = _child("c2", "define_scope", "doc-other", ("use case",))
+    both = _request((_widened().child_info[0], other))
+    entry = ScriptEntry(
+        action="define_scope",
+        subject_label="use case",
+        subject=other.key.subject,
+        answer=ANSWER,
+    )
+    assert _reply(ScriptedAcquirer((entry,)), both) == {"c1": UNKNOWN, "c2": ANSWER}

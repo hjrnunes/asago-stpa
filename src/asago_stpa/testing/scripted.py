@@ -72,6 +72,10 @@ class ScriptEntry(Frozen):
     """One scripted answer: the action it answers, the label of the subject it
     answers it for, the scope, and the answer as a flat reply child.
 
+    The `subject`, when given, must equal the subject of the question. It tells
+    apart the questions whose labels hold the same text, such as the two
+    variable questions of one unsafe control action.
+
     The `scope` must equal the scope of the question. The default, an empty
     scope, answers only a question that has no scope, not a question of every
     scope.
@@ -86,6 +90,7 @@ class ScriptEntry(Frozen):
 
     action: str
     subject_label: str
+    subject: str = ""
     scope: str = ""
     needs: str | None = None
     nth_answer: int | None = Field(default=None, ge=1)
@@ -103,6 +108,7 @@ def _matches(entry: ScriptEntry, info: ChildInfo, given: int) -> bool:
     answered `given` times."""
     return (
         entry.action == info.key.action
+        and entry.subject in ("", info.key.subject)
         and entry.scope == info.key.scope
         and entry.nth_answer in (None, given + 1)
         and _names(entry.subject_label, info.subject_labels)
