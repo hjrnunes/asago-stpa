@@ -290,11 +290,15 @@ def test_titles_are_distinct_and_end_without_a_period():
 
 @pytest.mark.parametrize("spec", JUDGEMENT, ids=lambda s: s.name)
 def test_judgement_specs_belong_to_the_requirements_family(spec):
+    # The view of the observability question shows the sentences unasked, so that
+    # spec offers the schemas of the tools only.
     family = next(f for f in FAMILIES if f.name == FAMILY)
     assert spec.name in family.actions
     assert spec.family == spec.view == FAMILY
     assert spec.question == f"prompts/templates/questions/{spec.name}.j2"
-    assert spec.allowed_extensions == EXTENSIONS
+    assert spec.allowed_extensions == tuple(
+        kind for kind in EXTENSIONS if kind in spec.allowed_extensions
+    )
     assert spec.concepts
 
 

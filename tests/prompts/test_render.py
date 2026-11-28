@@ -74,12 +74,11 @@ SPECS = tuple(s for s in ACTION_SPECS if s.kind == "judgement")
 ACTIONS = tuple(s.name for s in SPECS)
 FAMILY_NAMES = tuple(f.name for f in FAMILIES)
 WIDENED_FAMILIES = tuple(f for f in FAMILY_NAMES if extensions_of(f))
-# The questions that show a field group of their family without being asked: the
-# sentences their judgement rests on.
+# The questions that show a field group of their family without being asked and
+# still offer it: the attack question shows the sentences of the access claims,
+# and the group adds those of the flows and their claims.
 SHOWN_BY_DEFAULT = {
-    ("judge_control_actions", "spans"): ("select_context_variables",),
     ("explain_information_causes", "spans"): ("consider_attacked_information",),
-    ("derive_requirements", "spans"): ("assess_requirement_observability",),
 }
 TEMPLATES = Path(asago_stpa.__file__).parent / "prompts" / "templates"
 GOLDEN = "tests/prompts/golden"

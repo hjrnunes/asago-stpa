@@ -10,7 +10,12 @@ dependencies as they are.
 from asago_stpa.method.registry import by_name
 from asago_stpa.model.base import Record
 from asago_stpa.model.snapshot import Snapshot, with_added, with_replaced
-from asago_stpa.model.structure import ControlAction, ResponsibilityConstraint
+from asago_stpa.model.structure import (
+    ControlAction,
+    InformationFlow,
+    InformationItem,
+    ResponsibilityConstraint,
+)
 
 
 def edited(snap: Snapshot, record: Record, **changes: object) -> Snapshot:
@@ -94,6 +99,111 @@ def test_a_new_control_action_reopens_the_question_about_an_uncited_vulnerabilit
     assert reopened("explain_uncited_vulnerabilities", snap, after) == [True]
 
 
+def about_a_variable(snap: Snapshot) -> Snapshot:
+    """`snap` where the uncited vulnerability is about the variable X-1."""
+    (vulnerability,) = (v for v in snap.vulnerabilities if v.id == "V-5")
+    return edited(snap, vulnerability, about=("X-1",))
+
+
+def test_an_action_nobody_confirmed_leaves_the_uncited_vulnerability(
+    pay_snapshot_uncited,
+):
+    snap = pay_snapshot_uncited
+    candidate = snap.control_actions[0].model_copy(
+        update={"id": "CA-99", "confirmed": False}
+    )
+    assert reopened(
+        "explain_uncited_vulnerabilities", snap, with_added(snap, candidate)
+    ) == [False]
+
+
+def test_an_edit_of_a_candidate_leaves_and_of_a_confirmed_action_reopens_the_uncited(
+    pay_snapshot_uncited,
+):
+    snap = pay_snapshot_uncited
+    (first,) = snap.control_actions
+    candidate = first.model_copy(update={"id": "CA-99", "confirmed": False})
+    both = with_added(snap, candidate)
+    edit = edited(both, candidate, label="remind_owner")
+    assert reopened("explain_uncited_vulnerabilities", both, edit) == [False]
+    assert reopened(
+        "explain_uncited_vulnerabilities", snap, edited(snap, first, label="x")
+    ) == [True]
+
+
+def test_the_domain_of_a_variable_the_uncited_vulnerability_is_about_reopens_it(
+    pay_snapshot_uncited,
+):
+    snap = about_a_variable(pay_snapshot_uncited)
+    (subject,) = asked("explain_uncited_vulnerabilities", snap)
+    assert "X-1|domain" in subject.deps.claims
+    assert "X-2|domain" not in subject.deps.claims
+
+
+# The question about the need a function has of an action.
+
+
+def test_a_variable_the_table_names_reopens_the_question_about_the_need(
+    pay_snapshot_tabled,
+):
+    snap = pay_snapshot_tabled
+    column = next(v for v in snap.variables if v.id == "X-1")
+    after = edited(snap, column, name="the delegation as the owner left it")
+    assert reopened("judge_function_need", snap, after) == [True]
+    other = next(v for v in snap.variables if v.id == "X-3")
+    assert reopened("judge_function_need", snap, edited(snap, other, name="a")) == [
+        False
+    ]
+
+
+def test_a_linked_vulnerability_reopens_the_question_about_the_need(
+    pay_snapshot_tabled,
+):
+    snap = pay_snapshot_tabled
+    (first, other) = snap.vulnerabilities
+    assert first.id == "V-1" and not first.about
+    unlinked = edited(snap, first, condition="a changed condition")
+    assert reopened("judge_function_need", snap, unlinked) == [False]
+    linked = edited(snap, first, about=("X-1",))
+    assert reopened("judge_function_need", snap, linked) == [True]
+    now = next(v for v in linked.vulnerabilities if v.id == "V-1")
+    again = edited(linked, now, condition="a changed condition")
+    assert reopened("judge_function_need", linked, again) == [True]
+    elsewhere = edited(linked, other, condition="a changed condition")
+    assert reopened("judge_function_need", linked, elsewhere) == [False]
+
+
+# The questions about the update of a belief.
+
+
+def test_an_item_no_flow_carries_leaves_the_update_questions_of_beliefs_on_a_variable(
+    pay_snapshot_updates,
+):
+    snap = pay_snapshot_updates
+    (shared,) = (b for b in snap.beliefs if b.id == "B-1")
+    twin = shared.model_copy(update={"id": "B-9"})
+    both = with_added(snap, twin)
+    item = InformationItem(id="II-9", label="the supplier list", describes=("X-2",))
+    assert not any(reopened("identify_belief_updates", both, with_added(both, item)))
+
+
+def test_a_flow_about_the_variable_of_two_beliefs_reopens_the_update_question_of_both(
+    pay_snapshot_updates,
+):
+    snap = pay_snapshot_updates
+    (shared,) = (b for b in snap.beliefs if b.id == "B-1")
+    both = with_added(snap, shared.model_copy(update={"id": "B-9"}))
+    item = InformationItem(id="II-9", label="the supplier list", describes=("X-2",))
+    flow = next(f for f in both.information_flows if f.item == "II-1")
+    carried = with_added(
+        with_added(both, item), flow.model_copy(update={"id": "IF-9", "item": "II-9"})
+    )
+    assert isinstance(flow, InformationFlow)
+    keys = [q.key for q in asked("identify_belief_updates", both)]
+    assert keys == ["B-1", "B-2", "B-9"]
+    assert reopened("identify_belief_updates", both, carried) == [True, False, True]
+
+
 # The questions about the decision of the controller.
 
 
@@ -130,9 +240,23 @@ def test_an_action_of_another_controller_reopens_the_belief_update_questions(
 ):
     snap = pay_snapshot_causes
     first = snap.control_actions[0]
-    after = with_added(snap, first.model_copy(update={"id": "CA-99"}))
+    rival = first.model_copy(update={"id": "CA-99", "issuer": "R-1"})
+    carried = snap.control_flows[0].model_copy(
+        update={"id": "CF-99", "action": "CA-99"}
+    )
+    after = with_added(snap, rival, carried)
     assert all(reopened("explain_belief_update", snap, after))
     assert not any(reopened("explain_controller_decision", snap, after))
+
+
+def test_an_action_no_control_flow_carries_leaves_the_belief_update_questions(
+    pay_snapshot_causes,
+):
+    snap = pay_snapshot_causes
+    first = snap.control_actions[0]
+    idle = first.model_copy(update={"id": "CA-99", "issuer": "R-1"})
+    after = with_added(snap, idle)
+    assert not any(reopened("explain_belief_update", snap, after))
 
 
 # The questions about the information a controller receives.
@@ -164,9 +288,23 @@ def test_the_claims_on_who_reaches_a_flow_are_read_by_the_attack_question(
     ]
     assert questions
     for question in questions:
-        assert f"{question.subjects[1]}|access" in question.deps.claims
+        assert "claims" in {name for name, _ in question.deps.collections}
     for question in asked("explain_misleading_information", snap):
-        assert not any(c.endswith("|access") for c in question.deps.claims)
+        assert "claims" not in {name for name, _ in question.deps.collections}
+
+
+def test_an_access_claim_on_the_flow_reopens_the_attack_question_only(
+    pay_snapshot_causes,
+):
+    snap = pay_snapshot_causes
+    flow = next(q.subjects[1] for q in asked("consider_attacked_information", snap))
+    held = next(c for c in snap.claims if c.attribute == "access")
+    after = with_added(
+        snap,
+        held.model_copy(update={"id": "CL-90", "subject": flow, "polarity": "denies"}),
+    )
+    assert any(reopened("consider_attacked_information", snap, after))
+    assert not any(reopened("explain_misleading_information", snap, after))
 
 
 # The questions about the assembly of the loss scenarios.

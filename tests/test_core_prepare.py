@@ -683,10 +683,9 @@ def test_the_hook_of_the_action_gets_the_subject_of_the_question(
 
 # A reply that asks for context is read against what its action offers.
 
-OFFERED = {"loss_statements", "tool_schema", "spans"}
+OFFERED = {"loss_statements", "tool_schema"}
 NOT_OFFERED = (
-    "needs 'risk_cards' is not offered; "
-    "the options are: loss_statements, spans, tool_schema"
+    "needs 'risk_cards' is not offered; the options are: loss_statements, tool_schema"
 )
 
 
@@ -760,6 +759,16 @@ def test_a_kind_its_action_does_not_offer_is_corrected_on_any_request(
     update = update_of(snap, p, "risk_cards")
     assert (update.status, update.reason) == ("open", None)
     assert update.correction == NOT_OFFERED
+
+
+def test_the_sentences_a_question_shows_unasked_are_no_kind_it_offers(
+    pay_snap_missing_tool_schema,
+):
+    snap = changed(pay_snap_missing_tool_schema, CONTEXT_KEY, reason=None)
+    p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
+    update = update_of(snap, p, "spans")
+    assert (update.status, update.reason) == ("open", None)
+    assert update.correction == NOT_OFFERED.replace("risk_cards", "spans")
 
 
 def test_a_request_that_offers_nothing_lists_no_option(pay_snap_structure):
@@ -1039,7 +1048,7 @@ def test_a_prepared_request_offers_what_the_hand_built_judge_request_lists():
     assert (
         p.extensions <= hand.extensions == frozenset({"loss_statements", "tool_schema"})
     )
-    assert {"loss_statements", "tool_schema", "spans"} == set(
+    assert {"loss_statements", "tool_schema"} == set(
         offered_extensions(JUDGE, by_name(hand.children[0].action))
     )
 

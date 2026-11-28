@@ -502,7 +502,7 @@ ASSESS_REQUIREMENT_OBSERVABILITY = ActionSpec(
     enumerate=observability_subjects,
     view=FAMILY,
     concepts=("requirement", "observability"),
-    allowed_extensions=EXTENSIONS,
+    allowed_extensions=("tool_schema",),
     question=template_path(OBSERVABILITY_ACTION),
     answer=AnswerSchema(content=AssessRequirementObservabilityAnswer),
     consequence=observability_consequence,

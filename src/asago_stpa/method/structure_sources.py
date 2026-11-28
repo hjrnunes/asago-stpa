@@ -738,11 +738,21 @@ def candidate_flows(snap: Snapshot, belief: Belief) -> tuple[InformationFlow, ..
     return tuple(flow for flow in snap.information_flows if flow.item in carried)
 
 
+def _carried(
+    snap: Snapshot, flows: Iterable[InformationFlow]
+) -> tuple[InformationItem, ...]:
+    """The information items that the flows carry, which a view shows by their
+    words."""
+    named = {flow.item for flow in flows}
+    return tuple(item for item in snap.information_items if item.id in named)
+
+
 def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per belief. It reads the candidate flows and the items they
     carry, and the entities the reply may name as source or sink, so a new flow
-    about the variables the belief represents, or a renamed entity, reopens
-    it."""
+    about the variables the belief represents, or a renamed entity, reopens it.
+    An item no flow carries is no part of the view, and the answer to the question
+    of another belief makes its item before it makes its flow, so it reads none."""
     entities = collection("entities", snap.entities)
     return tuple(
         Subject(
@@ -752,13 +762,14 @@ def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
                 snap,
                 (belief,),
                 (
-                    collection("information_flows", candidate_flows(snap, belief)),
-                    collection("information_items", candidate_items(snap, belief)),
+                    collection("information_flows", flows),
+                    collection("information_items", _carried(snap, flows)),
                     entities,
                 ),
             ),
         )
         for belief in snap.beliefs
+        for flows in (candidate_flows(snap, belief),)
     )
 
 
@@ -825,6 +836,25 @@ class _Held(NamedTuple):
     variables: tuple[Variable, ...]
 
 
+def _information_of(
+    snap: Snapshot, entity: str, updates: Iterable[BeliefUpdate]
+) -> tuple[InformationFlow, ...]:
+    """The information flows that update a belief of the controller or that leave
+    or reach it."""
+    feeding = {update.flow for update in updates}
+    return tuple(
+        f
+        for f in snap.information_flows
+        if f.id in feeding or entity in (f.source, f.sink)
+    )
+
+
+def _represented_by(snap: Snapshot, beliefs: Iterable[Belief]) -> tuple[Variable, ...]:
+    """The variables the beliefs represent."""
+    named = {item for belief in beliefs for item in belief.represents}
+    return _among(snap.variables, lambda v: v.id, named)
+
+
 def _held(snap: Snapshot, entity: str) -> _Held:
     allocations = _among(snap.allocations, lambda a: a.holder, {entity})
     owned = {allocation.responsibility for allocation in allocations}
@@ -843,17 +873,8 @@ def _held(snap: Snapshot, entity: str) -> _Held:
         received=_among(snap.control_flows, lambda f: f.recipient, {entity}),
         beliefs=beliefs,
         updates=updates,
-        information=tuple(
-            f
-            for f in snap.information_flows
-            if f.id in {update.flow for update in updates}
-            or entity in (f.source, f.sink)
-        ),
-        variables=_among(
-            snap.variables,
-            lambda v: v.id,
-            {item for belief in beliefs for item in belief.represents},
-        ),
+        information=_information_of(snap, entity, updates),
+        variables=_represented_by(snap, beliefs),
     )
 
 

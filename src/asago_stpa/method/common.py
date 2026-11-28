@@ -6,7 +6,7 @@ the answer or run that produced the records as `n0`. `apply` allocates the
 canonical ids and replaces both.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 
 from pydantic import BaseModel
 
@@ -276,10 +276,23 @@ def words(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def cites_answer(record: Record, answers: Collection[str]) -> bool:
+    """Whether the record cites one of the answers as its origin."""
+    return any(r.kind == "answer" and r.ref in answers for r in record.derived_from)
+
+
 def made_by(snap: Snapshot, question: QuestionKey, record: Record) -> bool:
     """Whether an answer to `question` made `record`: the record cites one."""
     answers = {answer.id for answer in snap.answers if answer.question == question}
-    return any(r.kind == "answer" and r.ref in answers for r in record.derived_from)
+    return cites_answer(record, answers)
+
+
+def not_made_by_action[R: Record](
+    snap: Snapshot, action: str, records: Iterable[R]
+) -> tuple[R, ...]:
+    """The records that no answer to a question of `action` made."""
+    answers = {a.id for a in snap.answers if a.question.action == action}
+    return tuple(r for r in records if not cites_answer(r, answers))
 
 
 def cited_by_run(findings: Iterable[Finding]) -> tuple[Finding, ...]:

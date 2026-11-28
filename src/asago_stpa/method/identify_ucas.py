@@ -50,7 +50,11 @@ from typing import Annotated, Literal, NamedTuple, Self
 from pydantic import AfterValidator, Field, model_validator
 
 from asago_stpa.delta import CandidateDelta, NewRecord, QuestionUpdate
-from asago_stpa.logic.candidates import context_variable_candidates
+from asago_stpa.logic.candidates import (
+    CANDIDATE_TABLES,
+    context_variable_candidates,
+    linked_vulnerabilities,
+)
 from asago_stpa.logic.checks import SEVERITIES
 from asago_stpa.logic.claim_state import active_claims
 from asago_stpa.logic.context_knowledge import chain_facts, chain_findings
@@ -120,8 +124,10 @@ from asago_stpa.model.base import (
 from asago_stpa.model.claims import EventRef
 from asago_stpa.model.findings import RULES, Finding
 from asago_stpa.model.ledger import Budgets, DeterministicRun, QuestionKey
+from asago_stpa.model.purpose import Vulnerability
 from asago_stpa.model.snapshot import Snapshot, find, get
 from asago_stpa.model.structure import (
+    Belief,
     ContextSelection,
     ControlAction,
     Entity,
@@ -143,9 +149,9 @@ from asago_stpa.model.ucas import (
 
 STEP = "identify_ucas"
 FAMILY = "judge_control_actions"
-# The sentences of the use case are those the question about the variables shows
-# without being asked and where the questions about timing and duration may find
-# a bound.
+# The sentences of the use case, where the questions about timing and duration
+# may find a bound. The question about the variables shows them without being
+# asked, so it does not offer them.
 EXTENSIONS = ("loss_statements", "tool_schema", "spans")
 PROPOSAL_ACTION = "propose_context_variables"
 TABLE_ACTION = "build_context_table"
@@ -589,14 +595,27 @@ def duration_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     return _judged(snap, continuous, inputs=True)
 
 
+def _linked_reads(snap: Snapshot, action: ControlAction) -> tuple[tuple[str, str], ...]:
+    """The vulnerabilities the view shows for the action, as the digest of each
+    table they come from. A change to one of those tables reopens the question
+    only when it changes the vulnerabilities the view shows."""
+    linked = linked_vulnerabilities(snap, action)
+    return tuple(collection(name, linked) for name in CANDIDATE_TABLES)
+
+
 def need_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per confirmed action that has a table and per system function.
-    It reads the action, the table and the function."""
+    It reads the action, the table, the function, the variables the table has a
+    column for or leaves out, and the vulnerabilities linked to the action."""
     return tuple(
         Subject(
             key=KEY_JOINER.join((action.id, function.id)),
             subjects=(action.id, table.id, function.id),
-            deps=deps(snap, (action, table, function)),
+            deps=deps(
+                snap,
+                (action, table, function, *_table_variables(snap, table)),
+                _linked_reads(snap, action),
+            ),
         )
         for action, table in _tabled(snap)
         for function in snap.system_functions
@@ -1093,20 +1112,31 @@ def _claims_read(snap: Snapshot, pairs: frozenset[str]) -> tuple[tuple[str, str]
     )
 
 
+def _on_variable(snap: Snapshot, uca_id: str, variable: str) -> tuple[Belief, ...]:
+    """The beliefs of the issuer of the action of the unsafe control action that
+    represent the variable."""
+    issuer = get(snap, get(snap, uca_id).action).issuer
+    return tuple(
+        b for b in snap.beliefs if b.holder == issuer and variable in b.represents
+    )
+
+
+def _whose[R: Record](
+    records: Iterable[R], field: str, wanted: Iterable[str]
+) -> tuple[R, ...]:
+    """The records whose `field` is one of `wanted`, in the order held."""
+    named = set(wanted)
+    return tuple(r for r in records if getattr(r, field) in named)
+
+
 def _shown_chain(snap: Snapshot, uca_id: str, variable: str) -> tuple[Record, ...]:
     """What the view of the question shows of the chain: the beliefs of the issuer
     about the variable, their updates, the flows of the updates and the items the
     flows carry."""
-    issuer = get(snap, get(snap, uca_id).action).issuer
-    beliefs = tuple(
-        b for b in snap.beliefs if b.holder == issuer and variable in b.represents
-    )
-    held = {b.id for b in beliefs}
-    updates = tuple(u for u in snap.belief_updates if u.belief in held)
-    named = {u.flow for u in updates}
-    flows = tuple(f for f in snap.information_flows if f.id in named)
-    carried = {f.item for f in flows}
-    items = tuple(i for i in snap.information_items if i.id in carried)
+    beliefs = _on_variable(snap, uca_id, variable)
+    updates = _whose(snap.belief_updates, "belief", (b.id for b in beliefs))
+    flows = _whose(snap.information_flows, "id", (u.flow for u in updates))
+    items = _whose(snap.information_items, "id", (f.item for f in flows))
     return (*beliefs, *updates, *flows, *items)
 
 
@@ -1158,22 +1188,31 @@ def knowledge_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     return _chain_subjects(snap, False)
 
 
+def _about(snap: Snapshot, vulnerability: Vulnerability) -> tuple[Variable, ...]:
+    """The variables the vulnerability is about that the snapshot holds."""
+    return tuple(x for x in snap.variables if x.id in vulnerability.about)
+
+
 def explanation_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per vulnerability that no unsafe control action that stands
-    cites. It reads the vulnerability, the variables it is about, those unsafe
-    control actions and the control actions of the analysis."""
+    cites. It reads the vulnerability, the variables it is about with their
+    domain claims, those unsafe control actions and the confirmed control actions,
+    which the view lists."""
     held = current_ucas(snap)
     cited = {v for uca in held for v in uca.vulnerabilities}
     reads = (
         collection("ucas", held),
-        collection("control_actions", snap.control_actions),
+        collection("control_actions", _confirmed(snap)),
     )
     return tuple(
         Subject(
             key=v.id,
             subjects=(v.id,),
             deps=deps(
-                snap, (v, *(x for x in snap.variables if x.id in v.about)), reads
+                snap,
+                (v, *_about(snap, v)),
+                reads,
+                (f"{x.id}|domain" for x in _about(snap, v)),
             ),
         )
         for v in snap.vulnerabilities
@@ -1716,7 +1755,7 @@ SELECT_CONTEXT_VARIABLES = ActionSpec(
         "belief",
         "vulnerability",
     ),
-    allowed_extensions=EXTENSIONS,
+    allowed_extensions=("loss_statements", "tool_schema"),
     question=template_path("select_context_variables"),
     answer=AnswerSchema(content=SelectContextVariablesAnswer),
     consequence=selection_consequence,

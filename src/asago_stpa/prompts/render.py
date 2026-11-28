@@ -175,6 +175,11 @@ def _entries(specs: Sequence[ActionSpec]) -> tuple[Term, ...]:
 # Every judgement spec's allowed_extensions equals its family row of EXTENSIONS, so
 # the intersection below drops nothing today. It guards against a future spec
 # that names a kind its family view cannot add.
+def has_view(family_name: str) -> bool:
+    """Whether `family_name` is a request family, whose view can add kinds."""
+    return family_name in dict(EXTENSIONS)
+
+
 def offered_extensions(family_name: str, spec: ActionSpec) -> tuple[str, ...]:
     """The kinds of context that a model may ask for when it answers `spec`: the
     kinds `spec` names that the view of the family can add, in the order of the

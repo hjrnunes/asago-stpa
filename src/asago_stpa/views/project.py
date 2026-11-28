@@ -14,14 +14,20 @@ references of the result.
 
 import json
 from collections import defaultdict
-from collections.abc import Callable, Container, Iterable
+from collections.abc import Callable, Container, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
 from pydantic import BaseModel
 
 from asago_stpa.aliasing import AliasTable, ViewRefs, _order
-from asago_stpa.logic.candidates import context_variable_candidates
+from asago_stpa.logic.candidates import (
+    acting_on,
+    context_variable_candidates,
+    linked_vulnerabilities,
+    rival_actions,
+    shared_candidates,
+)
 from asago_stpa.logic.claim_state import standings
 from asago_stpa.logic.current import current_scenarios, current_table, current_ucas
 from asago_stpa.method.common import CONTEXT_ACTION, documents, listed_variables
@@ -560,7 +566,6 @@ class _Ctx:
     tools: frozenset[str]
     args: frozenset[str]
     risks: frozenset[str]
-    flowing: frozenset[str]
 
 
 Reader = Callable[[_Ctx, QuestionKey, frozenset[str]], BaseModel]
@@ -673,7 +678,6 @@ def _context(snap: Snapshot, alias: Alias) -> _Ctx:
         tools=_ids(held, "tool"),
         args=_ids(held, "tool_arg"),
         risks=frozenset(card.risk_id for card in snap.input.risks),
-        flowing=frozenset(f.action for f in snap.control_flows),
     )
 
 
@@ -822,8 +826,10 @@ def _one(ctx: _Ctx, record: Record | None) -> Item | None:
     return _opt(_item, ctx, record)
 
 
-def _first(ctx: _Ctx, records: Iterable[Record]) -> Item | None:
-    return _one(ctx, next(iter(records), None))
+def _latest(ctx: _Ctx, records: Sequence[Record]) -> Item | None:
+    """The record the snapshot holds last, as the questions that track the scope
+    ask about the newest one."""
+    return _one(ctx, records[-1] if records else None)
 
 
 def _subject(ctx: _Ctx, key: QuestionKey) -> Item | None:
@@ -1128,52 +1134,6 @@ def _uca_of(ctx: _Ctx, record: Record | None) -> UCA | None:
     return _typed(ctx, getattr(record, "derived_from_uca", None), UCA)
 
 
-def _traced(ctx: _Ctx, responsibility: Responsibility | None) -> set[str]:
-    """The vulnerabilities of the constraints a responsibility traces to."""
-    traced = getattr(responsibility, "traces_to", ())
-    return {
-        v
-        for c in ctx.snap.system_constraints
-        if c.id in traced
-        for v in c.vulnerabilities
-    }
-
-
-def _linked_vulnerabilities(
-    ctx: _Ctx, responsibility: Responsibility | None, candidates: Iterable[str]
-) -> tuple[Vulnerability, ...]:
-    """The vulnerabilities the issuer's constraints trace to, and those about a
-    candidate variable."""
-    traced, mine = _traced(ctx, responsibility), set(candidates)
-    return tuple(
-        v for v in ctx.snap.vulnerabilities if v.id in traced or mine & set(v.about)
-    )
-
-
-def _acting_on(ctx: _Ctx, variables: Iterable[str]) -> tuple[ControlAction, ...]:
-    """The actions that a control flow carries and that take one of `variables`
-    as a candidate. An action no control flow carries reaches no process, so it
-    neither closes a loop nor competes with the action of another controller."""
-    wanted = set(variables)
-    return tuple(
-        a
-        for a in ctx.snap.control_actions
-        if a.id in ctx.flowing and wanted & set(_candidates(ctx, a.id))
-    )
-
-
-def _rivals(
-    ctx: _Ctx, action: ControlAction | None, candidates: Iterable[str]
-) -> tuple[ControlAction, ...]:
-    """The actions of other controllers that share a candidate variable."""
-    own = _controller(ctx, getattr(action, "issuer", None))
-    return tuple(
-        a
-        for a in _acting_on(ctx, candidates)
-        if a.id != _rid(action) and _controller(ctx, a.issuer) not in (own, None)
-    )
-
-
 # Readers: one per family.
 
 
@@ -1181,7 +1141,7 @@ def _define_purpose(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseMod
     snap = ctx.snap
     return DefinePurposeView(
         subject=_subject(ctx, key),
-        scope=_first(ctx, snap.scopes),
+        scope=_latest(ctx, snap.scopes),
         stakeholders=_items(ctx, snap.stakeholders),
         values=_items(ctx, snap.values),
         losses=_items(ctx, snap.losses),
@@ -1209,7 +1169,7 @@ def _identify_vulnerabilities(
     loss = _typed(ctx, _part(key, 0), Loss) if key.action == FINDING_ACTION else None
     return IdentifyVulnerabilitiesView(
         subject=_subject(ctx, key),
-        scope=_first(ctx, snap.scopes),
+        scope=_latest(ctx, snap.scopes),
         loss_values=_opt(_loss_values, ctx, loss),
         loss_risk_cards=_opt(_loss_cards, ctx, loss),
         losses=_items(ctx, snap.losses),
@@ -1269,7 +1229,7 @@ def _read_sources(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel
     return ReadSourcesView(
         span=next(iter(shown), None),
         document_kind=ctx.kinds.get(getattr(span, "document", "")),
-        scope=_first(ctx, ctx.snap.scopes),
+        scope=_latest(ctx, ctx.snap.scopes),
     )
 
 
@@ -1443,7 +1403,7 @@ def _loop_actions(
 ) -> tuple[ControlAction, ...]:
     """The actions that act on the variables; for the enforcement of a
     constraint, also the actions its responsibilities issue."""
-    chosen = {a.id for a in _acting_on(ctx, variables)}
+    chosen = {a.id for a in acting_on(ctx.snap, variables)}
     if action == "assess_constraint_enforcement":
         chosen |= {a.id for r in issuers for a in _issued_by(ctx, r.id)}
     return _among(ctx.snap.control_actions, chosen)
@@ -1700,7 +1660,7 @@ def _judge(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     candidates = _candidates(ctx, head)
     shown = ctx.snap.vulnerabilities
     if key.action not in _JUDGING:
-        shown = _linked_vulnerabilities(ctx, issuer, candidates)
+        shown = linked_vulnerabilities(ctx.snap, action)
     tool = _bound_tool(ctx, action)
     constraints = _constraints_of(ctx, issuer)
     return JudgeControlActionsView(
@@ -1717,7 +1677,7 @@ def _judge(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
         function=_one(ctx, _at(ctx, key, 1)),
         flows=_opt(_items, ctx, _controller_inputs(ctx, key, action)),
         issuer_actions=_action_lines(ctx, _siblings(ctx, issuer, head)),
-        other_controller_actions=_action_lines(ctx, _rivals(ctx, action, candidates)),
+        other_controller_actions=_action_lines(ctx, rival_actions(ctx.snap, action)),
         loss_statements=_when(
             ext, "loss_statements", lambda: _items(ctx, _losses_of(ctx, shown))
         ),
@@ -1829,9 +1789,7 @@ def _shared(
 ) -> tuple[str, ...]:
     """The candidate variables of the action that an action of another
     controller shares."""
-    own = set(_candidates(ctx, _rid(action)))
-    shared = {v for a in rivals for v in own & set(_candidates(ctx, a.id))}
-    return tuple(sorted(shared, key=_order))
+    return tuple(sorted(shared_candidates(ctx.snap, action, rivals), key=_order))
 
 
 def _scoped(
@@ -1847,7 +1805,7 @@ def _scoped(
     fault = key.action == BELIEF_UPDATE_ACTION
     if not fault and _component(key) not in BELIEF_COMPONENTS:
         return _Scoped()
-    rivals = _rivals(ctx, action, _candidates(ctx, _rid(action))) if fault else ()
+    rivals = rival_actions(ctx.snap, action) if fault else ()
     ids = (*_represented(beliefs), *_shared(ctx, action, rivals))
     return _Scoped(
         variables=_variable_lines(ctx, _variables_in(ctx, dict.fromkeys(ids))),
