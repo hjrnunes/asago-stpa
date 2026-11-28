@@ -29,7 +29,7 @@ those findings go stale.
 """
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Literal, NamedTuple, Self
 
 from pydantic import ValidationError, model_validator
@@ -71,6 +71,7 @@ from asago_stpa.model.base import (
 )
 from asago_stpa.model.findings import RULES, Finding
 from asago_stpa.model.ledger import Answer, DeterministicRun
+from asago_stpa.model.purpose import Vulnerability
 from asago_stpa.model.snapshot import TABLES, Snapshot, find, get
 from asago_stpa.model.structure import (
     ConstraintActionAssessment,
@@ -247,11 +248,15 @@ REVIEW_ANSWER = AnswerSchema(content=ReviewControlStructureAnswer)
 
 
 def _asked(
-    snap: Snapshot, records: Iterable[Record], reads: tuple[tuple[str, str], ...]
+    snap: Snapshot,
+    records: Iterable[Record],
+    reads: tuple[tuple[str, str], ...],
+    claims: Callable[[Record], Iterable[str]] = lambda _: (),
 ) -> tuple[Subject, ...]:
-    """One subject per record, keyed by its id; each also reads `reads`."""
+    """One subject per record, keyed by its id; each also reads `reads` and the
+    claims `claims` names for the record."""
     return tuple(
-        Subject(key=r.id, subjects=(r.id,), deps=deps(snap, (r,), reads))
+        Subject(key=r.id, subjects=(r.id,), deps=deps(snap, (r,), reads, claims(r)))
         for r in records
     )
 
@@ -343,29 +348,70 @@ def _vulnerability_variables(snap: Snapshot) -> tuple[Record, ...]:
     return tuple(v for v in snap.variables if v.id in named)
 
 
+def _holders(snap: Snapshot) -> tuple[Record, ...]:
+    """The entities that hold a responsibility, which a view shows by name."""
+    held = {allocation.holder for allocation in snap.allocations}
+    return tuple(e for e in snap.entities if e.id in held)
+
+
+def _domains_prevented(
+    snap: Snapshot, vulnerabilities: Iterable[str]
+) -> tuple[str, ...]:
+    """The `<variable>|domain` pair of each variable the vulnerabilities are
+    about, which the view of a constraint shows with its values."""
+    named = set(vulnerabilities)
+    return tuple(
+        f"{variable}|domain"
+        for v in snap.vulnerabilities
+        if v.id in named
+        for variable in v.about
+    )
+
+
 def loop_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per variable that a vulnerability is about. It reads the
-    vulnerabilities and the actions, flows, beliefs and information flows of
-    the loop, so a change to any of them reopens it."""
+    vulnerabilities, the responsibilities that trace to the constraints that
+    prevent them, with their holders, and the actions, flows, beliefs and
+    belief updates of the loop, and the domain claim of the variable, so a change
+    to any of them reopens it."""
     reads = (
         collection("vulnerabilities", snap.vulnerabilities),
+        collection("system_constraints", snap.system_constraints),
+        collection("responsibilities", snap.responsibilities),
+        collection("allocations", snap.allocations),
+        collection("entities", _holders(snap)),
         collection("control_actions", snap.control_actions),
         collection("control_flows", snap.control_flows),
         collection("beliefs", snap.beliefs),
+        collection("belief_updates", snap.belief_updates),
+        collection("information_items", snap.information_items),
         collection("information_flows", snap.information_flows),
     )
-    return _asked(snap, _vulnerability_variables(snap), reads)
+    return _asked(
+        snap, _vulnerability_variables(snap), reads, lambda v: (f"{v.id}|domain",)
+    )
 
 
 def enforcement_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per system constraint. It reads the actions, flows and
-    responsibilities that could enforce the constraint."""
+    """One subject per system constraint. It reads the vulnerabilities the
+    constraint prevents and the variables they are about, the actions, flows and
+    responsibilities that could enforce it, the holders of the responsibilities
+    and the domain claims of the variables."""
     reads = (
+        collection("vulnerabilities", snap.vulnerabilities),
+        collection("variables", snap.variables),
         collection("control_actions", snap.control_actions),
         collection("control_flows", snap.control_flows),
         collection("responsibilities", snap.responsibilities),
+        collection("allocations", snap.allocations),
+        collection("entities", _holders(snap)),
     )
-    return _asked(snap, snap.system_constraints, reads)
+    return _asked(
+        snap,
+        snap.system_constraints,
+        reads,
+        lambda c: _domains_prevented(snap, c.vulnerabilities),
+    )
 
 
 def _coordination_tables(snap: Snapshot) -> tuple[tuple[str, str], ...]:
@@ -384,6 +430,18 @@ def _coordination_tables(snap: Snapshot) -> tuple[tuple[str, str], ...]:
     )
 
 
+def _neighbourhood_tables(snap: Snapshot) -> tuple[tuple[str, str], ...]:
+    """What a question about one subject reads: the tables the subjects come
+    from, and the belief updates, information flows and variables that the view
+    shows of the subject's neighbourhood."""
+    return (
+        *_coordination_tables(snap),
+        collection("belief_updates", snap.belief_updates),
+        collection("information_flows", snap.information_flows),
+        collection("variables", snap.variables),
+    )
+
+
 def enumeration_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject that reads everything the coordination subjects come from,
     and the effect claims of every flow, which decide the action subjects. A
@@ -398,13 +456,22 @@ def enumeration_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     )
 
 
+def _domain_pairs(snap: Snapshot, found: CoordinationSubject) -> frozenset[str]:
+    """The `<variable>|domain` pair of each variable the view of a subject
+    shows: the variables it names and those its vulnerability is about."""
+    named = tuple(find(snap, item) for item in found.subjects)
+    about = (x for r in named if isinstance(r, Vulnerability) for x in r.about)
+    shown = {*about, *found.subjects} & {v.id for v in snap.variables}
+    return frozenset(f"{v}|domain" for v in shown)
+
+
 def _coordination_subject(
     snap: Snapshot, found: CoordinationSubject, tables: tuple[tuple[str, str], ...]
 ) -> Subject:
     """The question about one coordination subject. Its key joins the ids and
     its scope is the kind, so two kinds never share a question. It reads the
     effect claims its subject depends on, so an effect claim of another action
-    leaves it alone."""
+    leaves it alone, and the domain claims of the variables it shows."""
     named = (find(snap, item) for item in found.subjects)
     return Subject(
         key="+".join(found.subjects),
@@ -414,7 +481,7 @@ def _coordination_subject(
             snap,
             (r for r in named if r is not None),
             tables,
-            effect_pairs_of(snap, found),
+            effect_pairs_of(snap, found) | _domain_pairs(snap, found),
         ),
     )
 
@@ -422,7 +489,7 @@ def _coordination_subject(
 def coordination_questions(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per coordination subject of the snapshot. The logic finds the
     subjects, so the questions never depend on a recorded run."""
-    tables = _coordination_tables(snap)
+    tables = _neighbourhood_tables(snap)
     return tuple(
         _coordination_subject(snap, found, tables)
         for found in coordination_subjects(snap)
@@ -846,8 +913,11 @@ ASSESS_LOOP_CONDITIONS = ActionSpec(
         "analysis satisfy each condition.",
     ),
     procedure=(
-        "Read the variable, the vulnerabilities that name it and the control "
-        "actions, control flows, beliefs and information flows of the analysis.",
+        "Read the variable, the vulnerabilities that name it, the "
+        "responsibilities that trace to the constraints that prevent them or "
+        "that issue a control action shown, with their holders, and the control "
+        "actions, control flows, beliefs, belief updates and information flows "
+        "of the analysis.",
         "Take the four conditions of a complete control loop in turn: goal, "
         "action, model and observability.",
         "For the goal, name the responsibility whose holder must keep the "
@@ -905,8 +975,9 @@ ASSESS_CONSTRAINT_ENFORCEMENT = ActionSpec(
         "at a time and records the actions that enforce it, or the lack of one.",
     ),
     procedure=(
-        "Read the system constraint, the responsibilities that trace to it and "
-        "the control actions and control flows of the analysis.",
+        "Read the system constraint, the vulnerabilities it prevents, the "
+        "responsibilities that trace to it with their holders and the control "
+        "actions and control flows of the analysis.",
         "Look for a control action whose effect enforces the constraint. Name "
         "each such action and answer enforced.",
         "Answer no_action, with no action, when the analysis shows that no "
@@ -1000,7 +1071,14 @@ ASSESS_COORDINATION = ActionSpec(
     ),
     substitutions=(),
     procedure=(
-        "Read the subject, its kind and the records it names.",
+        "Read the subject, its kind and the records it names. For an action, "
+        "read its effect claims and the variables of the vulnerability. For a "
+        "shared responsibility, read its allocations and the entities that hold "
+        "it. For a shared variable, read the beliefs that represent it, the "
+        "responsibilities that hold them and the updates of those beliefs. For "
+        "a controller, read the responsibilities it holds, the actions they "
+        "issue, the control flows of those actions and the entities that "
+        "receive them.",
         "For an action, a function and a vulnerability, judge whether the action "
         "that serves the function can bring about the vulnerability.",
         "For a shared responsibility, judge whether its holders can act against "
@@ -1024,7 +1102,7 @@ ASSESS_COORDINATION = ActionSpec(
         "system_function",
         "vulnerability",
     ),
-    allowed_extensions=("other_controllers",),
+    allowed_extensions=("other_controllers", "spans"),
     question=template_path("assess_coordination"),
     answer=AnswerSchema(content=AssessCoordinationAnswer),
     consequence=coordination_consequence,

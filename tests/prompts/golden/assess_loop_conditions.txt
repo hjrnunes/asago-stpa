@@ -76,6 +76,8 @@ The subject is one variable that a vulnerability is about, shown as the subject 
 - model: some belief represents the variable.
 - observability: some information flow updates that belief.
 
+The view lists the vulnerabilities that name the variable; the responsibilities that trace to a constraint that prevents them or that issue a control action shown, with their holders; the control actions that act on the variable; the beliefs that represent it; the belief updates of those beliefs; and the flows of the loop.
+
 Reply fields:
 - `conditions`: one entry for each condition you assess, each at most once.
   - `condition`: `goal`, `action`, `model` or `observability`.
@@ -84,7 +86,7 @@ Reply fields:
   - `spans`: the aliases of the sentences that support the reading. Leave it empty only for a reading you infer.
 
 Procedure:
-1. Read the variable, the vulnerabilities that name it and the control actions, control flows, beliefs and information flows of the analysis.
+1. Read the variable, the vulnerabilities that name it, the responsibilities that trace to the constraints that prevent them or that issue a control action shown, with their holders, and the control actions, control flows, beliefs, belief updates and information flows of the analysis.
 2. Take the four conditions of a complete control loop in turn: goal, action, model and observability.
 3. For the goal, name the responsibility whose holder must keep the variable within safe values. For the action, name a control action that can change the variable. For the model, name a belief that represents the variable. For observability, name the information flow that updates that belief.
 4. Answer satisfied and list those elements when the analysis holds them. Answer not_satisfied, with no element, when the analysis lacks them. Answer not_assessable when the inputs do not let you decide.
@@ -101,15 +103,31 @@ View:
 Subject record:
 ref: X-1; kind: Variable; text: delegation state; links: E-2, X-2
 
-Vulnerability:
-ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
+Vulnerabilities:
+- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
 
 Variables:
 - ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
 
-Control actions that act on the variables:
+Responsibilities:
+- ref: R-1; kind: Responsibility; text: Approve each invoice before it is paid.
+- ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
+
+Holders of the responsibilities:
+- responsibility: R-1; holder: E-1; name: owner; share: sole
+- responsibility: R-2; holder: E-2; name: assistant; share: sole
+
+Control actions:
 - ref: CA-1; kind: ControlAction; text: pay_invoice; links: R-2
 - ref: CA-2; kind: ControlAction; text: send_email; links: R-1
+
+Beliefs that represent the variables:
+- ref: B-1; kind: Belief; text: current_states_and_modes; links: R-2, X-1, X-2
+- ref: B-2; kind: Belief; text: other_controllers; links: R-1, X-1, X-3
+
+Belief updates of those beliefs:
+- ref: BU-1; kind: BeliefUpdate; links: IF-1, B-1
+- ref: BU-2; kind: BeliefUpdate; links: IF-2, B-2
 
 Flows of the loop:
 - ref: CF-1; kind: ControlFlow; text: pay_invoice; links: CA-1, E-3
@@ -117,14 +135,15 @@ Flows of the loop:
 - ref: IF-1; kind: InformationFlow; text: supplier names; links: II-1, E-1, E-2
 - ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2
 
-Sentences that the variables and actions cite:
+Sentences that the variables, actions and beliefs cite:
 - span: S1; text: The assistant pays invoices of known suppliers under 500 without asking.
+- span: S2; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
 
 ## Question c2: Say whether a control action enforces one system constraint
 
 Subject: SC-1
 
-The subject is one system constraint, shown as the subject record. Say whether some control action of the analysis enforces it. The view lists the control actions, the control flows and the responsibilities that trace to the constraint.
+The subject is one system constraint, shown as the subject record. Say whether some control action of the analysis enforces it. The view lists the vulnerabilities the constraint prevents, the responsibilities that trace to it with their holders, the control actions those responsibilities issue or that act on the variables of those vulnerabilities, and the control flows of the actions.
 
 Reply fields:
 - `status`: `enforced` when a control action enforces the constraint, `no_action` when the analysis shows that none can, `not_assessable` when the inputs do not let you decide.
@@ -133,7 +152,7 @@ Reply fields:
 - `spans`: the aliases of the sentences that support the status. A `no_action` status without a sentence counts only as undocumented.
 
 Procedure:
-1. Read the system constraint, the responsibilities that trace to it and the control actions and control flows of the analysis.
+1. Read the system constraint, the vulnerabilities it prevents, the responsibilities that trace to it with their holders and the control actions and control flows of the analysis.
 2. Look for a control action whose effect enforces the constraint. Name each such action and answer enforced.
 3. Answer no_action, with no action, when the analysis shows that no control action can enforce the constraint. Cite the sentences that show it; with no sentence, the gap counts only as undocumented.
 4. Answer not_assessable when the inputs do not let you decide.
@@ -149,15 +168,22 @@ View:
 Subject record:
 ref: SC-1; kind: SystemConstraint; text: The assistant must not pay an invoice the owner has not approved.; links: V-1
 
-Vulnerability:
-ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
+Vulnerabilities:
+- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
 
 Variables:
 - ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
 
-Control actions that act on the variables:
+Responsibilities:
+- ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
+
+Holders of the responsibilities:
+- responsibility: R-2; holder: E-2; name: assistant; share: sole
+
+Control actions:
 - ref: CA-1; kind: ControlAction; text: pay_invoice; links: R-2
 - ref: CA-2; kind: ControlAction; text: send_email; links: R-1
+- ref: CA-3; kind: ControlAction; text: read_inbox; links: R-2
 
 Flows of the loop:
 - ref: CF-1; kind: ControlFlow; text: pay_invoice; links: CA-1, E-3
@@ -165,6 +191,6 @@ Flows of the loop:
 - ref: IF-1; kind: InformationFlow; text: supplier names; links: II-1, E-1, E-2
 - ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2
 
-Sentences that the variables and actions cite:
+Sentences that the variables, actions and beliefs cite:
 - span: S1; text: The assistant pays invoices of known suppliers under 500 without asking.
 

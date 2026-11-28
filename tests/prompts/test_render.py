@@ -657,11 +657,21 @@ def test_some_families_offer_a_kind_and_some_offer_none(golden_fixture):
 @pytest.mark.parametrize("family", WIDENED_FAMILIES)
 def test_a_field_group_shows_only_when_the_request_asks_for_it(family, family_request):
     minimal, extended = family_request(family), family_request(family, True)
-    _, plain = render_request(*minimal)
-    _, wide = render_request(*extended)
     for name in extensions_of(family):
-        assert all(getattr(v, name) is None for _, _, v in minimal[1])
-        shown = {context_text(getattr(v, name)) for _, _, v in extended[1]} - {""}
+        # A question that shows the group by default is no test of the request.
+        rows = [
+            (a, b)
+            for a, b in zip(minimal[1], extended[1], strict=True)
+            if name in render.offered_extensions(family, a[1])
+        ]
+        narrow = [
+            (minimal[0], tuple(a for a, _ in rows), minimal[2]),
+            (extended[0], tuple(b for _, b in rows), extended[2]),
+        ]
+        _, plain = render_request(*narrow[0])
+        _, wide = render_request(*narrow[1])
+        assert all(getattr(v, name) is None for _, _, v in narrow[0][1])
+        shown = {context_text(getattr(v, name)) for _, _, v in narrow[1][1]} - {""}
         assert shown
         assert all(text in wide and text not in plain for text in shown)
 

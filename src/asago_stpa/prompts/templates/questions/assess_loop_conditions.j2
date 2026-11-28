@@ -5,6 +5,8 @@ The subject is one variable that a vulnerability is about, shown as the subject 
 - model: some belief represents the variable.
 - observability: some information flow updates that belief.
 
+The view lists the vulnerabilities that name the variable; the responsibilities that trace to a constraint that prevents them or that issue a control action shown, with their holders; the control actions that act on the variable; the beliefs that represent it; the belief updates of those beliefs; and the flows of the loop.
+
 Reply fields:
 - `conditions`: one entry for each condition you assess, each at most once.
   - `condition`: `goal`, `action`, `model` or `observability`.

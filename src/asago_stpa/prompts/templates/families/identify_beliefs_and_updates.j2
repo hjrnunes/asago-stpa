@@ -1,5 +1,10 @@
 {% from "section.j2" import field, frame %}
+{% set flow_labels = {
+  "identify_belief_updates": "Information flows about the variables of the belief",
+  "assess_belief_updates": "Information flow of the belief update",
+} %}
 {% for child in children %}
+{% set span_label = "Sentences that the responsibility, its actions and its beliefs cite" if child.key.action == "identify_beliefs" else "Sentences of the use case and the supporting documents" %}
 {{ frame(child) }}
 {{ field("Subject record", child.view.subject) -}}
 {{ field("Responsibility", child.view.responsibility) -}}
@@ -7,8 +12,11 @@
 {{ field("Control actions of the responsibility", child.view.actions) -}}
 {{ field("Beliefs of the responsibility", child.view.beliefs) -}}
 {{ field("Variables", child.view.variables) -}}
-{{ field("Information flows into the holder", child.view.flows) -}}
+{% if child.view.entities %}
+{{ field("Entities", child.view.entities) -}}
+{% endif %}
+{{ field(flow_labels.get(child.key.action, "Information flows into the holder"), child.view.flows) -}}
 {{ field("Tools", child.view.tools) -}}
-{{ field("Sentences that the responsibility, its actions and its beliefs cite", child.view.spans) -}}
+{{ field(span_label, child.view.spans) -}}
 {{ field("Tool schemas", child.view.tool_schema) -}}
 {% endfor %}
