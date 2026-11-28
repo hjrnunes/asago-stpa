@@ -94,6 +94,14 @@ def alias_of(aliases: AliasTable, target: str) -> str:
     return next(e.alias for e in aliases.entries if e.target == target)
 
 
+def without_scope_question(request: Request) -> Request:
+    """`request` without the question that fixes the scope, which shows the
+    supporting sources unasked."""
+    family, children, aliases = request
+    kept = tuple(c for c in children if c[0].action != "define_scope")
+    return family, kept, aliases
+
+
 def sections(user: str) -> dict[str, str]:
     """The text of each question section of a user prompt, by its key."""
     parts = re.split(r"^## Question (c[0-9]+): .*$", user, flags=re.MULTILINE)
@@ -656,7 +664,10 @@ def test_some_families_offer_a_kind_and_some_offer_none(golden_fixture):
 
 @pytest.mark.parametrize("family", WIDENED_FAMILIES)
 def test_a_field_group_shows_only_when_the_request_asks_for_it(family, family_request):
-    minimal, extended = family_request(family), family_request(family, True)
+    minimal, extended = (
+        without_scope_question(family_request(family)),
+        without_scope_question(family_request(family, True)),
+    )
     _, plain = render_request(*minimal)
     _, wide = render_request(*extended)
     for name in extensions_of(family):

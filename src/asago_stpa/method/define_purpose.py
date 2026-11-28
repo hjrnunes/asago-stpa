@@ -952,7 +952,7 @@ DEFINE_SCOPE = ActionSpec(
     enumerate=scope_subjects,
     view=FAMILY,
     concepts=("scope", "purpose", "system_boundary", "environment"),
-    allowed_extensions=("supporting_sources",),
+    allowed_extensions=(),
     question=template_path("define_scope"),
     answer=AnswerSchema(content=DefineScopeAnswer),
     consequence=scope_consequence,

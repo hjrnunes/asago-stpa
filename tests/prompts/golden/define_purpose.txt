@@ -69,7 +69,7 @@ A task that a person or organisation hands to the system to carry out on their b
 
 Subject: doc-use-case
 
-Fix the scope of the analysis from the sentences of the use case and, when the view shows them, the sentences of the supporting sources. The scope says what the analysis is for, which system it studies and where that system ends.
+Fix the scope of the analysis from the sentences of the use case and the sentences of the supporting sources. The scope says what the analysis is for, which system it studies and where that system ends.
 
 Reply fields:
 - `purpose`: one sentence that says which kinds of loss the analysis guards against.

@@ -64,7 +64,8 @@ from asago_stpa.model.ucas import UCA
 
 Alias = Callable[[str, str], str]
 
-# The action whose question reads more of its family's view than the others.
+# The actions whose question reads more of its family's view than the others.
+SCOPE_ACTION = "define_scope"
 FINDING_ACTION = "identify_vulnerabilities"
 
 # The record tables of the control structure, in the order a reader takes them.
@@ -213,7 +214,8 @@ class DefinePurposeView(Frozen):
     """What the purpose questions read.
 
     `spans` holds the sentences of the use case. The extension
-    `supporting_sources` adds the sentences of the supporting documents.
+    `supporting_sources` adds the sentences of the supporting documents; the
+    question that fixes the scope shows them without being asked.
     """
 
     subject: Item | None
@@ -1075,9 +1077,18 @@ def _define_purpose(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseMod
         spans=_document_spans(ctx, "use_case"),
         risk_cards=_risk_cards(ctx),
         supporting_sources=_when(
-            ext, "supporting_sources", lambda: _document_spans(ctx, "supporting")
+            ext | _scope_extensions(key),
+            "supporting_sources",
+            lambda: _document_spans(ctx, "supporting"),
         ),
     )
+
+
+def _scope_extensions(key: QuestionKey) -> frozenset[str]:
+    """The field groups the question that fixes the scope shows without being
+    asked: it reads the supporting sources, and it asks once."""
+    shown = frozenset({"supporting_sources"})
+    return shown if key.action == SCOPE_ACTION else frozenset()
 
 
 def _identify_vulnerabilities(

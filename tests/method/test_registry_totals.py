@@ -124,7 +124,9 @@ def test_every_family_is_used_and_each_has_actions():
     "spec", [s for s in ACTION_SPECS if s.kind == "judgement"], ids=lambda s: s.name
 )
 def test_a_judgement_action_allows_the_extensions_of_its_family_row(spec):
-    assert spec.allowed_extensions == dict(EXTENSIONS)[spec.family]
+    shown_unasked = {"define_scope": ("supporting_sources",)}.get(spec.name, ())
+    row = tuple(e for e in dict(EXTENSIONS)[spec.family] if e not in shown_unasked)
+    assert spec.allowed_extensions == row
 
 
 def test_a_deterministic_action_allows_no_extension():
