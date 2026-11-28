@@ -102,8 +102,10 @@ uv run --frozen asago-stpa validate "$out/analysis.json"
 A handoff status of `complete` means the run built the handoff. It does not
 mean the analysis found loss scenarios or requirements. When the handoff offers
 none, the run status (for example `closed_with_unknowns`), the number of
-unknown questions and the `coverage` rows in `analysis.json` say why, and the
-Status section of `report.md` carries a line that states it.
+unknown questions and the `coverage` rows in `analysis.json` say why. The
+Status section of `report.md` then adds lines that name the furthest funnel
+stage any branch reached, how many questions ended `unknown` or
+`not_assessable`, and the first action none of whose questions got an answer.
 
 A question ends `unknown` with a reason that starts with
 `invalid_after_corrections:`, or is `identical_failure`, when no reply to it was
