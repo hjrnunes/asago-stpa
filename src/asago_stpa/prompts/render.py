@@ -17,7 +17,7 @@ same item in the shared section and in every question.
 
 import hashlib
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import NamedTuple
 
 import jinja2
@@ -228,10 +228,26 @@ def offered_extensions(family_name: str, spec: ActionSpec) -> tuple[str, ...]:
     return tuple(kind for kind in spec.allowed_extensions if kind in views[family_name])
 
 
-def _extensions(family_name: str, specs: Sequence[ActionSpec]) -> tuple[str, ...]:
-    """The kinds of context that some question may ask for, once each, in the order
-    of first use."""
-    offered = (offered_extensions(family_name, spec) for spec in specs)
+def remaining_extensions(
+    family_name: str, spec: ActionSpec, widened: Collection[str]
+) -> tuple[str, ...]:
+    """The kinds of context that a question may still ask for: none once its view
+    was widened with one, because a question asks once. A second ask, of that kind
+    or of another, is a reply the engine corrects."""
+    return () if widened else offered_extensions(family_name, spec)
+
+
+def _extensions(
+    family_name: str,
+    children: Sequence[tuple[QuestionKey, ActionSpec, BaseModel]],
+    widened: Mapping[QuestionKey, Collection[str]],
+) -> tuple[str, ...]:
+    """The kinds of context that some question may still ask for, once each, in
+    the order of first use."""
+    offered = (
+        remaining_extensions(family_name, spec, widened.get(key, ()))
+        for key, spec, _ in children
+    )
     return tuple(dict.fromkeys(kind for group in offered for kind in group))
 
 
@@ -256,13 +272,16 @@ def render_request(
     children: Sequence[tuple[QuestionKey, ActionSpec, BaseModel]],
     aliases: AliasTable,
     corrections: Mapping[QuestionKey, str] | None = None,
+    widened: Mapping[QuestionKey, Collection[str]] | None = None,
 ) -> tuple[str, str]:
     """The system prompt and the user prompt of one request.
 
     The questions are numbered `c1`, `c2`, ... in the order of `children`, the
     keys that the reply schema uses. `corrections` maps a question key to the
-    correction its question carries; a key that no child has is ignored. The
-    system prompt offers the kinds of context in `offered_extensions`, once each.
+    correction its question carries; a key that no child has is ignored.
+    `widened` maps a question key to the kinds its view was widened with. The
+    system prompt offers the kinds of `remaining_extensions` of the questions,
+    once each, and drops the offer when no question has a kind left.
     The fields of `shared_fields` stand once in a shared section before the
     questions, and the system prompt says so only then.
 
@@ -280,7 +299,7 @@ def render_request(
     )
     system = env.get_template("base.j2").render(
         entries=_entries(specs),
-        extensions=_extensions(family.name, specs),
+        extensions=_extensions(family.name, children, widened or {}),
         shared=bool(shared),
     )
     return system, user

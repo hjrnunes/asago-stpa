@@ -114,7 +114,12 @@ from asago_stpa.model.snapshot import (
 )
 from asago_stpa.model.structure import Belief, BeliefUpdate, ControlAction, Variable
 from asago_stpa.model.ucas import UCA
-from asago_stpa.prompts.render import has_view, offered_extensions, render_request
+from asago_stpa.prompts.render import (
+    has_view,
+    offered_extensions,
+    remaining_extensions,
+    render_request,
+)
 from asago_stpa.replies.compile import (
     DecodeFailure,
     as_context_request,
@@ -616,13 +621,18 @@ def identical_failure(key: QuestionKey) -> ChildOutcome:
 
 
 def invalid_outcome(
-    snap: Snapshot, rnd: Round, key: QuestionKey, problem: str
+    snap: Snapshot,
+    rnd: Round,
+    key: QuestionKey,
+    problem: str,
+    reason: str | None = None,
 ) -> ChildOutcome:
     """The outcome of a child whose reply is no valid answer.
 
     The question reopens with the problem as its correction, until it has had
     `max_corrections` of them; then it ends unknown. A reply that repeats a
-    failed one ends it unknown at once.
+    failed one ends it unknown at once. The reopened question keeps `reason`, so
+    that a view widened by an earlier ask stays widened.
     """
     if rnd.repeated:
         return identical_failure(key)
@@ -630,37 +640,49 @@ def invalid_outcome(
         reason = f"invalid_after_corrections: {problem}"
         update = QuestionUpdate(key=key, status="unknown", reason=reason)
     else:
-        update = QuestionUpdate(key=key, status="open", correction=problem)
+        update = QuestionUpdate(
+            key=key, status="open", reason=reason, correction=problem
+        )
     return ChildOutcome(key=key, update=update, failed=True)
 
 
-def _asked_for_context(question: Question | None) -> bool:
-    reason = None if question is None else question.reason
-    return reason is not None and reason.startswith(MISSING_CONTEXT)
+class RepeatedAsk(ValueError):
+    """A reply that asks for context after the view already holds what an earlier
+    ask brought. `kept` is the reason that leaves the view widened."""
+
+    def __init__(self, held: str) -> None:
+        super().__init__(
+            f"The view already holds the context you asked for ({held}). Answer "
+            "the question from the view. If the view still lacks something, end "
+            "the question with not_assessable and name in missing_input what is "
+            "missing, or with unknown and say in the note what the sources leave "
+            "open."
+        )
+        self.kept = f"{MISSING_CONTEXT}{held}"
 
 
 def missing_context_outcome(
-    snap: Snapshot, rnd: Round, child: PreparedChild, content: MissingContext
+    rnd: Round, child: PreparedChild, content: MissingContext
 ) -> ChildOutcome:
     """The outcome of a child whose reply asks for more context.
 
     The first ask reopens the question, which the next request answers with the
-    context. A question that asked before ends unknown. Raises `ValueError` for
-    context the action of the child does not offer: the kinds are those of its
-    reply schema, whatever the request was widened with.
+    context. Raises `ValueError` for context the action of the child does not
+    offer (the kinds are those of its reply schema, whatever the request was
+    widened with), for an ask that names no missing input, and `RepeatedAsk`
+    for an ask from a child whose view was already widened.
     """
     key, needs = child.info.key, content.needs
     offered = offered_extensions(rnd.prepared.family, child.spec)
     if needs not in offered:
         options = ", ".join(sorted(offered)) or "none"
         raise ValueError(f"needs {needs!r} is not offered; the options are: {options}")
-    if _asked_for_context(_question_of(snap, key)):
-        reason = f"{MISSING_CONTEXT}{needs} (asked twice)"
-        update = QuestionUpdate(key=key, status="unknown", reason=reason)
-    else:
-        update = QuestionUpdate(
-            key=key, status="open", reason=f"{MISSING_CONTEXT}{needs}"
-        )
+    if child.info.widened:
+        raise RepeatedAsk(child.info.widened[0])
+    if not content.missing_input.strip():
+        raise ValueError("name in missing_input what the view lacks")
+    reason = f"{MISSING_CONTEXT}{needs}"
+    update = QuestionUpdate(key=key, status="open", reason=reason)
     return ChildOutcome(key=key, update=update)
 
 
@@ -887,7 +909,7 @@ def _outcome_of(
     snap: Snapshot, rnd: Round, child: PreparedChild, content: BaseModel, used: int
 ) -> ChildOutcome:
     if isinstance(content, MissingContext):
-        return missing_context_outcome(snap, rnd, child, content)
+        return missing_context_outcome(rnd, child, content)
     if isinstance(content, child.spec.answer.content):  # type: ignore[union-attr]
         return answer_outcome(snap, rnd, child, content, used)
     return non_answer_outcome(rnd, child, content, used)
@@ -913,7 +935,8 @@ def child_outcome(
         content = _content_of(rnd, child, payload)
         return _outcome_of(snap, rnd, child, content, used)
     except ValueError as error:
-        return invalid_outcome(snap, rnd, child.info.key, _problem(error))
+        kept = error.kept if isinstance(error, RepeatedAsk) else None
+        return invalid_outcome(snap, rnd, child.info.key, _problem(error), kept)
 
 
 def _outcomes(
@@ -1832,7 +1855,7 @@ _CONTEXT_KIND = re.compile(r"[a-z_]+")
 class _Asked(NamedTuple):
     """One question of a work item as the snapshot holds it: its reply key, its
     row, its action, the subject the action enumerates for it, the kinds of
-    context the action offers and the kinds its model asked for."""
+    context it may still ask for and the kinds its model asked for."""
 
     name: str
     question: Question
@@ -1883,8 +1906,8 @@ def _asked_child(
     question = _question_of(snap, key)
     if question is None:
         raise ValueError(f"the snapshot holds no question {key.text()}")
-    offered = offered_extensions(family, spec)
-    kinds = _context_kinds(question, offered)
+    kinds = _context_kinds(question, offered_extensions(family, spec))
+    offered = remaining_extensions(family, spec, kinds)
     return _Asked(name, question, spec, found.get(key), offered, kinds)
 
 
@@ -1967,8 +1990,9 @@ def _render(
     fixes = {
         c.question.key: c.question.correction for c in asked if c.question.correction
     }
+    shown = {c.question.key: c.widened for c in asked}
     held = next(f for f in FAMILIES if f.name == family)
-    return render_request(held, children, aliases, fixes)
+    return render_request(held, children, aliases, fixes, shown)
 
 
 def _wire_schema(

@@ -347,7 +347,7 @@ def test_a_placeholder_whose_label_the_request_lacks_fails_the_whole_reply(
 
 # The context an entry asks for.
 
-ASKED = {"kind": "missing_context", "needs": "spans"}
+ASKED = context_request("spans")
 
 
 def _needing(needs: str | None = "spans", answer: dict | None = None) -> ScriptEntry:
@@ -384,9 +384,7 @@ def test_an_entry_asks_again_for_the_kind_while_the_child_has_only_another():
 
 def test_an_entry_names_the_kind_it_needs():
     acq = ScriptedAcquirer((_needing("tool_schema"),))
-    assert _reply(acq, _widened()) == {
-        "c1": {"kind": "missing_context", "needs": "tool_schema"}
-    }
+    assert _reply(acq, _widened()) == {"c1": context_request("tool_schema")}
 
 
 def test_other_kinds_in_the_child_do_not_stop_it_answering():
@@ -480,9 +478,7 @@ def test_a_script_asks_a_real_request_for_its_kind_then_answers(
     acq = ScriptedAcquirer((entry,))
     before = prepare(plain, item).rendered()
     after = prepare(pay_snap_missing_tool_schema, item).rendered()
-    assert _reply(acq, before) == {
-        "c1": {"kind": "missing_context", "needs": "tool_schema"}
-    }
+    assert _reply(acq, before) == {"c1": context_request("tool_schema")}
     assert _reply(acq, after) == {"c1": answer}
 
 
@@ -573,3 +569,9 @@ def test_an_entry_with_a_subject_answers_only_the_question_of_that_subject():
         answer=ANSWER,
     )
     assert _reply(ScriptedAcquirer((entry,)), both) == {"c1": UNKNOWN, "c2": ANSWER}
+
+
+@pytest.mark.parametrize("asks_as", ["missing_context", "not_assessable", "unknown"])
+def test_a_request_for_context_says_what_the_view_lacks(asks_as):
+    asked = context_request("spans", asks_as)
+    assert "spans" in (asked.get("missing_input") or asked.get("note"))

@@ -61,7 +61,7 @@ def context_request(needs: str, asks_as: str = "missing_context") -> dict[str, s
     if asks_as not in ASKS_AS:
         raise ValueError(f"{asks_as!r} is none of {', '.join(ASKS_AS)}")
     own = {
-        "missing_context": {},
+        "missing_context": {"missing_input": f"The view lacks the {needs}."},
         "not_assessable": {"missing_input": f"The view lacks the {needs}."},
         "unknown": {"note": f"The view lacks the {needs}."},
     }

@@ -14,7 +14,7 @@ A request holds one or more questions. Each question has a key such as c1, a sub
    - unknown, with a note, when the sources do not settle the answer.
    - not_assessable, with the missing input, when the view lacks what the question needs.
      When what the view lacks is one of the kinds item 5 lets you ask for, give the kind missing_context (or set needs to that kind) instead of ending the question as not_assessable. A not_assessable or unknown reply that names such a kind in needs is read as the same request.
-5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name what you need. You can ask for: other_controllers, spans.
+5. When a question allows it, ask for more context instead of answering: give the kind missing_context and name in missing_input what the view lacks. You can ask for: other_controllers, spans.
 
 ## Terms
 

@@ -218,16 +218,20 @@ def test_needs_is_not_a_second_source(kind, own, source):
 def test_needs_is_never_a_target(source, state):
     child = _child("missing_context", needs=state, **{source: "why"})
     restored = restore_branch(child, PLAIN)
-    expected = {"kind": "missing_context"}
+    expected = {"kind": "missing_context", "missing_input": "why"}
     assert restored == (expected if state is ABSENT else {**expected, "needs": None})
     with pytest.raises(ValidationError):
         PLAIN.validate(restored)
 
 
 @pytest.mark.parametrize("source", TEXTS)
-def test_a_missing_context_child_with_needs_keeps_it_and_drops_the_text(source):
+def test_a_missing_context_child_with_needs_keeps_it_and_names_the_text(source):
     child = _child("missing_context", needs="spans", **{source: "why"})
-    assert restore_branch(child, PLAIN) == {"kind": "missing_context", "needs": "spans"}
+    assert restore_branch(child, PLAIN) == {
+        "kind": "missing_context",
+        "needs": "spans",
+        "missing_input": "why",
+    }
 
 
 @pytest.mark.parametrize("source", TEXTS)

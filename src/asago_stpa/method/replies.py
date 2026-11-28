@@ -29,6 +29,7 @@ class NotAssessable(Frozen):
 class MissingContext(Frozen):
     kind: Literal["missing_context"]
     needs: str
+    missing_input: str = ""
 
 
 NonAnswer = NotApplicable | Unknown | NotAssessable

@@ -50,6 +50,11 @@ OWN = {
 }
 
 
+def _kept(kind):
+    """The envelope fields that the branch `kind` owns."""
+    return (OWN[kind], "missing_input") if kind == "missing_context" else (OWN[kind],)
+
+
 def _ids(values):
     """Ids that mutmut can pass on a command line, whatever the values are."""
     return [f"v{n}" for n, _ in enumerate(values)]
@@ -71,7 +76,7 @@ def test_an_answer_drops_every_envelope_field_whatever_it_holds(field, value):
 @pytest.mark.parametrize("value", STRANGE, ids=_ids(STRANGE))
 @pytest.mark.parametrize("kind", NON_ANSWERS)
 def test_a_non_answer_drops_the_envelope_fields_it_does_not_own(kind, value):
-    others = {name: value for name in BOOKKEEPING if name != OWN[kind]}
+    others = {name: value for name in BOOKKEEPING if name not in _kept(kind)}
     payload = flat(PLAIN, kind=kind, **{OWN[kind]: "own text"}, **others)
     assert restore_branch(payload, PLAIN) == {"kind": kind, OWN[kind]: "own text"}
 
@@ -80,7 +85,7 @@ def test_a_non_answer_drops_the_envelope_fields_it_does_not_own(kind, value):
 def test_a_child_that_fills_every_envelope_field_keeps_only_its_own(kind):
     texts = {"reason": "r", "note": "n", "missing_input": "m", "needs": "spans"}
     payload = flat(PLAIN, kind=kind, score=3 if kind == "answer" else None, **texts)
-    own = {OWN[kind]: texts[OWN[kind]]} if kind in OWN else {"score": 3}
+    own = {name: texts[name] for name in _kept(kind)} if kind in OWN else {"score": 3}
     assert restore_branch(payload, PLAIN) == {"kind": kind, **own}
 
 
@@ -91,7 +96,7 @@ def test_a_child_that_fills_every_envelope_field_keeps_only_its_own(kind):
         ("not_assessable", ("note", "reason", "needs")),
         ("unknown", ("reason", "missing_input", "needs")),
         ("not_applicable", ("note", "needs")),
-        ("missing_context", ("reason", "note", "missing_input")),
+        ("missing_context", ("reason", "note")),
     ],
 )
 def test_each_combination_of_envelope_fields_seen_live_is_read(kind, fields):
@@ -100,6 +105,28 @@ def test_each_combination_of_envelope_fields_seen_live_is_read(kind, fields):
     restored = restore_branch(payload, PLAIN)
     assert restored == {"kind": kind, **own}
     assert PLAIN.validate(restored).kind == kind
+
+
+def test_a_missing_context_child_keeps_the_missing_input_it_names():
+    payload = flat(
+        PLAIN, kind="missing_context", needs="spans", missing_input="the sentences"
+    )
+    restored = restore_branch(payload, PLAIN)
+    assert restored == {
+        "kind": "missing_context",
+        "needs": "spans",
+        "missing_input": "the sentences",
+    }
+
+
+@pytest.mark.parametrize("source", ["reason", "note"])
+def test_a_missing_context_child_names_what_it_lacks_in_another_text_field(source):
+    payload = flat(PLAIN, kind="missing_context", needs="spans", **{source: "why"})
+    assert restore_branch(payload, PLAIN) == {
+        "kind": "missing_context",
+        "needs": "spans",
+        "missing_input": "why",
+    }
 
 
 def test_an_envelope_field_that_the_content_owns_stays_under_an_answer():
@@ -235,7 +262,7 @@ def test_no_value_of_an_envelope_field_reaches_an_answer(fields):
 
 
 @given(
-    st.sampled_from(NON_ANSWERS),
+    st.sampled_from(NON_ANSWERS[:3]),
     st.dictionaries(
         st.sampled_from(BOOKKEEPING),
         st.none() | st.booleans() | st.integers() | st.text() | st.lists(st.text()),
@@ -245,7 +272,7 @@ def test_no_value_of_an_envelope_field_reaches_an_answer(fields):
 def test_a_non_answer_keeps_its_own_field_and_nothing_of_the_others(
     kind, fields, own_text
 ):
-    others = {name: v for name, v in fields.items() if name != OWN[kind]}
+    others = {name: v for name, v in fields.items() if name not in _kept(kind)}
     payload = {**flat(PLAIN, kind=kind), **others, OWN[kind]: own_text}
     assert restore_branch(payload, PLAIN) == {"kind": kind, OWN[kind]: own_text}
 
@@ -587,7 +614,7 @@ def test_a_missing_context_child_with_the_other_envelope_fields_is_read(pay_alia
         missing_input="m",
     )
     assert _read("identify_beliefs", child, pay_aliases) == MissingContext(
-        kind="missing_context", needs="spans"
+        kind="missing_context", needs="spans", missing_input="m"
     )
 
 
@@ -627,12 +654,37 @@ OFFERED = ("spans", "tool_schema")
 def test_a_non_answer_that_names_an_offered_kind_asks_for_it(kind, needs):
     payload = flat(PLAIN, kind=kind, needs=needs, **{OWN[kind]: "text"})
     asked = as_context_request(payload, OFFERED, ())
-    assert asked == {**payload, "kind": "missing_context"}
+    assert asked == {**payload, "kind": "missing_context", "missing_input": "text"}
     restored = restore_branch(asked, PLAIN)
-    assert restored == {"kind": "missing_context", "needs": needs}
+    assert restored == {
+        "kind": "missing_context",
+        "needs": needs,
+        "missing_input": "text",
+    }
     assert PLAIN.validate(restored) == MissingContext(
-        kind="missing_context", needs=needs
+        kind="missing_context", needs=needs, missing_input="text"
     )
+
+
+@pytest.mark.parametrize("kind", ["not_assessable", "unknown"])
+def test_a_non_answer_that_asks_without_text_names_the_kind_it_needs(kind):
+    payload = flat(PLAIN, kind=kind, needs="spans", reason=" ")
+    asked = as_context_request(payload, OFFERED, ())
+    assert asked["missing_input"] == "spans"
+
+
+@pytest.mark.parametrize(
+    ("field", "other"),
+    [("missing_input", "note"), ("note", "reason")],
+)
+def test_an_ask_reads_the_first_text_of_the_non_answer(field, other):
+    payload = flat(PLAIN, kind="unknown", needs="spans", **{field: "x", other: "y"})
+    assert as_context_request(payload, OFFERED, ())["missing_input"] == "x"
+
+
+def test_an_ask_reads_the_reason_when_no_other_text_is_there():
+    payload = flat(PLAIN, kind="unknown", needs="spans", reason="x")
+    assert as_context_request(payload, OFFERED, ())["missing_input"] == "x"
 
 
 @pytest.mark.parametrize("kind", ["not_assessable", "unknown"])

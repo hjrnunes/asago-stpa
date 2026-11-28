@@ -57,12 +57,10 @@ from asago_stpa.acquire.protocol import (
 )
 from asago_stpa.aliasing import AliasError, table_digest
 from asago_stpa.core import (
-    MISSING_CONTEXT,
     CheckReport,
     ChildOutcome,
     PreparedRequest,
     Round,
-    _asked_for_context,
     _canonical_choices,
     _children,
     _handles_of,
@@ -419,7 +417,8 @@ def test_a_blank_content_field_of_another_branch_goes_from_a_non_answer():
 def test_a_non_answer_keeps_its_field_and_loses_the_blanks_of_the_others(
     kind, own, value
 ):
-    blanks = {name: "" for name in (*BOOKKEEPING, "score") if name != own}
+    skipped = (own, "missing_input") if kind == "missing_context" else (own,)
+    blanks = {name: "" for name in (*BOOKKEEPING, "score") if name not in skipped}
     restored = restore_branch(flat(PLAIN, kind=kind, **{own: value}, **blanks), PLAIN)
     assert restored == {"kind": kind, own: value}
     assert PLAIN.validate(restored).kind == kind
@@ -427,7 +426,8 @@ def test_a_non_answer_keeps_its_field_and_loses_the_blanks_of_the_others(
 
 @pytest.mark.parametrize(("kind", "own"), OWN_FIELDS)
 def test_a_non_answer_loses_the_whitespace_of_the_other_fields(kind, own):
-    others = {name: " " for name in BOOKKEEPING if name != own}
+    skipped = (own, "missing_input") if kind == "missing_context" else (own,)
+    others = {name: " " for name in BOOKKEEPING if name not in skipped}
     restored = restore_branch(flat(PLAIN, kind=kind, **{own: "v"}, **others), PLAIN)
     assert restored == {"kind": kind, own: "v"}
 
@@ -1344,9 +1344,23 @@ def test_free_text_that_looks_like_an_alias_is_left_alone(risk_child):
     assert content.risk == FIRST_RISK
 
 
-def test_missing_context_widens_once_then_unknown(prepared_judge_child, snap):
-    (key,) = prepared_judge_child.children
-    ask = flat_of(key, kind="missing_context", needs="tool_schema")
+LACKING = "the schemas of the tools"
+
+
+def _widened(prepared):
+    """`prepared` with its one child's view widened with the tool schema."""
+    (info,) = prepared.child_info
+    shown = info.model_copy(update={"widened": ("tool_schema",)})
+    return prepared.model_copy(update={"child_info": (shown,)})
+
+
+def _ask(prepared, **fields):
+    key = prepared.children[0]
+    return flat_of(key, kind="missing_context", needs="tool_schema", **fields)
+
+
+def test_missing_context_widens_once_then_is_corrected(prepared_judge_child, snap):
+    ask = _ask(prepared_judge_child, missing_input=LACKING)
     reply = submission(prepared_judge_child, c1=ask)
     first = compile_submission(snap, prepared_judge_child, reply)
     assert (first.question_updates[0].status, first.question_updates[0].reason) == (
@@ -1354,40 +1368,54 @@ def test_missing_context_widens_once_then_unknown(prepared_judge_child, snap):
         "missing_context:tool_schema",
     )
     widened = apply(snap, first)
-    retry = reprepared(widened, prepared_judge_child)
+    retry = _widened(reprepared(widened, prepared_judge_child))
     again = compile_submission(widened, retry, submission(retry, c1=ask))
-    assert again.question_updates[0].status == "unknown"
-    assert (
-        again.question_updates[0].reason == "missing_context:tool_schema (asked twice)"
-    )
-
-
-def test_a_question_that_asked_for_context_ends_unknown_when_it_asks_again(judge_child):
-    snap, prepared = judge_child
-    child = prepared.children[0]
-    ask = {"c1": flat_of(child, kind="missing_context", needs="tool_schema")}
-    first = compile_submission(snap, prepared, submission(prepared, **ask))
-    (update,) = first.question_updates
+    (update,) = again.question_updates
     assert (update.status, update.reason) == ("open", "missing_context:tool_schema")
-    assert update.correction is None and first.answers == ()
-    assert first.request.outcome == "applied"
+    assert "already holds" in update.correction and "tool_schema" in update.correction
+    assert again.request.outcome == "partial"
+
+
+def test_a_widened_child_that_asks_again_is_corrected(judge_child):
+    snap, prepared = judge_child
+    prepared = _widened(prepared)
+    ask = {"c1": _ask(prepared, missing_input=LACKING)}
     asked_before = asked(snap, prepared, reason="missing_context:tool_schema")
     second = compile_submission(asked_before, prepared, submission(prepared, **ask))
     (update,) = second.question_updates
-    assert update.status == "unknown"
-    assert update.reason == "missing_context:tool_schema (asked twice)"
+    assert (update.status, update.reason) == ("open", "missing_context:tool_schema")
+    assert update.correction.startswith("The view already holds")
+    assert second.answers == ()
 
 
-def test_a_question_that_asked_for_other_context_may_ask_again(judge_child):
+def test_a_widened_child_that_asks_for_another_kind_is_corrected(judge_child):
     snap, prepared = judge_child
-    child = prepared.children[0]
-    ask = {"c1": flat_of(child, kind="missing_context", needs="loss_statements")}
+    prepared = _widened(prepared)
+    key = prepared.children[0]
+    ask = flat_of(
+        key, kind="missing_context", needs="loss_statements", missing_input=LACKING
+    )
     before = asked(snap, prepared, reason="missing_context:tool_schema")
-    delta = compile_submission(before, prepared, submission(prepared, **ask))
-    assert delta.question_updates[0].status == "unknown"
+    delta = compile_submission(before, prepared, submission(prepared, c1=ask))
+    (update,) = delta.question_updates
+    assert (update.status, update.reason) == ("open", "missing_context:tool_schema")
+    assert "tool_schema" in update.correction
+
+
+def test_a_question_that_asked_for_other_context_may_ask_when_unwidened(judge_child):
+    snap, prepared = judge_child
+    prepared = prepared.model_copy(
+        update={
+            "child_info": tuple(
+                i.model_copy(update={"widened": ()}) for i in prepared.child_info
+            )
+        }
+    )
+    ask = {"c1": _ask(prepared, missing_input=LACKING)}
     plain = asked(snap, prepared, reason="something else")
     delta = compile_submission(plain, prepared, submission(prepared, **ask))
     assert delta.question_updates[0].status == "open"
+    assert delta.question_updates[0].reason == "missing_context:tool_schema"
 
 
 def test_context_the_request_does_not_offer_is_corrected(judge_child):
@@ -2179,7 +2207,6 @@ def test_missing_context_that_is_not_offered_raises(judge_child):
     rnd = Round(prepared=prepared, max_corrections=2, repeated=False)
     with pytest.raises(ValueError, match="risk_cards.*loss_statements, tool_schema"):
         missing_context_outcome(
-            snap,
             rnd,
             _children(snap, prepared)[0],
             MissingContext(kind="missing_context", needs="risk_cards"),
@@ -2710,18 +2737,3 @@ def test_split_rejected_drops_the_runs_of_the_child(three_children):
     split = split_rejected(held, check(three_children.snap, held))
     assert [a.id for a in split.answers] == [a.id for a in delta.answers[1:]]
     assert [r.id for r in split.runs] == ["n21"]
-
-
-def test_a_question_asked_for_context_when_its_reason_starts_so(three_children):
-    snap, prepared = three_children
-    key = prepared.children[0]
-    question = next(q for q in snap.questions if q.key == key)
-    assert not _asked_for_context(None)
-    assert question.reason is None and not _asked_for_context(question)
-    for reason, expected in (
-        (f"{MISSING_CONTEXT}tool_schema", True),
-        (f"after {MISSING_CONTEXT}tool_schema", False),
-        ("another reason", False),
-    ):
-        held = question.model_copy(update={"reason": reason})
-        assert _asked_for_context(held) is expected

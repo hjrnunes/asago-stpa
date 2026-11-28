@@ -41,6 +41,9 @@ _EXPLANATION_OF = {
     "unknown": "note",
     "not_assessable": "missing_input",
 }
+# The text field that each kind with an explanation owns, a request for context
+# beside the three non-answers.
+_OWNED_TEXT = {**_EXPLANATION_OF, "missing_context": "missing_input"}
 _NON_ANSWERS: dict[str, type[BaseModel]] = {
     "not_applicable": NotApplicable,
     "unknown": Unknown,
@@ -154,12 +157,12 @@ def restore_branch(payload: dict[str, Any], answer: AnswerSchema) -> dict[str, A
 
     - Each of `reason`, `note`, `missing_input` and `needs` that the branch does
       not own goes, whatever its value. A content field of the same name stays.
-    - Under `not_applicable`, `unknown` and `not_assessable`, when the field the
-      branch owns (`reason`, `note` or `missing_input`) is absent, null or blank
-      and exactly one of the other two of these three holds text, that text
-      becomes the owned field. Text is a string with a non-blank character.
-      `needs` never moves and `missing_context` is not touched. With two
-      sources, or with text already in the owned field, nothing moves.
+    - Under `not_applicable`, `unknown`, `not_assessable` and `missing_context`
+      (which owns `missing_input` and `needs`), when the field the branch owns
+      (`reason`, `note` or `missing_input`) is absent, null or blank and exactly
+      one of the other two of these three holds text, that text becomes the owned
+      field. Text is a string with a non-blank character. `needs` never moves.
+      With two sources, or with text already in the owned field, nothing moves.
     - A blank string (empty or only whitespace) in any other top-level field that
       the branch lacks goes.
     - Under a non-answer `kind`, any other top-level field that the branch lacks
@@ -211,7 +214,16 @@ def as_context_request(
     needs = payload["needs"]
     if needs not in offered or needs in widened:
         return payload
-    return {**payload, "kind": "missing_context"}
+    return {**payload, "kind": "missing_context", "missing_input": _lacking(payload)}
+
+
+def _lacking(payload: dict[str, Any]) -> str:
+    """What the non-answer says the view lacks: its first text among
+    `missing_input`, `note` and `reason`, else the kind it needs."""
+    texts = (payload.get(name) for name in ("missing_input", "note", "reason"))
+    return next(
+        (t for t in texts if isinstance(t, str) and t.strip()), payload["needs"]
+    )
 
 
 def resolve_child(
@@ -271,7 +283,7 @@ def _promote_explanation(payload: dict[str, Any], kind: str) -> dict[str, Any]:
     `missing_input` that the branch does not own. The field that the branch owns
     must be absent, null or blank.
     """
-    owned = _EXPLANATION_OF.get(kind)
+    owned = _OWNED_TEXT.get(kind)
     if owned is None or not _lacks_text(payload.get(owned)):
         return payload
     sources = _texts_beside(payload, owned)

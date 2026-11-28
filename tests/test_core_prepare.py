@@ -691,7 +691,12 @@ NOT_OFFERED = (
 
 def ask_for(p: PreparedRequest, needs: str) -> dict:
     """The reply of the one child of `p` that asks for the context `needs`."""
-    return flat_of(p.children[0], kind="missing_context", needs=needs)
+    return flat_of(
+        p.children[0],
+        kind="missing_context",
+        needs=needs,
+        missing_input="what the view lacks",
+    )
 
 
 def update_of(snap: Snapshot, p: PreparedRequest, needs: str):
@@ -728,23 +733,20 @@ def test_the_kinds_a_reply_may_ask_for_are_those_of_the_wire_enum(
     assert {update_of(snap, p, kind).status for kind in kinds} == {"open"}
 
 
-def test_a_widened_request_accepts_another_kind_its_action_offers(
-    pay_snap_missing_tool_schema,
-):
+def test_a_widened_request_corrects_every_further_ask(pay_snap_missing_tool_schema):
     snap = pay_snap_missing_tool_schema
     p = prepare(snap, first_judgement(snap))
     assert p.extensions == frozenset({"tool_schema"})
-    other = update_of(snap, p, "loss_statements")
-    assert (other.status, other.reason, other.correction) == (
-        "unknown",
-        "missing_context:loss_statements (asked twice)",
-        None,
-    )
-    same = update_of(snap, p, "tool_schema")
-    assert (same.status, same.reason) == (
-        "unknown",
-        "missing_context:tool_schema (asked twice)",
-    )
+    for kind in ("loss_statements", "tool_schema"):
+        update = update_of(snap, p, kind)
+        assert (update.status, update.reason) == (
+            "open",
+            "missing_context:tool_schema",
+        )
+        assert update.correction.startswith("The view already holds")
+    kinds = wire(p, 1)["properties"]["kind"]["enum"]
+    assert "missing_context" not in kinds
+    assert wire(p, 1)["properties"]["needs"]["enum"] == [None]
 
 
 @pytest.mark.parametrize("widened", [False, True], ids=["fresh", "widened"])
@@ -799,10 +801,8 @@ def test_a_missing_context_ask_widens_the_next_request(pay_snap_missing_tool_sch
     assert TOOL_SCHEMA in second.user
     assert second.request_id != first.request_id
     again = update_of(after, second, "loss_statements")
-    assert (again.status, again.reason) == (
-        "unknown",
-        "missing_context:loss_statements (asked twice)",
-    )
+    assert (again.status, again.reason) == ("open", "missing_context:tool_schema")
+    assert again.correction is not None
 
 
 # A non-answer that names an offered kind of context asks for it.
@@ -868,17 +868,14 @@ def test_a_non_answer_that_names_a_kind_already_shown_stays_a_non_answer(
 
 
 @pytest.mark.parametrize("kind", ASKING)
-def test_a_non_answer_that_names_another_kind_after_a_widening_ends_unknown(
+def test_a_non_answer_that_names_another_kind_after_a_widening_is_corrected(
     kind, pay_snap_missing_tool_schema
 ):
     snap = pay_snap_missing_tool_schema
     p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
     update = update_for(snap, p, say_as(p, kind, "loss_statements"))
-    assert (update.status, update.reason, update.correction) == (
-        "unknown",
-        "missing_context:loss_statements (asked twice)",
-        None,
-    )
+    assert (update.status, update.reason) == ("open", "missing_context:tool_schema")
+    assert update.correction.startswith("The view already holds")
 
 
 def test_not_applicable_that_names_an_offered_kind_stays_not_applicable(
