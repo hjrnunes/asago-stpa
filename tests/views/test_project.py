@@ -28,7 +28,7 @@ from asago_stpa.views.project import EXTENSIONS, VIEWS, project, view_ids
 OFFERED = {
     "define_purpose": {"supporting_sources"},
     "identify_vulnerabilities": {"risk_cards"},
-    "identify_variables": {"spans"},
+    "identify_variables": set(),
     "read_sources": set(),
     "assign_responsibilities": {"spans"},
     "identify_beliefs_and_updates": {"spans", "tool_schema"},
@@ -921,26 +921,18 @@ def test_the_variable_view_lists_no_part_of_a_variable(
     assert parent.id in shown
 
 
-def test_the_variable_view_offers_the_sentences_of_the_use_case(
+def test_the_variable_view_holds_the_sentences_of_the_use_case(
     pay_snap_requirements, pay_aliases
 ):
     key = QuestionKey(action="identify_vulnerability_variables", subject="V-1")
     base = project(pay_snap_requirements, "identify_variables", key, pay_aliases)
-    wide = project(
-        pay_snap_requirements,
-        "identify_variables",
-        key,
-        pay_aliases,
-        frozenset({"spans"}),
-    )
     use_case = [
         s.text
         for s in pay_snap_requirements.spans
         if s.document == pay_snap_requirements.input.use_case.id
     ]
-    assert base.spans is None
     assert use_case != []
-    assert {line.text for line in wide.spans} >= set(use_case)
+    assert {line.text for line in base.spans} >= set(use_case)
 
 
 def test_the_source_view_holds_one_span_and_the_kind_of_its_document(

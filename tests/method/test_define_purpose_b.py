@@ -81,12 +81,12 @@ SHAPE = {
     ),
     "identify_vulnerability_variables": (
         "identify_variables",
-        ("spans",),
+        (),
         ("check_variable_hierarchy",),
     ),
     "decompose_variables": (
         "identify_variables",
-        ("spans",),
+        (),
         ("check_variable_hierarchy",),
     ),
 }

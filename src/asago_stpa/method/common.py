@@ -87,9 +87,15 @@ def listed_variables(snap: Snapshot) -> tuple[Variable, ...]:
     )
 
 
+def _cited_spans(variable: Variable) -> list[str]:
+    """The sentences the evidence of a variable cites, sorted."""
+    return sorted(e.ref for e in variable.evidence if e.kind == "span")
+
+
 def variables_read(snap: Snapshot) -> tuple[str, str]:
     """The collection of the listed variables, by what a view shows of them: the
-    id, the name, the entity that holds each and the claims on its domain.
+    id, the name, the entity that holds each, the sentences each cites and the
+    claims on its domain.
 
     The digest leaves out the parts a variable has and what says where each came
     from, so a decomposition, or a variable that an answer states again, does not
@@ -102,9 +108,10 @@ def variables_read(snap: Snapshot) -> tuple[str, str]:
         for claim in snap.claims
         if claim.attribute == "domain" and claim.subject in ids
     )
-    shown = [{"id": v.id, "name": v.name, "subject": v.subject} for v in listed] + [
-        claim.model_dump(mode="json", exclude=PROVENANCE_FIELDS) for claim in domains
-    ]
+    shown = [
+        {"id": v.id, "name": v.name, "subject": v.subject, "spans": _cited_spans(v)}
+        for v in listed
+    ] + [claim.model_dump(mode="json", exclude=PROVENANCE_FIELDS) for claim in domains]
     return ("variables", sha256_json(shown))
 
 

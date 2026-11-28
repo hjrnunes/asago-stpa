@@ -245,11 +245,14 @@ class IdentifyVulnerabilitiesView(Frozen):
 
 
 class IdentifyVariablesView(Frozen):
+    """What the variable questions read. `spans` holds the sentences of the use
+    case and those that the listed variables cite."""
+
     subject: Item | None
     vulnerability: Item | None
     constraints: tuple[Item, ...]
     variables: tuple[VariableLine, ...]
-    spans: tuple[SpanLine, ...] | None = None
+    spans: tuple[SpanLine, ...]
 
 
 class ReadSourcesView(Frozen):
@@ -418,7 +421,7 @@ VIEWS: tuple[tuple[str, type[BaseModel]], ...] = (
 EXTENSIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("define_purpose", ("supporting_sources",)),
     ("identify_vulnerabilities", ("risk_cards",)),
-    ("identify_variables", ("spans",)),
+    ("identify_variables", ()),
     ("read_sources", ()),
     ("assign_responsibilities", ("spans",)),
     ("identify_beliefs_and_updates", ("spans", "tool_schema")),
@@ -1134,7 +1137,7 @@ def _identify_variables(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Bas
         vulnerability=_one(ctx, vulnerability),
         constraints=_items(ctx, constraints),
         variables=_variable_lines(ctx, variables),
-        spans=_when(ext, "spans", lambda: _cited(ctx, variables, _use_case_ids(ctx))),
+        spans=_cited(ctx, variables, _use_case_ids(ctx)),
     )
 
 
