@@ -1252,9 +1252,15 @@ def _questions_after(
 
 
 def _bound(answer: Answer, deps: QuestionDeps, new: bool) -> Answer:
-    """The answer resting on `deps`. An answer that the question keeps was made
-    on other revisions, and a new reply of the same words would rest on none that
-    it revised, so it cites none."""
+    """The answer resting on `deps`.
+
+    A question that keeps its answer rests it on what the question reads now. The
+    answer's `derived_from` cites the revisions of the records it was made from,
+    and later steps have moved those records on: a citation of a revision that is
+    gone reads as stale, which would make the answer, and every record that cites
+    it, unavailable although the reply and what the question reads are as they
+    were. A new reply of the same words would cite no revision that its own
+    records revised, so the kept answer cites none."""
     held = {"premises": deps}
     return answer.model_copy(update=held if new else {**held, "derived_from": ()})
 

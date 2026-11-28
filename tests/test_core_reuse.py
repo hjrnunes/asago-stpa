@@ -7,6 +7,8 @@ made, is new. A question whose reply says the same and makes nothing new keeps t
 answer it has. These tests put the replies through the engine, as a run does.
 """
 
+import json
+
 import pytest
 from core_helpers import (
     case_three,
@@ -23,6 +25,7 @@ from asago_stpa.core import (
     child_outcome,
     compile_submission,
 )
+from asago_stpa.delta import CandidateDelta, Edit
 from asago_stpa.logic.availability import answer_ref_satisfied, unavailable_ids
 from asago_stpa.logic.ledger_state import staled
 from asago_stpa.model.base import ProvenanceRef, QuestionDeps, deps_digest
@@ -113,6 +116,47 @@ def test_a_kept_answer_cites_no_revision_it_made(first):
     again, _ = _asked_again(held, prepared, 2, replies)
     assert again.answers[0].derived_from == ()
     assert again.answers[1:] == snap.answers[1:]
+
+
+def _renamed_stakeholder(snap):
+    """`snap` after a later step edited a stakeholder that no question reads."""
+    (stakeholder, *_) = snap.stakeholders
+    edit = Edit(
+        id=stakeholder.id,
+        rev=stakeholder.rev,
+        fields=(("name", json.dumps("the owner of the shop")),),
+    )
+    return apply(snap, CandidateDelta(base_rev=snap.rev, edits=(edit,)))
+
+
+def test_a_kept_answer_and_its_records_stay_available_after_a_later_edit(first):
+    """The answer before cited a revision that its question does not read. The
+    kept answer cites none, so the edit that moves the record on, by a later step
+    that the question has no part in, makes neither the answer nor the records
+    that cite it unavailable. The answer that kept its citation would be."""
+    snap, prepared, replies = first
+    (stakeholder, *_) = snap.stakeholders
+    cited = ProvenanceRef(kind="record", ref=stakeholder.id, rev=stakeholder.rev)
+    held = snap.model_copy(
+        update={
+            "answers": (
+                snap.answers[0].model_copy(update={"derived_from": (cited,)}),
+                *snap.answers[1:],
+            )
+        }
+    )
+    ref = ProvenanceRef(kind="answer", ref="ANS-1", rev=0)
+    citing = {
+        r.id for r in (*held.losses, *held.risk_dispositions) if ref in r.derived_from
+    }
+    assert citing
+    assert "ANS-1" in unavailable_ids(_renamed_stakeholder(held))
+
+    again, _ = _asked_again(held, prepared, 2, replies)
+    later = _renamed_stakeholder(again)
+    assert answer_ref_satisfied(later, ref)
+    assert unavailable_ids(later) == frozenset()
+    assert citing.isdisjoint(unavailable_ids(later))
 
 
 def test_the_delta_of_a_kept_answer_applies_once(first):
