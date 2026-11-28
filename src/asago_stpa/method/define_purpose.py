@@ -8,7 +8,9 @@ or run that produced them under the reserved ref `n0`; `apply` allocates the
 canonical ids and swaps them in.
 """
 
+import json
 import re
+from collections import Counter
 from collections.abc import Iterable
 from typing import Literal, Self
 
@@ -61,7 +63,7 @@ from asago_stpa.model.base import (
 )
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import RiskInput
-from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.model.ledger import Answer, QuestionKey
 from asago_stpa.model.purpose import (
     Loss,
     RiskDisposition,
@@ -97,6 +99,13 @@ WORDING_CRITERIA = (
 CONSTRAINT_FORMS = ("prevent", "detect_minimise")
 # The number of vulnerabilities the Handbook advises.
 WORDING_COUNT = (7, 10)
+WORDING_ACTION = "review_vulnerability_wording"
+# The most answers one wording question takes. The answer that completes the last
+# round may rewrite the vulnerability and nothing reviews that wording again.
+MAX_REVIEW_ROUNDS = 2
+# What a settled wording question reads of its vulnerability in place of the
+# digest of its content: it stays answered whatever the wording becomes.
+SETTLED_READ = "settled"
 
 _HANDLE = re.compile(r"n[1-9][0-9]*")
 
@@ -220,8 +229,10 @@ class ReviewVulnerabilityWordingAnswer(Frozen):
 
     @model_validator(mode="after")
     def _is_consistent(self) -> Self:
-        if self.adequate and (self.rewrite or self.issues):
-            raise ValueError("an adequate wording needs no rewrite and names no issue")
+        # A rewrite that comes with an adequate verdict is accepted and ignored:
+        # rejecting the reply would cost a correction and gain nothing.
+        if self.adequate and self.issues:
+            raise ValueError("an adequate wording names no issue")
         if not self.adequate and not self.issues:
             raise ValueError("a wording that falls short needs at least one issue")
         return self
@@ -428,9 +439,52 @@ def _vulnerabilities_by(snap: Snapshot, scopes: tuple[str, ...]) -> tuple[Subjec
     )
 
 
+def _is_review(answer: Answer) -> bool:
+    """Whether the answer judges the wording, as against one that ends the
+    question unknown or not assessable."""
+    return json.loads(answer.payload_json).get("kind") == "answer"
+
+
+def review_rounds(snap: Snapshot) -> Counter[QuestionKey]:
+    """The rounds of each wording question: the number of answers it has had that
+    judge the wording. The ledger keeps every answer, including the ones a later
+    answer superseded, so a round never drops out of the count."""
+    return Counter(
+        answer.question
+        for answer in snap.answers
+        if answer.question.action == WORDING_ACTION and _is_review(answer)
+    )
+
+
+def _wording_key(subject: Subject) -> QuestionKey:
+    return QuestionKey(action=WORDING_ACTION, subject=subject.key, scope=subject.scope)
+
+
+def _settled(subject: Subject) -> Subject:
+    """The subject reading no more of its vulnerability than it read: the digest
+    of the content gives way to a fixed one, and what else the question reads
+    (the sources, the spec) stays as it is."""
+    held = tuple((name, SETTLED_READ) for name, _ in subject.deps.collections)
+    deps = subject.deps.model_copy(update={"collections": held})
+    return subject.model_copy(update={"deps": deps})
+
+
 def wording_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per vulnerability and wording criterion."""
-    return _vulnerabilities_by(snap, WORDING_CRITERIA)
+    """One subject per vulnerability and wording criterion.
+
+    A question that has had `MAX_REVIEW_ROUNDS` answers is still enumerated, but
+    it no longer reads the content of the vulnerability. A rewrite of a sibling
+    question, or of the system or the condition, then leaves it answered: the
+    latest wording stands and nothing asks about it again. Its own answer binds
+    to the same dependencies, so the answer stays the question's current one.
+    """
+    rounds = review_rounds(snap)
+    return tuple(
+        _settled(subject)
+        if rounds[_wording_key(subject)] >= MAX_REVIEW_ROUNDS
+        else subject
+        for subject in _vulnerabilities_by(snap, WORDING_CRITERIA)
+    )
 
 
 def constraint_subjects(snap: Snapshot) -> tuple[Subject, ...]:
@@ -698,26 +752,64 @@ def _count_findings(
     )
 
 
+def _rewrite_edits(
+    vulnerability: Vulnerability, answer: ReviewVulnerabilityWordingAnswer
+) -> tuple[Edit, ...]:
+    """The edit that applies the rewrite of a wording that is not adequate, or no
+    edit when there is none or it changes nothing."""
+    rewrite = None if answer.adequate else answer.rewrite
+    if rewrite is None:
+        return ()
+    changes = (("system", rewrite.system), ("condition", rewrite.condition))
+    return revision_of(vulnerability, changes)
+
+
+def _cap_findings(
+    snap: Snapshot, subject: Subject, edits: tuple[Edit, ...]
+) -> tuple[Finding, ...]:
+    """A review finding when the answer completes the last round and rewrites the
+    wording: the wording that stands went unreviewed. The four criteria of a
+    vulnerability report one finding, because a run holds a finding of equal rule,
+    subjects and message once. It reads nothing, so it stays open."""
+    if not edits or review_rounds(snap)[_wording_key(subject)] != MAX_REVIEW_ROUNDS - 1:
+        return ()
+    rounds = MAX_REVIEW_ROUNDS
+    return (
+        Finding(
+            id="n2",
+            rule="purpose.wording_review",
+            kind="review",
+            severity=dict(SEVERITIES)["review"],
+            subjects=(subject.key,),
+            dependencies=QuestionDeps(),
+            status="open",
+            message=f"the wording of {subject.key} was rewritten in review round "
+            f"{rounds}; the cap of {rounds} rounds is reached and the wording stands",
+            derived_from=(ANSWER_REF,),
+        ),
+    )
+
+
 def wording_consequence(
     snap: Snapshot, subject: Subject, answer: ReviewVulnerabilityWordingAnswer
 ) -> CandidateDelta:
-    """A rewrite revises the vulnerability. The count of vulnerabilities is a
-    finding to review, not a gate.
+    """A rewrite of a wording that is not adequate revises the vulnerability; a
+    rewrite that comes with an adequate verdict is ignored. The count of
+    vulnerabilities is a finding to review, not a gate. So is a rewrite in the
+    last round, which no later review judges.
 
     The finding cites the answer alone, not the vulnerability at its revision: the
     variables action revises `about` later, and a citation of the old revision
     would make the finding unavailable for an edit the question does not read.
     """
     vulnerability = _held(snap.vulnerabilities, subject.key)
-    rewrite = answer.rewrite
-    changes = (
-        ()
-        if rewrite is None
-        else (("system", rewrite.system), ("condition", rewrite.condition))
-    )
+    edits = _rewrite_edits(vulnerability, answer)
     return CandidateDelta(
-        edits=revision_of(vulnerability, changes),
-        findings=_count_findings(snap, (ANSWER_REF,)),
+        edits=edits,
+        findings=(
+            *_count_findings(snap, (ANSWER_REF,)),
+            *_cap_findings(snap, subject, edits),
+        ),
     )
 
 
