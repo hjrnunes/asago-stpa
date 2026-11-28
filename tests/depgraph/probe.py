@@ -21,9 +21,12 @@ from asago_stpa.ledger import generate
 from asago_stpa.logic.current import live_snapshot
 from asago_stpa.logic.ledger_state import Change, mark_stale
 from asago_stpa.method.registry import ACTION_SPECS
+from asago_stpa.method.spec import ActionSpec
 from asago_stpa.model.base import Record
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import TABLES, Snapshot
+from asago_stpa.reuse import kept_answer, reused, without_restated
+from asago_stpa.rewrite import renamed_delta, swap
 
 # What a record holds that says nothing about its content.
 IDENTITY = {"id", "rev", "derived_from"}
@@ -94,6 +97,21 @@ def due_after(
         core.bind_answers(core.add_outputs(snap, allocated), allocated)
     )
     return due_runs(after) - base
+
+
+def reduced(snap: Snapshot, spec: ActionSpec, key: QuestionKey, delta: CandidateDelta):
+    """The delta of a recorded answer as the engine applies it on `snap`: the
+    records the newest answer to the question made are not made again, and a
+    question that its current answer already answers keeps it."""
+    if spec.kind != "judgement" or not spec.dedupes or not delta.answers:
+        return delta
+    (answer,) = delta.answers
+    bare = reused(snap, key, delta.model_copy(update={"answers": ()}))
+    kept = kept_answer(snap, key, answer.content_digest, bare)
+    if kept is None:
+        return bare.model_copy(update={"answers": (answer,)})
+    moved = renamed_delta(snap, bare, swap({answer.id: kept.id}), {})
+    return without_restated(snap, moved)
 
 
 def has_effect(delta: CandidateDelta) -> bool:

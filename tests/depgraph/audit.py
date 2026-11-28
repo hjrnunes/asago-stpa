@@ -7,7 +7,7 @@ every test and the report share one computation.
 import json
 from collections import Counter, defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 
 from depgraph import graph
@@ -24,7 +24,14 @@ from depgraph.observe import (
     provenance_writes,
     run_replay,
 )
-from depgraph.probe import ProbeResult, Staled, due_runs, held_contents, probe_delta
+from depgraph.probe import (
+    ProbeResult,
+    Staled,
+    due_runs,
+    held_contents,
+    probe_delta,
+    reduced,
+)
 
 from asago_stpa import core
 from asago_stpa.method.registry import ACTION_SPECS, by_name
@@ -159,14 +166,18 @@ def observe_case(case: str) -> CaseObservation:
     deltas = replayed(snap, by_key, notes)
     seen: Staled = {}
     for replay in deltas:
+        engine = replace(
+            replay, delta=reduced(snap, replay.spec, replay.key, replay.delta)
+        )
         writes[replay.spec.name].append(delta_writes(snap, index, replay))
+        writes[replay.spec.name].append(delta_writes(snap, index, engine))
         probe.add(
             probe_delta(
                 snap,
                 held,
                 base,
                 replay.spec.name,
-                replay.delta,
+                engine.delta,
                 frozenset({replay.key}),
                 seen,
                 index,
