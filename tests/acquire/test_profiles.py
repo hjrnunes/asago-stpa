@@ -1,5 +1,6 @@
 """Model profiles: the fields a file may hold and the request controls they build."""
 
+import inspect
 import logging
 import math
 
@@ -16,6 +17,7 @@ from asago_stpa.acquire.llm import (
     load_profile,
     request_kwargs,
 )
+from asago_stpa.acquire.replay import replay_key
 
 SCHEMA = {"type": "object"}
 
@@ -132,6 +134,7 @@ def test_the_field_lists_follow_the_contract():
         "sampling_controls",
         "strict_json_schema",
         "json_schema_strict",
+        "stop",
     )
 
 
@@ -265,6 +268,14 @@ def test_the_boundary_values_are_valid(tmp_path, field, value):
         ("strict_json_schema", True),
         ("strict_json_schema", 0),
         ("json_schema_strict", "true"),
+        ("stop", ""),
+        ("stop", "\n\n\n"),
+        ("stop", [""]),
+        ("stop", ["a", ""]),
+        ("stop", [1]),
+        ("stop", ["a", None]),
+        ("stop", ["a", "b", "c", "d", "e"]),
+        ("stop", {"a": "b"}),
         ("base_url", " "),
         ("model", ""),
         ("model", 5),
@@ -558,3 +569,69 @@ def test_the_schema_and_its_name_are_passed_through(tmp_path):
     kwargs = request_kwargs(one(tmp_path), "s", "u", {"a": 1}, "Name1")
     assert kwargs["response_format"]["json_schema"]["name"] == "Name1"
     assert kwargs["response_format"]["json_schema"]["schema"] == {"a": 1}
+
+
+# The stop sequences.
+
+
+def test_a_profile_has_no_stop_by_default_and_sends_none(tmp_path):
+    p = one(tmp_path)
+    assert p.stop is None
+    assert "stop" not in request_kwargs(p, "s", "u", SCHEMA, "R")
+
+
+def test_stop_is_sent_as_a_list_in_order(tmp_path):
+    p = one(tmp_path, stop=["\n\n\n", "END"])
+    assert p.stop == ("\n\n\n", "END")
+    kwargs = request_kwargs(p, "s", "u", SCHEMA, "R")
+    assert kwargs["stop"] == ["\n\n\n", "END"]
+    assert isinstance(kwargs["stop"], list)
+
+
+def test_stop_changes_only_the_stop_key(tmp_path):
+    plain = request_kwargs(one(tmp_path), "s", "u", SCHEMA, "R")
+    stopped = request_kwargs(one(tmp_path, stop=["x"]), "s", "u", SCHEMA, "R")
+    assert {k: v for k, v in stopped.items() if k != "stop"} == plain
+
+
+def test_an_empty_stop_list_means_unset(tmp_path):
+    p = one(tmp_path, stop=[])
+    assert p.stop is None
+    assert "stop" not in request_kwargs(p, "s", "u", SCHEMA, "R")
+
+
+@pytest.mark.parametrize("count", [1, 4])
+def test_one_to_four_stop_sequences_load(tmp_path, count):
+    entries = [f"s{i}" for i in range(count)]
+    assert one(tmp_path, stop=entries).stop == tuple(entries)
+
+
+def test_five_stop_sequences_are_rejected_when_built_directly():
+    with pytest.raises(ValidationError):
+        ModelProfile(
+            name="x",
+            base_url=URL,
+            model="model-a",
+            api_key=FAKE_KEY,
+            stop=("a", "b", "c", "d", "e"),
+        )
+
+
+def test_a_whitespace_only_stop_sequence_is_allowed(tmp_path):
+    assert one(tmp_path, stop=["\n\n\n", " "]).stop == ("\n\n\n", " ")
+
+
+def test_stop_is_an_allowed_optional_field():
+    assert "stop" in OPTIONAL_FIELDS
+
+
+def test_the_replay_key_takes_no_profile_so_stop_cannot_change_it(rendered):
+    assert list(inspect.signature(replay_key).parameters) == ["request"]
+    assert replay_key(rendered) == replay_key(rendered.model_copy())
+
+
+def test_the_existing_profile_fixtures_still_load_without_stop(tmp_path):
+    path = profiles_file(tmp_path)
+    names = sorted(yaml.safe_load(path.read_text(encoding="utf-8")))
+    assert len(names) == 3
+    assert [load_profile(path, name).stop for name in names] == [None] * 3

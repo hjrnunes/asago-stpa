@@ -1,6 +1,8 @@
 """Model profiles and the acquirer that carries a request to a chat model.
 
 A profile file is YAML: each top-level key names a profile and holds its fields.
+The optional `stop` field is a list of one to four non-empty strings, sent as the
+request's `stop`; an empty list leaves it unset.
 A profile secret never reaches a message, a representation or a log line:
 validation errors name the field and never the value, `ModelProfile` prints no
 key and no header value, and a transport failure reports the error type and the
@@ -52,6 +54,7 @@ OPTIONAL_FIELDS = (
     "sampling_controls",
     "strict_json_schema",
     "json_schema_strict",
+    "stop",
 )
 ALLOWED_FIELDS = frozenset((*REQUIRED_FIELDS, *OPTIONAL_FIELDS))
 
@@ -61,6 +64,8 @@ ATTEMPTS = 2
 IN_MEMORY = "<in-memory>"
 
 _Text = Annotated[str, Field(strict=True, pattern=r"\S")]
+# A stop sequence may be only whitespace: blank lines are the case it exists for.
+_StopSequence = Annotated[str, Field(strict=True, min_length=1)]
 _Min1 = Annotated[int, Field(strict=True, ge=1)]
 _Min0 = Annotated[int, Field(strict=True, ge=0)]
 _NonNegative = Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]
@@ -115,6 +120,7 @@ class ModelProfile(Frozen):
     sampling_controls: StrictBool = True
     strict_json_schema: StrictBool | None = None
     json_schema_strict: StrictBool = True
+    stop: Annotated[tuple[_StopSequence, ...], Field(max_length=4)] | None = None
 
     @field_validator("api_key")
     @classmethod
@@ -129,6 +135,13 @@ class ModelProfile(Frozen):
         if value:
             raise ValueError("only false is allowed")
         return value
+
+    @field_validator("stop")
+    @classmethod
+    def _empty_stop_is_unset(
+        cls, value: tuple[str, ...] | None
+    ) -> tuple[str, ...] | None:
+        return value or None
 
     @field_validator("headers", mode="before")
     @classmethod
@@ -211,6 +224,7 @@ def request_kwargs(
     The token cap goes as `max_completion_tokens`. `top_k`, `repetition_penalty`
     and `enable_thinking` go in `extra_body`. A profile whose
     `sampling_controls` is false sends no `temperature`, `top_p` or `seed`.
+    `stop` goes as a list, and only when the profile sets at least one sequence.
     """
     sampling = (
         _present(
@@ -238,6 +252,7 @@ def request_kwargs(
             max_completion_tokens=profile.max_completion_tokens,
             reasoning_effort=profile.reasoning_effort,
             service_tier=profile.service_tier,
+            stop=list(profile.stop) if profile.stop else None,
             extra_body=_extra_body(profile) or None,
         ),
         **sampling,

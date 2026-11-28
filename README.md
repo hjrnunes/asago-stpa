@@ -159,6 +159,12 @@ fam-alpha-small:
   api_key: <secret>
 ```
 
+A profile may also set `stop`, a list of one to four non-empty strings that the
+tool sends as the request's `stop` sequences. A sequence of blank lines
+(`"\n\n\n"`) ends a whitespace runaway early. An empty list leaves `stop` unset.
+No shipped profile sets it, and the gateway's handling of it is unverified. The
+field does not enter a replay key.
+
 The tool never writes the key to a log, a replay file, `analysis.json` or an
 error message.
 
