@@ -623,14 +623,60 @@ def test_a_new_action_reopens_only_the_questions_of_its_issuer(pay_snapshot_beli
         assert (new.deps == old.deps) == (old.key == "R-1")
 
 
-def test_a_new_variable_reopens_every_question(pay_snapshot_beliefs):
-    extra = get(pay_snapshot_beliefs, "X-1").model_copy(update={"id": "X-5"})
-    before = subjects_of("identify_beliefs", pay_snapshot_beliefs)
-    after = subjects_of("identify_beliefs", with_added(pay_snapshot_beliefs, extra))
-    assert all(new.deps != old.deps for old, new in zip(before, after, strict=True))
-    assert [(s.key, s.scope, s.scheduled_into) for s in after] == [
-        (s.key, s.scope, s.scheduled_into) for s in before
+def _tracing(snap: Snapshot) -> Snapshot:
+    """`snap` where R-1 traces to SC-1a, whose vulnerability V-1 is about X-1, and
+    R-2 traces to SC-5a, whose vulnerability V-5 is about X-3."""
+
+    def next_of(item_id: str, **fields):
+        record = get(snap, item_id)
+        return record.model_copy(update={"rev": record.rev + 1, **fields})
+
+    return with_replaced(
+        snap,
+        next_of("R-1", traces_to=("SC-1a",)),
+        next_of("R-2", traces_to=("SC-5a",)),
+        next_of("V-1", about=("X-1",)),
+        next_of("V-5", about=("X-3",)),
+    )
+
+
+def test_a_new_variable_of_the_vulnerability_reopens_only_its_responsibility(
+    pay_snapshot_beliefs,
+):
+    snap = _tracing(pay_snapshot_beliefs)
+    extra = get(snap, "X-1").model_copy(update={"id": "X-5"})
+    vulnerability = get(snap, "V-1")
+    linked = vulnerability.model_copy(
+        update={"rev": vulnerability.rev + 1, "about": ("X-1", "X-5")}
+    )
+    after = with_replaced(with_added(snap, extra), linked)
+    before_q = subjects_of("identify_beliefs", snap)
+    after_q = subjects_of("identify_beliefs", after)
+    for old, new in zip(before_q, after_q, strict=True):
+        assert (new.deps != old.deps) == (old.key == "R-1")
+    assert [(s.key, s.scope, s.scheduled_into) for s in after_q] == [
+        (s.key, s.scope, s.scheduled_into) for s in before_q
     ]
+
+
+def test_a_variable_no_vulnerability_of_the_responsibility_is_about_reopens_nothing(
+    pay_snapshot_beliefs,
+):
+    snap = _tracing(pay_snapshot_beliefs)
+    extra = get(snap, "X-1").model_copy(update={"id": "X-5"})
+    before = subjects_of("identify_beliefs", snap)
+    after = subjects_of("identify_beliefs", with_added(snap, extra))
+    assert [s.deps for s in after] == [s.deps for s in before]
+
+
+def test_the_parts_of_a_variable_of_the_vulnerability_are_read(pay_snapshot_beliefs):
+    snap = _tracing(pay_snapshot_beliefs)
+    part = get(snap, "X-2")
+    renamed = part.model_copy(update={"rev": part.rev + 1, "name": "another name"})
+    before = subjects_of("identify_beliefs", snap)
+    after = subjects_of("identify_beliefs", with_replaced(snap, renamed))
+    for old, new in zip(before, after, strict=True):
+        assert (new.deps != old.deps) == (old.key == "R-1")
 
 
 def test_a_revised_responsibility_reopens_only_its_own_questions(pay_snapshot_beliefs):
@@ -652,7 +698,9 @@ def test_updates_are_asked_once_per_belief(pay_snapshot_held_beliefs):
     assert {s.scope for s in subjects} == {""}
     assert {s.scheduled_into for s in subjects} == {None}
     assert [s.deps.records for s in subjects] == [(("B-1", 0),), (("B-2", 0),)]
-    assert {tuple(collection_names(s)) for s in subjects} == {("information_flows",)}
+    assert {tuple(collection_names(s)) for s in subjects} == {
+        ("information_flows", "entities")
+    }
 
 
 def test_updates_wait_for_beliefs(pay_snapshot_beliefs):
@@ -687,6 +735,39 @@ def test_a_flow_about_other_variables_reopens_nothing(pay_snapshot_held_beliefs)
         True,
         False,
     ]
+
+
+def _another_entity(snap: Snapshot, basis: str) -> Snapshot:
+    first = snap.entities[0]
+    other = first.model_copy(
+        update={"id": "E-99", "name": "A newly named party", "basis": basis}
+    )
+    return with_added(snap, other)
+
+
+def test_an_entity_the_sources_name_reopens_every_belief_update(
+    pay_snapshot_held_beliefs,
+):
+    snap = pay_snapshot_held_beliefs
+    after = _another_entity(snap, "source")
+    assert [
+        new.deps != old.deps
+        for old, new in zip(
+            subjects_of("identify_belief_updates", snap),
+            subjects_of("identify_belief_updates", after),
+            strict=True,
+        )
+    ] == [True, True]
+
+
+def test_an_entity_a_reply_declares_reopens_no_belief_update(
+    pay_snapshot_held_beliefs,
+):
+    snap = pay_snapshot_held_beliefs
+    after = _another_entity(snap, "inference")
+    assert subjects_of("identify_belief_updates", after) == subjects_of(
+        "identify_belief_updates", snap
+    )
 
 
 def test_a_revised_belief_reopens_only_its_own_question(pay_snapshot_held_beliefs):
@@ -1047,7 +1128,7 @@ def test_an_update_asked_again_rests_on_the_new_answer(pay_snapshot_held_beliefs
     assert item.derived_from[0].ref == "ANS-1"
     after = apply_edits(snap, asked_again(snap, update_answer()).edits)
     held = (*after.information_items, *after.information_flows, *after.belief_updates)
-    assert [record.rev for record in held] == [1, 1, 1]
+    assert [record.rev for record in held] == [0, 0, 0]
     assert {record.derived_from for record in held} == {(ANSWER_REF, read_of("B-1"))}
 
 

@@ -28,6 +28,7 @@ from asago_stpa.model.snapshot import (
     all_records,
     get,
     with_added,
+    with_recited,
     with_replaced,
 )
 from asago_stpa.replies.schema import reply_schema
@@ -165,16 +166,18 @@ def apply_edits(snap: Snapshot, edits: Iterable[Edit]) -> Snapshot:
     """`snap` with each edit applied: the record takes the new field values and the
     next revision. An edit that names another revision than the record holds
     raises `ValueError`; an id the snapshot lacks raises `KeyError`."""
-    revised = []
     for edit in edits:
         record = get(snap, edit.id)
         if record.rev != edit.rev:
             raise ValueError(f"{edit.id} is at revision {record.rev}, not {edit.rev}")
         data = record.model_dump(mode="json")
         data.update({name: json.loads(value) for name, value in edit.fields})
-        data["rev"] = record.rev + 1
-        revised.append(type(record).model_validate(data))
-    return with_replaced(snap, *revised)
+        if any(name != "derived_from" for name, _ in edit.fields):
+            data["rev"] = record.rev + 1
+            snap = with_replaced(snap, type(record).model_validate(data))
+        else:
+            snap = with_recited(snap, type(record).model_validate(data))
+    return snap
 
 
 def apply_one(spec: ActionSpec, snap: Snapshot, case) -> Applied:

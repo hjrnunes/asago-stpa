@@ -127,14 +127,6 @@ fix = "Show the vulnerability under review in full and the others once per reque
 
 [[entry]]
 family = "assign_responsibilities"
-field = "constraints"
-table = "system_constraints"
-status = "hazard"
-reason = "Every child repeats every system constraint: 22 in live run 5 against 14 in the scripted case."
-fix = "List the constraints once per request as shared context and give each child only the constraints that trace to its subject."
-
-[[entry]]
-family = "assign_responsibilities"
 field = "functions"
 table = "system_functions"
 status = "hazard"
@@ -146,32 +138,32 @@ family = "assign_responsibilities"
 field = "entities"
 table = "entities"
 status = "hazard"
-reason = "Every child repeats every entity: 48 in live run 5 against 9 in the scripted case, in 22 children."
+reason = "Every child repeats every entity: 48 in live run 5 against 9 in the scripted case, in 22 children. The question reads only the entities the sources name, so one that a reply declares changes the view and reopens nothing."
 fix = "List the entities once per request as shared context and give each child only the entities its subject names."
-
-[[entry]]
-family = "assign_responsibilities"
-field = "responsibilities"
-table = "responsibilities"
-status = "hazard"
-reason = "Every child repeats every responsibility: 48 in live run 5 against 17 in the scripted case, in 22 children."
-fix = "List the responsibilities once per request as shared context and give each child only the ones its subject names."
 
 [[entry]]
 family = "identify_variables"
 field = "variables"
 table = "variables"
 status = "hazard"
-reason = "Every child lists every variable of the snapshot, so a request grows with groups x variables. A live model made 274 variables with 232 duplicate names."
-fix = "List the variables once per request, deduplicated by name, and give each child the variables of its vulnerability group."
+reason = "Every child lists every variable of the snapshot by name, and the domain only for the variables of its own vulnerability, so that it declares a variable once; a request grows with groups x variables, but a line is a name. A live model made 274 variables with 232 duplicate names."
+fix = "List the names once per request, deduplicated, as shared context."
+
+[[entry]]
+family = "identify_beliefs_and_updates"
+field = "entities"
+table = "entities"
+status = "hazard"
+reason = "The question of a belief update lists every entity, because the source of an update is any entity of the structure: 48 in live run 5 against 9 in the scripted case, in each of the beliefs. The question reads only the entities the sources name, so one that a reply declares changes the view and reopens nothing."
+fix = "List the entities once per request as shared context, or give each child the entities that send a flow to the holder."
 
 [[entry]]
 family = "identify_beliefs_and_updates"
 field = "variables"
 table = "variables"
 status = "hazard"
-reason = "Every responsibility lists every variable of the snapshot, so a request grows with responsibilities x variables. A live model made 274 variables with 232 duplicate names."
-fix = "List the variables once per request and give each child the variables its beliefs and flows name."
+reason = "A responsibility lists the variables its constraints depend on and the ones its beliefs represent, with their parts. A live model that makes many variables for one vulnerability, or many parts for one variable, widens the list in each child of the responsibility."
+fix = "List the variables once per request and give each child the ids of the variables its beliefs and flows name."
 
 [[entry]]
 family = "explain_uncited_vulnerabilities"

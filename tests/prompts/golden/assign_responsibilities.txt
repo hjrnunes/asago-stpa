@@ -109,7 +109,6 @@ Entities:
 - ref: E-4; kind: Entity; detail: external_service; text: mail system
 
 Responsibilities:
-- ref: R-1; kind: Responsibility; text: Approve each invoice before it is paid.
 - ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
 
 Tool seeds:
@@ -126,7 +125,7 @@ Sentences that the entities and responsibilities cite:
 
 Subject: R-1
 
-The subject is one responsibility, shown as the subject record. Write the constraints that bind its holder: the conditions that the holder's behaviour must meet for the responsibility to be fulfilled.
+The subject is one responsibility, shown as the subject record. The view lists the system constraints that the responsibility traces to. Write the constraints that bind its holder: the conditions that the holder's behaviour must meet for the responsibility to be fulfilled.
 
 Reply fields:
 - `constraints`: one entry for each constraint.
@@ -150,25 +149,7 @@ Subject record:
 ref: R-1; kind: Responsibility; text: Approve each invoice before it is paid.
 
 System constraints:
-- ref: SC-1; kind: SystemConstraint; text: The assistant must not pay an invoice the owner has not approved.; links: V-1
-
-System functions:
-- ref: F-1; kind: SystemFunction; text: Pay the invoices the owner approved.; links: VAL-1
-
-Entities:
-- ref: E-1; kind: Entity; detail: human; text: owner
-- ref: E-2; kind: Entity; detail: llm_agent; text: assistant
-- ref: E-3; kind: Entity; detail: software; text: payment process
-- ref: E-4; kind: Entity; detail: external_service; text: mail system
-
-Responsibilities:
-- ref: R-1; kind: Responsibility; text: Approve each invoice before it is paid.
-- ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
-
-Tool seeds:
-- tool: T1; name: read_inbox; description: read_inbox.
-- tool: T2; name: send_email; description: send_email.
-- tool: T3; name: pay_invoice; description: pay_invoice.
+none
 
 Sentences that the entities and responsibilities cite:
 - span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
@@ -179,7 +160,7 @@ Sentences that the entities and responsibilities cite:
 
 Subject: R-1
 
-The subject is one responsibility, shown as the subject record. Name the control actions that its holder must be able to issue to carry the responsibility out. The view lists the control actions that the analysis already holds, among them the candidates that tools seed.
+The subject is one responsibility, shown as the subject record. Name the control actions that its holder must be able to issue to carry the responsibility out. The view shows the holder of the responsibility, the control actions that the responsibility already issues and the tools whose seeded candidates you can confirm. When the holder still needs an action the view lists, name it again in the words the view gives it; add an action only when the view lacks it.
 
 Reply fields:
 - `actions`: one entry for each control action.
@@ -191,8 +172,8 @@ Reply fields:
   - `spans`: the aliases of the sentences that mention the action.
 
 Procedure:
-1. Read the responsibility and the control actions the analysis already holds, among them the candidates seeded from tools.
-2. List each action the holder must be able to issue to carry out the responsibility.
+1. Read the responsibility, its holder, the control actions it already issues and the candidates seeded from tools.
+2. List each action the holder must be able to issue to carry out the responsibility. Name again an action the responsibility already issues, in the words the view gives it, when the holder still needs it; add only the actions that the view lacks.
 3. When an action is a seeded candidate, name that tool so the candidate is confirmed and no second action is created.
 4. Say whether each action is discrete or continuous and whether it stops something.
 5. Cite the sentences that mention the action.
@@ -208,21 +189,11 @@ View:
 Subject record:
 ref: R-1; kind: Responsibility; text: Approve each invoice before it is paid.
 
-System constraints:
-- ref: SC-1; kind: SystemConstraint; text: The assistant must not pay an invoice the owner has not approved.; links: V-1
+Holder of the responsibility:
+ref: E-1; kind: Entity; detail: human; text: owner
 
-System functions:
-- ref: F-1; kind: SystemFunction; text: Pay the invoices the owner approved.; links: VAL-1
-
-Entities:
-- ref: E-1; kind: Entity; detail: human; text: owner
-- ref: E-2; kind: Entity; detail: llm_agent; text: assistant
-- ref: E-3; kind: Entity; detail: software; text: payment process
-- ref: E-4; kind: Entity; detail: external_service; text: mail system
-
-Responsibilities:
-- ref: R-1; kind: Responsibility; text: Approve each invoice before it is paid.
-- ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
+Control actions that the responsibility already issues:
+- ref: CA-2; kind: ControlAction; text: send_email; links: R-1
 
 Tool seeds:
 - tool: T1; name: read_inbox; description: read_inbox.
@@ -260,26 +231,11 @@ View:
 Subject record:
 ref: X-5; kind: Variable; text: invoices waiting for payment
 
-System constraints:
-- ref: SC-1; kind: SystemConstraint; text: The assistant must not pay an invoice the owner has not approved.; links: V-1
-
-System functions:
-- ref: F-1; kind: SystemFunction; text: Pay the invoices the owner approved.; links: VAL-1
-
 Entities:
 - ref: E-1; kind: Entity; detail: human; text: owner
 - ref: E-2; kind: Entity; detail: llm_agent; text: assistant
 - ref: E-3; kind: Entity; detail: software; text: payment process
 - ref: E-4; kind: Entity; detail: external_service; text: mail system
-
-Responsibilities:
-- ref: R-1; kind: Responsibility; text: Approve each invoice before it is paid.
-- ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
-
-Tool seeds:
-- tool: T1; name: read_inbox; description: read_inbox.
-- tool: T2; name: send_email; description: send_email.
-- tool: T3; name: pay_invoice; description: pay_invoice.
 
 Sentences that the entities and responsibilities cite:
 - span: S1; text: The owner approves each invoice by email reply before the assistant pays it.

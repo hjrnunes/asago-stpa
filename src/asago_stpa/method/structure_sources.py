@@ -31,16 +31,18 @@ from asago_stpa.method.common import (
     RUN_REF,
     added,
     collection,
+    constraints_sharing,
     deps,
     documents,
+    entities_read,
     evidence,
     made_by,
     merged,
     next_handles,
     numbered,
-    per_record,
     provenance,
     recited,
+    relevant_variables,
     revision_of,
     template_path,
     words,
@@ -620,29 +622,83 @@ def _asked(snap: Snapshot, records: Iterable[Record], *reads) -> tuple[Subject, 
 
 
 def assignment_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per system constraint. It reads the functions, the entities
-    and the tool elements, so a new one reopens it."""
-    return _asked(
-        snap,
-        snap.system_constraints,
-        collection("system_functions", snap.system_functions),
-        collection("entities", snap.entities),
-        collection("tool_elements", snap.tool_elements),
+    """One subject per system constraint. It reads the constraint and the ones that
+    address a vulnerability it addresses, the functions, the tool elements and the
+    entities that the sources name, so a new one of those reopens it.
+
+    It does not read the entities that a reply declares: those come from this
+    action, and a question that read what its siblings make would reopen each time
+    one of them declared an entity. The view lists them, and a reply that declares
+    one again by its words names the entity held (`_redirects`)."""
+    functions = collection("system_functions", snap.system_functions)
+    elements = collection("tool_elements", snap.tool_elements)
+    entities = entities_read(snap)
+    return tuple(
+        Subject(
+            key=c.id,
+            subjects=(c.id,),
+            deps=deps(
+                snap,
+                constraints_sharing(snap, c),
+                (functions, entities, elements),
+            ),
+        )
+        for c in snap.system_constraints
     )
 
 
+def _traced(snap: Snapshot, responsibility: Responsibility) -> tuple[Record, ...]:
+    """The system constraints the responsibility traces to, which the view of
+    its constraints shows."""
+    wanted = set(responsibility.traces_to)
+    return tuple(c for c in snap.system_constraints if c.id in wanted)
+
+
 def responsibility_constraint_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per responsibility."""
-    return per_record(snap, snap.responsibilities)
+    """One subject per responsibility. It reads the responsibility and the
+    system constraints it traces to, and nothing its siblings make."""
+    return tuple(
+        Subject(
+            key=r.id,
+            subjects=(r.id,),
+            deps=deps(snap, (r, *_traced(snap, r))),
+        )
+        for r in snap.responsibilities
+    )
+
+
+def _holder_read(snap: Snapshot, responsibility: Responsibility) -> tuple[Record, ...]:
+    """The entity that holds the responsibility, which the view of its actions
+    shows."""
+    held = {a.holder for a in snap.allocations if a.responsibility == responsibility.id}
+    return tuple(e for e in snap.entities if e.id in held)
 
 
 def action_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per responsibility. It reads the actions held, so a new or
-    confirmed action reopens it."""
-    return _asked(
-        snap,
-        snap.responsibilities,
-        collection("control_actions", snap.control_actions),
+    """One subject per responsibility. It reads the responsibility, its holder,
+    its allocations and the tool elements the seeds come from, and nothing its
+    siblings make: an action that another responsibility issues or confirms
+    reopens no question. The view also shows the actions the responsibility
+    issues, but the question does not read them. They are its own earlier
+    output, and a question that read its own output would reopen each time it
+    answered."""
+    return tuple(
+        Subject(
+            key=r.id,
+            subjects=(r.id,),
+            deps=deps(
+                snap,
+                (r, *_holder_read(snap, r)),
+                (
+                    collection(
+                        "allocations",
+                        (a for a in snap.allocations if a.responsibility == r.id),
+                    ),
+                    collection("tool_elements", snap.tool_elements),
+                ),
+            ),
+        )
+        for r in snap.responsibilities
     )
 
 
@@ -666,17 +722,24 @@ def allocation_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per variable that stands at system level, and per variable
     that stands where its own answer put it: the answer moves the variable off
     system level, and the question must go on enumerating it, or it settles
-    stale. A variable that another edit moved since is no subject. It reads the
-    entities, so a new one reopens it."""
+    stale. A variable that another edit moved since is no subject.
+
+    The question reads the entities, so a new one reopens it, and its variable by
+    revision. Its own answer moves the variable on without reopening it. The
+    decomposition of the variable moves it on and reopens the question once: the
+    answer to this question cites the revision it made. A question that only
+    cites the variable again leaves the revision as it is.
+    """
     made = _allocated(snap)
-    return _asked(
-        snap,
-        (
-            variable
-            for variable in snap.variables
-            if variable.subject in ("system", made.get(variable.id))
-        ),
-        collection("entities", snap.entities),
+    entities = collection("entities", snap.entities)
+    return tuple(
+        Subject(
+            key=variable.id,
+            subjects=(variable.id,),
+            deps=deps(snap, (variable,), (entities,)),
+        )
+        for variable in snap.variables
+        if variable.subject in ("system", made.get(variable.id))
     )
 
 
@@ -687,10 +750,11 @@ def _held_actions(snap: Snapshot, responsibility: Responsibility) -> tuple[str, 
 
 
 def _belief_questions(
-    snap: Snapshot, responsibility: Responsibility, variables: tuple[str, str]
+    snap: Snapshot, responsibility: Responsibility
 ) -> tuple[Subject, ...]:
     """One subject per belief category for the responsibility. Every category
     reads what the responsibility reads."""
+    variables = collection("variables", relevant_variables(snap, responsibility))
     reads = deps(
         snap, (responsibility,), (_held_actions(snap, responsibility), variables)
     )
@@ -711,29 +775,42 @@ def belief_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per responsibility and belief category, responsibility by
     responsibility. The actuator and sensor categories name the action that asks
     them later. A question reads the responsibility, the actions it issues and
-    the variables, so a new action or variable reopens it."""
-    variables = collection("variables", snap.variables)
+    the variables that its constraints depend on (`relevant_variables`), so a new
+    action or one of those variables reopens it, and a variable that another
+    vulnerability or a later step adds does not."""
     return tuple(
         subject
         for responsibility in snap.responsibilities
-        for subject in _belief_questions(snap, responsibility, variables)
+        for subject in _belief_questions(snap, responsibility)
     )
 
 
 def _candidate_flows(snap: Snapshot, belief: Belief) -> tuple[InformationFlow, ...]:
-    """The flows held that carry information about a variable the belief
-    represents."""
+    """The flows that other actions made and that carry information about a
+    variable the belief represents.
+
+    A flow that a belief update points to is what an answer of this action made,
+    so it is left out: an answer must not reopen the questions of its siblings
+    with the flows it makes, or each would be asked again and make its own."""
+    updating = {update.flow for update in snap.belief_updates}
     carried = {
         item.id
         for item in snap.information_items
         if not set(item.describes).isdisjoint(belief.represents)
     }
-    return tuple(flow for flow in snap.information_flows if flow.item in carried)
+    return tuple(
+        flow
+        for flow in snap.information_flows
+        if flow.item in carried and flow.id not in updating
+    )
 
 
 def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per belief. It reads the candidate flows, so a new flow about
-    the variables the belief represents reopens it."""
+    """One subject per belief. It reads the candidate flows, so a new flow that
+    another action makes about the variables the belief represents reopens it,
+    and the entities that the sources name, which an update may take as its
+    source. The entities that a reply declares are left out, as for the
+    assignment of responsibilities."""
     return tuple(
         Subject(
             key=belief.id,
@@ -741,7 +818,10 @@ def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
             deps=deps(
                 snap,
                 (belief,),
-                (collection("information_flows", _candidate_flows(snap, belief)),),
+                (
+                    collection("information_flows", _candidate_flows(snap, belief)),
+                    entities_read(snap),
+                ),
             ),
         )
         for belief in snap.beliefs
@@ -1055,16 +1135,41 @@ def _entity_of(item: NewEntity, origin: tuple[ProvenanceRef, ...]) -> Entity:
     )
 
 
+def _redirects(snap: Snapshot, answer: AssignResponsibilitiesAnswer) -> dict[str, str]:
+    """The entity that already carries the words of each entity the reply declares,
+    by the handle of the declared one: an entity of the snapshot, or the first the
+    reply declares with those words. The children of one request cannot see the
+    entities of each other, so two of them can declare one entity, and the child
+    after the first sees what it made."""
+    seen = {words(entity.name): entity.id for entity in snap.entities}
+    redirects: dict[str, str] = {}
+    for item in answer.entities:
+        found = seen.setdefault(words(item.name), item.handle)
+        if found != item.handle:
+            redirects[item.handle] = found
+    return redirects
+
+
 def _allocations(
-    answer: AssignResponsibilitiesAnswer, origin: tuple[ProvenanceRef, ...]
+    answer: AssignResponsibilitiesAnswer,
+    origin: tuple[ProvenanceRef, ...],
+    redirects: dict[str, str],
 ) -> tuple[ResponsibilityAllocation, ...]:
-    """One allocation per holder, filed under handles after the highest the
-    reply declares."""
-    held = [
-        (item.handle, holder)
-        for item in answer.responsibilities
-        for holder in item.holders
-    ]
+    """One allocation per holder of each responsibility and entity, filed under
+    handles after the highest the reply declares. An entity the reply declares
+    again under its words is the entity that already has them."""
+    held = list(
+        dict.fromkeys(
+            (
+                item.handle,
+                holder.model_copy(
+                    update={"entity": redirects.get(holder.entity, holder.entity)}
+                ),
+            )
+            for item in answer.responsibilities
+            for holder in item.holders
+        )
+    )
     declared = (
         *(item.handle for item in answer.responsibilities),
         *(entity.handle for entity in answer.entities),
@@ -1084,12 +1189,14 @@ def _allocations(
 
 
 def _confirmations(
-    snap: Snapshot, answer: AssignResponsibilitiesAnswer
+    snap: Snapshot, answer: AssignResponsibilitiesAnswer, redirects: dict[str, str]
 ) -> tuple[Edit, ...]:
     """A holder confirms the candidate entity it names, once however many
     holders name it."""
     named = {
-        holder.entity for item in answer.responsibilities for holder in item.holders
+        redirects.get(holder.entity, holder.entity)
+        for item in answer.responsibilities
+        for holder in item.holders
     }
     return tuple(
         edit
@@ -1103,15 +1210,20 @@ def assignment_consequence(
     snap: Snapshot, subject: Subject, answer: AssignResponsibilitiesAnswer
 ) -> CandidateDelta:
     origin = provenance(snap, subject)
+    redirects = _redirects(snap, answer)
     return CandidateDelta(
         new=added(
             (
-                *(_entity_of(item, origin) for item in answer.entities),
+                *(
+                    _entity_of(item, origin)
+                    for item in answer.entities
+                    if item.handle not in redirects
+                ),
                 *(_responsibility(item, origin) for item in answer.responsibilities),
-                *_allocations(answer, origin),
+                *_allocations(answer, origin, redirects),
             )
         ),
-        edits=_confirmations(snap, answer),
+        edits=_confirmations(snap, answer, redirects),
     )
 
 
@@ -2084,10 +2196,12 @@ IDENTIFY_CONTROL_ACTIONS = ActionSpec(
     sources=(Citation(source=SOURCE, locator="p. 28, control actions"),),
     substitutions=(),
     procedure=(
-        "Read the responsibility and the control actions the analysis already "
-        "holds, among them the candidates seeded from tools.",
+        "Read the responsibility, its holder, the control actions it already "
+        "issues and the candidates seeded from tools.",
         "List each action the holder must be able to issue to carry out the "
-        "responsibility.",
+        "responsibility. Name again an action the responsibility already "
+        "issues, in the words the view gives it, when the holder still needs "
+        "it; add only the actions that the view lacks.",
         "When an action is a seeded candidate, name that tool so the candidate "
         "is confirmed and no second action is created.",
         "Say whether each action is discrete or continuous and whether it "
@@ -2245,7 +2359,7 @@ IDENTIFY_BELIEF_UPDATES = ActionSpec(
     answer=AnswerSchema(content=IdentifyBeliefUpdatesAnswer),
     consequence=belief_updates_consequence,
     creates=("InformationItem", "InformationFlow", "BeliefUpdate", "Claim"),
-    revises=(),
+    revises=("InformationItem", "InformationFlow", "BeliefUpdate"),
     requires=("identify_beliefs",),
     gates=(),
     stop_when="The enumerator yields no new subject: every belief has its "

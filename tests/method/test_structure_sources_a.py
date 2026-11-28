@@ -32,7 +32,12 @@ from asago_stpa.method.structure_sources import STRUCTURE_SOURCE_SPECS
 from asago_stpa.model.base import EvidenceRef, ProvenanceRef, QuestionDeps
 from asago_stpa.model.inputs import ToolCatalog, ToolElement
 from asago_stpa.model.ledger import Answer, Question, QuestionKey
-from asago_stpa.model.snapshot import Snapshot, with_added, with_replaced
+from asago_stpa.model.snapshot import (
+    Snapshot,
+    with_added,
+    with_recited,
+    with_replaced,
+)
 from asago_stpa.model.structure import (
     ControlAction,
     Entity,
@@ -577,7 +582,8 @@ def test_assignment_asks_per_system_constraint(pay_snapshot_candidates):
     assert [s.key for s in subjects] == ["SC-1a", "SC-1b", "SC-5a", "SC-5b"]
     assert [s.subjects for s in subjects] == [(s.key,) for s in subjects]
     assert {s.scope for s in subjects} == {""}
-    assert subjects[0].deps.records == (("SC-1a", 0),)
+    assert subjects[0].deps.records == (("SC-1a", 0), ("SC-1b", 0))
+    assert subjects[2].deps.records == (("SC-5a", 0), ("SC-5b", 0))
     assert subjects[0].deps.sources == source_pairs(snap)
     assert collection_names(subjects[0]) == [
         "system_functions",
@@ -623,10 +629,10 @@ def test_assignment_reopens_only_the_revised_constraint(pay_snapshot_candidates)
     snap = bump(pay_snapshot_candidates, "SC-1a")
     before = subjects_of("assign_responsibilities", pay_snapshot_candidates)
     after = subjects_of("assign_responsibilities", snap)
-    assert after[0].deps.records == (("SC-1a", 1),)
+    assert after[0].deps.records == (("SC-1a", 1), ("SC-1b", 0))
     assert [a.deps == b.deps for a, b in zip(after, before, strict=True)] == [
         False,
-        True,
+        False,
         True,
         True,
     ]
@@ -652,6 +658,19 @@ def test_responsibility_constraints_ask_per_responsibility(
     )
 
 
+def test_responsibility_constraints_read_the_constraints_the_responsibility_traces_to(
+    pay_snapshot_responsibilities,
+):
+    snap = pay_snapshot_responsibilities
+    traced = snap.responsibilities[1].model_copy(update={"traces_to": ("SC-1a",)})
+    snap = snap.model_copy(
+        update={"responsibilities": (snap.responsibilities[0], traced)}
+    )
+    second = subjects_of("identify_responsibility_constraints", snap)[1]
+    assert second.deps.records == (("R-2", 0), ("SC-1a", 0))
+    assert second.deps.collections == ()
+
+
 def test_responsibility_constraints_reopen_for_the_revised_responsibility(
     pay_snapshot_responsibilities,
 ):
@@ -668,30 +687,61 @@ def test_actions_wait_for_a_responsibility(pay_snapshot_candidates):
     assert subjects_of("identify_control_actions", pay_snapshot_candidates) == ()
 
 
-def test_actions_ask_per_responsibility_and_read_the_actions_held(
+def test_actions_ask_per_responsibility_and_read_what_their_view_shows_of_it(
     pay_snapshot_responsibilities, pay_snapshot_with_seeds
 ):
     snap = pay_snapshot_with_seeds
     subjects = subjects_of("identify_control_actions", snap)
     assert [s.key for s in subjects] == ["R-1", "R-2"]
     assert [s.subjects for s in subjects] == [("R-1",), ("R-2",)]
-    assert subjects[0].deps.records == (("R-1", 0),)
+    assert subjects[0].deps.records[0] == ("R-1", 0)
     assert subjects[0].deps.sources == source_pairs(snap)
-    assert collection_names(subjects[0]) == ["control_actions"]
+    assert collection_names(subjects[0]) == ["allocations", "tool_elements"]
     bare = subjects_of("identify_control_actions", pay_snapshot_responsibilities)
-    assert collection_of(bare[0], "control_actions") != collection_of(
-        subjects[0], "control_actions"
+    assert collection_of(bare[0], "tool_elements") != collection_of(
+        subjects[0], "tool_elements"
     )
 
 
-def test_actions_reopen_when_a_seed_is_confirmed(pay_snapshot_with_seeds):
-    snap = bump(pay_snapshot_with_seeds, "CA-2", confirmed=True, issuer="R-1")
-    before = subjects_of("identify_control_actions", pay_snapshot_with_seeds)
-    after = subjects_of("identify_control_actions", snap)
-    assert [
-        collection_of(a, "control_actions") != collection_of(b, "control_actions")
-        for a, b in zip(after, before, strict=True)
-    ] == [True, True]
+def test_actions_read_the_holder_of_the_responsibility(pay_snapshot_with_seeds):
+    holder = pay_snapshot_with_seeds.entities[0].id
+    allocation = ResponsibilityAllocation(
+        id="RAL-1", responsibility="R-1", holder=holder, share="sole", basis="inference"
+    )
+    snap = pay_snapshot_with_seeds.model_copy(update={"allocations": (allocation,)})
+    first = subjects_of("identify_control_actions", snap)[0]
+    assert (holder, pay_snapshot_with_seeds.entities[0].rev) in first.deps.records
+    after = subjects_of("identify_control_actions", bump(snap, holder))[0]
+    assert after.deps != first.deps
+    other = subjects_of("identify_control_actions", snap)[1]
+    assert holder not in {item for item, _ in other.deps.records}
+
+
+def test_actions_stay_as_they_are_when_a_sibling_makes_or_confirms_an_action(
+    pay_snapshot_with_seeds,
+):
+    """An action another responsibility issues, and the confirmation of a seed,
+    change nothing a question about this responsibility reads."""
+    snap = pay_snapshot_with_seeds
+    before = subjects_of("identify_control_actions", snap)
+    made = snap.control_actions[0].model_copy(
+        update={"id": "CA-9", "issuer": "R-1", "label": "a further action"}
+    )
+    more = snap.model_copy(update={"control_actions": (*snap.control_actions, made)})
+    confirmed = bump(snap, "CA-2", confirmed=True, issuer="R-1")
+    for changed in (more, confirmed):
+        after = subjects_of("identify_control_actions", changed)
+        assert [a.deps for a in after] == [b.deps for b in before]
+
+
+def test_actions_do_not_read_the_actions_the_responsibility_issues(
+    pay_snapshot_with_seeds,
+):
+    """A question that read its own output would reopen each time it answered."""
+    snap = pay_snapshot_with_seeds
+    assert "control_actions" not in collection_names(
+        subjects_of("identify_control_actions", snap)[0]
+    )
 
 
 def test_allocation_waits_for_a_system_variable(pay_snapshot_constraints):
@@ -707,6 +757,25 @@ def test_allocation_asks_per_system_level_variable(pay_snapshot_allocation):
     assert subjects[0].deps.records == (("X-1", 0),)
     assert subjects[0].deps.sources == source_pairs(snap)
     assert collection_names(subjects[0]) == ["entities"]
+
+
+def test_allocation_reads_its_variable_by_revision_and_no_other(
+    pay_snapshot_allocation,
+):
+    held = {
+        s.key: s.deps
+        for s in subjects_of("allocate_variables", pay_snapshot_allocation)
+    }
+    revised = bump(pay_snapshot_allocation, "X-1", computed_from_variables=("X-2",))
+    cited = with_recited(
+        pay_snapshot_allocation,
+        pay_snapshot_allocation.variables[1].model_copy(
+            update={"derived_from": (ProvenanceRef(kind="answer", ref="ANS-9", rev=0),)}
+        ),
+    )
+    for snap, changed in ((revised, ("X-1",)), (cited, ())):
+        now = {s.key: s.deps for s in subjects_of("allocate_variables", snap)}
+        assert [k for k in held if now[k] != held[k]] == list(changed)
 
 
 def test_allocation_skips_a_variable_an_entity_holds(pay_snapshot_allocation):
@@ -1069,6 +1138,72 @@ def test_a_new_entity_is_confirmed_and_placed_as_declared(pay_snapshot_candidate
     assert placed.in_boundary is False
 
 
+def test_an_entity_the_reply_declares_again_is_the_entity_that_holds_the_words(
+    pay_snapshot_candidates,
+):
+    held = pay_snapshot_candidates.entities[2]
+    sample = sample_of("assign_responsibilities")
+    declared = {**sample["entities"][0], "name": f"  {held.name.upper()} "}
+    delta = run(
+        "assign_responsibilities",
+        pay_snapshot_candidates,
+        {**sample, "entities": [declared]},
+    )
+    assert delta.new_of(Entity) == ()
+    holders = {a.holder for a in delta.new_of(ResponsibilityAllocation)}
+    assert holders == {"E-1", "E-2", held.id}
+    assert held.id in {e.id for e in delta.edits}
+
+
+def test_two_entities_of_one_reply_with_the_same_words_are_one_entity(
+    pay_snapshot_candidates,
+):
+    sample = sample_of("assign_responsibilities")
+    first = sample["entities"][0]
+    second = {**first, "handle": "n9", "name": first["name"].title()}
+    first_item, second_item = sample["responsibilities"]
+    again = [{"entity": "n9", "share": "sole"}]
+    payload = {
+        **sample,
+        "entities": [first, second],
+        "responsibilities": [first_item, {**second_item, "holders": again}],
+    }
+    delta = run("assign_responsibilities", pay_snapshot_candidates, payload)
+    (entity,) = delta.new_of(Entity)
+    assert entity.id == first["handle"]
+    assert {a.holder for a in delta.new_of(ResponsibilityAllocation)} == {
+        "E-1",
+        first["handle"],
+    }
+
+
+def test_a_sibling_that_declares_an_entity_of_the_child_before_holds_that_one(
+    pay_snapshot_candidates,
+):
+    """The children of one request run on what the children before left."""
+    first = run("assign_responsibilities", pay_snapshot_candidates)
+    after, _ = settle(pay_snapshot_candidates, first)
+    (made,) = first.new_of(Entity)
+    again = run("assign_responsibilities", after)
+    assert again.new_of(Entity) == ()
+    holders = {a.holder for a in again.new_of(ResponsibilityAllocation)}
+    assert any(
+        entity.name == made.name for entity in after.entities if entity.id in holders
+    )
+
+
+def test_a_holder_named_twice_for_a_responsibility_is_allocated_once(
+    pay_snapshot_candidates,
+):
+    sample = sample_of("assign_responsibilities")
+    first, second = sample["responsibilities"]
+    twice = [{"entity": "E-3", "share": "sole"}, {"entity": "E-3", "share": "sole"}]
+    payload = {**sample, "responsibilities": [{**first, "holders": twice}, second]}
+    delta = run("assign_responsibilities", pay_snapshot_candidates, payload)
+    held = [a for a in delta.new_of(ResponsibilityAllocation) if a.holder == "E-3"]
+    assert len(held) == 1
+
+
 def test_a_holder_confirms_a_candidate_entity(pay_snapshot_candidates):
     delta = run("assign_responsibilities", pay_snapshot_candidates)
     assert delta.edits == (
@@ -1394,7 +1529,7 @@ def test_actions_asked_again_rest_on_the_new_answer(pay_snapshot_with_seeds):
     delta = run("identify_control_actions", snap, TWO_ACTIONS)
     after = apply_edits(snap, delta.edits)
     made = [a for a in after.control_actions if a.issuer == "R-1"]
-    assert [a.rev for a in made] == [1, 1]
+    assert [a.rev for a in made] == [0, 0]
     assert {a.derived_from for a in made} == {(ANSWER_REF, read_of("R-1"))}
 
 

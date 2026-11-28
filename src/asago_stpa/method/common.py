@@ -24,8 +24,9 @@ from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import SourceDocument
 from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.model.purpose import SystemConstraint
 from asago_stpa.model.snapshot import Snapshot, find
-from asago_stpa.model.structure import Variable
+from asago_stpa.model.structure import Entity, Responsibility, Variable
 
 # A consequence cannot know the id `apply` gives the answer or the run, so it
 # cites either under `n0`. That is no handle (`n1`, `n2`, ...), so it never
@@ -87,13 +88,79 @@ def listed_variables(snap: Snapshot) -> tuple[Variable, ...]:
     )
 
 
+def constraints_sharing(
+    snap: Snapshot, constraint: SystemConstraint
+) -> tuple[SystemConstraint, ...]:
+    """The system constraints that address a vulnerability the constraint
+    addresses, itself among them, in the order of the table: the ones that a
+    responsibility for it may also trace to."""
+    shared = set(constraint.vulnerabilities)
+    return tuple(
+        c for c in snap.system_constraints if not shared.isdisjoint(c.vulnerabilities)
+    )
+
+
+def source_entities(snap: Snapshot) -> tuple[Entity, ...]:
+    """The entities that the sources name: the candidates of the classification of
+    the sentences, whether or not a later step has confirmed them. An entity that a
+    reply declares for itself rests on inference."""
+    return tuple(e for e in snap.entities if e.basis == "source")
+
+
+def entities_read(snap: Snapshot) -> tuple[str, str]:
+    """The collection of the source entities, by what a view shows of them: the
+    name, the kind and whether the entity lies inside the boundary. Confirming one
+    changes none of these."""
+    shown = [
+        {"id": e.id, "name": e.name, "kind": e.kind, "in_boundary": e.in_boundary}
+        for e in source_entities(snap)
+    ]
+    return ("entities", sha256_json(shown))
+
+
+def _addressed(snap: Snapshot, constraints: set[str]) -> set[str]:
+    """The ids of the vulnerabilities that the given system constraints address."""
+    return {
+        v
+        for c in snap.system_constraints
+        if c.id in constraints
+        for v in c.vulnerabilities
+    }
+
+
+def _about(snap: Snapshot, vulnerabilities: set[str]) -> set[str]:
+    """The ids of the variables that the given vulnerabilities are about."""
+    return {
+        linked
+        for vulnerability in snap.vulnerabilities
+        if vulnerability.id in vulnerabilities
+        for linked in vulnerability.about
+    }
+
+
+def relevant_variables(
+    snap: Snapshot, responsibility: Responsibility
+) -> tuple[Variable, ...]:
+    """The variables a responsibility depends on: those the vulnerabilities that
+    its constraints address are about, and the parts of those."""
+    about = _about(snap, _addressed(snap, set(responsibility.traces_to)))
+    parts = {
+        part
+        for variable in snap.variables
+        if variable.id in about
+        for part in variable.computed_from_variables
+    }
+    return tuple(v for v in snap.variables if v.id in about | parts)
+
+
 def variables_read(snap: Snapshot) -> tuple[str, str]:
     """The collection of the listed variables, by what a view shows of them: the
-    id, the name, the entity that holds each and the claims on its domain.
+    id, the name and the claims on its domain.
 
-    The digest leaves out the parts a variable has and what says where each came
-    from, so a decomposition, or a variable that an answer states again, does not
-    change what a question that lists the variables read.
+    The digest leaves out the entity that holds each variable, which a step after
+    these allocates, the parts a variable has and what says where each came from,
+    so an allocation, a decomposition, or a variable that an answer states again,
+    does not change what a question that lists the variables read.
     """
     listed = listed_variables(snap)
     ids = {variable.id for variable in listed}
@@ -102,7 +169,7 @@ def variables_read(snap: Snapshot) -> tuple[str, str]:
         for claim in snap.claims
         if claim.attribute == "domain" and claim.subject in ids
     )
-    shown = [{"id": v.id, "name": v.name, "subject": v.subject} for v in listed] + [
+    shown = [{"id": v.id, "name": v.name} for v in listed] + [
         claim.model_dump(mode="json", exclude=PROVENANCE_FIELDS) for claim in domains
     ]
     return ("variables", sha256_json(shown))

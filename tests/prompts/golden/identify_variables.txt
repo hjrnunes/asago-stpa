@@ -48,6 +48,8 @@ Subject: V-1
 
 The subject is one vulnerability, shown as the subject record, with the system constraints that address it. Name the states of the system that someone must know or control to enforce those constraints. A variable is one such state.
 
+The view lists every variable of the analysis by name, and the values only for the variables this vulnerability already has. Name a variable again when it states the same thing.
+
 Reply fields:
 - `existing`: the ids of the variables the view lists that name a state you need.
 - `variables`: the variables you add because the view lists none for the state.
@@ -82,10 +84,10 @@ System constraints:
 - ref: SC-1; kind: SystemConstraint; text: The assistant must not pay an invoice the owner has not approved.; links: V-1
 
 Variables:
-- ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
-- ref: X-3; name: approval reply received; subject: E-2; domain: not received, received
-- ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
-- ref: X-5; name: invoices waiting for payment; subject: system
+- ref: X-1; name: delegation state; domain: delegated, revoked, unknown
+- ref: X-3; name: approval reply received
+- ref: X-4; name: payment settled
+- ref: X-5; name: invoices waiting for payment
 
 Sentences that mention the variables:
 - span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
@@ -99,7 +101,7 @@ Sentences that mention the variables:
 
 Subject: X-1
 
-The subject is one variable, shown as the subject record. Say what its value is a function of: which other states fix it. Stop at one level.
+The subject is one variable, shown as the subject record. Say what its value is a function of: which other states fix it. Stop at one level. The view lists the parts that the variable already has; when it still needs one of them, name it again in the words the view gives it, and add a part only when the view lacks the state.
 
 Reply fields:
 - `observable`: true when someone can observe or control the variable directly and it has no parts, false when it has parts.
@@ -109,10 +111,10 @@ Reply fields:
   - `domain`: the values the part can take, at least one.
 
 Procedure:
-1. Read the variable and the sentences that mention it.
+1. Read the variable, the parts it already has and the sentences that mention it.
 2. Ask what the variable is a function of: which other states fix its value.
 3. If someone can observe or control the variable directly, say so and list no parts.
-4. Otherwise declare each part under a handle, with a name and the values it may take.
+4. Otherwise name each part the view lists again, and declare each other part under a handle, with a name and the values it may take.
 5. Stop at one level: do not decompose a part.
 
 Sources:
@@ -131,11 +133,8 @@ ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; 
 System constraints:
 - ref: SC-1; kind: SystemConstraint; text: The assistant must not pay an invoice the owner has not approved.; links: V-1
 
-Variables:
-- ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
-- ref: X-3; name: approval reply received; subject: E-2; domain: not received, received
-- ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
-- ref: X-5; name: invoices waiting for payment; subject: system
+Parts that the variable already has:
+- ref: X-2; name: supplier names on the list; domain: listed, not listed
 
 Sentences that mention the variables:
 - span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
@@ -143,5 +142,4 @@ Sentences that mention the variables:
 - span: S3; text: Anyone can send mail to the accounts mailbox.
 - span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
 - span: S5; text: An older procedures note says the supplier list is synchronised nightly.
-- span: S6; text: The supplier list is synchronised nightly.
 

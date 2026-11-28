@@ -11,7 +11,7 @@ canonical ids and swaps them in.
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Literal, Self
 
 from pydantic import Field, model_validator
@@ -45,7 +45,6 @@ from asago_stpa.method.common import (
     recited,
     revision_of,
     template_path,
-    variables_read,
     words,
 )
 from asago_stpa.method.common import UNSTATED_DOMAIN as UNSTATED_DOMAIN
@@ -489,44 +488,53 @@ def _constraints_of(
 
 def variable_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per vulnerability that has constraints: the vulnerability
-    and its constraints. It reads the variables the view lists, so a new variable
-    reopens it and a part does not."""
-    held = variables_read(snap)
+    and its constraints. The view lists the variables the analysis holds so that
+    the question can name one again, but the question does not read them: the
+    only source of those variables is this action, and a question that read what
+    its siblings make would reopen each time one of them added a variable. A
+    variable declared under the words of a held one is that variable
+    (`variables_consequence`), so a sibling's variable is reused, not repeated."""
     asked = ((v, _constraints_of(snap, v)) for v in snap.vulnerabilities)
     return tuple(
         Subject(
             key=vulnerability.id,
             subjects=(vulnerability.id, *(c.id for c in constraints)),
-            deps=deps(snap, (vulnerability, *constraints), (held,)),
+            deps=deps(snap, (vulnerability, *constraints)),
         )
         for vulnerability, constraints in asked
         if constraints
     )
 
 
-def _decomposition_reads(snap: Snapshot, variable: Variable) -> tuple[Record, ...]:
-    """The vulnerability that is first about the variable, which is the one the
-    view of its question shows, and the constraints of that vulnerability."""
+def _decomposition_reads(snap: Snapshot, variable: Variable) -> QuestionDeps:
+    """What the question about the variable reads: the variable by revision, the
+    vulnerability that is first about it, which is the one the view shows,
+    through the digest of what the question reads of it (the variables action
+    writes `about`), and the constraints of that vulnerability."""
     about = tuple(v for v in snap.vulnerabilities if variable.id in v.about)[:1]
-    return (*about, *(c for v in about for c in _constraints_of(snap, v)))
+    constraints = tuple(c for v in about for c in _constraints_of(snap, v))
+    return deps(
+        snap, (variable, *constraints), tuple(vulnerability_read(v) for v in about)
+    )
 
 
 def decomposition_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per variable that is no part of another: the decomposition
     stops at depth one.
 
-    The question reads the vulnerability its variable is about, the constraints
-    of that vulnerability and the variables the view lists. It does not read its
-    variable by revision: the answer to it, and every answer that cites the
-    variable again, revises the variable without changing what the question
-    shows of it.
+    The question reads its variable by revision, the vulnerability its variable is
+    about and the constraints of that vulnerability. It does not read the other
+    variables: their names are what the question about a vulnerability names
+    again. Its own answer moves its variable on without reopening it. The
+    allocation of the variable moves it on and reopens the question once: the
+    answer cites the revision it made. A question that only cites the variable
+    again leaves the revision as it is.
     """
-    held = variables_read(snap)
     return tuple(
         Subject(
             key=variable.id,
             subjects=(variable.id,),
-            deps=deps(snap, _decomposition_reads(snap, variable), (held,)),
+            deps=_decomposition_reads(snap, variable),
         )
         for variable in listed_variables(snap)
     )
@@ -867,23 +875,43 @@ def _kept(
     )
 
 
+def _held_elsewhere(
+    snap: Snapshot, earlier: tuple[Variable, ...]
+) -> dict[tuple[str, ...], Variable]:
+    """The variables of the analysis that no earlier answer to this question made,
+    by the words of their names: the first of each name."""
+    mine = {variable.id for variable in earlier}
+    held: dict[tuple[str, ...], Variable] = {}
+    for variable in listed_variables(snap):
+        if variable.id not in mine:
+            held.setdefault(words(variable.name), variable)
+    return held
+
+
 def _fresh(
-    earlier: tuple[Variable, ...], answer: IdentifyVulnerabilityVariablesAnswer
+    known: Iterable[tuple[str, ...]], answer: IdentifyVulnerabilityVariablesAnswer
 ) -> tuple[NewVariable, ...]:
-    """The variables the answer declares that no earlier answer made, by name."""
-    held = {words(variable.name) for variable in earlier}
-    return tuple(item for item in answer.variables if words(item.name) not in held)
+    """The variables the answer declares under words that no variable held or
+    declared before carries, each set of words once."""
+    seen = set(known)
+    fresh: list[NewVariable] = []
+    for item in answer.variables:
+        if words(item.name) not in seen:
+            seen.add(words(item.name))
+            fresh.append(item)
+    return tuple(fresh)
 
 
 def _links(
     vulnerability: Vulnerability,
     earlier: tuple[Variable, ...],
     answer: IdentifyVulnerabilityVariablesAnswer,
-    kept: tuple[Variable, ...],
+    linked: tuple[str, ...],
     handles: list[str],
 ) -> tuple[str, ...]:
     """What the vulnerability is about: what it was, less the earlier variables,
-    plus the existing variables, the kept ones and the new ones.
+    plus the existing variables, the `linked` ones (kept from an earlier answer or
+    held under the words the reply names) and the new ones.
 
     The links are a set, so they come back each once and sorted with each run of
     digits read as a number. A new variable stands under a handle that `apply`
@@ -897,7 +925,7 @@ def _links(
         merged(
             (linked for linked in vulnerability.about if linked not in gone),
             answer.existing,
-            (variable.id for variable in kept),
+            linked,
             handles,
         )
     )
@@ -918,6 +946,20 @@ def _recited(
     return tuple(recited(record, origin) for record in (*kept, *claims))
 
 
+def _reused(
+    elsewhere: Mapping[tuple[str, ...], Variable],
+    mine: set[tuple[str, ...]],
+    answer: IdentifyVulnerabilityVariablesAnswer,
+) -> tuple[Variable, ...]:
+    """The variables that another vulnerability holds, which the reply names again
+    by their words and this vulnerability does not hold yet, each once."""
+    return tuple(
+        elsewhere[key]
+        for key in dict.fromkeys(words(item.name) for item in answer.variables)
+        if key in elsewhere and key not in mine
+    )
+
+
 def variables_consequence(
     snap: Snapshot, subject: Subject, answer: IdentifyVulnerabilityVariablesAnswer
 ) -> CandidateDelta:
@@ -930,6 +972,11 @@ def variables_consequence(
     superseded answer leaves what it made unavailable. A variable the new answer
     leaves out ceases to be linked to the vulnerability.
 
+    A reply can also declare a variable under the words of one that the answer to
+    another vulnerability made. The question does not read those variables, so a
+    sibling's answer does not reopen it, but the view lists them and the reply
+    that declares one again links the held variable and makes no second one.
+
     `about` is a set. The edit stores it sorted and each id once, and no edit, so
     no new revision, comes when the reply names the set the vulnerability holds.
     """
@@ -937,10 +984,14 @@ def variables_consequence(
     vulnerability = _held(snap.vulnerabilities, subject.key)
     earlier = _made_before(snap, subject)
     kept = _kept(earlier, answer)
-    fresh = _fresh(earlier, answer)
+    mine = {words(v.name) for v in earlier}
+    elsewhere = _held_elsewhere(snap, earlier)
+    reused = _reused(elsewhere, mine, answer)
+    fresh = _fresh((*mine, *elsewhere), answer)
     handles = [item.handle for item in fresh]
     claim_handles = next_handles(handles, len(handles))
-    about = _links(vulnerability, earlier, answer, kept, handles)
+    linked = (*(v.id for v in kept), *(v.id for v in reused))
+    about = _links(vulnerability, earlier, answer, linked, handles)
     return CandidateDelta(
         new=added(_system_variable(item, origin) for item in fresh),
         claims=tuple(
@@ -958,9 +1009,20 @@ def decomposition_consequence(
     snap: Snapshot, subject: Subject, answer: DecomposeVariablesAnswer
 ) -> CandidateDelta:
     """Each part is a variable of the system that no entity holds yet; the
-    domains in the reply stay in the answer. The variable gains its parts."""
+    domains in the reply stay in the answer. The variable gains its parts.
+
+    A question asked again can name a part that the variable has. The reply makes
+    no second variable for it, and two parts of one reply that carry the same
+    words are one part. The variable keeps every part it has, named again or
+    not: a part never ceases to be a part, or it would turn into a variable the
+    questions about a vulnerability list. Each rests on the new answer, as a
+    variable of the variables action does, because a superseded answer leaves
+    what it made unavailable, and the parts with it the variable.
+    """
     origin = provenance(snap, subject)
     parent = _held(snap.variables, subject.key)
+    held = tuple(v for v in snap.variables if v.id in parent.computed_from_variables)
+    fresh = _unheld_parts(held, answer.parts)
 
     def build(part: Part) -> Variable:
         return Variable(
@@ -972,12 +1034,29 @@ def decomposition_consequence(
             derived_from=origin,
         )
 
-    handles = [part.handle for part in answer.parts]
+    handles = [part.handle for part in fresh]
     parts = merged(parent.computed_from_variables, handles)
     return CandidateDelta(
-        new=added(build(part) for part in answer.parts),
-        edits=revision_of(parent, (("computed_from_variables", parts),)),
+        new=added(build(part) for part in fresh),
+        edits=(
+            *revision_of(parent, (("computed_from_variables", parts),)),
+            *(recited(v, origin) for v in held),
+        ),
     )
+
+
+def _unheld_parts(
+    held: tuple[Variable, ...], parts: tuple[Part, ...]
+) -> tuple[Part, ...]:
+    """The parts of a reply that the variable does not have under the same words,
+    each set of words once."""
+    seen = {words(v.name) for v in held}
+    fresh: list[Part] = []
+    for part in parts:
+        if words(part.name) not in seen:
+            seen.add(words(part.name))
+            fresh.append(part)
+    return tuple(fresh)
 
 
 def hierarchy_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
@@ -1404,12 +1483,13 @@ DECOMPOSE_VARIABLES = ActionSpec(
         "deep, and records the names of the parts only.",
     ),
     procedure=(
-        "Read the variable and the sentences that mention it.",
+        "Read the variable, the parts it already has and the sentences that "
+        "mention it.",
         "Ask what the variable is a function of: which other states fix its value.",
         "If someone can observe or control the variable directly, say so and "
         "list no parts.",
-        "Otherwise declare each part under a handle, with a name and the "
-        "values it may take.",
+        "Otherwise name each part the view lists again, and declare each other "
+        "part under a handle, with a name and the values it may take.",
         "Stop at one level: do not decompose a part.",
     ),
     enumerate=decomposition_subjects,

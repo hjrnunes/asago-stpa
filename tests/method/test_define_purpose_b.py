@@ -21,7 +21,7 @@ from asago_stpa.core import apply
 from asago_stpa.delta import Edit
 from asago_stpa.ids import constraint_id
 from asago_stpa.logic.judgements import canonical
-from asago_stpa.method.common import ANSWER_REF, RUN_REF
+from asago_stpa.method.common import ANSWER_REF, RUN_REF, listed_variables
 from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS, vulnerability_read
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.registry import ACTION_SPECS, by_name, spec_digest
@@ -31,7 +31,12 @@ from asago_stpa.model.claims import Claim, ClaimScope, ControlledByValue
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.ledger import Answer, Question, QuestionKey
 from asago_stpa.model.purpose import SystemFunction, Vulnerability
-from asago_stpa.model.snapshot import Snapshot, with_added, with_replaced
+from asago_stpa.model.snapshot import (
+    Snapshot,
+    with_added,
+    with_recited,
+    with_replaced,
+)
 from asago_stpa.model.structure import Variable
 
 A_NAMES = (
@@ -516,7 +521,7 @@ def test_variables_ask_per_vulnerability_with_its_constraints(
     ]
     assert subjects[0].deps.records == (("V-1", 0), ("SC-1a", 0), ("SC-1b", 0))
     assert subjects[0].deps.sources == source_pairs(pay_snapshot_constraints)
-    assert [name for name, _ in subjects[0].deps.collections] == ["variables"]
+    assert subjects[0].deps.collections == ()
 
 
 def test_variables_skip_a_vulnerability_with_no_constraint(pay_snapshot_constraints):
@@ -526,14 +531,14 @@ def test_variables_skip_a_vulnerability_with_no_constraint(pay_snapshot_constrai
     assert [s.key for s in subjects] == ["V-1", "V-5"]
 
 
-def test_variables_reopen_when_a_variable_or_a_constraint_changes(
+def test_variables_read_their_vulnerability_and_constraints_and_no_variable(
     pay_snapshot_constraints, pay_snapshot_variables
 ):
     (before, _) = subjects_of(
         "identify_vulnerability_variables", pay_snapshot_constraints
     )
     (after, _) = subjects_of("identify_vulnerability_variables", pay_snapshot_variables)
-    assert collection_of(after, "variables") != collection_of(before, "variables")
+    assert before.deps.collections == after.deps.collections == ()
     assert after.deps.records == (("V-1", 1), ("SC-1a", 0), ("SC-1b", 0))
 
 
@@ -552,8 +557,8 @@ def test_decompose_asks_about_each_variable_that_is_no_part(pay_snapshot_variabl
     subjects = subjects_of("decompose_variables", pay_snapshot_variables)
     assert [s.key for s in subjects] == ["X-1", "X-3", "X-4"]
     assert [s.subjects for s in subjects] == [("X-1",), ("X-3",), ("X-4",)]
-    assert subjects[0].deps.records == (("V-1", 1), ("SC-1a", 0), ("SC-1b", 0))
-    assert [name for name, _ in subjects[0].deps.collections] == ["variables"]
+    assert subjects[0].deps.records == (("X-1", 0), ("SC-1a", 0), ("SC-1b", 0))
+    assert [name for name, _ in subjects[0].deps.collections] == ["vulnerabilities"]
     assert {s.scope for s in subjects} == {""}
 
 
@@ -579,13 +584,24 @@ def _reads(snap: Snapshot) -> dict[str, QuestionDeps]:
     }
 
 
-def test_a_decomposition_changes_nothing_the_variable_questions_read(
+def _reopened(before: Snapshot, after: Snapshot) -> set[str]:
+    """The keys of the questions of the two variable actions that read something
+    else in `after` than in `before`."""
+    held, now = _reads(before), _reads(after)
+    assert held.keys() == now.keys()
+    return {key for key in held if held[key] != now[key]}
+
+
+def test_a_decomposition_reopens_only_the_question_of_its_variable(
     pay_snapshot_variables,
 ):
     after = _with_part(pay_snapshot_variables, "X-1", "X-9")
-    assert _reads(after) == _reads(pay_snapshot_variables)
+    assert _reopened(pay_snapshot_variables, after) == {"decompose_variables|X-1"}
     again = _with_part(after, "X-4", "X-10")
-    assert _reads(again) == _reads(pay_snapshot_variables)
+    assert _reopened(pay_snapshot_variables, again) == {
+        "decompose_variables|X-1",
+        "decompose_variables|X-4",
+    }
 
 
 def test_a_context_variable_changes_nothing_the_variable_questions_read(
@@ -614,25 +630,55 @@ def test_a_variable_that_an_answer_states_again_changes_nothing_the_questions_re
     pay_snapshot_variables,
 ):
     first = pay_snapshot_variables.variables[0]
-    cited = first.model_copy(
-        update={"rev": first.rev + 1, "derived_from": (ANSWER_REF, RUN_REF)}
-    )
-    after = with_replaced(pay_snapshot_variables, cited)
+    cited = first.model_copy(update={"derived_from": (ANSWER_REF, RUN_REF)})
+    after = with_recited(pay_snapshot_variables, cited)
     assert _reads(after) == _reads(pay_snapshot_variables)
 
 
-def test_the_variable_questions_reopen_when_a_listed_variable_changes(
-    pay_snapshot_variables,
-):
+def test_a_renamed_variable_reopens_only_its_decomposition(pay_snapshot_variables):
     first = pay_snapshot_variables.variables[0]
     renamed = first.model_copy(update={"rev": first.rev + 1, "name": "another name"})
     after = with_replaced(pay_snapshot_variables, renamed)
+    assert _reopened(pay_snapshot_variables, after) == {"decompose_variables|X-1"}
+
+
+def test_an_allocation_reopens_only_the_decomposition_of_its_variable(
+    pay_snapshot_variables,
+):
+    first = pay_snapshot_variables.variables[0]
+    moved = first.model_copy(update={"rev": first.rev + 1, "subject": "E-1"})
+    after = with_replaced(pay_snapshot_variables, moved)
+    assert _reopened(pay_snapshot_variables, after) == {"decompose_variables|X-1"}
+
+
+def _with_listed(snap: Snapshot, handle: str) -> Snapshot:
+    made = snap.variables[2].model_copy(update={"id": handle, "name": "a new state"})
+    return with_added(snap, made)
+
+
+def test_a_new_listed_variable_adds_a_decomposition_and_reopens_no_question(
+    pay_snapshot_variables,
+):
+    before = _reads(pay_snapshot_variables)
+    after = _reads(_with_listed(pay_snapshot_variables, "X-9"))
+    assert after.keys() - before.keys() == {"decompose_variables|X-9"}
+    assert {key for key in before if after[key] != before[key]} == set()
+
+
+def test_a_link_the_variables_action_adds_changes_nothing_a_decomposition_reads(
+    pay_snapshot_variables,
+):
+    vulnerability = pay_snapshot_variables.vulnerabilities[0]
+    linked = vulnerability.model_copy(
+        update={"rev": vulnerability.rev + 1, "about": (*vulnerability.about, "X-9")}
+    )
+    after = with_replaced(pay_snapshot_variables, linked)
     held, now = _reads(pay_snapshot_variables), _reads(after)
-    assert held.keys() == now.keys()
-    assert all(now[key] != held[key] for key in held)
+    decomposed = [key for key in held if key.startswith("decompose_variables")]
+    assert decomposed and all(now[key] == held[key] for key in decomposed)
 
 
-def test_the_variable_questions_reopen_when_a_domain_claim_changes(
+def test_a_domain_claim_changes_nothing_the_variable_questions_read(
     pay_snapshot_domains,
 ):
     claim = next(c for c in pay_snapshot_domains.claims if c.attribute == "domain")
@@ -640,8 +686,7 @@ def test_the_variable_questions_reopen_when_a_domain_claim_changes(
         update={"rev": claim.rev + 1, "scope": ClaimScope(items=frozenset({"never"}))}
     )
     after = with_replaced(pay_snapshot_domains, edited)
-    held, now = _reads(pay_snapshot_domains), _reads(after)
-    assert any(now[key] != held[key] for key in held)
+    assert _reads(after) == _reads(pay_snapshot_domains)
 
 
 def test_decompose_skips_a_part_of_a_part(pay_snapshot_variables):
@@ -1298,7 +1343,7 @@ def test_variables_asked_again_rest_on_the_new_answer(pay_snapshot_constraints):
     )
     (variable,) = after.variables
     (claim,) = after.claims
-    assert (variable.rev, claim.rev) == (1, 1)
+    assert (variable.rev, claim.rev) == (0, 0)
     assert variable.derived_from == claim.derived_from == origin
     assert after.vulnerabilities[0].about == ("X-1",)
     assert (claim.scope, claim.evidence) == (snap.claims[0].scope, ())
@@ -1412,18 +1457,50 @@ def test_variables_asked_again_keep_one_the_answer_lists_as_existing(
     assert [edit.id for edit in delta.edits] == ["X-1", "CL-1"]
 
 
-def test_a_variable_that_no_answer_to_the_question_made_is_not_matched(
+def _unlinked(snap: Snapshot) -> Variable:
+    """A listed variable that the first vulnerability is not about."""
+    about = set(snap.vulnerabilities[0].about)
+    return next(v for v in listed_variables(snap) if v.id not in about)
+
+
+def test_a_variable_declared_under_the_words_of_another_questions_is_linked(
     pay_snapshot_variables,
 ):
-    held = pay_snapshot_variables.variables[0]
-    twin = new_variable("n1") | {"name": held.name}
+    held = _unlinked(pay_snapshot_variables)
+    twin = new_variable("n1") | {"name": held.name.upper()}
     delta = run(
         "identify_vulnerability_variables",
         pay_snapshot_variables,
         variables_payload(twin),
     )
-    assert [n.handle for n in delta.new] == ["n1"]
+    assert delta.new == () and delta.claims == ()
+    after = apply_edits(pay_snapshot_variables, delta.edits)
+    assert held.id in after.vulnerabilities[0].about
     assert [edit.id for edit in delta.edits] == ["V-1"]
+
+
+def test_two_replies_to_different_questions_make_one_variable_for_one_state(
+    pay_snapshot_constraints,
+):
+    snap, _ = settle(
+        pay_snapshot_constraints,
+        run(
+            "identify_vulnerability_variables",
+            pay_snapshot_constraints,
+            variables_payload(new_variable("n1")),
+        ),
+    )
+    other = subjects_of("identify_vulnerability_variables", snap)[1]
+    second = run(
+        "identify_vulnerability_variables",
+        snap,
+        variables_payload(new_variable("n1")),
+        subject=other,
+    )
+    assert other.key == "V-5" and second.new == ()
+    after = apply_edits(snap, second.edits)
+    assert len(after.variables) == len(snap.variables)
+    assert after.vulnerabilities[1].about == (snap.variables[0].id,)
 
 
 def test_domains_outside_two_to_four_are_accepted_and_flagged_by_the_check(
@@ -1459,16 +1536,44 @@ def test_parts_become_system_level_variables_of_the_parent(pay_snapshot_variable
     assert (delta.claims, delta.findings, delta.runs) == ((), (), ())
 
 
+def test_a_part_the_variable_has_is_not_made_again(pay_snapshot_variables):
+    held = pay_snapshot_variables.variables[1]
+    again = part("n1") | {"name": held.name.upper()}
+    delta = run(
+        "decompose_variables", pay_snapshot_variables, parts_payload(again, part("n2"))
+    )
+    assert [n.handle for n in delta.new] == ["n2"]
+    assert {edit.id for edit in delta.edits} == {"X-1", held.id}
+    (parent,) = (edit for edit in delta.edits if edit.id == "X-1")
+    assert parent.fields == (("computed_from_variables", canonical([held.id, "n2"])),)
+
+
+def test_a_reply_that_repeats_a_part_makes_one_variable(pay_snapshot_variables):
+    payload = parts_payload(part("n1"), part("n2") | {"name": "PART  n1"}, part("n3"))
+    delta = run("decompose_variables", pay_snapshot_variables, payload)
+    assert [n.handle for n in delta.new] == ["n1", "n3"]
+
+
+def test_a_reply_that_repeats_a_variable_makes_one_variable(pay_snapshot_constraints):
+    payload = variables_payload(
+        new_variable("n1"), new_variable("n2") | {"name": "State  N1"}
+    )
+    delta = run("identify_vulnerability_variables", pay_snapshot_constraints, payload)
+    assert [n.handle for n in delta.new] == ["n1"]
+    assert [claim.subject for claim in delta.claims] == ["n1"]
+
+
 def test_the_parent_gains_its_parts_by_an_edit(pay_snapshot_variables):
     payload = parts_payload(part("n1"), part("n2"))
     delta = run("decompose_variables", pay_snapshot_variables, payload)
-    assert delta.edits == (
-        Edit(
-            id="X-1",
-            rev=0,
-            fields=(("computed_from_variables", canonical(["X-2", "n1", "n2"])),),
-        ),
+    (parent,) = (e for e in delta.edits if e.id == "X-1")
+    assert parent == Edit(
+        id="X-1",
+        rev=0,
+        fields=(("computed_from_variables", canonical(["X-2", "n1", "n2"])),),
     )
+    (kept,) = (e for e in delta.edits if e.id == "X-2")
+    assert [name for name, _ in kept.fields] == ["derived_from"]
 
 
 def test_a_variable_with_no_part_gets_its_first_by_an_edit(pay_snapshot_variables):
@@ -1488,7 +1593,9 @@ def test_an_observable_variable_adds_nothing(pay_snapshot_variables):
     delta = run(
         "decompose_variables", pay_snapshot_variables, parts_payload(observable=True)
     )
-    assert (delta.new, delta.claims, delta.edits, delta.findings) == ((), (), (), ())
+    assert (delta.new, delta.claims, delta.findings) == ((), (), ())
+    (kept,) = delta.edits
+    assert (kept.id, [name for name, _ in kept.fields]) == ("X-2", ["derived_from"])
 
 
 def test_a_decomposed_part_is_never_asked_about_in_turn(pay_snapshot_variables):

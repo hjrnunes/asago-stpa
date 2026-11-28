@@ -67,7 +67,7 @@ PROBES = {
         ("span", "document_kind", "scope"),
     ),
     "assign_responsibilities": (
-        ("identify_control_actions", "R-2"),
+        ("assign_responsibilities", "SC-1"),
         (
             "subject",
             "constraints",
@@ -602,9 +602,23 @@ def test_view_ids_follow_the_extensions(pay_snap_requirements):
     assert set(base.elements) == set(wide.elements)
 
 
+def _about_the_system_level_variable(snap: Snapshot) -> Snapshot:
+    """`snap` where the vulnerability that `R-2` answers to is also about `X-5`,
+    the variable no entity holds."""
+    first, *rest = snap.vulnerabilities
+    return snap.model_copy(
+        update={
+            "vulnerabilities": (
+                first.model_copy(update={"about": (*first.about, "X-5")}),
+                *rest,
+            )
+        }
+    )
+
+
 def test_view_ids_never_name_the_system_level_subject(pay_snap_requirements):
     refs = view_ids(
-        pay_snap_requirements,
+        _about_the_system_level_variable(pay_snap_requirements),
         "identify_beliefs_and_updates",
         probe("identify_beliefs_and_updates"),
     )
@@ -859,6 +873,30 @@ def test_the_belief_view_holds_the_responsibility_of_any_record_it_is_asked_abou
         ]
 
 
+def test_only_the_belief_updates_list_the_entities_a_flow_may_come_from(
+    pay_snap_requirements, pay_aliases
+):
+    def view_of(action: str):
+        key = QuestionKey(action=action, subject="R-2")
+        return project(
+            pay_snap_requirements, "identify_beliefs_and_updates", key, pay_aliases
+        )
+
+    assert view_of("identify_beliefs").entities is None
+    entities = view_of("identify_belief_updates").entities
+    assert [e.ref for e in entities] == [e.id for e in pay_snap_requirements.entities]
+
+
+def test_a_belief_question_about_no_responsibility_lists_no_variable(
+    pay_snap_requirements, pay_aliases
+):
+    key = QuestionKey(action="identify_beliefs", subject="R-404")
+    view = project(
+        pay_snap_requirements, "identify_beliefs_and_updates", key, pay_aliases
+    )
+    assert view.responsibility is None and view.variables == ()
+
+
 def test_the_belief_extensions_add_the_cited_sentences_and_every_schema(
     pay_snap_requirements, pay_aliases
 ):
@@ -886,9 +924,8 @@ def test_a_variable_at_system_level_shows_its_domainless_line(
     pay_snap_requirements, pay_aliases
 ):
     key = probe("identify_beliefs_and_updates")
-    view = project(
-        pay_snap_requirements, "identify_beliefs_and_updates", key, pay_aliases
-    )
+    snap = _about_the_system_level_variable(pay_snap_requirements)
+    view = project(snap, "identify_beliefs_and_updates", key, pay_aliases)
     lines = {v.ref: v for v in view.variables}
     assert lines["X-5"].subject == "system"
     assert lines["X-5"].domain == ()
@@ -903,6 +940,52 @@ def test_the_variable_view_finds_the_vulnerability_from_a_variable_or_a_constrai
         view = project(pay_snap_requirements, "identify_variables", key, pay_aliases)
         assert view.vulnerability.ref == "V-1", subject
         assert [c.ref for c in view.constraints] == ["SC-1"]
+
+
+def _decomposed(snap: Snapshot, parent: str, part: str) -> Snapshot:
+    """`snap` with `part` a part of `parent`."""
+    held = {v.id: v for v in snap.variables}
+    owner = held[parent].model_copy(
+        update={"rev": held[parent].rev + 1, "computed_from_variables": (part,)}
+    )
+    return with_replaced(snap, owner)
+
+
+def test_the_view_of_a_decomposition_shows_the_parts_the_variable_has(
+    pay_snap_requirements, pay_aliases
+):
+    key = QuestionKey(action="decompose_variables", subject="X-3")
+    bare = project(pay_snap_requirements, "identify_variables", key, pay_aliases)
+    assert (bare.variables, bare.parts) == (None, ())
+    snap = _decomposed(pay_snap_requirements, "X-3", "X-4")
+    view = project(snap, "identify_variables", key, pay_aliases)
+    assert view.variables is None
+    assert [(p.ref, p.name) for p in view.parts] == [("X-4", "payment settled")]
+    assert view.subject.ref == "X-3"
+
+
+def test_the_view_of_a_decomposition_does_not_grow_with_the_other_variables(
+    pay_snap_requirements, pay_aliases
+):
+    key = QuestionKey(action="decompose_variables", subject="X-1")
+    held = project(pay_snap_requirements, "identify_variables", key, pay_aliases)
+    extra = pay_snap_requirements.variables[2].model_copy(
+        update={"id": "X-9", "name": "a state no one asked about"}
+    )
+    more = with_added(pay_snap_requirements, extra)
+    assert project(more, "identify_variables", key, pay_aliases) == held
+
+
+def test_the_variables_of_a_vulnerability_show_no_entity_and_no_parts(
+    pay_snap_requirements, pay_aliases
+):
+    key = QuestionKey(action="identify_vulnerability_variables", subject="V-1")
+    view = project(pay_snap_requirements, "identify_variables", key, pay_aliases)
+    assert view.parts is None
+    assert view.variables and all(
+        set(type(line).model_fields) == {"ref", "name", "domain"}
+        for line in view.variables
+    )
 
 
 def test_the_variable_view_lists_no_part_of_a_variable(
@@ -1315,6 +1398,172 @@ def test_the_assignment_view_lists_the_tools_as_seeds(
         ("T2", "send_email"),
         ("T3", "pay_invoice"),
     ]
+
+
+def _family_view(snap, aliases, action: str, subject: str):
+    key = QuestionKey(action=action, subject=subject)
+    return project(snap, "assign_responsibilities", key, aliases)
+
+
+def _filled(view) -> set[str]:
+    return {name for name in type(view).model_fields if getattr(view, name) is not None}
+
+
+def test_the_constraints_view_shows_the_responsibility_and_what_it_traces_to(
+    pay_snap_requirements, pay_aliases
+):
+    view = _family_view(
+        pay_snap_requirements,
+        pay_aliases,
+        "identify_responsibility_constraints",
+        "R-2",
+    )
+    assert view.subject.ref == "R-2"
+    assert [c.ref for c in view.constraints] == ["SC-1"]
+    assert _filled(view) == {"subject", "constraints"}
+
+
+def test_the_actions_view_shows_the_holder_and_the_actions_the_responsibility_issues(
+    pay_snap_requirements, pay_aliases
+):
+    snap = pay_snap_requirements
+    view = _family_view(snap, pay_aliases, "identify_control_actions", "R-2")
+    assert view.holder.ref == "E-2"
+    assert [a.ref for a in view.actions] == ["CA-1", "CA-3"]
+    assert [a.text for a in view.actions] == ["pay_invoice", "read_inbox"]
+    assert [t.name for t in view.tool_seeds] == [
+        "read_inbox",
+        "send_email",
+        "pay_invoice",
+    ]
+    assert _filled(view) == {"subject", "holder", "actions", "tool_seeds"}
+    other = _family_view(snap, pay_aliases, "identify_control_actions", "R-1")
+    assert [a.ref for a in other.actions] == ["CA-2"]
+
+
+def test_the_actions_view_of_a_responsibility_without_actions_says_none(
+    pay_snap_requirements, pay_aliases
+):
+    snap = pay_snap_requirements.model_copy(update={"control_actions": ()})
+    view = _family_view(snap, pay_aliases, "identify_control_actions", "R-2")
+    assert view.actions == ()
+
+
+def test_the_allocation_view_shows_the_variable_and_the_entities_only(
+    pay_snap_requirements, pay_aliases
+):
+    view = _family_view(pay_snap_requirements, pay_aliases, "allocate_variables", "X-1")
+    assert view.subject.ref == "X-1"
+    assert [e.ref for e in view.entities] == ["E-1", "E-2", "E-3", "E-4"]
+    assert _filled(view) == {"subject", "entities"}
+
+
+def _another_vulnerability(snap: Snapshot) -> Snapshot:
+    """`snap` with a constraint of another vulnerability, and a responsibility that
+    traces to it."""
+    constraint = snap.system_constraints[0].model_copy(
+        update={"id": "SC-9", "vulnerabilities": ("V-5",)}
+    )
+    responsibility = snap.responsibilities[1].model_copy(
+        update={"id": "R-9", "traces_to": ("SC-9",)}
+    )
+    return snap.model_copy(
+        update={
+            "system_constraints": (*snap.system_constraints, constraint),
+            "responsibilities": (*snap.responsibilities, responsibility),
+        }
+    )
+
+
+def test_the_assignment_view_shows_related_constraints_and_traced_responsibilities(
+    pay_snap_requirements, pay_aliases
+):
+    snap = _another_vulnerability(pay_snap_requirements)
+    view = _family_view(snap, pay_aliases, "assign_responsibilities", "SC-1")
+    assert [c.ref for c in view.constraints] == ["SC-1"]
+    assert [r.ref for r in view.responsibilities] == ["R-2"]
+    other = _family_view(snap, pay_aliases, "assign_responsibilities", "SC-9")
+    assert [c.ref for c in other.constraints] == ["SC-9"]
+    assert [r.ref for r in other.responsibilities] == ["R-9"]
+    assert [e.ref for e in view.entities] == [e.ref for e in other.entities]
+
+
+def test_the_beliefs_view_shows_the_variables_of_the_vulnerabilities_it_answers_to(
+    pay_snap_requirements, pay_aliases
+):
+    def lines(subject: str):
+        key = QuestionKey(action="identify_beliefs", subject=subject)
+        return project(
+            pay_snap_requirements, "identify_beliefs_and_updates", key, pay_aliases
+        ).variables
+
+    assert [v.ref for v in lines("R-2")] == ["X-1", "X-2"]
+    # R-1 traces to no constraint; its beliefs represent X-1 and X-3.
+    assert [v.ref for v in lines("R-1")] == ["X-1", "X-3"]
+
+
+def test_the_variables_view_names_every_variable_and_gives_the_values_of_its_own(
+    pay_snap_requirements, pay_aliases
+):
+    key = QuestionKey(action="identify_vulnerability_variables", subject="V-1")
+    view = project(pay_snap_requirements, "identify_variables", key, pay_aliases)
+    lines = {v.ref: v for v in view.variables}
+    assert set(lines) == {"X-1", "X-3", "X-4", "X-5"}
+    assert lines["X-1"].domain
+    assert lines["X-3"].domain == lines["X-4"].domain == ()
+
+
+def _crowded(snap, count: int):
+    """The snapshot with `count` more entities, responsibilities and constraints,
+    none of them about R-2."""
+    entity, responsibility = snap.entities[0], snap.responsibilities[0]
+    constraint = snap.system_constraints[0]
+    return snap.model_copy(
+        update={
+            "entities": (
+                *snap.entities,
+                *(
+                    entity.model_copy(update={"id": f"E-{90 + i}"})
+                    for i in range(count)
+                ),
+            ),
+            "responsibilities": (
+                *snap.responsibilities,
+                *(
+                    responsibility.model_copy(update={"id": f"R-{90 + i}"})
+                    for i in range(count)
+                ),
+            ),
+            "system_constraints": (
+                *snap.system_constraints,
+                *(
+                    constraint.model_copy(update={"id": f"SC-{90 + i}"})
+                    for i in range(count)
+                ),
+            ),
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "action", ["identify_responsibility_constraints", "identify_control_actions"]
+)
+def test_the_view_of_one_responsibility_does_not_grow_with_the_analysis(
+    action, pay_snap_requirements, pay_aliases
+):
+    snap = pay_snap_requirements
+    small = _family_view(snap, pay_aliases, action, "R-2")
+    large = _family_view(_crowded(snap, 40), pay_aliases, action, "R-2")
+    assert large.model_dump_json() == small.model_dump_json()
+    assert len(
+        _family_view(
+            snap, pay_aliases, "assign_responsibilities", "SC-1"
+        ).model_dump_json()
+    ) < len(
+        _family_view(
+            _crowded(snap, 40), pay_aliases, "assign_responsibilities", "SC-1"
+        ).model_dump_json()
+    )
 
 
 def test_a_snapshot_without_a_catalog_has_no_tool_lines(

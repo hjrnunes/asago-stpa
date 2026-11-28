@@ -1,8 +1,9 @@
 """Tests for the acquirer that varies its answers to a question asked again."""
 
+import asyncio
 from typing import Any
 
-from asago_stpa.acquire.protocol import ChildInfo
+from asago_stpa.acquire.protocol import ChildInfo, RenderedRequest
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.testing.churn import WORDINGS, VaryingAcquirer
 from asago_stpa.testing.scripted import ScriptEntry
@@ -45,7 +46,7 @@ def test_the_first_answer_is_the_scripted_one():
 def test_a_question_asked_again_gets_a_variation_that_adds_a_variable():
     info = asked(VARIABLES, "V-1", "V-1")
     first, second, third, fourth = answers(VaryingAcquirer((ENTRY,)), info, 4)
-    assert [len(a["variables"]) for a in (first, second, third, fourth)] == [3, 4, 4, 3]
+    assert [len(a["variables"]) for a in (first, second, third, fourth)] == [3, 5, 4, 3]
     assert sorted(second["existing"]) == sorted(first["existing"])
     assert {v["name"] for v in second["variables"]} >= {v["name"] for v in THREE}
 
@@ -89,3 +90,97 @@ def test_a_reply_that_is_no_answer_is_not_varied_and_does_not_count_as_one():
     flat = answers(model, info, 3)
     assert flat[0] == flat[1] == flat[2]
     assert flat[0]["kind"] == "unknown"
+
+
+ACTIONS = "identify_control_actions"
+SEEDED = {
+    "handle": "n1",
+    "label": "pay_invoice",
+    "temporality": "discrete",
+    "is_stop_command": False,
+    "confirms": "$alias(pay_invoice)",
+    "spans": ["S1"],
+}
+ACTIONS_ENTRY = ScriptEntry(
+    action=ACTIONS,
+    subject_label="R-1",
+    answer={"kind": "answer", "actions": [SEEDED]},
+)
+
+
+def listed(times: int, reword: bool = False) -> list[list[dict[str, Any]]]:
+    info = asked(ACTIONS, "R-1", "R-1")
+    model = VaryingAcquirer((ACTIONS_ENTRY,), reword=reword)
+    return [model._answer(info, {"pay_invoice": "T3"})["actions"] for _ in range(times)]
+
+
+def test_every_list_of_items_grows_and_not_only_the_variables():
+    first, second, third, fourth = listed(4)
+    assert [len(a) for a in (first, second, third, fourth)] == [1, 3, 2, 1]
+    assert first == [{**SEEDED, "confirms": "T3"}]
+
+
+def test_the_second_answer_declares_the_first_item_again_as_it_stands():
+    _, second, _, _ = listed(4)
+    (again,) = (
+        a for a in second if a["label"] == "pay_invoice" and a["handle"] != "n1"
+    )
+    assert {**again, "handle": "n1"} == {**SEEDED, "confirms": "T3"}
+    assert len({a["handle"] for a in second}) == len(second)
+
+
+def test_the_second_answer_invents_an_item_and_the_third_repeats_one_in_other_words():
+    _, second, third, _ = listed(4)
+    (invented,) = (a for a in second if a["label"].startswith("A further item"))
+    assert invented["confirms"] is None
+    assert invented["spans"] == []
+    assert invented["handle"] != "n1"
+    (again,) = (a for a in third if a["label"] != "pay_invoice")
+    assert again["label"].startswith("pay_invoice, restated")
+    assert again["confirms"] == "T3"
+    assert again["handle"] != "n1"
+
+
+def test_a_reworded_item_keeps_its_confirmation():
+    answers = listed(3, reword=True)
+    assert {
+        a["confirms"] for a in answers[2] if a["label"].startswith("pay_invoice")
+    } == {"T3"}
+    assert any(a["label"].endswith(WORDINGS[2]) for a in answers[2])
+
+
+def test_a_list_of_strings_is_left_as_it_is():
+    entry = ScriptEntry(
+        action="define_scope",
+        subject_label="doc",
+        answer={"kind": "answer", "inside": ["the assistant"]},
+    )
+    model = VaryingAcquirer((entry,))
+    info = asked("define_scope", "doc", "doc")
+    answers_given = [model._answer(info, {}) for _ in range(3)]
+    assert all(a["inside"] == ["the assistant"] for a in answers_given)
+
+
+def request(family: str, user: str, children: int) -> RenderedRequest:
+    return RenderedRequest(
+        request_id="r",
+        family=family,
+        children=tuple(f"k{i}" for i in range(children)),
+        child_info=(),
+        alias_labels=(),
+        system="",
+        user=user,
+        reply_schema={},
+        prompt_hash="",
+        schema_hash="",
+        alias_hash="",
+        base_rev=0,
+        attempt=1,
+    )
+
+
+def test_the_acquirer_keeps_the_widest_view_a_child_carried_by_family():
+    model = VaryingAcquirer(())
+    for family, size, children in (("a", 1000, 10), ("a", 900, 3), ("b", 50, 1)):
+        asyncio.run(model.acquire(request(family, "x" * size, children)))
+    assert model.widest == {"a": 300, "b": 50}

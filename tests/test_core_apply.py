@@ -27,6 +27,7 @@ from asago_stpa.core import (
     StaleBase,
     _cites_edits,
     _current_deps,
+    _edit_refs,
     _sole,
     add_outputs,
     allocate_handles,
@@ -234,6 +235,24 @@ def test_an_answer_that_edited_a_record_goes_stale_when_the_record_moves_on(
     assert {after.answers[0].id, after.findings[0].id} <= unavailable_ids(moved)
 
 
+def test_an_answer_rests_on_the_revision_of_a_record_it_sets_a_field_of():
+    cited = '[{"kind":"answer","ref":"n1","rev":0}]'
+    edits = (
+        Edit(id="V-1", rev=0, fields=(("condition", '"x"'),)),
+        Edit(id="V-2", rev=3, fields=(("condition", '"x"'), ("derived_from", cited))),
+    )
+    assert [(p.kind, p.ref, p.rev) for p in _edit_refs(edits)] == [
+        ("record", "V-1", 1),
+        ("record", "V-2", 4),
+    ]
+
+
+def test_an_answer_does_not_rest_on_a_record_it_only_cites_again():
+    cited = '[{"kind":"answer","ref":"n1","rev":0}]'
+    edit = Edit(id="X-1", rev=1, fields=(("derived_from", cited),))
+    assert _edit_refs((edit,)) == ()
+
+
 def test_the_records_of_a_delta_cite_a_record_it_edits_at_the_revision_it_makes():
     read = ProvenanceRef(kind="record", ref="V-1", rev=0)
     other_revision = ProvenanceRef(kind="record", ref="V-1", rev=3)
@@ -270,7 +289,7 @@ def test_the_records_of_a_delta_cite_a_record_it_edits_at_the_revision_it_makes(
         ),
         findings=(finding,),
         runs=(_run("n4", *cited),),
-        edits=(Edit(id="V-1", rev=0, fields=()),),
+        edits=(Edit(id="V-1", rev=0, fields=(("condition", '"x"'),)),),
     )
     done = _cites_edits(delta)
     moved = (
@@ -285,6 +304,20 @@ def test_the_records_of_a_delta_cite_a_record_it_edits_at_the_revision_it_makes(
     assert done.findings[0].derived_from == moved
     assert done.runs[0].derived_from == moved
     assert done.edits == delta.edits
+
+
+def test_an_edit_that_only_cites_again_moves_no_citation_on():
+    read = ProvenanceRef(kind="record", ref="V-1", rev=0)
+    cited = '[{"kind":"answer","ref":"n1","rev":0}]'
+    delta = CandidateDelta(
+        claims=(
+            freshness_claim("n1", "polled", "day").model_copy(
+                update={"derived_from": (read,)}
+            ),
+        ),
+        edits=(Edit(id="V-1", rev=0, fields=(("derived_from", cited),)),),
+    )
+    assert _cites_edits(delta) == delta
 
 
 def test_a_delta_with_no_edit_keeps_what_its_records_cite():
@@ -1857,6 +1890,16 @@ def test_an_edit_of_provenance_cites_the_answer_that_makes_it(payments_input):
         ProvenanceRef(kind="answer", ref="ANS-1", rev=0),
         ProvenanceRef(kind="record", ref="L-1", rev=2),
     )
+    assert after.vulnerabilities[0].rev == 0
+
+
+def test_an_edit_that_sets_a_field_gives_the_record_its_next_revision(payments_input):
+    snap = _with_vulnerability(payments_input)
+    delta = CandidateDelta(
+        answers=(_answer("n1"),),
+        edits=(Edit(id="V-1", rev=0, fields=(("condition", '"x"'),)),),
+    )
+    after = add_outputs(snap, allocate_handles(snap, delta))
     assert after.vulnerabilities[0].rev == 1
 
 

@@ -174,7 +174,7 @@ def _system_variable(applied: Applied) -> bool:
 
 def _decomposed(applied: Applied) -> bool:
     (variable,) = _records(applied, Variable)
-    (edit,) = applied.delta.edits
+    (edit,) = (e for e in applied.delta.edits if e.id == applied.subject.key)
     ((name, value),) = edit.fields
     return (
         applied.created == {"Variable": 1}

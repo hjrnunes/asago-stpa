@@ -2054,6 +2054,48 @@ def test_split_rejected_takes_the_edits_and_claims_of_the_child(vuln_review):
     assert split.question_updates[0].status == "open"
 
 
+def _recite(delta, record_id):
+    """`delta` with an edit that only cites `record_id` again, for its answer."""
+    cited = [{"kind": "answer", "ref": delta.answers[0].id, "rev": 0}]
+    edit = Edit(id=record_id, rev=0, fields=(("derived_from", json.dumps(cited)),))
+    return delta.model_copy(update={"edits": (*delta.edits, edit)})
+
+
+def test_split_rejected_takes_an_edit_that_only_cites_a_record_again(vuln_review):
+    delta = _recite(
+        _only(vuln_review, **rewrite_reply(vuln_review.prepared.children[0])), "L-1"
+    )
+    blocking = delta.findings[0].model_copy(update={"subjects": (delta.answers[0].id,)})
+    split = split_rejected(delta, CheckReport(blocking=(blocking,), findings=()))
+    assert split.edits == ()
+
+
+def test_split_rejected_gives_a_recite_to_the_answer_of_the_delta_not_an_earlier_one(
+    vuln_review,
+):
+    delta = _only(vuln_review, **rewrite_reply(vuln_review.prepared.children[0]))
+    cited = [
+        {"kind": "answer", "ref": "ANS-earlier", "rev": 0},
+        {"kind": "answer", "ref": delta.answers[0].id, "rev": 0},
+    ]
+    edit = Edit(id="L-1", rev=0, fields=(("derived_from", json.dumps(cited)),))
+    delta = delta.model_copy(update={"edits": (*delta.edits, edit)})
+    blocking = delta.findings[0].model_copy(update={"subjects": (delta.answers[0].id,)})
+    split = split_rejected(delta, CheckReport(blocking=(blocking,), findings=()))
+    assert split.edits == ()
+
+
+def test_split_rejected_keeps_an_edit_that_only_cites_a_record_again_of_a_child_kept(
+    vuln_review,
+):
+    delta = _recite(
+        _only(vuln_review, **rewrite_reply(vuln_review.prepared.children[0])), "L-1"
+    )
+    other = delta.findings[0].model_copy(update={"subjects": ("n99",)})
+    report = CheckReport(blocking=(other,), findings=())
+    assert split_rejected(delta, report) is delta
+
+
 # The other steps of a compiled delta.
 
 

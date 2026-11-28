@@ -246,9 +246,30 @@ def with_replaced(snap: Snapshot, *records: Record) -> Snapshot:
                 f"{record.id}: replacement revision {record.rev} must be "
                 f"{current.rev + 1}"
             )
-        name = _table_of(snap, record)
-        table = updates.get(name, getattr(snap, name))
-        updates[name] = tuple(
-            record if item.id == record.id else item for item in table
-        )
+        updates = _swapped(snap, updates, record)
     return snap.model_copy(update=updates)
+
+
+def with_recited(snap: Snapshot, record: Record) -> Snapshot:
+    """A snapshot with `record` swapped for the record it replaces, at the same
+    revision: a record that cites its provenance again has not changed, so what
+    rests on its revision stays. Raises `ValueError` when the snapshot holds the
+    record at another revision.
+    """
+    current = get(snap, record.id)
+    if record.rev != current.rev:
+        raise ValueError(
+            f"{record.id}: recited revision {record.rev} must be {current.rev}"
+        )
+    return snap.model_copy(update=_swapped(snap, {}, record))
+
+
+def _swapped(
+    snap: Snapshot, updates: dict[str, tuple[Record, ...]], record: Record
+) -> dict[str, tuple[Record, ...]]:
+    """`updates` with the table of `record` holding `record` in place of the
+    record that has its id."""
+    name = _table_of(snap, record)
+    table = updates.get(name, getattr(snap, name))
+    swapped = tuple(record if item.id == record.id else item for item in table)
+    return {**updates, name: swapped}

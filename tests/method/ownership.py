@@ -116,7 +116,9 @@ OWNERSHIP_REVISES: dict[str, frozenset[str]] = {
     "identify_control_actions": frozenset({"ControlAction"}),
     "allocate_variables": frozenset({"Variable"}),
     "identify_beliefs": frozenset(),
-    "identify_belief_updates": frozenset(),
+    "identify_belief_updates": frozenset(
+        {"InformationItem", "InformationFlow", "BeliefUpdate"}
+    ),
     "trace_control_paths": frozenset(),
     "profile_controllers": frozenset(),
     "assess_belief_updates": frozenset(),

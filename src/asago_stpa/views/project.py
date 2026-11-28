@@ -24,7 +24,12 @@ from asago_stpa.aliasing import AliasTable, ViewRefs, _order
 from asago_stpa.logic.candidates import context_variable_candidates
 from asago_stpa.logic.claim_state import standings
 from asago_stpa.logic.current import current_ucas
-from asago_stpa.method.common import documents, listed_variables
+from asago_stpa.method.common import (
+    constraints_sharing,
+    documents,
+    listed_variables,
+    relevant_variables,
+)
 from asago_stpa.method.identify_ucas import KEY_JOINER
 from asago_stpa.model.base import (
     CAId,
@@ -135,6 +140,15 @@ class VariableLine(Frozen):
     domain: tuple[str, ...]
 
 
+class StateLine(Frozen):
+    """A variable as the questions that name states see it: the entity that holds
+    it is left out, because a step after them allocates it."""
+
+    ref: VarId
+    name: str
+    domain: tuple[str, ...]
+
+
 class ParamLine(Frozen):
     name: str
     arg: ToolArgId | None
@@ -232,10 +246,14 @@ class IdentifyVulnerabilitiesView(Frozen):
 
 
 class IdentifyVariablesView(Frozen):
+    """The view of the two actions of the family. Each fills the fields its
+    procedure reads and leaves the other `None`, which the prompt omits."""
+
     subject: Item | None
     vulnerability: Item | None
     constraints: tuple[Item, ...]
-    variables: tuple[VariableLine, ...]
+    variables: tuple[StateLine, ...] | None
+    parts: tuple[StateLine, ...] | None
     spans: tuple[SpanLine, ...] | None = None
 
 
@@ -246,12 +264,18 @@ class ReadSourcesView(Frozen):
 
 
 class AssignResponsibilitiesView(Frozen):
+    """The view of the four actions of the family. Each action fills the fields
+    its procedure reads and leaves the others `None`, which the prompt omits. Only
+    `spans`, the extension, has a default."""
+
     subject: Item | None
-    constraints: tuple[Item, ...]
-    functions: tuple[Item, ...]
-    entities: tuple[Item, ...]
-    responsibilities: tuple[Item, ...]
-    tool_seeds: tuple[ToolLine, ...]
+    constraints: tuple[Item, ...] | None
+    functions: tuple[Item, ...] | None
+    entities: tuple[Item, ...] | None
+    responsibilities: tuple[Item, ...] | None
+    holder: Item | None
+    actions: tuple[Item, ...] | None
+    tool_seeds: tuple[ToolLine, ...] | None
     spans: tuple[SpanLine, ...] | None = None
 
 
@@ -262,6 +286,7 @@ class IdentifyBeliefsAndUpdatesView(Frozen):
     actions: tuple[Item, ...]
     beliefs: tuple[Item, ...]
     variables: tuple[VariableLine, ...]
+    entities: tuple[Item, ...] | None
     flows: tuple[Item, ...]
     tools: tuple[ToolLine, ...]
     spans: tuple[SpanLine, ...] | None = None
@@ -863,6 +888,25 @@ def _variable_lines(
     return tuple(_variable_line(ctx, v) for v in variables)
 
 
+def _state_lines(ctx: _Ctx, variables: Iterable[Variable]) -> tuple[StateLine, ...]:
+    return tuple(
+        StateLine(ref=v.id, name=v.name, domain=_domain(ctx, v.id)) for v in variables
+    )
+
+
+def _named_lines(
+    ctx: _Ctx, variables: Iterable[Variable], own: set[str]
+) -> tuple[StateLine, ...]:
+    """The variables by name, to be named again, and by domain for those in `own`,
+    which the question is about."""
+    return tuple(
+        StateLine(
+            ref=v.id, name=v.name, domain=_domain(ctx, v.id) if v.id in own else ()
+        )
+        for v in variables
+    )
+
+
 def _bound_tool(ctx: _Ctx, action: ControlAction | None) -> str | None:
     """The tool an action uses: the tool of its active binding claim, else the
     tool that seeded it. A binding to no tool leaves the action without one."""
@@ -1074,19 +1118,52 @@ def _vulnerability_of(ctx: _Ctx, head: str) -> Vulnerability | None:
 
 
 def _identify_variables(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    """The view of the family, by the action asked. Naming the states of a
+    vulnerability needs the variables of the analysis, to name one again; saying
+    what one variable is a function of needs that variable and its own parts."""
+    if key.action == "decompose_variables":
+        return _decomposition(ctx, key, ext)
     vulnerability = _vulnerability_of(ctx, _part(key, 0))
     variables = listed_variables(ctx.snap)
-    constraints = tuple(
+    own = set(getattr(vulnerability, "about", ()))
+    return IdentifyVariablesView(
+        subject=_subject(ctx, key),
+        vulnerability=_one(ctx, vulnerability),
+        constraints=_items(ctx, _addressing(ctx, vulnerability)),
+        variables=_named_lines(ctx, variables, own),
+        parts=None,
+        spans=_when(ext, "spans", lambda: _cited(ctx, variables, _use_case_ids(ctx))),
+    )
+
+
+def _addressing(
+    ctx: _Ctx, vulnerability: Vulnerability | None
+) -> tuple[SystemConstraint, ...]:
+    """The system constraints that address the vulnerability."""
+    return tuple(
         c
         for c in ctx.snap.system_constraints
         if _rid(vulnerability) in c.vulnerabilities
     )
+
+
+def _decomposition(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    """The variable, the vulnerability it is first about with its constraints,
+    and the parts the variable already has, so that a question asked again names
+    a part it made before in the words it has."""
+    variable = _typed(ctx, _part(key, 0), Variable)
+    vulnerability = _vulnerability_of(ctx, _part(key, 0))
+    held = set(getattr(variable, "computed_from_variables", ()))
+    parts = tuple(v for v in ctx.snap.variables if v.id in held)
     return IdentifyVariablesView(
         subject=_subject(ctx, key),
         vulnerability=_one(ctx, vulnerability),
-        constraints=_items(ctx, constraints),
-        variables=_variable_lines(ctx, variables),
-        spans=_when(ext, "spans", lambda: _cited(ctx, variables, _use_case_ids(ctx))),
+        constraints=_items(ctx, _addressing(ctx, vulnerability)),
+        variables=None,
+        parts=_state_lines(ctx, parts),
+        spans=_when(
+            ext, "spans", lambda: _cited(ctx, (variable, *parts), _use_case_ids(ctx))
+        ),
     )
 
 
@@ -1100,21 +1177,113 @@ def _read_sources(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel
     )
 
 
+def _shown(**fields: object) -> BaseModel:
+    """The view of the family with the fields given and the others not shown."""
+    nothing = {name: None for name in AssignResponsibilitiesView.model_fields}
+    return AssignResponsibilitiesView.model_validate({**nothing, **fields})
+
+
 def _assign_responsibilities(
     ctx: _Ctx, key: QuestionKey, ext: frozenset[str]
 ) -> BaseModel:
+    """The view of the family, by the action asked: each action shows what its
+    procedure reads. The assignment of a constraint needs every function, entity
+    and responsibility, to name holders and to avoid a second entity for the
+    same part; the actions that follow one responsibility need only its own
+    slice, so their prompts do not grow with the analysis."""
+    reader = _FAMILY_READERS.get(key.action, _assignment)
+    return reader(ctx, key, ext)
+
+
+def _cites(ctx: _Ctx) -> tuple[Record, ...]:
+    """The records whose cited sentences the family offers on request: the
+    entities and the responsibilities. The sentences are the ones of the
+    sources, so they grow with the sources and not with the analysis."""
+    return (*ctx.snap.entities, *ctx.snap.responsibilities)
+
+
+def _assignment(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    """The constraint, the constraints that address a vulnerability it addresses,
+    the functions and entities of the analysis, and the responsibilities already
+    traced to the constraint, so that a question asked again names one in the words
+    it has."""
     snap = ctx.snap
-    return AssignResponsibilitiesView(
+    constraint = _typed(ctx, _part(key, 0), SystemConstraint)
+    related = () if constraint is None else constraints_sharing(snap, constraint)
+    traced = tuple(r for r in snap.responsibilities if _rid(constraint) in r.traces_to)
+    return _shown(
         subject=_subject(ctx, key),
-        constraints=_items(ctx, snap.system_constraints),
+        constraints=_items(ctx, related),
         functions=_items(ctx, snap.system_functions),
         entities=_items(ctx, snap.entities),
-        responsibilities=_items(ctx, snap.responsibilities),
+        responsibilities=_items(ctx, traced),
         tool_seeds=_tool_lines(ctx, ctx.tools),
-        spans=_when(
-            ext, "spans", lambda: _cited(ctx, (*snap.entities, *snap.responsibilities))
-        ),
+        spans=_when(ext, "spans", lambda: _cited(ctx, _cites(ctx))),
     )
+
+
+def _responsibility_constraints(
+    ctx: _Ctx, key: QuestionKey, ext: frozenset[str]
+) -> BaseModel:
+    """The responsibility and the system constraints it traces to."""
+    responsibility = _typed(ctx, _part(key, 0), Responsibility)
+    traced = _ordered(ctx, () if responsibility is None else responsibility.traces_to)
+    return _shown(
+        subject=_subject(ctx, key),
+        constraints=_items(ctx, traced),
+        spans=_when(ext, "spans", lambda: _cited(ctx, _cites(ctx))),
+    )
+
+
+def _control_actions(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    """The responsibility, its holder, the actions it already issues and the
+    tools whose seeded candidates it can confirm."""
+    responsibility = _typed(ctx, _part(key, 0), Responsibility)
+    holder = _one(ctx, ctx.index.get(ctx.holders.get(_rid(responsibility), "")))
+    issued = _issued_by(ctx, _rid(responsibility))
+    return _shown(
+        subject=_subject(ctx, key),
+        holder=holder,
+        actions=_items(ctx, issued),
+        tool_seeds=_tool_lines(ctx, ctx.tools),
+        spans=_when(ext, "spans", lambda: _cited(ctx, _cites(ctx))),
+    )
+
+
+def _allocation(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    """The variable and the entities that may hold it."""
+    snap = ctx.snap
+    return _shown(
+        subject=_subject(ctx, key),
+        entities=_items(ctx, snap.entities),
+        spans=_when(ext, "spans", lambda: _cited(ctx, _cites(ctx))),
+    )
+
+
+_FAMILY_READERS: dict[str, Reader] = {
+    "assign_responsibilities": _assignment,
+    "identify_responsibility_constraints": _responsibility_constraints,
+    "identify_control_actions": _control_actions,
+    "allocate_variables": _allocation,
+}
+
+
+# The actions whose view lists the variables of the responsibility, not every
+# variable: the belief of a responsibility is about the states its constraints
+# depend on. The path of a control action may end in any variable.
+NARROWED_BELIEF_ACTIONS = ("identify_beliefs", "identify_belief_updates")
+
+
+def _believed_about(
+    ctx: _Ctx, responsibility: Responsibility | None, beliefs: Iterable[Belief]
+) -> tuple[Variable, ...]:
+    """The variables the responsibility depends on (`relevant_variables`) and the
+    ones its beliefs already represent, so that a belief shown never names a
+    variable the view lacks."""
+    wanted = {ref for belief in beliefs for ref in belief.represents}
+    if responsibility is not None:
+        wanted |= {v.id for v in relevant_variables(ctx.snap, responsibility)}
+    return tuple(v for v in ctx.snap.variables if v.id in wanted)
 
 
 def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
@@ -1130,7 +1299,17 @@ def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
         holder=_one(ctx, ctx.index.get(holder or "")),
         actions=_items(ctx, actions),
         beliefs=_items(ctx, beliefs),
-        variables=_variable_lines(ctx, ctx.snap.variables),
+        variables=_variable_lines(
+            ctx,
+            _believed_about(ctx, responsibility, beliefs)
+            if key.action in NARROWED_BELIEF_ACTIONS
+            else ctx.snap.variables,
+        ),
+        entities=(
+            _items(ctx, ctx.snap.entities)
+            if key.action == "identify_belief_updates"
+            else None
+        ),
         flows=_items(ctx, _flows_into(ctx, holder)),
         tools=_tool_lines(ctx, ctx.tools),
         spans=_when(

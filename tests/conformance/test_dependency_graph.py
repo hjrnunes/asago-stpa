@@ -30,35 +30,39 @@ UNOBSERVED = (
     "assess_requirement_observability",
 )
 
-# The actions that can reopen each other, through any chain of edges.
-CYCLE_COMPONENT = frozenset(
-    {
-        "review_vulnerability_wording",
-        "derive_system_constraints",
-        "identify_vulnerability_variables",
-        "decompose_variables",
-        "assign_responsibilities",
-        "identify_responsibility_constraints",
-        "identify_control_actions",
-        "allocate_variables",
-        "identify_beliefs",
-        "identify_belief_updates",
-        "trace_control_paths",
-        "review_control_structure",
-        "apply_structure_revisions",
-        "select_context_variables",
-    }
+# The actions that can reopen each other, through any chain of edges, in two
+# groups: the steps of the vulnerability wording and the variables of the
+# vulnerabilities, and the structure steps.
+CYCLE_COMPONENTS = (
+    frozenset(
+        {
+            "derive_system_constraints",
+            "identify_vulnerability_variables",
+            "review_vulnerability_wording",
+        }
+    ),
+    frozenset(
+        {
+            "allocate_variables",
+            "apply_structure_revisions",
+            "assign_responsibilities",
+            "decompose_variables",
+            "identify_belief_updates",
+            "identify_beliefs",
+            "identify_control_actions",
+            "identify_responsibility_constraints",
+            "review_control_structure",
+            "select_context_variables",
+            "trace_control_paths",
+        }
+    ),
 )
 SELF_CYCLES = frozenset(
     {"relate_risks_to_losses", "seed_scenarios", "render_ucas_and_constraints"}
 )
 
 # What recorded answers write beside the `creates` and `revises` of the spec.
-OUTSIDE_SPEC = (
-    ("identify_belief_updates", "edits belief_updates"),
-    ("identify_belief_updates", "edits information_flows"),
-    ("identify_belief_updates", "edits information_items"),
-)
+OUTSIDE_SPEC = ()
 
 
 @pytest.fixture(scope="module")
@@ -98,7 +102,7 @@ def test_the_cycles_of_the_registry(audit: Audit) -> None:
     reach = graph.reachability(audit.edges)
     names = [n.name for n in audit.nodes]
     found = {frozenset(c) for c in graph.components(names, reach)}
-    assert found == {CYCLE_COMPONENT, *(frozenset({n}) for n in SELF_CYCLES)}
+    assert found == {*CYCLE_COMPONENTS, *(frozenset({n}) for n in SELF_CYCLES)}
 
 
 def test_review_answer_reaches_the_revisions(audit: Audit) -> None:

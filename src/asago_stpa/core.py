@@ -111,6 +111,7 @@ from asago_stpa.model.snapshot import (
     all_records,
     find,
     with_added,
+    with_recited,
     with_replaced,
 )
 from asago_stpa.model.structure import Belief, BeliefUpdate, ControlAction, Variable
@@ -516,7 +517,7 @@ def _revised(snap: Snapshot, edit: Edit) -> Record:
         raise ValueError(f"{edit.id} is at revision {record.rev}, not {edit.rev}")
     data = json.loads(record.model_dump_json())
     data.update({name: json.loads(value) for name, value in edit.fields})
-    data["rev"] = record.rev + 1
+    data["rev"] = record.rev if _recites(edit) else record.rev + 1
     return type(record).model_validate(data)
 
 
@@ -525,7 +526,9 @@ def add_outputs(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
     allocated delta, its edits applied and its request recorded.
 
     A new record starts at revision 0. An edit names the revision it changes: it
-    gives the record the new field values and the next revision. Raises
+    gives the record the new field values and the next revision. An edit that only
+    cites the record again changes nothing a reader sees, so the record keeps its
+    revision and what rests on that revision stays. Raises
     `ValueError` for a record that is not new, an id the snapshot holds, an edit
     of a record that is missing or at another revision.
     """
@@ -533,7 +536,12 @@ def add_outputs(snap: Snapshot, delta: CandidateDelta) -> Snapshot:
     _fresh(records)
     snap = with_added(snap, *records)
     for edit in delta.edits:
-        snap = with_replaced(snap, _revised(snap, edit))
+        edited = _revised(snap, edit)
+        snap = (
+            with_recited(snap, edited)
+            if _recites(edit)
+            else with_replaced(snap, edited)
+        )
     if delta.request is None:
         return snap
     return snap.model_copy(update={"requests": (*snap.requests, delta.request)})
@@ -609,6 +617,21 @@ def _maker(record: Record, answers: frozenset[str]) -> str | None:
     return next((ref for ref in cited if ref in answers), None)
 
 
+def _cited_answer(edit: Edit, answers: frozenset[str]) -> str | None:
+    """The answer that the new provenance of an edit cites, or None. An edit that
+    only cites a record again names no revision of its answer, so its provenance
+    says whose it is."""
+    cited = json.loads(dict(edit.fields).get("derived_from", "[]"))
+    return next(
+        (
+            ref["ref"]
+            for ref in cited
+            if ref["kind"] == "answer" and ref["ref"] in answers
+        ),
+        None,
+    )
+
+
 def _owners(delta: CandidateDelta) -> dict[str, str]:
     """The answer that made each record, by the id of the record; an answer
     makes itself. An edit belongs to the answer that names the edited record
@@ -620,6 +643,10 @@ def _owners(delta: CandidateDelta) -> dict[str, str]:
     for answer in delta.answers:
         for ref in answer.derived_from:
             owners.setdefault(ref.ref, answer.id)
+    for edit in delta.edits:
+        cited = _cited_answer(edit, answers)
+        if cited is not None:
+            owners.setdefault(edit.id, cited)
     return owners
 
 
@@ -869,11 +896,24 @@ def _canonical_choices(
     return content.model_copy(update=changes)
 
 
+def _recites(edit: Edit) -> bool:
+    """Whether the edit sets nothing but the provenance of the record."""
+    return bool(edit.fields) and all(name == "derived_from" for name, _ in edit.fields)
+
+
 def _edit_refs(edits: Iterable[Edit]) -> tuple[ProvenanceRef, ...]:
     """The records an answer revised, at the revisions its edits make. The
     answer rests on those revisions: it stays available until another step moves
-    the record on, and never goes stale through its own edit."""
-    return tuple(ProvenanceRef(kind="record", ref=e.id, rev=e.rev + 1) for e in edits)
+    the record on, and never goes stale through its own edit.
+
+    A record the answer only cites again is not one it revised: that edit leaves
+    the revision as it is, and the answer names none.
+    """
+    return tuple(
+        ProvenanceRef(kind="record", ref=e.id, rev=e.rev + 1)
+        for e in edits
+        if not _recites(e)
+    )
 
 
 def _moved_on(ref: ProvenanceRef, revised: Mapping[str, int]) -> ProvenanceRef:
@@ -892,7 +932,7 @@ def _cites_edits(delta: CandidateDelta) -> CandidateDelta:
     record that kept the revision before the edit would be stale on arrival, and
     everything that rests on it unavailable. Edits cite nothing themselves.
     """
-    revised = {edit.id: edit.rev for edit in delta.edits}
+    revised = {edit.id: edit.rev for edit in delta.edits if not _recites(edit)}
 
     def moved[R: Record](record: R) -> R:
         refs = tuple(_moved_on(ref, revised) for ref in record.derived_from)
@@ -1496,7 +1536,7 @@ def _after_edits(deps: QuestionDeps, edits: Iterable[Edit]) -> QuestionDeps:
     """The reads of a run with each record at the revision its own edits make, so
     the run rests on the records it revised and never goes stale through its own
     edit, as an answer does not (`_edit_refs`)."""
-    revised = {edit.id: edit.rev for edit in edits}
+    revised = {edit.id: edit.rev for edit in edits if not _recites(edit)}
     moved = tuple(
         (item, rev + 1 if revised.get(item) == rev else rev)
         for item, rev in deps.records
