@@ -95,6 +95,7 @@ COORDINATION_FAMILY = "assess_coordination"
 ENUMERATION_ACTION = "enumerate_coordination_subjects"
 REVIEW_FAMILY = "review_control_structure"
 REVIEW_ACTION = "review_control_structure"
+REVISIONS_ACTION = "apply_structure_revisions"
 REVIEW_TIPS = "p. 34, tips for reviewing a control structure"
 
 # The keys of the questions that cover the whole structure.
@@ -108,6 +109,15 @@ NOTE_READ = "review_note:"
 EDIT_READ = "review_edit:"
 NOTE_RULE = "structure.review_note"
 BLOCKED_RULE = "structure.dangling_reference"
+
+# The most answers that ask for edits the review of the structure takes. The edits
+# apply once, and the questions that read the records they edit ask again once.
+# The review itself does not: it reads no record from the answer on, so the edits
+# that come from it leave it answered.
+MAX_REVIEW_ROUNDS = 1
+# What a review that has had its rounds reads of each table, in place of the
+# digest of it.
+SETTLED_READ = "settled"
 
 # The records a review may revise.
 REVISABLE = (
@@ -301,14 +311,20 @@ REVIEWED = (
 )
 
 
+def _shown_read(snap: Snapshot, table: str) -> tuple[str, str]:
+    """The table as one collection. The variables are those of the structure: a
+    context variable of a later step does not reopen the review."""
+    if table == "variables":
+        return collection(table, structure_variables(snap))
+    return collection(table, getattr(snap, table))
+
+
 def _shown_reads(snap: Snapshot) -> tuple[tuple[str, str], ...]:
     """The tables the reviewer sees and may not revise, each as one collection.
     A clash of claims about one record of them does not hold the review back,
     because the review cannot mend what the claims are about."""
     return tuple(
-        collection(table, getattr(snap, table))
-        for table in REVIEWED
-        if table not in _REVISED
+        _shown_read(snap, table) for table in REVIEWED if table not in _REVISED
     )
 
 
@@ -527,16 +543,44 @@ def check_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     )
 
 
+def review_rounds(snap: Snapshot) -> int:
+    """The rounds of the review: the number of answers it has had that ask for an
+    edit. An answer with no edit, or one that ends the question unknown or not
+    assessable, revises nothing, so the review it leaves reads on. The ledger keeps
+    every answer, so a round never drops out."""
+    return sum(
+        1
+        for answer in snap.answers
+        if answer.question.action == REVIEW_ACTION and _answer_edits(answer)
+    )
+
+
+def _settled(reads: QuestionDeps) -> QuestionDeps:
+    """`reads` with no record and each table at a fixed digest: the sources and
+    the spec stay as they are."""
+    held = tuple((name, SETTLED_READ) for name, _ in reads.collections)
+    return reads.model_copy(update={"records": (), "collections": held})
+
+
+def _completes(snap: Snapshot, answer: ReviewControlStructureAnswer) -> bool:
+    """Whether `answer` asks for edits and is the last round."""
+    edits = any(tip.edits for tip in answer.tips)
+    return edits and review_rounds(snap) + 1 >= MAX_REVIEW_ROUNDS
+
+
 def review_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject that reads the records the review may revise, at their
-    revisions, and each table of the others the reviewer sees."""
-    return (
-        Subject(
-            key=STRUCTURE_KEY,
-            subjects=(),
-            deps=deps(snap, _structure_records(snap), _shown_reads(snap)),
-        ),
-    )
+    revisions, and each table of the others the reviewer sees.
+
+    A review that has had `MAX_REVIEW_ROUNDS` answers is still enumerated, but it
+    reads no record: the edits `apply_structure_revisions` makes from its answer,
+    and the steps that read those records again, leave it answered. Its own answer
+    binds to the same reads, so it stays the current one.
+    """
+    reads = deps(snap, _structure_records(snap), _shown_reads(snap))
+    if review_rounds(snap) >= MAX_REVIEW_ROUNDS:
+        reads = _settled(reads)
+    return (Subject(key=STRUCTURE_KEY, subjects=(), deps=reads),)
 
 
 def _latest_review(snap: Snapshot) -> tuple[Answer, ...]:
@@ -545,12 +589,28 @@ def _latest_review(snap: Snapshot) -> tuple[Answer, ...]:
     return held[-1:]
 
 
+def _answer_read(snap: Snapshot) -> tuple[str, str]:
+    return collection("review_answer", _latest_review(snap))
+
+
+def _applied(snap: Snapshot) -> bool:
+    """Whether a run of `apply_structure_revisions` has run on the latest review
+    answer."""
+    answer_read = _answer_read(snap)
+    return any(
+        answer_read in run.deps.collections
+        for run in snap.deterministic_runs
+        if run.action == REVISIONS_ACTION
+    )
+
+
 def revision_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject that reads the latest review answer, the records the review
     may revise, at their revisions, and what each edit it asks for would read if
     it were blocked: an element outside those records, or a table that would hold
-    an element the snapshot lacks."""
-    reads = (collection("review_answer", _latest_review(snap)),)
+    an element the snapshot lacks.
+    """
+    reads = (_answer_read(snap),)
     asked = (_blocked_reads(snap, pending.edit.element) for pending in _pending(snap))
     return (
         Subject(
@@ -792,15 +852,20 @@ def review_consequence(
 ) -> CandidateDelta:
     """A finding for each note that comes with no edit. The edits stay in the
     answer until `apply_structure_revisions` applies them; a reply that asks for
-    an edit the structure cannot take raises `ValueError`."""
+    an edit the structure cannot take raises `ValueError`.
+
+    The note of the last round reads what the review reads from then on, no record:
+    an edit that applies leaves it open, as it leaves the question answered. A
+    note of an answer that asks for no edit reads what the question read.
+    """
     for tip in answer.tips:
         for item in tip.edits:
             _check(snap, item)
     origin = provenance(snap, subject)
     notes = tuple(tip for tip in answer.tips if _is_note(tip))
+    reads = _settled(subject.deps) if _completes(snap, answer) else subject.deps
     found = tuple(
-        _note(f"n{number}", tip, origin, subject.deps)
-        for number, tip in enumerate(notes, 1)
+        _note(f"n{number}", tip, origin, reads) for number, tip in enumerate(notes, 1)
     )
     return CandidateDelta(
         findings=found,
@@ -891,7 +956,15 @@ def _revised(snap: Snapshot, items: Iterable[StructureEdit]) -> tuple[Edit, ...]
 
 def revisions_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     """The edits of the latest review, each at the current revision of its
-    record. An edit that cannot apply raises a blocking finding instead."""
+    record. An edit that cannot apply raises a blocking finding instead.
+
+    The edits of an answer apply once. A run after the one that applied them, which
+    a later change to a record the action reads makes due, does nothing: a step that
+    edits the same record again after the review does not send its edit back to the
+    value the review gave.
+    """
+    if _applied(snap):
+        return CandidateDelta()
     verdicts = tuple((p.edit, _problem(snap, p)) for p in _pending(snap))
     edits = _revised(snap, (item for item, why in verdicts if why is None))
     blocked = tuple((item, why) for item, why in verdicts if why is not None)

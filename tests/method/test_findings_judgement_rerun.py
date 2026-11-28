@@ -189,6 +189,13 @@ def _review(key: QuestionKey) -> dict:
     return flat_of(key, kind="answer", tips=tips)
 
 
+def _review_note(key: QuestionKey) -> dict:
+    tips = [
+        {"tip": "every_process_controlled", "ok": False, "edits": [], "note": "None."}
+    ]
+    return flat_of(key, kind="answer", tips=tips)
+
+
 def _gap(key: QuestionKey) -> dict:
     return flat_of(key, kind="answer", disposition="gap", ucas=[], reason="Unsaid.")
 
@@ -270,7 +277,7 @@ SCENARIOS = dict(
             NOTE,
             fixture="pay_snapshot_controllers",
             action="review_control_structure",
-            reply=_review,
+            reply=_review_note,
             refs=ViewRefs(elements={"CA-1"}),
             change=lambda s: _editing(s, "E-4", name="the mail service"),
             found=((NOTE, ()),),

@@ -24,7 +24,7 @@ from asago_stpa.aliasing import ViewRefs, build_alias_table
 from asago_stpa.core import apply, record_conflicts, run_deterministic
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord
 from asago_stpa.logic.claim_state import standings
-from asago_stpa.method.common import collection, deps
+from asago_stpa.method.common import collection, deps, structure_variables
 from asago_stpa.method.registry import by_name
 from asago_stpa.method.spec import Subject
 from asago_stpa.model.base import QuestionDeps, Record
@@ -151,7 +151,12 @@ def _review_reads(snap: Snapshot) -> QuestionDeps:
         snap,
         tuple(r for name in STRUCTURE for r in getattr(snap, name)),
         tuple(
-            collection(name, getattr(snap, name))
+            collection(
+                name,
+                structure_variables(snap)
+                if name == "variables"
+                else getattr(snap, name),
+            )
             for name in REVIEWED
             if name not in STRUCTURE
         ),
@@ -495,8 +500,22 @@ def _coordinated(snap: Snapshot) -> Snapshot:
     return _answered(snap, COORDINATION, _coordination_reply)
 
 
+def _note_reply(key: QuestionKey) -> dict:
+    """A review that mends nothing and leaves one note."""
+    tips = [
+        {"tip": "every_process_controlled", "ok": False, "edits": [], "note": "None."}
+    ]
+    return flat_of(key, kind="answer", tips=tips)
+
+
 def _reviewed(snap: Snapshot) -> Snapshot:
     return _answered(snap, REVIEW, _review_reply, ViewRefs(elements={"CA-1"}))
+
+
+def _reviewed_by_note(snap: Snapshot) -> Snapshot:
+    """`snap` after a review that asks for no edit. It revises nothing, so the
+    review reads on whatever moves."""
+    return _answered(snap, REVIEW, _note_reply, ViewRefs(elements={"CA-1"}))
 
 
 def _revised(snap: Snapshot) -> Snapshot:
@@ -869,21 +888,21 @@ def test_the_review_note_reads_what_its_question_read(pay_snapshot_controllers):
     _reads_only_the_snapshot(snap, found)
 
 
-def test_the_revisions_a_review_asked_for_stale_its_note_with_its_question(
+def test_the_revisions_a_review_asked_for_leave_its_note_and_its_question(
     pay_snapshot_controllers,
 ):
     snap = _with_unrelated(_reviewed(pay_snapshot_controllers))
     assert _statuses(snap) == {(NOTE, ()): "open", (UNRELATED, ()): "open"}
     after = _revised(snap)
     assert get(after, "CA-1").label == "pay_it"
-    assert _statuses(after) == {(NOTE, ()): "stale", (UNRELATED, ()): "open"}
-    assert [q.status for q in after.questions] == ["stale"]
+    assert _statuses(after) == {(NOTE, ()): "open", (UNRELATED, ()): "open"}
+    assert [q.status for q in after.questions] == ["answered"]
 
 
 def test_editing_a_record_of_the_structure_stales_the_review_note(
     pay_snapshot_controllers,
 ):
-    snap = _reviewed(pay_snapshot_controllers)
+    snap = _reviewed_by_note(pay_snapshot_controllers)
     after = apply(snap, _editing(snap, "E-4", name="the mail service"))
     assert _statuses(after) == {(NOTE, ()): "stale"}
 
@@ -901,7 +920,7 @@ def test_editing_a_record_of_the_structure_stales_the_review_note(
 def test_editing_a_record_the_reviewer_sees_stales_the_review_and_its_note(
     pay_snapshot_controllers, item_id, fields
 ):
-    snap = _reviewed(pay_snapshot_controllers)
+    snap = _reviewed_by_note(pay_snapshot_controllers)
     assert all(getattr(get(snap, item_id), name) != v for name, v in fields.items())
     after = apply(snap, _editing(snap, item_id, **fields))
     assert _statuses(after) == {(NOTE, ()): "stale"}
@@ -1273,10 +1292,10 @@ class _Reviewing:
 
 def _reviewed_in_a_run(snap: Snapshot) -> Snapshot:
     """`snap` with every action before the review settled, and the review
-    answered once, with a note and an edit. The review is the only question that
+    answered once, with a note and no edit. The review is the only question that
     reads the flow `CF-1`, so a clash of claims on it blocks no other."""
     opened = h.open_rows(h.settled_before(snap, REVIEW), REVIEW)
-    reviewed = _applied(opened, REVIEW, _review_reply, ViewRefs(elements={"CA-1"}))
+    reviewed = _applied(opened, REVIEW, _note_reply, ViewRefs(elements={"CA-1"}))
     return _with_unrelated(reviewed)
 
 
