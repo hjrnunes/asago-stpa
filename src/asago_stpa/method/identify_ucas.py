@@ -1160,12 +1160,22 @@ def knowledge_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
 def explanation_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per vulnerability that no unsafe control action that stands
-    cites. It reads the vulnerability and those unsafe control actions."""
+    cites. It reads the vulnerability, the variables it is about, those unsafe
+    control actions and the control actions of the analysis."""
     held = current_ucas(snap)
     cited = {v for uca in held for v in uca.vulnerabilities}
-    reads = (collection("ucas", held),)
+    reads = (
+        collection("ucas", held),
+        collection("control_actions", snap.control_actions),
+    )
     return tuple(
-        Subject(key=v.id, subjects=(v.id,), deps=deps(snap, (v,), reads))
+        Subject(
+            key=v.id,
+            subjects=(v.id,),
+            deps=deps(
+                snap, (v, *(x for x in snap.variables if x.id in v.about)), reads
+            ),
+        )
         for v in snap.vulnerabilities
         if v.id not in cited
     )

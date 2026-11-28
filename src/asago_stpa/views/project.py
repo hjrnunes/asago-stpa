@@ -354,7 +354,9 @@ class AssessContextKnowledgeView(Frozen):
 
 class ExplainUncitedVulnerabilitiesView(Frozen):
     vulnerability: Item | None
+    variables: tuple[VariableLine, ...]
     ucas: tuple[Item, ...]
+    actions: tuple[Item, ...]
 
 
 class ExplainControllerCausesView(Frozen):
@@ -1431,8 +1433,12 @@ def _context_knowledge(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Base
 def _explain_uncited(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     vulnerability = _typed(ctx, _part(key, 0), Vulnerability)
     uncited = () if vulnerability is None else _uncited(ctx, vulnerability)
+    about = _among(ctx.snap.variables, getattr(vulnerability, "about", ()))
     return ExplainUncitedVulnerabilitiesView(
-        vulnerability=_one(ctx, vulnerability), ucas=_items(ctx, uncited)
+        vulnerability=_one(ctx, vulnerability),
+        variables=_variable_lines(ctx, about),
+        ucas=_items(ctx, uncited),
+        actions=_items(ctx, (a for a in ctx.snap.control_actions if a.confirmed)),
     )
 
 
