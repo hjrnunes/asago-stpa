@@ -7,6 +7,7 @@ dependencies differ. A change to a record the view does not show leaves the
 dependencies as they are.
 """
 
+from asago_stpa.logic.ledger_state import Change, deps_touched
 from asago_stpa.method.registry import by_name
 from asago_stpa.model.base import Record
 from asago_stpa.model.snapshot import Snapshot, with_added, with_replaced
@@ -271,15 +272,15 @@ def test_an_entity_at_the_end_of_a_flow_reopens_the_flow_questions(pay_snapshot_
         assert any(reopened(name, snap, after)), name
 
 
-def test_an_actor_reopens_the_question_about_an_attack_only(pay_snapshot_causes):
+def test_an_edited_actor_reopens_the_question_about_an_attack_only(pay_snapshot_causes):
     snap = pay_snapshot_causes
     actor = snap.actors[0]
-    after = with_added(snap, actor.model_copy(update={"id": "A-99"}))
+    after = edited(snap, actor, role="other")
     assert all(reopened("consider_attacked_information", snap, after))
     assert not any(reopened("explain_misleading_information", snap, after))
 
 
-def test_the_claims_on_who_reaches_a_flow_are_read_by_the_attack_question(
+def test_the_attack_question_reads_each_actor_and_access_claim_by_revision(
     pay_snapshot_causes,
 ):
     snap = pay_snapshot_causes
@@ -288,21 +289,46 @@ def test_the_claims_on_who_reaches_a_flow_are_read_by_the_attack_question(
     ]
     assert questions
     for question in questions:
-        assert "claims" in {name for name, _ in question.deps.collections}
+        read = {item for item, _ in question.deps.records}
+        access = {
+            c.id
+            for c in snap.claims
+            if c.attribute == "access" and c.subject == question.subjects[1]
+        }
+        assert {a.id for a in snap.actors} <= read
+        assert access <= read
+        assert not {"actors", "claims"} & {n for n, _ in question.deps.collections}
+    elsewhere = {a.id for a in snap.actors}
     for question in asked("explain_misleading_information", snap):
-        assert "claims" not in {name for name, _ in question.deps.collections}
+        assert not elsewhere & {item for item, _ in question.deps.records}
 
 
-def test_an_access_claim_on_the_flow_reopens_the_attack_question_only(
+def test_an_actor_or_an_access_claim_made_later_does_not_touch_the_attack_question(
+    pay_snapshot_causes,
+):
+    """The questions about a control path and the behaviour of a process make actors
+    and access claims, so a question that read the tables of both would reopen on
+    their answers and close a loop with them."""
+    snap = pay_snapshot_causes
+    made = Change(
+        records=frozenset({"A-99", "CL-90"}),
+        collections=frozenset({"actors", "claims"}),
+    )
+    edit = Change(records=frozenset({snap.actors[0].id}))
+    for question in asked("consider_attacked_information", snap):
+        assert not deps_touched(question.deps, made)
+        assert deps_touched(question.deps, edit)
+
+
+def test_an_access_claim_on_the_flow_edited_reopens_the_attack_question_only(
     pay_snapshot_causes,
 ):
     snap = pay_snapshot_causes
-    flow = next(q.subjects[1] for q in asked("consider_attacked_information", snap))
-    held = next(c for c in snap.claims if c.attribute == "access")
-    after = with_added(
-        snap,
-        held.model_copy(update={"id": "CL-90", "subject": flow, "polarity": "denies"}),
+    flows = {q.subjects[1] for q in asked("consider_attacked_information", snap)}
+    held = next(
+        c for c in snap.claims if c.attribute == "access" and c.subject in flows
     )
+    after = edited(snap, held, polarity="denies")
     assert any(reopened("consider_attacked_information", snap, after))
     assert not any(reopened("explain_misleading_information", snap, after))
 

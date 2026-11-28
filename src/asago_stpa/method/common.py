@@ -72,6 +72,17 @@ def _made_by_answer(variable: Variable, answers: frozenset[str]) -> bool:
     return any(r.kind == "answer" and r.ref in answers for r in variable.derived_from)
 
 
+def structure_variables(snap: Snapshot) -> tuple[Variable, ...]:
+    """The variables that the questions about the control structure list: all
+    but the context variables, which a step after them makes.
+
+    A step that reads what the steps after it make reopens each time they make
+    more. A part of a variable stays, because a belief may represent one.
+    """
+    later = frozenset(a.id for a in snap.answers if a.question.action == CONTEXT_ACTION)
+    return tuple(v for v in snap.variables if not _made_by_answer(v, later))
+
+
 def listed_variables(snap: Snapshot) -> tuple[Variable, ...]:
     """The variables that the questions about the variables of a vulnerability
     list: those that are no part of another and no context variable.
@@ -287,12 +298,19 @@ def made_by(snap: Snapshot, question: QuestionKey, record: Record) -> bool:
     return cites_answer(record, answers)
 
 
+def not_made_by_actions[R: Record](
+    snap: Snapshot, actions: Collection[str], records: Iterable[R]
+) -> tuple[R, ...]:
+    """The records that no answer to a question of one of `actions` made."""
+    answers = {a.id for a in snap.answers if a.question.action in actions}
+    return tuple(r for r in records if not cites_answer(r, answers))
+
+
 def not_made_by_action[R: Record](
     snap: Snapshot, action: str, records: Iterable[R]
 ) -> tuple[R, ...]:
     """The records that no answer to a question of `action` made."""
-    answers = {a.id for a in snap.answers if a.question.action == action}
-    return tuple(r for r in records if not cites_answer(r, answers))
+    return not_made_by_actions(snap, (action,), records)
 
 
 def cited_by_run(findings: Iterable[Finding]) -> tuple[Finding, ...]:

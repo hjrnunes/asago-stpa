@@ -17,6 +17,7 @@ from unittest import mock
 
 from depgraph.graph import (
     ANY,
+    CONTEXT_VARIABLES,
     INPUT,
     PROVENANCE,
     CollectionRead,
@@ -32,6 +33,7 @@ from asago_stpa.model.bundle import AnalysisBundle
 from asago_stpa.model.claims import Claim
 from asago_stpa.model.ledger import Answer, DeterministicRun, QuestionKey
 from asago_stpa.model.snapshot import TABLES, Snapshot, find
+from asago_stpa.model.structure import Variable
 
 CASES = ("payments-tools", "payments-sparse", "klarna-degraded")
 CASES_DIR = Path(__file__).resolve().parents[1] / "cases"
@@ -55,6 +57,20 @@ def load(case: str) -> Snapshot:
 def id_index(snap: Snapshot) -> dict[str, str]:
     """The table of every record id the snapshot holds."""
     return {r.id: name for name, _ in TABLES for r in getattr(snap, name)}
+
+
+def context_variables(snap: Snapshot) -> frozenset[str]:
+    """The ids of the variables that an answer of the context action made."""
+    answers = {a.id for a in snap.answers if a.question.action == common.CONTEXT_ACTION}
+    return frozenset(v.id for v in snap.variables if common.cites_answer(v, answers))
+
+
+def subject_table(
+    table_of: Callable[[str], str], context: frozenset[str]
+) -> Callable[[str], str]:
+    """The table of the subject of a claim: the context variables stand apart
+    from the other variables, as `CONTEXT_VARIABLES` says."""
+    return lambda item: CONTEXT_VARIABLES if item in context else table_of(item)
 
 
 def declared_tables(type_names: tuple[str, ...]) -> frozenset[str]:
@@ -230,10 +246,12 @@ def reads_of(
     owners: Mapping[str, str],
     subjects: tuple[Subject, ...],
     calls: list[Call],
+    context: frozenset[str] = frozenset(),
 ) -> Reads:
     """What the questions of `subjects` read, as `calls` shows their digests. An
     answer or run read by revision stands for the action that owns it, as does
-    one inside a collection."""
+    one inside a collection. The pair of a claim read names the table of its
+    subject, and a context variable has its own (`context` holds their ids)."""
 
     def table_of(item: str) -> str:
         return index.get(item, INPUT)
@@ -245,7 +263,11 @@ def reads_of(
     return Reads(
         records=frozenset(tables - {INPUT}),
         collections=tuple(collection_read(n, calls) for n in sorted(names)),
-        claims=frozenset(pair_of(table_of, p) for s in subjects for p in s.deps.claims),
+        claims=frozenset(
+            pair_of(subject_table(table_of, context), p)
+            for s in subjects
+            for p in s.deps.claims
+        ),
         subjects=len(subjects),
         answer_actions=frozenset(owned).union(*(c.answer_actions for c in calls)),
     )
@@ -258,7 +280,8 @@ def observe_reads(
     calls: list[Call] = []
     with traced(calls):
         subjects = spec.enumerate(snap)
-    return reads_of(index, made_by_actions(snap), subjects, calls), subjects
+    context = context_variables(snap)
+    return reads_of(index, made_by_actions(snap), subjects, calls, context), subjects
 
 
 # Writes.
@@ -289,9 +312,10 @@ def delta_writes(snap: Snapshot, index: Mapping[str, str], replay: "Replay") -> 
 
     made = [n.record for n in delta.new]
     claims = (*delta.claims, *(r for r in made if isinstance(r, Claim)))
-    made_pairs = {(table_of(c.subject), c.attribute) for c in claims}
-    pairs = made_pairs | edited_pairs(snap, delta, table_of)
-    pairs |= {pair_of(table_of, p) for p in delta.change.claim_pairs}
+    subject_of = subject_table(table_of, context_made(snap, replay))
+    made_pairs = {(subject_of(c.subject), c.attribute) for c in claims}
+    pairs = made_pairs | edited_pairs(snap, delta, subject_of)
+    pairs |= {pair_of(subject_of, p) for p in delta.change.claim_pairs}
     created = {TABLE_OF_TYPE[type(r)] for r in made}
     created |= {"claims"} if delta.claims else set()
     created |= {"findings"} if delta.findings else set()
@@ -309,6 +333,17 @@ def delta_writes(snap: Snapshot, index: Mapping[str, str], replay: "Replay") -> 
         touched_collections=delta.change.collections,
         retired=frozenset(table_of(i) for i in delta.change.retired) - {INPUT},
     )
+
+
+def context_made(snap: Snapshot, replay: "Replay") -> frozenset[str]:
+    """The context variables the snapshot holds, and those the replayed delta
+    makes when the action is the one that makes them."""
+    new = (
+        (n.record for n in replay.delta.new)
+        if replay.spec.name == (common.CONTEXT_ACTION)
+        else ()
+    )
+    return context_variables(snap) | {r.id for r in new if isinstance(r, Variable)}
 
 
 @dataclass(frozen=True)
@@ -368,6 +403,7 @@ def provenance_writes(
     changed (revision 0) cites the answer or run that made it, so the action of
     that answer or run created the record, and the claim pair of a claim."""
     actions = made_by_actions(snap)
+    context = context_variables(snap)
     found: dict[str, list[Writes]] = {}
     for name, _ in TABLES:
         if name in UNMADE:
@@ -378,13 +414,21 @@ def provenance_writes(
             for action in {
                 actions[r.ref] for r in record.derived_from if r.ref in actions
             }:
-                found.setdefault(action, []).append(record_writes(index, name, record))
+                found.setdefault(action, []).append(
+                    record_writes(index, name, record, context)
+                )
     return found
 
 
-def record_writes(index: Mapping[str, str], table: str, record: Any) -> Writes:
+def record_writes(
+    index: Mapping[str, str],
+    table: str,
+    record: Any,
+    context: frozenset[str] = frozenset(),
+) -> Writes:
     """The writes that making one record amounts to."""
     if not isinstance(record, Claim):
         return Writes(creates=frozenset({table}))
-    pair = frozenset({(index.get(record.subject, INPUT), record.attribute)})
+    subject_of = subject_table(lambda item: index.get(item, INPUT), context)
+    pair = frozenset({(subject_of(record.subject), record.attribute)})
     return Writes(creates=frozenset({table}), claims=pair, made_claims=pair)

@@ -30,7 +30,12 @@ from asago_stpa.logic.candidates import (
 )
 from asago_stpa.logic.claim_state import standings
 from asago_stpa.logic.current import current_scenarios, current_table, current_ucas
-from asago_stpa.method.common import CONTEXT_ACTION, documents, listed_variables
+from asago_stpa.method.common import (
+    CONTEXT_ACTION,
+    documents,
+    listed_variables,
+    structure_variables,
+)
 from asago_stpa.method.derive_requirements import OBSERVABILITY_ACTION
 from asago_stpa.method.identify_loss_scenarios import (
     ATTACKED_INFORMATION_ACTION,
@@ -1295,7 +1300,7 @@ def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
         holder=_one(ctx, ctx.index.get(holder or "")),
         actions=_items(ctx, actions),
         beliefs=_items(ctx, beliefs),
-        variables=_variable_lines(ctx, ctx.snap.variables),
+        variables=_variable_lines(ctx, structure_variables(ctx.snap)),
         entities=_items(ctx, entities),
         flows=_items(ctx, flows),
         tools=_tool_lines(ctx, ctx.tools),
@@ -1341,7 +1346,9 @@ def _profile_controllers(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
     actions = tuple(a for r in held for a in _issued_by(ctx, r.id))
     beliefs = tuple(b for r in held for b in _beliefs_of(ctx, r.id))
     updates = _updates_of(ctx, beliefs)
-    represented = _among(ctx.snap.variables, (v for b in beliefs for v in b.represents))
+    represented = _among(
+        structure_variables(ctx.snap), (v for b in beliefs for v in b.represents)
+    )
     flows = _profile_flows(ctx, _rid(entity), actions, updates)
     return ProfileControllersView(
         controller=_one(ctx, entity),
@@ -1380,7 +1387,9 @@ def _loop_variables(
     are about."""
     if isinstance(record, Variable):
         return (record,)
-    return _among(ctx.snap.variables, (x for v in vulnerabilities for x in v.about))
+    return _among(
+        structure_variables(ctx.snap), (x for v in vulnerabilities for x in v.about)
+    )
 
 
 def _covering(
@@ -1570,7 +1579,7 @@ def _coordination_variables(
         for r in subjects
         for x in (r.about if isinstance(r, Vulnerability) else (r.id,))
     }
-    return _among(ctx.snap.variables, named)
+    return _among(structure_variables(ctx.snap), named)
 
 
 def _coordination(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:

@@ -33,6 +33,23 @@ RETIRE = "retire"
 BOOKKEEPING = frozenset({"answers", "deterministic_runs"})
 # The table of an id that no record holds: a risk, a tool or a document.
 INPUT = "input"
+# The subject table of the claims on a variable that an answer of
+# `select_context_variables` made. The variables table also holds the variables of
+# the steps before, and no question that reads the claims on those reads the
+# claims on a context variable, so the two are kept apart.
+CONTEXT_VARIABLES = "context_variables"
+# The claims that an action writes and no recorded case shows, as (subject table,
+# attribute), as an observation names a pair. An access claim names the locus of
+# an attack, which is any element the analysis holds, so its subject table is
+# `ANY`. A claim of `select_context_variables` is the domain of a variable it
+# creates. An action that a case shows writing a claim needs no entry, and an
+# action that writes claims and has no entry stands for any claim.
+UNSEEN_CLAIMS: Mapping[str, frozenset[tuple[str, str]]] = {
+    "consider_attacked_information": frozenset({(ANY, "access")}),
+    "explain_control_path": frozenset({(ANY, "access")}),
+    "explain_process_behaviour": frozenset({(ANY, "access")}),
+    "select_context_variables": frozenset({(CONTEXT_VARIABLES, "domain")}),
+}
 
 # What a record says about where it came from, which no question reads as
 # content.
@@ -222,25 +239,30 @@ def merged_writes(parts: Iterable[Writes]) -> Writes:
 
 
 def with_declared(
-    observed: Writes, creates: frozenset[str], revises: frozenset[str]
+    observed: Writes,
+    creates: frozenset[str],
+    revises: frozenset[str],
+    unseen: frozenset[tuple[str, str]] = frozenset(),
 ) -> Writes:
     """The observed writes and what the spec declares beside them.
 
     A declared created table that no case showed joins `creates`. A declared
     revised table that no case edited gets the field `ANY`. A declared claim
-    write that no case showed gets the pair (`ANY`, `ANY`).
+    write that no case showed gets the pairs of `unseen`, the claims the action
+    is known to write (`UNSEEN_CLAIMS`), and the pair (`ANY`, `ANY`) when it has
+    none.
     """
     edited = {table for table, _ in observed.edits}
     declared_edits = frozenset((t, ANY) for t in sorted(revises - edited))
-    wild = frozenset({(ANY, ANY)})
+    written = unseen or frozenset({(ANY, ANY)})
     made_unseen = "claims" in creates and not observed.made_claims
     edit_unseen = "claims" in creates | revises and not observed.claims
     return Writes(
         creates=observed.creates | creates,
         declared_creates=creates - observed.creates,
         edits=observed.edits | declared_edits,
-        claims=observed.claims | (wild if edit_unseen else frozenset()),
-        made_claims=observed.made_claims | (wild if made_unseen else frozenset()),
+        claims=observed.claims | (written if edit_unseen else frozenset()),
+        made_claims=observed.made_claims | (written if made_unseen else frozenset()),
         touched_records=observed.touched_records,
         touched_collections=observed.touched_collections,
         retired=observed.retired,

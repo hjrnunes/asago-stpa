@@ -957,17 +957,20 @@ def _others_access(snap: Snapshot, flows: Iterable[str]) -> tuple[Claim, ...]:
 
 def _with_access(snap: Snapshot, subject: Subject) -> Subject:
     """The subject, reading also the actors and the claims about who can reach
-    the flow it names. A claim reads as a table, whose name a new claim moves, so
-    that the claims of the question itself can be left out of it."""
+    the flow it names. It reads each by its revision, so that an actor or a claim
+    made later moves nothing: the questions about a control path and about the
+    behaviour of a process make actors and access claims too, and a question that
+    read the whole table would reopen on their answers and so close a loop with
+    them. A claim of the question itself is left out, so that a sibling that names
+    the same flow reads no change."""
     base = subject.deps
-    access = collection("claims", _others_access(snap, subject.subjects[1:]))
+    access = _others_access(snap, subject.subjects[1:])
     reads = base.model_copy(
         update={
-            "collections": (
-                *base.collections,
-                collection("actors", snap.actors),
-                access,
-            ),
+            "records": (
+                *base.records,
+                *((r.id, r.rev) for r in (*snap.actors, *access)),
+            )
         }
     )
     return subject.model_copy(update={"deps": reads})

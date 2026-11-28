@@ -269,6 +269,80 @@ status = "hazard"
 reason = "The review lists the whole control structure in one child, as its question asks. The request grows linearly with each table, not quadratically; a live structure with 217 control actions or 274 variables makes the one request that long."
 fix = "Review one controller at a time, or show the tables beyond a cap by count and ids and let the child ask for a table."
 
+[[entry]]
+family = "define_purpose"
+field = "scope"
+table = "scopes"
+status = "benign"
+reason = "The view shows the newest scope only, one record whatever the table holds. The probe sees the clone because the clone is the last record."
+
+[[entry]]
+family = "identify_vulnerabilities"
+field = "scope"
+table = "scopes"
+status = "benign"
+reason = "The view shows the newest scope only, one record whatever the table holds. The probe sees the clone because the clone is the last record."
+
+[[entry]]
+family = "read_sources"
+field = "scope"
+table = "scopes"
+status = "benign"
+reason = "The view shows the newest scope only, one record whatever the table holds. The probe sees the clone because the clone is the last record."
+
+[[entry]]
+family = "identify_beliefs_and_updates"
+field = "spans"
+table = "spans"
+status = "hazard"
+reason = "The questions that identify the updates of a belief and trace a control path list every sentence of the sources, because their procedure reads every source document and the flows they find come from any sentence. One child per belief and per confirmed control action repeats the list, so a request grows with children x sentences; a live model made 217 control actions against 6 in the scripted case."
+fix = "List the sentences once per request as shared context and give each child the ids of the sentences its beliefs, flows and actions cite."
+
+[[entry]]
+family = "identify_beliefs_and_updates"
+field = "entities"
+table = "entities"
+status = "hazard"
+reason = "The questions that identify the updates of a belief and trace a control path list every entity, because the reply may name any entity as the source or the sink of a flow. One child per belief and per confirmed control action repeats the list."
+fix = "List the entities once per request as shared context and give each child the entities at the ends of its flows and the controllers."
+
+[[entry]]
+family = "judge_control_actions"
+field = "spans"
+table = "spans"
+status = "benign"
+reason = "The sentences of the use case, shown to the question that chooses the context variables and when a request asks for them. The use case bounds the list; a child repeats it."
+
+[[entry]]
+family = "judge_control_actions"
+field = "vulnerabilities"
+table = "vulnerabilities"
+status = "hazard"
+reason = "A judging question names the vulnerabilities of the analysis for each region, so it lists them all. One child per action, function and type repeats the list, and the table grows with the vulnerabilities a live model makes."
+fix = "List the vulnerabilities once per request as shared context and give each child the ids its action links to."
+
+[[entry]]
+family = "assemble_scenarios"
+field = "spans"
+table = "spans"
+status = "benign"
+reason = "The sentences of the use case and those the evidence of the scenario records cites, shown when a request asks for them. The use case bounds the list; a child repeats it."
+
+[[entry]]
+family = "explain_uncited_vulnerabilities"
+field = "actions"
+table = "control_actions"
+status = "hazard"
+reason = "Every question lists every confirmed control action, because the reply compares the actions with the vulnerability it explains. One child per uncited vulnerability repeats the list, and a live model made 217 control actions against 6 in the scripted case."
+fix = "List the actions once per request as shared context, or show each child the actions that act on the variables its vulnerability is about."
+
+[[entry]]
+family = "explain_information_causes"
+field = "actors"
+table = "actors"
+status = "benign"
+reason = "The question about an attack on the information lists the actors the analysis holds, which it must name. The answers that make an actor reuse the one of the same role and entity, so the table holds one actor per role (seven) and entity."
+
 # A family whose worst baseline request has a user prompt over 60,000 characters
 # needs a ceiling. The ceiling is the baseline rounded up with a margin of about 5%;
 # the test fails when a request passes it, and when a family falls under 60,000
@@ -280,8 +354,8 @@ reason = "Each of up to 25 children repeats every use case sentence and every ri
 
 [[ceiling]]
 family = "identify_vulnerabilities"
-chars = 90000
-reason = "Up to 25 wording reviews share one request, and each child lists every loss and every vulnerability."
+chars = 112500
+reason = "Up to 25 wording reviews share one request, and each child lists every loss and every vulnerability, and the newest scope (the system and its boundary) that the wording review reads; the worst request was 81,700 characters on main and is 106,900 now."
 
 [[ceiling]]
 family = "assign_responsibilities"
@@ -290,10 +364,25 @@ reason = "Up to 25 children share one request, and each child lists every constr
 
 [[ceiling]]
 family = "profile_controllers"
-chars = 75000
-reason = "One child per controller, and each child lists the flows that touch its entity along with its responsibilities, actions and beliefs; the request is the sum over 13 controllers."
+chars = 95500
+reason = "One child per controller, and each child lists the flows that touch its entity along with its responsibilities, actions, beliefs, belief updates, the variables the beliefs represent and the entities at the ends of its flows, which its rows read; the request is the sum over 13 controllers, about 7,000 characters each."
 
 [[ceiling]]
 family = "explain_path_and_process_causes"
 chars = 75000
 reason = "One child per class 3 or 4 seed, and each child lists its UCA, the seeds that invert it, the path records and the effect claims; the request is the sum over 14 children."
+
+[[ceiling]]
+family = "read_sources"
+chars = 86500
+reason = "One child per sentence of the sources, up to 25 in one request, and each child shows its sentence with the newest scope (the system and its boundary) that the reading depends on, about 3,300 characters each."
+
+[[ceiling]]
+family = "identify_beliefs_and_updates"
+chars = 75000
+reason = "One child per belief or confirmed control action, and each child lists every sentence of the sources, every entity and every variable, because the flows and paths it finds come from any of them; the request is the sum over 14 children, about 5,100 characters each."
+
+[[ceiling]]
+family = "explain_information_causes"
+chars = 68000
+reason = "One child per flow of each class 2 seed, and each child lists its seed, its unsafe control action, its flows with the entities at their ends, and for an attack the actors and the access claims on its flows; the request is the sum over 13 children, about 5,000 characters each."
