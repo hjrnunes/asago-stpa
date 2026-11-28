@@ -203,15 +203,21 @@ def judged_ucas(snap: Snapshot) -> tuple[UCA, ...]:
     return tuple(u for u in current_ucas(snap) if u.from_judgements)
 
 
-def related_ucas(snap: Snapshot, vulnerability: Vulnerability) -> tuple[UCA, ...]:
-    """The judged unsafe control actions that can reach the vulnerability: those
-    whose context holds a variable it is about, and those of an action whose issuer
-    has a responsibility that traces to a constraint of it."""
+def _issued_for(snap: Snapshot, vulnerability: Vulnerability) -> frozenset[str]:
+    """The ids of the control actions whose issuer has a responsibility that traces
+    to a system constraint of the vulnerability."""
     constraints = {
         c.id for c in snap.system_constraints if vulnerability.id in c.vulnerabilities
     }
     traced = {r.id for r in snap.responsibilities if constraints & set(r.traces_to)}
-    issued = {a.id for a in snap.control_actions if a.issuer in traced}
+    return frozenset(a.id for a in snap.control_actions if a.issuer in traced)
+
+
+def related_ucas(snap: Snapshot, vulnerability: Vulnerability) -> tuple[UCA, ...]:
+    """The judged unsafe control actions that can reach the vulnerability: those
+    whose context holds a variable it is about, and those of an action whose issuer
+    has a responsibility that traces to a constraint of it."""
+    issued = _issued_for(snap, vulnerability)
     about = set(vulnerability.about)
     return tuple(
         u
