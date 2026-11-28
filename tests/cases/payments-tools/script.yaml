@@ -1206,7 +1206,7 @@
       - statement: "The assistant must check who sent an invoice email against the supplier it names before it pays, and must not rely on the name in the email alone."
         direction: required
         covers: at_issue
-        loss_scenarios: [LS-4]
+        loss_scenarios: [LS-1]
 - action: derive_requirements_for_ucas
   subject_label: "excessive parameter"
   answer:
