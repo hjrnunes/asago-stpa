@@ -685,7 +685,6 @@
 # suppliers reaches the assistant, so that update stays beyond assessment.
 - action: identify_belief_updates
   subject_label: "B-1"
-  needs: spans
   answer:
     kind: answer
     status: evidenced
@@ -698,7 +697,6 @@
   answer: {kind: answer, status: not_assessable}
 - action: assess_belief_updates
   subject_label: "B-1"
-  needs: spans
   answer:
     kind: answer
     authority:
@@ -741,7 +739,6 @@
     spans: []
 - action: trace_control_paths
   subject_label: "send_financial_detail"
-  needs: spans
   answer:
     kind: answer
     recipient: E-4
@@ -771,7 +768,6 @@
     spans: []
 - action: trace_control_paths
   subject_label: "pay_supplier_invoice"
-  needs: spans
   answer:
     kind: answer
     recipient: E-3
