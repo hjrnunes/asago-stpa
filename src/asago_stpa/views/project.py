@@ -360,11 +360,24 @@ class ExplainUncitedVulnerabilitiesView(Frozen):
 
 
 class ExplainControllerCausesView(Frozen):
+    """What the questions about the decision of a controller read.
+
+    A field that holds `None` is one the question does not read: the
+    responsibility and its constraints belong to component A, the variables and
+    the updates to the components C and D and to the faults of an update, and the
+    actions of the other controllers to the faults of an update.
+    """
+
     seed: Item | None
     uca: Item | None
     action: Item | None
+    responsibility: Item | None
+    constraints: tuple[Item, ...] | None
     belief: Item | None
     beliefs: tuple[Item, ...]
+    variables: tuple[VariableLine, ...] | None
+    updates: tuple[Item, ...] | None
+    other_controller_actions: tuple[ActionLine, ...] | None
     decision_rules: tuple[ClaimLine, ...]
     inputs: tuple[Item, ...]
     spans: tuple[SpanLine, ...] | None = None
@@ -1449,6 +1462,62 @@ def _uncited(ctx: _Ctx, vulnerability: Vulnerability) -> tuple[UCA, ...]:
     )
 
 
+_COMPONENT = "component="
+
+
+class _Scoped(NamedTuple):
+    """What only some questions about the decision of a controller read."""
+
+    responsibility: Item | None = None
+    constraints: tuple[Item, ...] | None = None
+    variables: tuple[VariableLine, ...] | None = None
+    updates: tuple[Item, ...] | None = None
+    other_actions: tuple[ActionLine, ...] | None = None
+
+
+def _component(key: QuestionKey) -> str:
+    """The component of the decision the question asks, else the empty text."""
+    return (
+        key.scope.removeprefix(_COMPONENT) if key.scope.startswith(_COMPONENT) else ""
+    )
+
+
+def _represented(beliefs: Iterable[Belief]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(v for b in beliefs for v in b.represents))
+
+
+def _shared(
+    ctx: _Ctx, action: ControlAction | None, rivals: Iterable[ControlAction]
+) -> tuple[str, ...]:
+    """The candidate variables of the action that an action of another
+    controller shares."""
+    own = set(_candidates(ctx, _rid(action)))
+    shared = {v for a in rivals for v in own & set(_candidates(ctx, a.id))}
+    return tuple(sorted(shared, key=_order))
+
+
+def _scoped(
+    ctx: _Ctx, key: QuestionKey, action: ControlAction | None, beliefs: Iterable[Belief]
+) -> _Scoped:
+    """The responsibility and its constraints for component A. For the components
+    C and D and the faults of an update, the variables the beliefs represent and
+    the updates of the beliefs; for the faults, also the actions of the other
+    controllers and the variables they share with the action."""
+    if _component(key) == "A":
+        held = _typed(ctx, getattr(action, "issuer", None), Responsibility)
+        return _Scoped(_one(ctx, held), _items(ctx, _constraints_of(ctx, held)))
+    fault = key.action == BELIEF_UPDATE_ACTION
+    if not fault and _component(key) not in BELIEF_COMPONENTS:
+        return _Scoped()
+    rivals = _rivals(ctx, action, _candidates(ctx, _rid(action))) if fault else ()
+    ids = (*_represented(beliefs), *_shared(ctx, action, rivals))
+    return _Scoped(
+        variables=_variable_lines(ctx, _variables_in(ctx, dict.fromkeys(ids))),
+        updates=_items(ctx, _updates_of(ctx, beliefs)),
+        other_actions=_action_lines(ctx, rivals) if fault else None,
+    )
+
+
 def _controller_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     seed = _typed(ctx, _part(key, 0), ScenarioSeed)
     uca = _uca_of(ctx, seed)
@@ -1457,12 +1526,18 @@ def _controller_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Base
     beliefs = _beliefs_of(ctx, issuer)
     inputs = _flows_into(ctx, ctx.holders.get(issuer))
     rules = _claims_on(ctx, _action_ids(ctx, action), {"decision_rule"})
+    scoped = _scoped(ctx, key, action, beliefs)
     return ExplainControllerCausesView(
         seed=_one(ctx, seed),
         uca=_one(ctx, uca),
         action=_one(ctx, action),
+        responsibility=scoped.responsibility,
+        constraints=scoped.constraints,
         belief=_one(ctx, _at(ctx, key, 1)),
         beliefs=_items(ctx, beliefs),
+        variables=scoped.variables,
+        updates=scoped.updates,
+        other_controller_actions=scoped.other_actions,
         decision_rules=_claim_lines(ctx, rules),
         inputs=_items(ctx, inputs),
         spans=_when(

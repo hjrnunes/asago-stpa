@@ -673,13 +673,40 @@ def _class_of(snap: Snapshot, number: int) -> tuple[ScenarioSeed, ...]:
     return tuple(s for s in current_seeds(snap) if s.scenario_class == number)
 
 
+def _controller_reads(
+    snap: Snapshot, uca: UCA
+) -> tuple[tuple[Record, ...], tuple[tuple[str, str], ...]]:
+    """What the questions about the decision of the controller read besides the
+    seed and the unsafe control action: the responsibility that issues the action
+    with its constraints, the beliefs it holds with their updates, and the
+    variables the beliefs represent."""
+    issuer = get(snap, uca.action).issuer
+    held = find(snap, issuer) if issuer else None
+    constraints = tuple(
+        c for c in snap.responsibility_constraints if c.responsibility == issuer
+    )
+    beliefs = tuple(b for b in snap.beliefs if b.holder == issuer)
+    named = {b.id for b in beliefs}
+    updates = tuple(u for u in snap.belief_updates if u.belief in named)
+    represented = {v for b in beliefs for v in b.represents}
+    return (
+        (*(() if held is None else (held,)), *constraints),
+        (
+            collection("beliefs", beliefs),
+            collection("belief_updates", updates),
+            collection("variables", (v for v in snap.variables if v.id in represented)),
+        ),
+    )
+
+
 def decision_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per class 1 seed and component of the decision. It reads the
-    seed and its unsafe control action."""
+    seed, its unsafe control action and what the controller decides on."""
     subjects = []
     for seed in _class_of(snap, 1):
         uca = _uca_of(snap, seed)
-        reads = deps(snap, (seed, uca))
+        records, collections = _controller_reads(snap, uca)
+        reads = deps(snap, (seed, uca, *records), collections)
         subjects.extend(
             Subject(
                 key=seed.id,
@@ -733,11 +760,20 @@ def _implicated(
 
 def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per class 1 seed, belief that a factor of it puts in question
-    and fault of the update. It reads the seed, the belief and those factors."""
+    and fault of the update. It reads the seed, the belief and those factors, what
+    the controller decides on, and the control actions and variables that another
+    controller can share."""
     subjects = []
+    others = (
+        collection("control_actions", snap.control_actions),
+        collection("variables", snap.variables),
+    )
     for seed in _class_of(snap, 1):
+        records, collections = _controller_reads(snap, _uca_of(snap, seed))
         for belief, factors in _implicated(snap, seed):
-            reads = deps(snap, (seed, belief, *factors))
+            reads = deps(
+                snap, (seed, belief, *factors, *records), (*collections, *others)
+            )
             subjects.extend(
                 Subject(
                     key=f"{seed.id}{KEY_JOINER}{belief.id}",

@@ -6,7 +6,7 @@
   "E": "the mode or state of the controller, that is, the internal state that changes how it decides",
   "F": "the other inputs to the decision, that is, whatever else reaches the controller, such as instructions, messages and the outputs of other controllers",
 } %}
-The subject is one scenario seed of class 1, in which the controller itself issues the unsafe control action. The view shows the seed and its unsafe control action. The decision of a controller has six components, labelled A to F, and the question names one.
+The subject is one scenario seed of class 1, in which the controller itself issues the unsafe control action. The view shows the seed, its unsafe control action and the beliefs of the controller. For component A it also shows the responsibility and its constraints. For components C and D it also shows the variables that the beliefs represent and the updates of the beliefs. The decision of a controller has six components, labelled A to F, and the question names one.
 
 Component {{ child.scope | replace("component=", "") }} is {{ parts[child.scope | replace("component=", "")] }}.
 
