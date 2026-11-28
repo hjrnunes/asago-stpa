@@ -70,7 +70,16 @@ SELF_CYCLES = frozenset(
 )
 
 # What recorded answers write beside the `creates` and `revises` of the spec.
-OUTSIDE_SPEC = ()
+#
+# `classify_source_spans` edits `entities.derived_from` and nothing else: when an
+# answer gives again an entity that an earlier answer made, the engine cites the
+# held entity for the new answer (`reuse.recited`) instead of making it twice. The
+# edit changes the provenance only and keeps the revision, so it is no revision of
+# the table, and the action stays outside `revises`: a declared `revises` would
+# change the digest of the spec for an edit that no reader sees. Every action whose
+# consequence creates records can produce the same edit; this test lists only the
+# ones the recorded cases show.
+OUTSIDE_SPEC = (("classify_source_spans", "edits entities"),)
 
 
 @pytest.fixture(scope="module")
