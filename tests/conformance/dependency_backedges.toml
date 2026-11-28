@@ -71,45 +71,12 @@ cycle = true
 [[backedge]]
 writer = "identify_vulnerability_variables"
 reader = "identify_vulnerability_variables"
-mechanism = "collection"
-resource = "variables"
-via = "create"
-status = "hazard"
-reason = "unsure: Each subject reads the listed variables (`variables_read`: id, name, subject and domain claims) and its own vulnerability by revision. A variable that one answer adds reopens every sibling vulnerability, and the `about` edit moves the revision the answered question holds. It stops only when the model adds no variable; the probe could not replay the first run."
-fix = "Read the variables a vulnerability needs by the digest of its own `about` list, not the whole list."
-cycle = true
-
-[[backedge]]
-writer = "identify_vulnerability_variables"
-reader = "identify_vulnerability_variables"
 mechanism = "record-rev"
 resource = "vulnerabilities"
 via = "about"
 status = "hazard"
 reason = "unsure: Each subject reads the listed variables (`variables_read`: id, name, subject and domain claims) and its own vulnerability by revision. A variable that one answer adds reopens every sibling vulnerability, and the `about` edit moves the revision the answered question holds. It stops only when the model adds no variable; the probe could not replay the first run."
 fix = "Read the variables a vulnerability needs by the digest of its own `about` list, not the whole list."
-cycle = true
-
-[[backedge]]
-writer = "decompose_variables"
-reader = "identify_vulnerability_variables"
-mechanism = "collection"
-resource = "variables"
-via = "create"
-status = "benign"
-reason = "The variables the decomposition adds are parts, and `listed_variables` leaves parts out of `variables_read`, so the digest of these questions does not change (`decomposition_parts`). The graph takes the digest as the whole `variables` table."
-fix = ""
-cycle = true
-
-[[backedge]]
-writer = "decompose_variables"
-reader = "decompose_variables"
-mechanism = "collection"
-resource = "variables"
-via = "create"
-status = "benign"
-reason = "The variables the decomposition adds are parts, and `listed_variables` leaves parts out of `variables_read`, so the digest of these questions does not change (`decomposition_parts`). The graph takes the digest as the whole `variables` table."
-fix = ""
 cycle = true
 
 [[backedge]]
@@ -143,39 +110,6 @@ via = "confirmed+create"
 status = "hazard"
 reason = "unsure: Each constraint subject reads the entities (`assignment_subjects`: \"a new one reopens it\"), and the action adds entities and confirms them. One answer reopens the sibling constraints, which can add more. The probe makes duplicate entities and responsibilities on re-ask, so nothing in the data shows the loop stop."
 fix = "Read the entities a constraint needs by the digest of those it cites, or ask the action once over all constraints."
-cycle = true
-
-[[backedge]]
-writer = "identify_control_actions"
-reader = "identify_control_actions"
-mechanism = "collection"
-resource = "control_actions"
-via = "create+is_stop_command+temporality"
-status = "hazard"
-reason = "unsure: Each responsibility subject reads all control actions (`action_subjects`: \"a new or confirmed action reopens it\"), and the action creates them and edits `temporality` and `is_stop_command`. One answer reopens the sibling responsibilities."
-fix = "Read only the actions the responsibility issues (`_held_actions`) instead of the whole table."
-cycle = true
-
-[[backedge]]
-writer = "allocate_variables"
-reader = "identify_vulnerability_variables"
-mechanism = "collection"
-resource = "variables"
-via = "subject"
-status = "hazard"
-reason = "`variables_read` shows the `subject` of each variable, and allocate_variables edits `subject` (observed), so every answer of the allocation moves the digest of the questions of the variables step and reopens them. They can add or move variables, and the allocation reads them again."
-fix = "Leave `subject` out of `variables_read`, or move the allocation before the variables questions."
-cycle = true
-
-[[backedge]]
-writer = "allocate_variables"
-reader = "decompose_variables"
-mechanism = "collection"
-resource = "variables"
-via = "subject"
-status = "hazard"
-reason = "`variables_read` shows the `subject` of each variable, and allocate_variables edits `subject` (observed), so every answer of the allocation moves the digest of the questions of the variables step and reopens them. They can add or move variables, and the allocation reads them again."
-fix = "Leave `subject` out of `variables_read`, or move the allocation before the variables questions."
 cycle = true
 
 [[backedge]]
@@ -241,17 +175,6 @@ resource = "responsibilities"
 via = "*"
 status = "hazard"
 reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes responsibility constraints, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
-fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
-cycle = true
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "identify_control_actions"
-mechanism = "collection"
-resource = "control_actions"
-via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them (by revision), and it writes control actions, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
 fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
 cycle = true
 
@@ -681,28 +604,6 @@ resource = "responsibility_constraints"
 via = "*"
 status = "benign"
 reason = "The run edits the records it reads, so the revision digest moves and the run is due again. `_problem` counts an edit already in effect as no change, so the second run edits nothing and records the new digest."
-fix = ""
-cycle = true
-
-[[backedge]]
-writer = "select_context_variables"
-reader = "identify_vulnerability_variables"
-mechanism = "collection"
-resource = "variables"
-via = "create"
-status = "benign"
-reason = "`listed_variables` leaves out the variables that an answer of select_context_variables made, so `variables_read` does not change. The graph takes the digest as the whole `variables` table. The write is declared in the spec and no recorded answer makes it."
-fix = ""
-cycle = true
-
-[[backedge]]
-writer = "select_context_variables"
-reader = "decompose_variables"
-mechanism = "collection"
-resource = "variables"
-via = "create"
-status = "benign"
-reason = "`listed_variables` leaves out the variables that an answer of select_context_variables made, so `variables_read` does not change. The graph takes the digest as the whole `variables` table. The write is declared in the spec and no recorded answer makes it."
 fix = ""
 cycle = true
 
@@ -1639,4 +1540,48 @@ via = "create"
 status = "hazard"
 reason = "Each belief subject reads the items that the flows about its variables carry (`_carried`), and trace_control_paths creates items for the flows it finds, so a path answer reopens the belief updates of the variables it carries. The items are a collection, not records, on purpose: citing an item again moves its revision, and a belief that read it would reopen on every question asked again."
 fix = "Declare the items the action makes, and let the reader read only the items of the flows of other actions."
+cycle = true
+
+[[backedge]]
+writer = "allocate_variables"
+reader = "decompose_variables"
+mechanism = "record-rev"
+resource = "variables"
+via = "subject"
+status = "benign"
+reason = "The decomposition of a variable reads that variable by revision, and the allocation of the variable moves it to its entity (`Variable.subject`). The decomposition is asked again once for it, as the churn test bounds (`PER_VARIABLE`). The allocation reads the variable by revision too, so it reopens nothing else."
+fix = ""
+cycle = true
+
+[[backedge]]
+writer = "decompose_variables"
+reader = "decompose_variables"
+mechanism = "record-rev"
+resource = "variables"
+via = "computed_from_variables"
+status = "benign"
+reason = "A decomposition reads its own variable by revision. Its answer adds the parts to the variable, which the engine excludes when the question answers (the answer cites the revision it made), and a sibling reads another variable, so no answer reopens a sibling."
+fix = ""
+cycle = true
+
+[[backedge]]
+writer = "apply_structure_revisions"
+reader = "identify_control_actions"
+mechanism = "collection"
+resource = "allocations"
+via = "*"
+status = "hazard"
+reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them, and it writes allocations, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
+fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
+cycle = true
+
+[[backedge]]
+writer = "apply_structure_revisions"
+reader = "identify_control_actions"
+mechanism = "record-rev"
+resource = "entities"
+via = "*"
+status = "hazard"
+reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them, and it writes entities, responsibilities and allocations, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
+fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
 cycle = true

@@ -16,7 +16,7 @@ from asago_stpa.aliasing import AliasTable, build_alias_table
 from asago_stpa.contract import namespace_pools
 from asago_stpa.method.common import documents
 from asago_stpa.method.families import FAMILIES
-from asago_stpa.method.registry import ACTION_SPECS
+from asago_stpa.method.registry import ACTION_SPECS, by_name
 from asago_stpa.model.base import Placeholder, reference_fields, references
 from asago_stpa.model.claims import BindingValue, ClaimResolution
 from asago_stpa.model.ledger import QuestionKey
@@ -882,7 +882,7 @@ def test_only_the_belief_updates_list_the_entities_a_flow_may_come_from(
             pay_snap_requirements, "identify_beliefs_and_updates", key, pay_aliases
         )
 
-    assert view_of("identify_beliefs").entities is None
+    assert view_of("identify_beliefs").entities == ()
     entities = view_of("identify_belief_updates").entities
     assert [e.ref for e in entities] == [e.id for e in pay_snap_requirements.entities]
 
@@ -1432,6 +1432,19 @@ def test_the_actions_view_shows_the_holder_and_the_actions_the_responsibility_is
     assert [a.ref for a in other.actions] == ["CA-2"]
 
 
+def test_the_actions_view_offers_the_sentences_as_an_extension(
+    pay_snap_requirements, pay_aliases
+):
+    snap = pay_snap_requirements
+    key = QuestionKey(action="identify_control_actions", subject="R-2")
+    plain = project(snap, "assign_responsibilities", key, pay_aliases)
+    wide = project(
+        snap, "assign_responsibilities", key, pay_aliases, frozenset({"spans"})
+    )
+    assert plain.spans is None and wide.spans
+    assert by_name("identify_control_actions").allowed_extensions == ("spans",)
+
+
 def test_the_actions_view_of_a_responsibility_without_actions_says_none(
     pay_snap_requirements, pay_aliases
 ):
@@ -1498,10 +1511,10 @@ def test_the_variables_view_names_every_variable_and_gives_the_values_of_its_own
 ):
     key = QuestionKey(action="identify_vulnerability_variables", subject="V-1")
     view = project(pay_snap_requirements, "identify_variables", key, pay_aliases)
-    lines = {v.ref: v for v in view.variables}
-    assert set(lines) == {"X-1", "X-3", "X-4", "X-5"}
-    assert lines["X-1"].domain
-    assert lines["X-3"].domain == lines["X-4"].domain == ()
+    assert {v.ref for v in view.variables} == {"X-1", "X-3", "X-4", "X-5"}
+    assert all(v.domain == () for v in view.variables)
+    assert {v.ref for v in view.own} == {"X-1"}
+    assert all(v.domain for v in view.own)
 
 
 def _crowded(snap, count: int):

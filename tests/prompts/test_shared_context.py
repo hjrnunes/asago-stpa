@@ -124,9 +124,15 @@ def test_a_request_with_nothing_in_common_has_no_shared_section(pay_snap_prompts
 
 @pytest.mark.parametrize("family", SHARED_FAMILIES)
 def test_the_shared_section_loses_no_line_of_the_request(
-    family, family_request, monkeypatch
+    family, family_request, pay_snap_prompts, monkeypatch
 ):
     request = family_request(family, True)
+    if family == "identify_variables":
+        # The decomposition shows its own variable, so a request that holds it
+        # shares nothing; the questions that name states do. The snapshot has one
+        # vulnerability, so the request asks about it twice.
+        keys = keys_of(pay_snap_prompts, "identify_vulnerability_variables") * 2
+        request = build_request(pay_snap_prompts, family, keys)
     _, once = render_request(*request)
     monkeypatch.setattr(render, "SHARED_FIELDS", ())
     _, repeated = render_request(*request)

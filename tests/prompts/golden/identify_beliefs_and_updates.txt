@@ -199,12 +199,6 @@ Variables:
 - ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
 - ref: X-2; name: supplier names on the list; subject: E-2; domain: listed, not listed
 
-Entities that may send or receive information:
-- ref: E-1; kind: Entity; detail: human; text: owner
-- ref: E-2; kind: Entity; detail: llm_agent; text: assistant
-- ref: E-3; kind: Entity; detail: software; text: payment process
-- ref: E-4; kind: Entity; detail: external_service; text: mail system
-
 Entities:
 - ref: E-1; kind: Entity; detail: human; text: owner
 - ref: E-2; kind: Entity; detail: llm_agent; text: assistant

@@ -127,14 +127,6 @@ fix = "Show the others by id only, or cap the list by count and ids, so the shar
 
 [[entry]]
 family = "assign_responsibilities"
-field = "constraints"
-table = "system_constraints"
-status = "hazard"
-reason = "Every child repeats every system constraint: 22 in live run 5 against 14 in the scripted case."
-fix = "List the constraints once per request as shared context and give each child only the constraints that trace to its subject."
-
-[[entry]]
-family = "assign_responsibilities"
 field = "functions"
 table = "system_functions"
 status = "hazard"
@@ -148,14 +140,6 @@ table = "entities"
 status = "hazard"
 reason = "Every child repeats every entity: 48 in live run 5 against 9 in the scripted case, in 22 children."
 fix = "List the entities once per request as shared context and give each child only the entities its subject names."
-
-[[entry]]
-family = "assign_responsibilities"
-field = "responsibilities"
-table = "responsibilities"
-status = "hazard"
-reason = "Every child repeats every responsibility: 48 in live run 5 against 17 in the scripted case, in 22 children."
-fix = "List the responsibilities once per request as shared context and give each child only the ones its subject names."
 
 [[entry]]
 family = "identify_variables"

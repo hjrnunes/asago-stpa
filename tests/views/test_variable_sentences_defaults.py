@@ -6,8 +6,6 @@ use case and those the listed variables cite, so the actions offer no extension,
 and the question goes stale when the sentences a variable cites change.
 """
 
-import pytest
-
 from asago_stpa.aliasing import build_alias_table
 from asago_stpa.method.common import listed_variables, variables_read
 from asago_stpa.method.registry import by_name
@@ -36,16 +34,30 @@ def revised(snap, ident, **update):
     )
 
 
-@pytest.mark.parametrize(
-    "action", ["identify_vulnerability_variables", "decompose_variables"]
-)
-def test_the_variable_questions_show_the_use_case_and_the_sentences_variables_cite(
-    action, pay_snap_requirements
+def test_the_variable_question_shows_the_use_case_and_the_sentences_variables_cite(
+    pay_snap_requirements,
 ):
     snap = pay_snap_requirements
-    subject = "V-1" if action == "identify_vulnerability_variables" else "X-1"
     view, _ = shown(
-        snap, "identify_variables", QuestionKey(action=action, subject=subject)
+        snap,
+        "identify_variables",
+        QuestionKey(action="identify_vulnerability_variables", subject="V-1"),
+    )
+    use_case = {s.text for s in snap.spans if s.document == snap.input.use_case.id}
+    cited = {s.text for s in snap.spans if s.id == "SP-6"}
+    assert texts(view.spans) == use_case | cited
+    assert cited
+
+
+def test_the_decomposition_shows_the_use_case_and_the_sentences_its_variable_cites(
+    pay_snap_requirements,
+):
+    snap = pay_snap_requirements
+    edited = revised(snap, "X-1", evidence=(EvidenceRef(kind="span", ref="SP-6"),))
+    view, _ = shown(
+        edited,
+        "identify_variables",
+        QuestionKey(action="decompose_variables", subject="X-1"),
     )
     use_case = {s.text for s in snap.spans if s.document == snap.input.use_case.id}
     cited = {s.text for s in snap.spans if s.id == "SP-6"}

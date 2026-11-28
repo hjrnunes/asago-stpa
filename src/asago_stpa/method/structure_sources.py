@@ -815,14 +815,15 @@ def _carried(
 
 def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per belief. It reads the candidate flows and the items they
-    carry, and the entities the reply may name as source or sink, so a new flow
-    about the variables the belief represents, or a renamed entity, reopens it.
+    carry, and the entities the sources name, which the reply may name as source
+    or sink, so a new flow about the variables the belief represents, or a renamed
+    entity, reopens it. An entity that a reply declares reopens nothing.
     An item no flow carries is no part of the view, and the answer to the question
     of another belief makes its item before it makes its flow, so it reads none.
     The items are a collection, not records: a question asked again that states
     its flow again cites its item again, which would move the revision of an item
     that another belief reads and reopen that belief, without end."""
-    entities = collection("entities", snap.entities)
+    entities = entities_read(snap)
     return tuple(
         Subject(
             key=belief.id,

@@ -204,13 +204,13 @@ def test_a_model_that_asks_for_context_as_a_non_answer_ends_as_one_that_asks_pla
 
 
 def test_a_model_that_answers_a_whole_action_unknown_still_ends_within_a_bound(
-    steady_requests: int,
+    steady: Run,
 ):
     model = UnknownAcquirer(CASE.script, UNKNOWN_ACTION, seed=1)
     snap = _run(model).snap
     unknown = [q for q in snap.questions if q.key.action == UNKNOWN_ACTION]
     assert unknown and {q.status for q in unknown} == {"unknown"}
     assert not snap.budget_exhausted
-    assert len(snap.requests) <= 2.0 * steady_requests
+    assert len(snap.requests) <= 2.0 * len(steady.snap.requests)
     assert {q.status for q in snap.questions}.isdisjoint(UNSETTLED)
     assert max(model.asked.values()) <= MOST_ASKS

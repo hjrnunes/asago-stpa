@@ -153,15 +153,17 @@ def relevant_variables(
     snap: Snapshot, responsibility: Responsibility
 ) -> tuple[Variable, ...]:
     """The variables a responsibility depends on: those the vulnerabilities that
-    its constraints address are about, and the parts of those."""
+    its constraints address are about, and the parts of those. The context
+    variables, which a step after the structure makes, are left out."""
+    held = structure_variables(snap)
     about = _about(snap, _addressed(snap, set(responsibility.traces_to)))
     parts = {
         part
-        for variable in snap.variables
+        for variable in held
         if variable.id in about
         for part in variable.computed_from_variables
     }
-    return tuple(v for v in snap.variables if v.id in about | parts)
+    return tuple(v for v in held if v.id in about | parts)
 
 
 def _cited_spans(variable: Variable) -> list[str]:

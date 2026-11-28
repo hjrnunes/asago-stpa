@@ -315,6 +315,7 @@ class IdentifyVariablesView(Frozen):
     vulnerability: Item | None
     constraints: tuple[Item, ...]
     variables: tuple[StateLine, ...] | None
+    own: tuple[StateLine, ...] | None
     parts: tuple[StateLine, ...] | None
     spans: tuple[SpanLine, ...]
 
@@ -1052,17 +1053,9 @@ def _state_lines(ctx: _Ctx, variables: Iterable[Variable]) -> tuple[StateLine, .
     )
 
 
-def _named_lines(
-    ctx: _Ctx, variables: Iterable[Variable], own: set[str]
-) -> tuple[StateLine, ...]:
-    """The variables by name, to be named again, and by domain for those in `own`,
-    which the question is about."""
-    return tuple(
-        StateLine(
-            ref=v.id, name=v.name, domain=_domain(ctx, v.id) if v.id in own else ()
-        )
-        for v in variables
-    )
+def _named_lines(variables: Iterable[Variable]) -> tuple[StateLine, ...]:
+    """The variables by name only, to be named again."""
+    return tuple(StateLine(ref=v.id, name=v.name, domain=()) for v in variables)
 
 
 def _bound_tool(ctx: _Ctx, action: ControlAction | None) -> str | None:
@@ -1274,7 +1267,8 @@ def _identify_variables(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Bas
         subject=_subject(ctx, key),
         vulnerability=_one(ctx, vulnerability),
         constraints=_items(ctx, _addressing(ctx, vulnerability)),
-        variables=_named_lines(ctx, variables, own),
+        variables=_named_lines(variables),
+        own=_state_lines(ctx, (v for v in variables if v.id in own)),
         parts=None,
         spans=_cited(ctx, variables, _use_case_ids(ctx)),
     )
@@ -1304,6 +1298,7 @@ def _decomposition(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseMode
         vulnerability=_one(ctx, vulnerability),
         constraints=_items(ctx, _addressing(ctx, vulnerability)),
         variables=None,
+        own=None,
         parts=_state_lines(ctx, parts),
         spans=_cited(ctx, (variable, *parts), _use_case_ids(ctx)),
     )
