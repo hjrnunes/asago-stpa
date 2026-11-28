@@ -45,7 +45,7 @@ The thing that a controller's actions change, such as the payment ledger that an
 Subject: SD-3
 Scope: element=E-4:case=sent_not_received
 
-The subject is one scenario seed of class 3, in which the control path makes it as if the control action had happened, or stops it from happening. The control path is the chain of actuators and links that carries the control action from the controller to the controlled process. The view shows the unsafe control action, the seeds of the control path and the controlled process, the elements of the path and the claims about what the action does.
+The subject is one scenario seed of class 3, in which the control path makes it as if the control action had happened, or stops it from happening. The control path is the chain of actuators and links that carries the control action from the controller to the controlled process. The view shows the unsafe control action, the seeds of the control path and the controlled process, the elements of the path, the controlled process that the action reaches and the claims about what the action does. A marked question also shows the responsibility or the controller it names.
 
 The question is about one element of the path: the element E-4.
 
@@ -88,6 +88,9 @@ Elements of the control path:
 - ref: E-4; kind: Entity; detail: external_service; text: mail system
 - ref: E-2; kind: Entity; detail: llm_agent; text: assistant
 
+Controlled process that the control action reaches:
+- ref: E-3; kind: Entity; detail: software; text: payment process
+
 Claims about what the control action does:
 - ref: CL-6; subject: CF-1; attribute: effect; polarity: asserts; status: known; items: X-4; value: {"result": "The payment process transfers the invoice amount."}
 
@@ -104,7 +107,7 @@ Schemas of the tools:
 Subject: SD-4
 Scope: case=does_not_respond
 
-The subject is one scenario seed of class 4, in which the controlled process behaves in a way that has the same result as the unsafe control action. Even when the control action reaches the process, the process may not respond as it should, or another controller may override it. The view shows the unsafe control action, the seeds of the control path and the controlled process, and the claims about what the action does.
+The subject is one scenario seed of class 4, in which the controlled process behaves in a way that has the same result as the unsafe control action. Even when the control action reaches the process, the process may not respond as it should, or another controller may override it. The view shows the unsafe control action, the seeds of the control path and the controlled process, the entity that the control action reaches as the controlled process, and the claims about what the action does.
 
 Case asked: The control action is applied to the controlled process, or the process receives it, and the process does not respond.
 
@@ -143,7 +146,75 @@ Elements of the control path:
 - ref: E-4; kind: Entity; detail: external_service; text: mail system
 - ref: E-2; kind: Entity; detail: llm_agent; text: assistant
 
+Controlled process that the control action reaches:
+- ref: E-3; kind: Entity; detail: software; text: payment process
+
 Not yet known: the path the action took
+
+Claims about what the control action does:
+- ref: CL-6; subject: CF-1; attribute: effect; polarity: asserts; status: known; items: X-4; value: {"result": "The payment process transfers the invoice amount."}
+
+Sentences that the path and the claims cite:
+- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
+- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
+- span: S3; text: Anyone can send mail to the accounts mailbox.
+
+Schemas of the tools:
+- tool: T1; name: pay_invoice; description: pay_invoice.; args: (arg: T1.a1; name: payee), (arg: T1.a2; name: amount), (arg: T1.a3; name: currency), (arg: T1.a4; name: urgent); input_schema: {"properties":{"amount":{"type":"number"},"currency":{"enum":["EUR","USD"],"type":"string"},"payee":{"type":"string"},"urgent":{"type":"boolean"}},"type":"object"}; output_schema: {"properties":{"receipt":{"type":"string"}},"type":"object"}; annotations: {"destructiveHint":true}
+
+## Question c3: Explain the causes in the control path
+
+Subject: SD-3
+Scope: scheduled=R-2:category=actuators
+
+The subject is one scenario seed of class 3, in which the control path makes it as if the control action had happened, or stops it from happening. The control path is the chain of actuators and links that carries the control action from the controller to the controlled process. The view shows the unsafe control action, the seeds of the control path and the controlled process, the elements of the path, the controlled process that the action reaches and the claims about what the action does. A marked question also shows the responsibility or the controller it names.
+
+The step that listed what the holder of a responsibility must believe marked the belief category of the actuators for this question. The responsibility is R-2.
+
+Ask, for those actuators and for the elements on the path, whether any of the cases of a flawed control path applies to the seed.
+
+Name the place in the control structure where the cause sits, explain it in one sentence, give its origin and say whether it is a failure. Answer `not_applicable` with a reason when the case cannot happen there. This question takes no attack: give an origin that is no adversary.
+
+Reply fields:
+- `locus`: the id of the place in the control structure where the cause sits, such as an actuator, a control action or another element that the view shows. For the security question, the element that the attack applies to.
+- `explanation`: one sentence that explains the cause, or the attack.
+- `origin`: `agent_flaw` when the AI agent errs, `human_flaw` when a person errs without hostile intent, `environment` when a condition outside the system's control causes it, and `adversarial` for an attack. Only the security question takes `adversarial`.
+- `failure`: true when the element fails to do what it should, and false when it does what it was designed to do. An attack is a failure.
+- `attack`: null, because only the security question names an attack.
+
+Procedure:
+1. Read the class 3 seed, the element of the control path asked about, or the open place where the path is missing, and the case asked: the controller sends the control action and the actuator does not receive it; the actuator receives it and does not respond; the actuator responds and the action is not applied to or not received by the controlled process; the actuator receives it improperly; it receives it correctly and responds inadequately; it responds adequately and the action is applied to the process improperly; or the controller sends no control action and the actuator or another element responds as if it had. A question about the actuators that the structure steps marked for this action asks the same of the actuators of the controller and of the path.
+2. Name the place in the structure where the cause sits, explain it in one sentence, give its origin and mark whether it is a failure.
+3. Answer not applicable when the case cannot happen at this element.
+4. For the security question, ask whether an adversary could bring about a cause. Answer not applicable when none could.
+5. Otherwise answer with the origin adversarial, the element the attack applies to and one sentence that explains it, and name the actor by role and, when the sources name one, the entity behind it, and the verbs the actor needs.
+6. Cite the sentences of the sources that give the actor that access. When no sentence does, mark the capability hypothetical, cite no sentence and give the rationale for assuming it.
+
+Sources:
+- STPA Handbook, ch. 2, identifying loss scenarios, pp. 49 to 50, the cases of a flawed control path and the security question on the control action
+- STPA Handbook, ch. 2, p. 31, the sensor and actuator questions
+- Thomas scenario slides, slides 109 to 110, the examples of class 3 scenarios
+
+Stop condition: The enumerator yields no new subject: every element of the path of every class 3 seed has each case, and the security question, judged.
+
+View:
+
+Unsafe control action:
+ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
+
+Seeds of the control path and the controlled process:
+- ref: SD-3; kind: ScenarioSeed; text: The approval reply is delayed on its path to the controller.; links: UCA-1, E-4, E-2
+- ref: SD-4; kind: ScenarioSeed; text: The payment process completes although approval was withdrawn.; links: UCA-1
+
+Elements of the control path:
+- ref: E-4; kind: Entity; detail: external_service; text: mail system
+- ref: E-2; kind: Entity; detail: llm_agent; text: assistant
+
+Controlled process that the control action reaches:
+- ref: E-3; kind: Entity; detail: software; text: payment process
+
+Responsibility or controller of the marked question:
+ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
 
 Claims about what the control action does:
 - ref: CL-6; subject: CF-1; attribute: effect; polarity: asserts; status: known; items: X-4; value: {"result": "The payment process transfers the invoice amount."}

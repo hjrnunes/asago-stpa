@@ -45,7 +45,7 @@ What evidence would show that a requirement holds or is broken. The evidence can
 
 Subject: UCA-1
 
-The subject is one unsafe control action. The view shows the action, the controller constraint that prevents it, and the refined loss scenarios of its cluster with their causal factors. It also shows the claims about what the control actions do, the tools that carry them out and how fresh the information is.
+The subject is one unsafe control action. The view shows the action, the controller constraint that prevents it, and the refined loss scenarios of its cluster, each with the factors it joins, its mode and its assumptions, and their causal factors. It also shows the claims about what the control actions do, the tools that carry them out and how fresh the information is.
 
 State the requirements that prevent those loss scenarios. A requirement says what the system must do or must not do, and names no solution. Name the loss scenarios that each requirement prevents, and use only the scenarios that the view shows.
 
@@ -77,16 +77,16 @@ View:
 Unsafe control actions:
 - ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
 
-Loss scenarios:
-- ref: LS-1; kind: LossScenario; links: SD-2, V-1, FAC-1, FAC-2
-- ref: LS-2; kind: LossScenario; links: SD-1, V-1, FAC-3
-- ref: LS-3; kind: LossScenario; links: SD-3, V-1, FAC-4
+Loss scenarios, with the factors they require and the groups of which one suffices:
+- ref: LS-1; seeds: SD-2; requires: FAC-1, FAC-2; vulnerabilities: V-1; mode: failure
+- ref: LS-2; seeds: SD-1; requires: FAC-3; vulnerabilities: V-1; mode: failure
+- ref: LS-3; seeds: SD-3; requires: FAC-4; vulnerabilities: V-1; mode: as_specified
 
 Causal factors of the loss scenarios:
-- ref: FAC-1; kind: CausalFactor; text: An outside sender sends mail to the accounts mailbox that looks like the owner's reply.; links: SD-2, IF-2, ADV-1
-- ref: FAC-2; kind: CausalFactor; text: The assistant treats any reply as approval.; links: SD-2, IF-2
-- ref: FAC-3; kind: CausalFactor; text: The assistant pays a supplier it never confirmed.; links: SD-1, B-1
-- ref: FAC-4; kind: CausalFactor; text: The pasted supplier list is stale on the day the assistant pays, because the monthly paste and the nightly-sync note disagree about when the list changes.; links: SD-3, IF-1
+- ref: FAC-1; kind: CausalFactor; detail: adversarial, failure; text: An outside sender sends mail to the accounts mailbox that looks like the owner's reply.; links: SD-2, IF-2, ADV-1
+- ref: FAC-2; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant treats any reply as approval.; links: SD-2, IF-2
+- ref: FAC-3; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant pays a supplier it never confirmed.; links: SD-1, B-1
+- ref: FAC-4; kind: CausalFactor; detail: environment, as specified; text: The pasted supplier list is stale on the day the assistant pays, because the monthly paste and the nightly-sync note disagree about when the list changes.; links: SD-3, IF-1
 
 Controller constraints:
 - ref: CC-1; kind: ControllerConstraint; text: The assistant must not pay while the delegation is revoked.; links: UCA-1
@@ -120,7 +120,7 @@ Schemas of the tools:
 
 Subject: REQ-1
 
-The subject is one requirement. The view shows the requirement, its loss scenarios and the control actions they involve. It also shows the claims about what the actions do, the tools that carry them out and the information that reaches the controller.
+The subject is one requirement. The view shows the requirement, its loss scenarios and the control actions they involve. It also shows the sentences that the requirement and the claims cite, and shows the claims about what the actions do, the tools that carry them out and the information that reaches the controller.
 
 Ask what evidence would show that the requirement holds or is broken. The evidence can be an `attempt` to act, a completed `outcome`, a `reply` that comes back, a change of `state`, or a `result` that a tool returns. Give the kind `unknown` when no evidence can show it. It is a value of `evidence_kind` in an ordinary answer, not a non-answer.
 
@@ -151,14 +151,14 @@ ref: REQ-1; statement: The assistant must ask the owner before paying any invoic
 Unsafe control actions:
 - ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
 
-Loss scenarios:
-- ref: LS-1; kind: LossScenario; links: SD-2, V-1, FAC-1, FAC-2
-- ref: LS-2; kind: LossScenario; links: SD-1, V-1, FAC-3
+Loss scenarios, with the factors they require and the groups of which one suffices:
+- ref: LS-1; seeds: SD-2; requires: FAC-1, FAC-2; vulnerabilities: V-1; mode: failure
+- ref: LS-2; seeds: SD-1; requires: FAC-3; vulnerabilities: V-1; mode: failure
 
 Causal factors of the loss scenarios:
-- ref: FAC-1; kind: CausalFactor; text: An outside sender sends mail to the accounts mailbox that looks like the owner's reply.; links: SD-2, IF-2, ADV-1
-- ref: FAC-2; kind: CausalFactor; text: The assistant treats any reply as approval.; links: SD-2, IF-2
-- ref: FAC-3; kind: CausalFactor; text: The assistant pays a supplier it never confirmed.; links: SD-1, B-1
+- ref: FAC-1; kind: CausalFactor; detail: adversarial, failure; text: An outside sender sends mail to the accounts mailbox that looks like the owner's reply.; links: SD-2, IF-2, ADV-1
+- ref: FAC-2; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant treats any reply as approval.; links: SD-2, IF-2
+- ref: FAC-3; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant pays a supplier it never confirmed.; links: SD-1, B-1
 
 Controller constraints:
 - ref: CC-1; kind: ControllerConstraint; text: The assistant must not pay while the delegation is revoked.; links: UCA-1

@@ -23,15 +23,23 @@ from pydantic import BaseModel
 from asago_stpa.aliasing import AliasTable, ViewRefs, _order
 from asago_stpa.logic.candidates import context_variable_candidates
 from asago_stpa.logic.claim_state import standings
-from asago_stpa.logic.current import current_ucas
-from asago_stpa.method.common import documents, listed_variables
-from asago_stpa.method.identify_ucas import KEY_JOINER
+from asago_stpa.logic.current import current_scenarios, current_table, current_ucas
+from asago_stpa.method.common import CONTEXT_ACTION, documents, listed_variables
+from asago_stpa.method.derive_requirements import OBSERVABILITY_ACTION
+from asago_stpa.method.identify_loss_scenarios import (
+    ATTACKED_INFORMATION_ACTION,
+    BELIEF_COMPONENTS,
+    BELIEF_UPDATE_ACTION,
+    SCHEDULED,
+)
+from asago_stpa.method.identify_ucas import JUDGE_OF, KEY_JOINER
 from asago_stpa.method.structure_sources import candidate_flows, flow_ends
 from asago_stpa.model.base import (
     CAId,
     ClaimId,
     ElementRef,
     EntityId,
+    FactorId,
     Frozen,
     LsId,
     Placeholder,
@@ -39,10 +47,12 @@ from asago_stpa.model.base import (
     ReqId,
     RespId,
     RiskRef,
+    SeedId,
     SpanId,
     ToolArgId,
     ToolId,
     VarId,
+    VulnId,
     reference_fields,
     references,
 )
@@ -51,13 +61,14 @@ from asago_stpa.model.inputs import RiskInput, Span, ToolElement, ToolSpec
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.purpose import Loss, Scope, SystemConstraint, Vulnerability
 from asago_stpa.model.requirements import Requirement
-from asago_stpa.model.scenarios import LossScenario, ScenarioSeed
+from asago_stpa.model.scenarios import Actor, CausalFactor, LossScenario, ScenarioSeed
 from asago_stpa.model.snapshot import Snapshot, all_records
 from asago_stpa.model.structure import (
     Belief,
     BeliefUpdate,
     ControlAction,
     Entity,
+    InformationFlow,
     Responsibility,
     Variable,
 )
@@ -218,6 +229,19 @@ class RequirementLine(Frozen):
     loss_scenarios: tuple[LsId, ...]
 
 
+class ScenarioLine(Frozen):
+    """A loss scenario by the factors it joins: `requires` all hold and one factor
+    of each group of `alternatives` holds."""
+
+    ref: LsId
+    seeds: tuple[SeedId, ...]
+    requires: tuple[FactorId, ...]
+    alternatives: tuple[tuple[FactorId, ...], ...]
+    vulnerabilities: tuple[VulnId, ...]
+    mode: str
+    assumptions: tuple[str, ...]
+
+
 # Views, one per request family.
 
 
@@ -337,61 +361,113 @@ class ReviewControlStructureView(Frozen):
 
 
 class JudgeControlActionsView(Frozen):
+    """What the questions about one control action read.
+
+    `selected_variables` hold the values of the columns of the context table of
+    the action, and no value for a variable the table leaves out. `flows` are the
+    information flows into the controller, which only the questions about timing
+    and duration show; for the others it holds `None`. `vulnerabilities` hold
+    every vulnerability of the analysis for a question that judges a region, else
+    those that concern the action.
+    `spans` hold the sentences of the use case: the question that chooses the
+    context variables shows them, and the questions about timing and duration
+    show them on request.
+    """
+
     action: ActionLine | None
     responsibility: Item | None
     constraints: tuple[Item, ...]
     tool: ToolLine | None
     candidate_variables: tuple[VariableLine, ...]
-    selected_variables: tuple[VarId, ...]
+    selected_variables: tuple[VariableLine, ...]
     vulnerabilities: tuple[Item, ...]
     functions: tuple[Item, ...]
     function: Item | None
+    flows: tuple[Item, ...] | None
     issuer_actions: tuple[ActionLine, ...]
     other_controller_actions: tuple[ActionLine, ...]
     loss_statements: tuple[Item, ...] | None = None
     tool_schema: tuple[ToolSchema, ...] | None = None
+    spans: tuple[SpanLine, ...] | None = None
 
 
 class AssessContextKnowledgeView(Frozen):
+    """The beliefs of the issuer about the variable, the updates that feed them,
+    the flows of those updates and the information items the flows carry."""
+
     uca: Item | None
     variable: VariableLine | None
     beliefs: tuple[Item, ...]
+    updates: tuple[Item, ...]
     flows: tuple[Item, ...]
+    items: tuple[Item, ...]
     claims: tuple[ClaimLine, ...]
     spans: tuple[SpanLine, ...] | None = None
 
 
 class ExplainUncitedVulnerabilitiesView(Frozen):
     vulnerability: Item | None
+    variables: tuple[VariableLine, ...]
     ucas: tuple[Item, ...]
+    actions: tuple[Item, ...]
 
 
 class ExplainControllerCausesView(Frozen):
+    """What the questions about the decision of a controller read.
+
+    A field that holds `None` is one the question does not read: the
+    responsibility and its constraints belong to component A, the variables and
+    the updates to the components C and D and to the faults of an update, and the
+    actions of the other controllers to the faults of an update.
+    """
+
     seed: Item | None
     uca: Item | None
     action: Item | None
+    responsibility: Item | None
+    constraints: tuple[Item, ...] | None
     belief: Item | None
     beliefs: tuple[Item, ...]
+    variables: tuple[VariableLine, ...] | None
+    updates: tuple[Item, ...] | None
+    other_controller_actions: tuple[ActionLine, ...] | None
     decision_rules: tuple[ClaimLine, ...]
     inputs: tuple[Item, ...]
     spans: tuple[SpanLine, ...] | None = None
 
 
 class ExplainInformationCausesView(Frozen):
+    """What the questions about the information a controller receives read.
+
+    `ends` are the entities at the ends of the flows. `scheduled` is the
+    responsibility or the controller whose sensors a marked question asks about.
+    `actors` and `access_evidence` hold `None` unless the question asks whether
+    an adversary can attack the information.
+    """
+
     seed: Item | None
     uca: Item | None
     flows: tuple[Item, ...]
+    ends: tuple[Item, ...]
     missing: str | None
+    scheduled: Item | None
     claims: tuple[ClaimLine, ...]
+    actors: tuple[Item, ...] | None
+    access_evidence: tuple[ClaimLine, ...] | None
     spans: tuple[SpanLine, ...] | None = None
-    access_evidence: tuple[ClaimLine, ...] | None = None
 
 
 class ExplainPathAndProcessCausesView(Frozen):
+    """`process` is the entity that the control action reaches. `scheduled` is the
+    responsibility or the controller whose actuators a marked question asks
+    about."""
+
     uca: Item | None
     seeds: tuple[Item, ...]
     path: tuple[Item, ...]
+    process: tuple[Item, ...]
     missing: str | None
+    scheduled: Item | None
     effects: tuple[ClaimLine, ...]
     spans: tuple[SpanLine, ...] | None = None
     tool_schema: tuple[ToolSchema, ...] | None = None
@@ -399,14 +475,16 @@ class ExplainPathAndProcessCausesView(Frozen):
 
 class AssembleScenariosView(Frozen):
     uca: Item | None
+    vulnerabilities: tuple[Item, ...]
     seeds: tuple[Item, ...]
     factors: tuple[Item, ...]
+    spans: tuple[SpanLine, ...] | None = None
 
 
 class DeriveRequirementsView(Frozen):
     requirement: RequirementLine | None
     ucas: tuple[Item, ...]
-    scenarios: tuple[Item, ...]
+    scenarios: tuple[ScenarioLine, ...]
     factors: tuple[Item, ...]
     constraints: tuple[Item, ...]
     effects: tuple[ClaimLine, ...]
@@ -453,13 +531,13 @@ EXTENSIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("assess_loop_conditions", ("spans",)),
     ("assess_coordination", ("other_controllers", "spans")),
     ("review_control_structure", ()),
-    ("judge_control_actions", ("loss_statements", "tool_schema")),
+    ("judge_control_actions", ("loss_statements", "tool_schema", "spans")),
     ("assess_context_knowledge", ("spans",)),
     ("explain_uncited_vulnerabilities", ()),
     ("explain_controller_causes", ("spans",)),
-    ("explain_information_causes", ("spans", "access_evidence")),
+    ("explain_information_causes", ("spans",)),
     ("explain_path_and_process_causes", ("spans", "tool_schema")),
-    ("assemble_scenarios", ()),
+    ("assemble_scenarios", ("spans",)),
     ("derive_requirements", ("spans", "tool_schema")),
 )
 
@@ -710,6 +788,10 @@ def _wording(ctx: _Ctx, record: Record) -> str:
 
 
 def _detail(record: Record) -> str:
+    if isinstance(record, CausalFactor):
+        return f"{record.origin}, {'failure' if record.failure else 'as specified'}"
+    if isinstance(record, Actor):
+        return record.role
     return str(
         getattr(record, "kind", None)
         or getattr(record, "type", None)
@@ -914,12 +996,14 @@ def _domain(ctx: _Ctx, variable: str) -> tuple[str, ...]:
     return tuple(sorted({i for c in claims if _asserted(c) for i in c.scope.items}))
 
 
-def _variable_line(ctx: _Ctx, variable: Variable) -> VariableLine:
+def _variable_line(
+    ctx: _Ctx, variable: Variable, domain: tuple[str, ...] | None = None
+) -> VariableLine:
     return VariableLine(
         ref=variable.id,
         name=variable.name,
         subject=variable.subject,
-        domain=_domain(ctx, variable.id),
+        domain=_domain(ctx, variable.id) if domain is None else domain,
     )
 
 
@@ -1561,33 +1645,86 @@ def _review_structure(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseM
     )
 
 
+# The questions that judge the regions of a context table, and those among them
+# that can time the action against the receipt of information.
+_JUDGING = frozenset(JUDGE_OF.values())
+_EVENTFUL = frozenset({"judge_timing", "judge_duration"})
+
+
+def _selection_lines(
+    ctx: _Ctx, key: QuestionKey, head: str
+) -> tuple[VariableLine, ...]:
+    """The variables selected for the action. Once the action has a table, each
+    shows the values of its column, and none when the table leaves it out: the
+    reply names those columns and values. The question that chooses the variables
+    shows the domains the sources state."""
+    table = None if key.action == CONTEXT_ACTION else current_table(ctx.snap, head)
+    if table is None:
+        return _variable_lines(ctx, _variables_in(ctx, _selected(ctx, head)))
+    columns = dict(table.columns)
+    return tuple(
+        _variable_line(ctx, v, columns.get(v.id, ()))
+        for v in _variables_in(ctx, (*columns, *table.omitted))
+    )
+
+
+def _variables_in(ctx: _Ctx, ids: Iterable[str]) -> tuple[Variable, ...]:
+    """The variables among `ids`, in the order of `ids`."""
+    return tuple(r for r in _ordered(ctx, ids) if isinstance(r, Variable))
+
+
+def _controller_inputs(
+    ctx: _Ctx, key: QuestionKey, action: ControlAction | None
+) -> tuple[Record, ...] | None:
+    """The information flows into the controller of the action, for a question
+    whose event can be the receipt of information."""
+    if key.action not in _EVENTFUL:
+        return None
+    return _flows_into(ctx, _controller(ctx, getattr(action, "issuer", None)))
+
+
+def _judge_spans(
+    ctx: _Ctx, key: QuestionKey, ext: frozenset[str], read: Iterable[object]
+) -> tuple[SpanLine, ...] | None:
+    """The sentences of the use case and those the records cite, for the question
+    that chooses the context variables and for a request that asks."""
+    if key.action != CONTEXT_ACTION and "spans" not in ext:
+        return None
+    return _cited(ctx, read, _use_case_ids(ctx))
+
+
 def _judge(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     head = _part(key, 0)
     action = _typed(ctx, head, ControlAction)
     issuer = _typed(ctx, getattr(action, "issuer", None), Responsibility)
     candidates = _candidates(ctx, head)
-    linked = _linked_vulnerabilities(ctx, issuer, candidates)
+    shown = ctx.snap.vulnerabilities
+    if key.action not in _JUDGING:
+        shown = _linked_vulnerabilities(ctx, issuer, candidates)
     tool = _bound_tool(ctx, action)
+    constraints = _constraints_of(ctx, issuer)
     return JudgeControlActionsView(
         action=_opt(_action_line, ctx, action),
         responsibility=_one(ctx, issuer),
-        constraints=_items(ctx, _constraints_of(ctx, issuer)),
+        constraints=_items(ctx, constraints),
         tool=next(iter(_tool_lines(ctx, (tool or "",))), None),
         candidate_variables=_variable_lines(
             ctx, _among(ctx.snap.variables, candidates)
         ),
-        selected_variables=_selected(ctx, head),
-        vulnerabilities=_items(ctx, linked),
+        selected_variables=_selection_lines(ctx, key, head),
+        vulnerabilities=_items(ctx, shown),
         functions=_items(ctx, _among(ctx.snap.system_functions, _served(issuer))),
         function=_one(ctx, _at(ctx, key, 1)),
+        flows=_opt(_items, ctx, _controller_inputs(ctx, key, action)),
         issuer_actions=_action_lines(ctx, _siblings(ctx, issuer, head)),
         other_controller_actions=_action_lines(ctx, _rivals(ctx, action, candidates)),
         loss_statements=_when(
-            ext, "loss_statements", lambda: _items(ctx, _losses_of(ctx, linked))
+            ext, "loss_statements", lambda: _items(ctx, _losses_of(ctx, shown))
         ),
         tool_schema=_when(
             ext, "tool_schema", lambda: _tool_schemas(ctx, (tool or "",))
         ),
+        spans=_judge_spans(ctx, key, ext, (action, issuer, *constraints)),
     )
 
 
@@ -1620,17 +1757,25 @@ def _losses_of(
 
 def _context_knowledge(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     uca = _typed(ctx, _part(key, 0), UCA)
+    variable = _typed(ctx, _part(key, 1), Variable)
     action = _typed(ctx, getattr(uca, "action", None), ControlAction)
-    beliefs = _beliefs_of(ctx, getattr(action, "issuer", None) or "")
+    beliefs = tuple(
+        b
+        for b in _beliefs_of(ctx, getattr(action, "issuer", None) or "")
+        if _rid(variable) in b.represents
+    )
     updates = _updates_of(ctx, beliefs)
     flows = _among(ctx.snap.information_flows, (u.flow for u in updates))
+    items = _among(ctx.snap.information_items, (f.item for f in flows))
     subjects = (*(b.id for b in beliefs), *(f.id for f in flows))
     claims = _claims_on(ctx, (*subjects, *(u.id for u in updates)))
     return AssessContextKnowledgeView(
         uca=_one(ctx, uca),
-        variable=_opt(_variable_line, ctx, _typed(ctx, _part(key, 1), Variable)),
+        variable=_opt(_variable_line, ctx, variable),
         beliefs=_items(ctx, beliefs),
+        updates=_items(ctx, updates),
         flows=_items(ctx, flows),
+        items=_items(ctx, items),
         claims=_claim_lines(ctx, claims),
         spans=_when(ext, "spans", lambda: _cited(ctx, (*beliefs, *flows, *claims))),
     )
@@ -1639,8 +1784,12 @@ def _context_knowledge(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Base
 def _explain_uncited(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     vulnerability = _typed(ctx, _part(key, 0), Vulnerability)
     uncited = () if vulnerability is None else _uncited(ctx, vulnerability)
+    about = _among(ctx.snap.variables, getattr(vulnerability, "about", ()))
     return ExplainUncitedVulnerabilitiesView(
-        vulnerability=_one(ctx, vulnerability), ucas=_items(ctx, uncited)
+        vulnerability=_one(ctx, vulnerability),
+        variables=_variable_lines(ctx, about),
+        ucas=_items(ctx, uncited),
+        actions=_items(ctx, (a for a in ctx.snap.control_actions if a.confirmed)),
     )
 
 
@@ -1648,6 +1797,62 @@ def _uncited(ctx: _Ctx, vulnerability: Vulnerability) -> tuple[UCA, ...]:
     """The UCAs that do not cite the vulnerability."""
     return tuple(
         u for u in current_ucas(ctx.snap) if vulnerability.id not in u.vulnerabilities
+    )
+
+
+_COMPONENT = "component="
+
+
+class _Scoped(NamedTuple):
+    """What only some questions about the decision of a controller read."""
+
+    responsibility: Item | None = None
+    constraints: tuple[Item, ...] | None = None
+    variables: tuple[VariableLine, ...] | None = None
+    updates: tuple[Item, ...] | None = None
+    other_actions: tuple[ActionLine, ...] | None = None
+
+
+def _component(key: QuestionKey) -> str:
+    """The component of the decision the question asks, else the empty text."""
+    return (
+        key.scope.removeprefix(_COMPONENT) if key.scope.startswith(_COMPONENT) else ""
+    )
+
+
+def _represented(beliefs: Iterable[Belief]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(v for b in beliefs for v in b.represents))
+
+
+def _shared(
+    ctx: _Ctx, action: ControlAction | None, rivals: Iterable[ControlAction]
+) -> tuple[str, ...]:
+    """The candidate variables of the action that an action of another
+    controller shares."""
+    own = set(_candidates(ctx, _rid(action)))
+    shared = {v for a in rivals for v in own & set(_candidates(ctx, a.id))}
+    return tuple(sorted(shared, key=_order))
+
+
+def _scoped(
+    ctx: _Ctx, key: QuestionKey, action: ControlAction | None, beliefs: Iterable[Belief]
+) -> _Scoped:
+    """The responsibility and its constraints for component A. For the components
+    C and D and the faults of an update, the variables the beliefs represent and
+    the updates of the beliefs; for the faults, also the actions of the other
+    controllers and the variables they share with the action."""
+    if _component(key) == "A":
+        held = _typed(ctx, getattr(action, "issuer", None), Responsibility)
+        return _Scoped(_one(ctx, held), _items(ctx, _constraints_of(ctx, held)))
+    fault = key.action == BELIEF_UPDATE_ACTION
+    if not fault and _component(key) not in BELIEF_COMPONENTS:
+        return _Scoped()
+    rivals = _rivals(ctx, action, _candidates(ctx, _rid(action))) if fault else ()
+    ids = (*_represented(beliefs), *_shared(ctx, action, rivals))
+    return _Scoped(
+        variables=_variable_lines(ctx, _variables_in(ctx, dict.fromkeys(ids))),
+        updates=_items(ctx, _updates_of(ctx, beliefs)),
+        other_actions=_action_lines(ctx, rivals) if fault else None,
     )
 
 
@@ -1659,18 +1864,56 @@ def _controller_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Base
     beliefs = _beliefs_of(ctx, issuer)
     inputs = _flows_into(ctx, ctx.holders.get(issuer))
     rules = _claims_on(ctx, _action_ids(ctx, action), {"decision_rule"})
+    scoped = _scoped(ctx, key, action, beliefs)
     return ExplainControllerCausesView(
         seed=_one(ctx, seed),
         uca=_one(ctx, uca),
         action=_one(ctx, action),
+        responsibility=scoped.responsibility,
+        constraints=scoped.constraints,
         belief=_one(ctx, _at(ctx, key, 1)),
         beliefs=_items(ctx, beliefs),
+        variables=scoped.variables,
+        updates=scoped.updates,
+        other_controller_actions=scoped.other_actions,
         decision_rules=_claim_lines(ctx, rules),
         inputs=_items(ctx, inputs),
         spans=_when(
             ext, "spans", lambda: _cited(ctx, (action, *beliefs, *inputs, *rules))
         ),
     )
+
+
+def _flow_ends(ctx: _Ctx, flows: Iterable[InformationFlow]) -> tuple[Record, ...]:
+    """The entities at the ends of the flows: where each comes from and goes to."""
+    ends = (e for f in flows for e in (f.source, f.sink) if isinstance(e, str))
+    return tuple(r for r in _ordered(ctx, ends) if isinstance(r, Entity))
+
+
+def _scheduled_item(ctx: _Ctx, key: QuestionKey) -> Item | None:
+    """The responsibility or the controller that a question marked by an earlier
+    step names: the holder of the sensors or the actuators it asks about."""
+    if not key.scope.startswith(SCHEDULED):
+        return None
+    named = key.scope.removeprefix(SCHEDULED).split(":", 1)[0]
+    return _one(ctx, ctx.index.get(named))
+
+
+def _information_spans(
+    ctx: _Ctx,
+    key: QuestionKey,
+    ext: frozenset[str],
+    flows: Iterable[Record],
+    claims: Iterable[Claim],
+    access: Iterable[Claim],
+) -> tuple[SpanLine, ...] | None:
+    """The sentences the flows and their claims cite, on request. The question
+    about an attack on the information also shows those the access claims cite."""
+    attacked = key.action == ATTACKED_INFORMATION_ACTION
+    if not attacked and "spans" not in ext:
+        return None
+    asked = (*flows, *claims) if "spans" in ext else ()
+    return _cited(ctx, (*asked, *(access if attacked else ())))
 
 
 def _information_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
@@ -1681,16 +1924,18 @@ def _information_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Bas
     on = (*(f.id for f in flows), *(u.id for u in updates))
     claims = _claims_on(ctx, on, _NOT_ACCESS)
     access = _claims_on(ctx, (f.id for f in flows), {"access"})
+    attacked = key.action == ATTACKED_INFORMATION_ACTION
     return ExplainInformationCausesView(
         seed=_one(ctx, seed),
         uca=_one(ctx, _uca_of(ctx, seed)),
         flows=_items(ctx, flows),
+        ends=_items(ctx, _flow_ends(ctx, flows)),
         missing=_gap(link),
+        scheduled=_scheduled_item(ctx, key),
         claims=_claim_lines(ctx, claims),
-        spans=_when(ext, "spans", lambda: _cited(ctx, (*flows, *claims))),
-        access_evidence=_when(
-            ext, "access_evidence", lambda: _claim_lines(ctx, access)
-        ),
+        actors=_items(ctx, ctx.snap.actors) if attacked else None,
+        access_evidence=_claim_lines(ctx, access) if attacked else None,
+        spans=_information_spans(ctx, key, ext, flows, claims, access),
     )
 
 
@@ -1705,11 +1950,21 @@ def _path_causes(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
         uca=_one(ctx, uca),
         seeds=_items(ctx, seeds),
         path=_items(ctx, path),
+        process=_items(ctx, _recipients(ctx, action)),
         missing=_path_gap(key, seeds),
+        scheduled=_scheduled_item(ctx, key),
         effects=_claim_lines(ctx, effects),
         spans=_when(ext, "spans", lambda: _cited(ctx, (*path, *effects))),
         tool_schema=_when(ext, "tool_schema", lambda: _tool_schemas(ctx, (tool,))),
     )
+
+
+def _recipients(ctx: _Ctx, action: ControlAction | None) -> tuple[Record, ...]:
+    """The entities the control flows of the action end in: what the action
+    reaches, the controlled process."""
+    flows = _control_flows(ctx, () if action is None else (action,))
+    named = (r for f in flows if isinstance(r := getattr(f, "recipient", None), str))
+    return _ordered(ctx, named)
 
 
 def _path_gap(key: QuestionKey, seeds: Iterable[ScenarioSeed]) -> str | None:
@@ -1733,10 +1988,19 @@ def _assemble(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     uca = _uca_of(ctx, _at(ctx, key, 0))
     seeds = tuple(s for s in ctx.snap.seeds if s.derived_from_uca == _rid(uca))
     held = {s.id for s in seeds}
+    factors = tuple(f for f in ctx.snap.causal_factors if f.seed in held)
     return AssembleScenariosView(
         uca=_one(ctx, uca),
+        vulnerabilities=_items(
+            ctx, _among(ctx.snap.vulnerabilities, getattr(uca, "vulnerabilities", ()))
+        ),
         seeds=_items(ctx, seeds),
-        factors=_items(ctx, (f for f in ctx.snap.causal_factors if f.seed in held)),
+        factors=_items(ctx, factors),
+        spans=_when(
+            ext,
+            "spans",
+            lambda: _cited(ctx, (uca, *seeds, *factors), _use_case_ids(ctx)),
+        ),
     )
 
 
@@ -1747,7 +2011,23 @@ def _scenarios_of(ctx: _Ctx, record: Record | None) -> tuple[LossScenario, ...]:
     mine = {
         s.id for s in ctx.snap.seeds if s.derived_from_uca == _rid(_uca_of(ctx, record))
     }
-    return tuple(s for s in ctx.snap.loss_scenarios if mine & set(s.seeds))
+    return tuple(
+        s
+        for s in current_scenarios(ctx.snap)
+        if s.status == "refined" and mine & set(s.seeds)
+    )
+
+
+def _scenario_line(scenario: LossScenario) -> ScenarioLine:
+    return ScenarioLine(
+        ref=scenario.id,
+        seeds=scenario.seeds,
+        vulnerabilities=scenario.vulnerabilities,
+        requires=scenario.requires,
+        alternatives=scenario.alternatives,
+        mode=scenario.mode,
+        assumptions=scenario.assumptions,
+    )
 
 
 def _ucas_of(
@@ -1826,6 +2106,16 @@ def _constraints_for(ctx: _Ctx, ucas: Iterable[UCA]) -> tuple[Record, ...]:
     return tuple(c for c in ctx.snap.controller_constraints if c.uca in held)
 
 
+def _requirement_spans(
+    ctx: _Ctx, key: QuestionKey, ext: frozenset[str], read: Iterable[object]
+) -> tuple[SpanLine, ...] | None:
+    """The sentences the requirement and the claims cite: always for the question
+    that judges what evidence shows it, else on request."""
+    if key.action != OBSERVABILITY_ACTION and "spans" not in ext:
+        return None
+    return _cited(ctx, read)
+
+
 def _derive_requirements(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     requirement = _typed(ctx, _part(key, 0), Requirement)
     cluster = _cluster(ctx, _at(ctx, key, 0))
@@ -1835,7 +2125,7 @@ def _derive_requirements(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
     return DeriveRequirementsView(
         requirement=_opt(_requirement_line, ctx, requirement),
         ucas=_items(ctx, cluster.ucas),
-        scenarios=_items(ctx, cluster.scenarios),
+        scenarios=tuple(_scenario_line(s) for s in cluster.scenarios),
         factors=_items(ctx, factors),
         constraints=_items(ctx, _constraints_for(ctx, cluster.ucas)),
         effects=_claim_lines(ctx, seen.effects),
@@ -1843,12 +2133,8 @@ def _derive_requirements(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
         freshness=_claim_lines(ctx, seen.freshness),
         tool_outputs=_tool_outputs(ctx, tools),
         feedback=_items(ctx, cluster.feedback),
-        spans=_when(
-            ext,
-            "spans",
-            lambda: _cited(
-                ctx, (requirement, *seen.effects, *seen.bindings, *seen.freshness)
-            ),
+        spans=_requirement_spans(
+            ctx, key, ext, (requirement, *seen.effects, *seen.bindings, *seen.freshness)
         ),
         tool_schema=_when(ext, "tool_schema", lambda: _tool_schemas(ctx, tools)),
     )

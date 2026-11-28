@@ -683,9 +683,10 @@ def test_the_hook_of_the_action_gets_the_subject_of_the_question(
 
 # A reply that asks for context is read against what its action offers.
 
-OFFERED = {"loss_statements", "tool_schema"}
+OFFERED = {"loss_statements", "tool_schema", "spans"}
 NOT_OFFERED = (
-    "needs 'spans' is not offered; the options are: loss_statements, tool_schema"
+    "needs 'risk_cards' is not offered; "
+    "the options are: loss_statements, spans, tool_schema"
 )
 
 
@@ -756,7 +757,7 @@ def test_a_kind_its_action_does_not_offer_is_corrected_on_any_request(
         snap = changed(snap, CONTEXT_KEY, reason=None)
     p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
     assert bool(p.extensions) == widened
-    update = update_of(snap, p, "spans")
+    update = update_of(snap, p, "risk_cards")
     assert (update.status, update.reason) == ("open", None)
     assert update.correction == NOT_OFFERED
 
@@ -882,7 +883,7 @@ def test_not_applicable_that_names_an_offered_kind_stays_not_applicable(
 
 
 @pytest.mark.parametrize("kind", ASKING)
-@pytest.mark.parametrize("needs", [None, "", "  ", "spans", "no_such_kind"])
+@pytest.mark.parametrize("needs", [None, "", "  ", "risk_cards", "no_such_kind"])
 def test_a_non_answer_that_names_no_offered_kind_is_a_plain_non_answer(
     kind, needs, pay_snap_missing_tool_schema
 ):
@@ -915,7 +916,8 @@ def test_an_explicit_missing_context_is_read_as_before(pay_snap_missing_tool_sch
 
 # Run 6b: a model gave not_assessable with needs for every vulnerability question.
 
-RISK_CARDS = "Risk cards:"
+RISK_CARDS = "All risk cards"
+OWN_CARDS = "Risk cards the subject loss comes from"
 
 
 def with_seven_losses(snap: Snapshot) -> Snapshot:
@@ -942,6 +944,7 @@ def test_not_assessable_that_names_risk_cards_widens_every_vulnerability_view(
     work = judgement("identify_vulnerabilities", *keys)
     first = prepare(snap, work)
     assert first.extensions == frozenset() and RISK_CARDS not in first.user
+    assert OWN_CARDS in first.user
     replies = {
         f"c{n}": say_as(first, "not_assessable", "risk_cards", n)
         for n in range(1, len(keys) + 1)
@@ -1036,7 +1039,7 @@ def test_a_prepared_request_offers_what_the_hand_built_judge_request_lists():
     assert (
         p.extensions <= hand.extensions == frozenset({"loss_statements", "tool_schema"})
     )
-    assert {"loss_statements", "tool_schema"} == set(
+    assert {"loss_statements", "tool_schema", "spans"} == set(
         offered_extensions(JUDGE, by_name(hand.children[0].action))
     )
 

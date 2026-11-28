@@ -85,9 +85,9 @@ SHAPE = {
     DECISION: (CONTROLLER_FAMILY, ("spans",)),
     BELIEF_UPDATE: (CONTROLLER_FAMILY, ("spans",)),
     ALGORITHM: (CONTROLLER_FAMILY, ("spans",)),
-    MISLEADING: (INFORMATION_FAMILY, ("spans", "access_evidence")),
-    INFORMATION: (INFORMATION_FAMILY, ("spans", "access_evidence")),
-    ATTACKED_INFORMATION: (INFORMATION_FAMILY, ("spans", "access_evidence")),
+    MISLEADING: (INFORMATION_FAMILY, ("spans",)),
+    INFORMATION: (INFORMATION_FAMILY, ("spans",)),
+    ATTACKED_INFORMATION: (INFORMATION_FAMILY, ("spans",)),
 }
 CITED = {
     SEED: [

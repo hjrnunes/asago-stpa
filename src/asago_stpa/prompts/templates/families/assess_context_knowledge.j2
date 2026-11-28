@@ -4,7 +4,9 @@
 {{ field("Unsafe control action", child.view.uca) -}}
 {{ field("Context variable", child.view.variable) -}}
 {{ field("Beliefs of the issuer of the action", child.view.beliefs) -}}
+{{ field("Updates of the beliefs", child.view.updates) -}}
 {{ field("Information flows that feed the beliefs", child.view.flows) -}}
+{{ field("Information that the flows carry", child.view.items) -}}
 {{ field("Claims about the beliefs and the flows", child.view.claims) -}}
 {{ field("Sentences that the beliefs, flows and claims cite", child.view.spans) -}}
 {% endfor %}

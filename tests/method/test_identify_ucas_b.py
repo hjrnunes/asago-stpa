@@ -905,7 +905,10 @@ def test_each_uncited_vulnerability_is_asked(pay_snapshot_uncited):
     assert (subject.key, subject.scope, subject.subjects) == ("V-5", "", ("V-5",))
     read = {item for item, _ in subject.deps.records}
     assert read == {"V-5"}
-    assert [name for name, _ in subject.deps.collections] == ["ucas"]
+    assert [name for name, _ in subject.deps.collections] == [
+        "ucas",
+        "control_actions",
+    ]
 
 
 def test_a_vulnerability_an_unsafe_control_action_cites_is_not_asked(

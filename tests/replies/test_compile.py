@@ -1391,10 +1391,10 @@ def test_a_question_that_asked_for_other_context_may_ask_again(judge_child):
 
 
 def test_context_the_request_does_not_offer_is_corrected(judge_child):
-    delta = _only(judge_child, kind="missing_context", needs="spans")
+    delta = _only(judge_child, kind="missing_context", needs="risk_cards")
     (update,) = delta.question_updates
     assert update.status == "open" and update.reason is None
-    assert "spans" in update.correction
+    assert "risk_cards" in update.correction
     assert "loss_statements" in update.correction
     assert delta.request.outcome == "partial"
 
@@ -2135,12 +2135,14 @@ def test_a_question_the_snapshot_lacks_starts_at_no_attempts(three_children):
 def test_missing_context_that_is_not_offered_raises(judge_child):
     snap, prepared = judge_child
     rnd = Round(prepared=prepared, max_corrections=2, repeated=False)
-    with pytest.raises(ValueError, match="spans.*loss_statements, tool_schema"):
+    with pytest.raises(
+        ValueError, match="risk_cards.*loss_statements, spans, tool_schema"
+    ):
         missing_context_outcome(
             snap,
             rnd,
             _children(snap, prepared)[0],
-            MissingContext(kind="missing_context", needs="spans"),
+            MissingContext(kind="missing_context", needs="risk_cards"),
         )
 
 

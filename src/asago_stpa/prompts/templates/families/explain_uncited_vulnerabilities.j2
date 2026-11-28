@@ -2,5 +2,7 @@
 {% for child in children %}
 {{ frame(child) }}
 {{ field("Vulnerability", child.view.vulnerability) -}}
+{{ field("Variables the vulnerability is about", child.view.variables) -}}
 {{ field("Unsafe control actions that do not cite it", child.view.ucas) -}}
+{{ field("Control actions of the analysis", child.view.actions) -}}
 {% endfor %}

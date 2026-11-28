@@ -4,11 +4,11 @@
   "too_early_or_late": "The belief is updated too early or too late. The update happens before the information holds, or after the controller needs the belief.",
   "stops_too_soon_or_continues_too_long": "The update stops too soon or continues too long. The controller stops taking in information while the belief still needs it, or goes on updating after the information no longer applies.",
 } %}
-The subject is one scenario seed of class 1 and one belief that a cause in component C or D puts in question. The view shows the seed, the belief, the beliefs of the controller and the information flows that feed it. The question names one way in which the update of the belief goes wrong.
+The subject is one scenario seed of class 1 and one belief that a cause in component C or D puts in question. The view shows the seed, the belief, the beliefs of the controller with the variables they represent and their updates, the information flows that feed the controller, and the control actions of the other controllers that share a variable with the action of the seed. The question names one way in which the update of the belief goes wrong.
 
 {{ faults[child.scope | replace("update=", "")] }}
 
-Name the belief, or the update of it, where the fault sits. Explain the fault in one sentence and say whether it is a failure. Name the information flow that carries the fault, when one does. When the fault comes from an unsafe control action of another controller, name that action, its type and its context. Name none when no other controller is involved.
+Name the belief, or the update of it, where the fault sits. Explain the fault in one sentence and say whether it is a failure. Name the information flow that carries the fault, when one does. When the fault comes from an unsafe control action of another controller, name that action, its type and its context, using only the variables the view shows. Name none when no other controller is involved.
 
 Reply fields:
 - `locus`: the id of the belief, or of one of its updates, where the fault sits.

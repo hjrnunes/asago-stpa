@@ -4,7 +4,7 @@
   "responds_without_the_action": "The control action is not applied to the controlled process and the process does not receive it, and the process responds as if it had.",
 } %}
 {% set security = child.scope == "case=security" %}
-The subject is one scenario seed of class 4, in which the controlled process behaves in a way that has the same result as the unsafe control action. Even when the control action reaches the process, the process may not respond as it should, or another controller may override it. The view shows the unsafe control action, the seeds of the control path and the controlled process, and the claims about what the action does.
+The subject is one scenario seed of class 4, in which the controlled process behaves in a way that has the same result as the unsafe control action. Even when the control action reaches the process, the process may not respond as it should, or another controller may override it. The view shows the unsafe control action, the seeds of the control path and the controlled process, the entity that the control action reaches as the controlled process, and the claims about what the action does.
 
 {% if security %}
 This is the security question. Ask whether an adversary could interact with the controlled process to bring about a cause: for example by injecting a command that changes how the process responds. Answer `not_applicable` with a reason when none could.

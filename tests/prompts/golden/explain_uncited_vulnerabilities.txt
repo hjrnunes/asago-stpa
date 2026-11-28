@@ -37,7 +37,7 @@ What became of a vulnerability that no unsafe control action cites. Three outcom
 
 Subject: V-5
 
-The subject is one vulnerability that no unsafe control action cites. The view shows the vulnerability and the unsafe control actions of the analysis. Decide what became of it. Another unsafe control action can cover the vulnerability without citing it. No control action of the analysis may be able to lead to it. Or neither holds, and the vulnerability stays a finding.
+The subject is one vulnerability that no unsafe control action cites. The view shows the vulnerability, the variables it is about, the unsafe control actions that do not cite it and the control actions of the analysis. Decide what became of it. Another unsafe control action can cover the vulnerability without citing it. No control action of the analysis may be able to lead to it. Or neither holds, and the vulnerability stays a finding.
 
 Answer `reached_elsewhere` and name the unsafe control actions when an unsafe control action covers the vulnerability without citing it. Answer `not_applicable` when no control action of the analysis can lead to the vulnerability. Answer `gap` when neither holds. The three are the values of `disposition` in an ordinary answer, and no value is a non-answer.
 
@@ -63,6 +63,14 @@ View:
 Vulnerability:
 ref: V-5; kind: Vulnerability; text: The assistant reports a payment that did not complete.; links: L-1, X-4
 
+Variables the vulnerability is about:
+- ref: X-4; name: payment settled; subject: E-3; domain: not settled, settled
+
 Unsafe control actions that do not cite it:
 - ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
+
+Control actions of the analysis:
+- ref: CA-1; kind: ControlAction; text: pay_invoice; links: R-2
+- ref: CA-2; kind: ControlAction; text: send_email; links: R-1
+- ref: CA-3; kind: ControlAction; text: read_inbox; links: R-2
 

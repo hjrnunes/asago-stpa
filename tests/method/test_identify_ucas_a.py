@@ -98,7 +98,7 @@ HANDBOOK = "STPA Handbook"
 THESIS = "Thomas thesis"
 STEP = "identify_ucas"
 FAMILY = "judge_control_actions"
-EXTENSIONS = ("loss_statements", "tool_schema")
+EXTENSIONS = ("loss_statements", "tool_schema", "spans")
 CONTEXT_CITATION = (THESIS, "sections 3.1 and 3.2, context variables")
 
 # The family, the extensions and the gates of each judgement action.
@@ -908,7 +908,7 @@ def test_an_action_is_judged_against_its_latest_table(name, pay_snapshot_tabled)
     snap = table_for(pay_snapshot_tabled, "CA-1", "CT-2")
     (subject,) = subjects_of(name, snap)
     assert subject.subjects == ("CA-1", "CT-2")
-    assert {r for r, _ in subject.deps.records} == {"CA-1", "CT-2"}
+    assert {r for r, _ in subject.deps.records} == {"CA-1", "CT-2", "X-1", "X-2", "X-4"}
 
 
 @pytest.mark.parametrize("name", [PROVIDING, NOT_PROVIDING, TIMING, DURATION])
