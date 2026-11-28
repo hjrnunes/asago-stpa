@@ -1004,10 +1004,23 @@ def process_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     )
 
 
+def _vulnerabilities_of(snap: Snapshot, uca: UCA) -> tuple[Record, ...]:
+    """The vulnerabilities the unsafe control action cites."""
+    return tuple(v for v in snap.vulnerabilities if v.id in uca.vulnerabilities)
+
+
 def other_cause_subjects(snap: Snapshot) -> tuple[Subject, ...]:
-    """One subject per seed that stands, whatever its class. It reads the seed."""
+    """One subject per seed that stands, whatever its class. It reads the seed,
+    its unsafe control action and the vulnerabilities that action cites."""
     return tuple(
-        Subject(key=seed.id, subjects=(seed.id,), deps=deps(snap, (seed,)))
+        Subject(
+            key=seed.id,
+            subjects=(seed.id,),
+            deps=deps(
+                snap,
+                (seed, uca := _uca_of(snap, seed), *_vulnerabilities_of(snap, uca)),
+            ),
+        )
         for seed in current_seeds(snap)
     )
 
@@ -1015,13 +1028,14 @@ def other_cause_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 def _assembly_question(
     snap: Snapshot, uca: UCA, seeds: tuple[ScenarioSeed, ...]
 ) -> Subject:
-    """The unsafe control action, its seeds and their factors."""
+    """The unsafe control action, its vulnerabilities, its seeds and their
+    factors."""
     named = {seed.id for seed in seeds}
     factors = tuple(f for f in snap.causal_factors if f.seed in named)
     return Subject(
         key=uca.id,
         subjects=(uca.id, *(seed.id for seed in seeds)),
-        deps=deps(snap, (uca, *seeds, *factors)),
+        deps=deps(snap, (uca, *_vulnerabilities_of(snap, uca), *seeds, *factors)),
     )
 
 
@@ -2072,7 +2086,7 @@ IDENTIFY_OTHER_CAUSES = ActionSpec(
     enumerate=other_cause_subjects,
     view=ASSEMBLY_FAMILY,
     concepts=("loss_scenario", "locus"),
-    allowed_extensions=(),
+    allowed_extensions=("spans",),
     question=template_path(OTHER_CAUSES_ACTION),
     answer=AnswerSchema(content=IdentifyOtherCausesAnswer),
     consequence=other_causes_consequence,
@@ -2116,7 +2130,7 @@ ASSEMBLE_SCENARIOS = ActionSpec(
     enumerate=assembly_subjects,
     view=ASSEMBLY_FAMILY,
     concepts=("loss_scenario", "causal_factor", "vulnerability"),
-    allowed_extensions=(),
+    allowed_extensions=("spans",),
     question=template_path(ASSEMBLE_ACTION),
     answer=AnswerSchema(content=AssembleScenariosAnswer),
     consequence=assembly_consequence,

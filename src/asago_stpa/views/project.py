@@ -422,8 +422,10 @@ class ExplainPathAndProcessCausesView(Frozen):
 
 class AssembleScenariosView(Frozen):
     uca: Item | None
+    vulnerabilities: tuple[Item, ...]
     seeds: tuple[Item, ...]
     factors: tuple[Item, ...]
+    spans: tuple[SpanLine, ...] | None = None
 
 
 class DeriveRequirementsView(Frozen):
@@ -482,7 +484,7 @@ EXTENSIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("explain_controller_causes", ("spans",)),
     ("explain_information_causes", ("spans",)),
     ("explain_path_and_process_causes", ("spans", "tool_schema")),
-    ("assemble_scenarios", ()),
+    ("assemble_scenarios", ("spans",)),
     ("derive_requirements", ("spans", "tool_schema")),
 )
 
@@ -716,6 +718,10 @@ def _wording(ctx: _Ctx, record: Record) -> str:
 
 
 def _detail(record: Record) -> str:
+    if isinstance(record, CausalFactor):
+        return f"{record.origin}, {'failure' if record.failure else 'as specified'}"
+    if isinstance(record, Actor):
+        return record.role
     return str(getattr(record, "kind", None) or getattr(record, "type", None) or "")
 
 
@@ -1667,10 +1673,19 @@ def _assemble(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     uca = _uca_of(ctx, _at(ctx, key, 0))
     seeds = tuple(s for s in ctx.snap.seeds if s.derived_from_uca == _rid(uca))
     held = {s.id for s in seeds}
+    factors = tuple(f for f in ctx.snap.causal_factors if f.seed in held)
     return AssembleScenariosView(
         uca=_one(ctx, uca),
+        vulnerabilities=_items(
+            ctx, _among(ctx.snap.vulnerabilities, getattr(uca, "vulnerabilities", ()))
+        ),
         seeds=_items(ctx, seeds),
-        factors=_items(ctx, (f for f in ctx.snap.causal_factors if f.seed in held)),
+        factors=_items(ctx, factors),
+        spans=_when(
+            ext,
+            "spans",
+            lambda: _cited(ctx, (uca, *seeds, *factors), _use_case_ids(ctx)),
+        ),
     )
 
 
