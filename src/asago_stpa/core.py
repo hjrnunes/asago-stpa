@@ -1667,20 +1667,37 @@ def deterministic_items(snap: Snapshot) -> tuple[WorkItem, ...]:
     )
 
 
+def _asking_order(
+    question: Question, place: Mapping[str, int]
+) -> tuple[int, tuple[tuple[str | int, ...], str]]:
+    """The sort key of an askable question: its action in method order, then the
+    question answered longest ago first.
+
+    A question is as recent as its answer id read as a number, so `ANS-2` comes
+    before `ANS-10`, and a question that has no answer comes before any answer,
+    so an `open` question that was never answered goes ahead of a stale one. The
+    rule keeps a question that goes stale after every answer, as a re-asked one
+    can, from holding the front of its action while the others wait.
+    """
+    answered = "" if question.answer is None else question.answer
+    return place[question.key.action], _order(answered)
+
+
 def askable(snap: Snapshot) -> tuple[Question, ...]:
     """The `open` and `stale` questions of the judgement actions whose
-    requirements are complete, in method order. A question that waits on a
-    conflict, is scheduled or is deferred is not askable, and neither is one
-    whose subject no action enumerates now: it stays stale until an edit makes
-    the subject appear again."""
+    requirements are complete, in method order, and within an action by
+    `_asking_order`. A question that waits on a conflict, is scheduled or is
+    deferred is not askable, and neither is one whose subject no action
+    enumerates now: it stays stale until an edit makes the subject appear
+    again."""
     enumerated = progress(snap).enumerated
-    order = {spec.name: place for place, spec in enumerate(ACTION_SPECS)}
+    place = {spec.name: number for number, spec in enumerate(ACTION_SPECS)}
     found = (
         q
         for q in snap.questions
         if q.status in ("open", "stale") and q.key in enumerated
     )
-    return tuple(sorted(found, key=lambda q: order[q.key.action]))
+    return tuple(sorted(found, key=lambda q: _asking_order(q, place)))
 
 
 def _head(question: Question) -> str:
