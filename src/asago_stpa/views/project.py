@@ -29,7 +29,12 @@ from asago_stpa.logic.candidates import (
     shared_candidates,
 )
 from asago_stpa.logic.claim_state import standings
-from asago_stpa.logic.current import current_scenarios, current_table, current_ucas
+from asago_stpa.logic.current import (
+    current_scenarios,
+    current_table,
+    current_ucas,
+    live_snapshot,
+)
 from asago_stpa.method.common import (
     CONTEXT_ACTION,
     constraints_sharing,
@@ -655,7 +660,7 @@ def _project(
     extra = extensions - set(dict(EXTENSIONS)[family])
     if extra:
         raise ValueError(f"{family} offers no extension {', '.join(sorted(extra))}")
-    return reader(_context(snap, alias), key, extensions)
+    return reader(_context(live_snapshot(snap), alias), key, extensions)
 
 
 def _identity(namespace: str, target: str) -> str:

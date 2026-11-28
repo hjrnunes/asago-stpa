@@ -1328,7 +1328,7 @@ def _enumerated(
     """What each action of `keys` enumerates on `snap`, by question."""
     found: dict[QuestionKey, Subject] = {}
     for action in dict.fromkeys(key.action for key in keys):
-        for subject in by_name(action).enumerate(snap):
+        for subject in by_name(action).subjects(snap):
             key = QuestionKey(action=action, subject=subject.key, scope=subject.scope)
             found[key] = subject
     return found
@@ -1595,7 +1595,7 @@ def _with_run(
 
 def _subject_of(snap: Snapshot, spec: ActionSpec, key: QuestionKey) -> Subject:
     found = (
-        s for s in spec.enumerate(snap) if (s.key, s.scope) == (key.subject, key.scope)
+        s for s in spec.subjects(snap) if (s.key, s.scope) == (key.subject, key.scope)
     )
     subject = next(found, None)
     if subject is None:

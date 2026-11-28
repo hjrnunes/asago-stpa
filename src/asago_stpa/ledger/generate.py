@@ -101,7 +101,7 @@ def questions_for(snap: Snapshot, spec: ActionSpec) -> tuple[Question, ...]:
     subject belongs to a later action, and `open` otherwise.
     """
     held = {question.key: question for question in snap.questions}
-    current = (_new_question(snap, spec, subject) for subject in spec.enumerate(snap))
+    current = (_new_question(snap, spec, subject) for subject in spec.subjects(snap))
     return tuple(
         _carried(held[question.key], question) if question.key in held else question
         for question in current
@@ -122,7 +122,7 @@ def _unrun(snap: Snapshot, spec: ActionSpec) -> tuple[Subject, ...]:
     }
     return tuple(
         subject
-        for subject in spec.enumerate(snap)
+        for subject in spec.subjects(snap)
         if (subject.key, subject.scope, deps_digest(subject.deps)) not in ran
     )
 
@@ -168,7 +168,7 @@ def _standing(snap: Snapshot, spec: ActionSpec, done: frozenset[str]) -> _Standi
     if not done.issuperset(spec.requires):
         return _Standing()
     if spec.kind == "judgement":
-        wanted = frozenset(key_of(spec, s) for s in spec.enumerate(snap))
+        wanted = frozenset(key_of(spec, s) for s in spec.subjects(snap))
         return _Standing(_settled(snap, spec, wanted), enumerated=wanted)
     pending = _unrun(snap, spec)
     return _Standing(not pending, due=pending)

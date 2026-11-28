@@ -41,9 +41,9 @@ reader = "review_vulnerability_wording"
 mechanism = "collection"
 resource = "vulnerabilities"
 via = "*"
-status = "hazard"
-reason = "unsure: A subject reads its vulnerability by the digest of `system`, `condition` and `losses` (`vulnerability_read`), and a rewrite edits `system` and `condition`. A rewrite for one wording tip reopens the other tips of the same vulnerability, and they can rewrite again. The recorded answers hold no rewrite, so no data shows it stop."
-fix = "Ask the wording tips of one vulnerability in one question, or give a rewrite no power to reopen its sibling tips."
+status = "benign"
+reason = "A subject reads its vulnerability by the digest of `system`, `condition` and `losses` (`vulnerability_read`), and a rewrite edits `system` and `condition`, so a rewrite for one wording tip reopens the other tips of the same vulnerability. The loop is bounded by MAX_REVIEW_ROUNDS: after two review answers a question reads `SETTLED_READ` (`_settled` in `wording_subjects`), so it no longer reopens, and `_cap_findings` reports the cap when the last round rewrites. At most four criteria times two rounds is eight review answers per vulnerability (tests/method/test_review_cap_bound.py)."
+fix = ""
 cycle = true
 
 [[backedge]]

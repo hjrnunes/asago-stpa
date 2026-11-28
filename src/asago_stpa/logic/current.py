@@ -26,6 +26,11 @@ history too: it holds its subject up or down no more, forms no conflict and is n
 claim of its pair. The claim of an answer that is lost for another reason, such as
 a question that waits to be asked again, stands until a later answer replaces it.
 
+A view and the subjects of an action read the live snapshot (`live_snapshot`):
+the snapshot without the records that cite an answer a later answer replaced and
+that no record which stands names. The records of a run that a later run replaced
+stay, because the method still reads them (see `_superseded_runs`).
+
 Each answer to the question of a risk adds a disposition of the risk and never
 edits the one before it. The latest disposition of a risk is its current one, and
 the earlier ones are history.
@@ -34,12 +39,12 @@ the earlier ones are history.
 from collections.abc import Callable, Iterable, Iterator
 from typing import Protocol
 
-from asago_stpa.model.base import Record
+from asago_stpa.model.base import Record, references
 from asago_stpa.model.ledger import Answer, DeterministicRun, QuestionKey
 from asago_stpa.model.purpose import RiskDisposition
 from asago_stpa.model.requirements import Requirement
 from asago_stpa.model.scenarios import CausalFactor, LossScenario, ScenarioSeed
-from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.model.snapshot import TABLES, Snapshot, all_records
 from asago_stpa.model.ucas import (
     UCA,
     ContextKnowledgeAssessment,
@@ -104,6 +109,102 @@ def history_answers(snap: Snapshot) -> frozenset[str]:
 def _cites_answer(record: Record, answers: frozenset[str]) -> bool:
     """Whether the record cites one of the answers as its provenance."""
     return any(p.kind == "answer" and p.ref in answers for p in record.derived_from)
+
+
+# The tables whose rows stay in a live snapshot whatever they cite. An answer
+# is no record that an answer made, a run and a finding keep the place the ledger
+# and the checks give them, and the spans and the tool elements are the input.
+_KEPT_TABLES = frozenset(
+    {"answers", "deterministic_runs", "findings", "spans", "tool_elements"}
+)
+
+
+def _superseded(snap: Snapshot) -> dict[str, Record]:
+    """The records that cite an answer that is history, by id."""
+    answers = history_answers(snap)
+    if not answers:
+        return {}
+    return {
+        record.id: record
+        for name, _ in TABLES
+        if name not in _KEPT_TABLES
+        for record in getattr(snap, name)
+        if _cites_answer(record, answers)
+    }
+
+
+def _names(held: dict[str, Record], record: Record) -> list[str]:
+    """The ids of `held` that the record names in one of its fields."""
+    return [target for _, target in references(record) if target in held]
+
+
+def _named_by(held: dict[str, Record], standing: Iterable[Record]) -> frozenset[str]:
+    """The ids of `held` that a record of `standing` names in one of its fields,
+    and those that a record of `held` so kept names in turn."""
+    named: set[str] = set()
+    pending = [target for record in standing for target in _names(held, record)]
+    while pending:
+        target = pending.pop()
+        if target not in named:
+            named.add(target)
+            pending.extend(_names(held, held[target]))
+    return frozenset(named)
+
+
+def dead_ids(snap: Snapshot) -> frozenset[str]:
+    """The ids of the records that a later answer to their question superseded:
+    those that cite, in their provenance, an answer that is history, and that no
+    record that stands names.
+
+    A record that cites no answer, or cites only answers that are the latest of
+    their questions, stands, and so does a record of a run. One superseded answer
+    among the references of a record is enough to supersede it. A superseded record
+    that a record which stands still names stays, with what it names in turn: the
+    record that names it was made on it and moves on when its question is asked
+    again, so the snapshot holds no reference that does not resolve.
+    """
+    held = _superseded(snap)
+    if not held:
+        return frozenset()
+    standing = (r for r in all_records(snap) if r.id not in held)
+    return frozenset(held) - _named_by(held, standing)
+
+
+# The snapshot read last and its live snapshot. A pass reads one snapshot for each
+# action it enumerates and for each view it projects, and finding the records that
+# a record names is the one cost that grows with the snapshot.
+_latest: tuple[Snapshot, Snapshot] | None = None
+
+
+def live_snapshot(snap: Snapshot) -> Snapshot:
+    """`snap` without the records that a later answer superseded, or `snap` itself
+    when no record is superseded. The ledger, the runs, the findings and the input
+    stay as they are, so ids and revisions of what remains do not move.
+
+    The result of the last snapshot read is kept, so that a snapshot read again
+    costs a comparison of identity."""
+    global _latest
+    if _latest is not None and _latest[0] is snap:
+        return _latest[1]
+    live = _without_dead(snap)
+    _latest = (snap, live)
+    return live
+
+
+def _without_dead(snap: Snapshot) -> Snapshot:
+    dead = dead_ids(snap)
+    if not dead:
+        return snap
+    held = {
+        name: tuple(r for r in getattr(snap, name) if r.id not in dead)
+        for name, _ in TABLES
+        if name not in _KEPT_TABLES
+    }
+    return snap.model_copy(
+        update={
+            n: rows for n, rows in held.items() if len(rows) != len(getattr(snap, n))
+        }
+    )
 
 
 def history_claims(snap: Snapshot) -> frozenset[str]:

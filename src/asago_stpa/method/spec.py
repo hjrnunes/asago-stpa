@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from asago_stpa.delta import CandidateDelta
+from asago_stpa.logic.current import live_snapshot
 from asago_stpa.method.replies import AnswerSchema
 from asago_stpa.model.base import Frozen, QuestionDeps
 from asago_stpa.model.snapshot import Snapshot
@@ -134,6 +135,11 @@ class ActionSpec(Frozen):
         if problem:
             raise ValueError(f"{self.name}: {problem}")
         return self
+
+    def subjects(self, snap: Snapshot) -> tuple[Subject, ...]:
+        """The subjects `enumerate` finds on the live snapshot: the records that a
+        later answer superseded take no part in what a question reads."""
+        return self.enumerate(live_snapshot(snap))
 
 
 def kind_problem(spec: ActionSpec) -> str | None:
