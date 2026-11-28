@@ -67,7 +67,6 @@ from asago_stpa.core import (
     _children,
     _handles_of,
     _maker,
-    _map_at,
     _problem,
     _same_gap,
     add_outputs,
@@ -105,6 +104,7 @@ from asago_stpa.replies.compile import (
     resolve_child,
     restore_branch,
 )
+from asago_stpa.rewrite import _map_at
 
 JUDGEMENT = tuple(spec for spec in ACTION_SPECS if spec.kind == "judgement")
 EXTENDED = tuple(spec for spec in JUDGEMENT if spec.allowed_extensions)
