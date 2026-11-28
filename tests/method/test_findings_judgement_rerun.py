@@ -388,6 +388,27 @@ def test_the_answer_again_reports_each_cause_that_remains_once(request, scenario
 
 
 @EACH
+def test_an_answer_that_reports_a_cause_again_is_not_kept(request, scenario):
+    """A stale finding holds no finding of the delta, so the answer that reports its
+    cause again has an effect and is recorded: reusing the answer before would hide
+    the report."""
+    first = _first(request, scenario)
+    after = apply(first, scenario.change(first))
+    again = _answered(after, scenario, "req-2")
+    newest = {a.id for a in again.answers} - {a.id for a in first.answers}
+    assert newest
+    cited = {
+        ref.ref
+        for f in again.findings
+        if f.status == "open" and f.id not in {g.id for g in first.findings}
+        for ref in f.derived_from
+        if ref.kind == "answer"
+    }
+    assert cited
+    assert cited <= newest
+
+
+@EACH
 def test_the_same_answer_again_while_the_findings_are_open_adds_none(request, scenario):
     first = _first(request, scenario)
     again = _answered(_stale_questions(first, scenario.action), scenario, "req-2")
