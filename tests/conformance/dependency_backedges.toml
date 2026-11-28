@@ -118,9 +118,9 @@ reader = "define_scope"
 mechanism = "collection"
 resource = "spans"
 via = "create"
-status = "hazard"
-reason = "define_scope reads the `spans` collection (`scope_subjects`) and does not require segment_sources, which requires nothing, so the order of the two is the order the engine runs due runs before questions, not a rule of the method. The probe confirms it (3 stale or due)."
-fix = "Add segment_sources to `requires` of define_scope."
+status = "benign"
+reason = "Bounded: one re-ask of define_scope, no cycle; left by orchestrator decision 2026-11-28. define_scope reads the `spans` collection (`scope_subjects`) and does not require segment_sources, which requires nothing, so the order of the two is the order the engine runs due runs before questions, not a rule of the method. The probe confirms it (3 stale or due). Requiring segment_sources would move it into the define_purpose step and change the step counts, the funnel accounting and the manifest, so it stays."
+fix = ""
 cycle = false
 
 [[backedge]]
