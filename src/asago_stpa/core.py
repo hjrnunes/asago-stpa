@@ -71,7 +71,6 @@ from asago_stpa.logic.ledger_state import (
     mark_stale,
     refresh_blocks,
 )
-from asago_stpa.method.common import PENDING
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.identify_ucas import (
     CONTRADICTORY_ACTION,
@@ -89,10 +88,8 @@ from asago_stpa.model.base import (
     Record,
     SortedSet,
     deps_digest,
-    reference_fields,
-    references,
 )
-from asago_stpa.model.claims import Claim, ClaimConflict, ClaimScope
+from asago_stpa.model.claims import Claim, ClaimConflict
 from asago_stpa.model.findings import RULES, Finding
 from asago_stpa.model.ledger import (
     TERMINAL,
@@ -127,6 +124,7 @@ from asago_stpa.replies.compile import (
     restore_branch,
 )
 from asago_stpa.replies.schema import reply_schema
+from asago_stpa.rewrite import renamed_delta, swap
 from asago_stpa.views.project import project_live, view_ids_live
 
 # A reply child that the reply does not hold.
@@ -148,7 +146,6 @@ _REASON_FIELD = {
 }
 _BLOCKING = frozenset(rule.name for rule in RULES if rule.blocking)
 CONFLICT_RULE = "claims.conflicting"
-_STEP = re.compile(r"\[[0-9]*\]|[^.\[\]]+")
 # What one request of each family covers, by the name of the family.
 _FAN_OUT: dict[str | None, str] = {f.name: f.fan_out for f in FAMILIES}
 
@@ -248,185 +245,6 @@ class ChildOutcome(Frozen):
     after: Snapshot | None = None
 
 
-# Rewriting the ids of a delta.
-
-
-def _swap(mapping: Mapping[str, str]) -> Callable[[str], str]:
-    return lambda text: mapping.get(text, text)
-
-
-def _steps(path: str) -> tuple[str, ...]:
-    return tuple(_STEP.findall(path))
-
-
-def _map_at(value: Any, steps: tuple[str, ...], fn: Callable[[str], str]) -> Any:
-    """`value` with `fn` applied to each text that `steps` reach.
-
-    A step is a field name, `[]` for each item of a tuple or `[1]` for one
-    position of it. A value that lacks the shape the steps expect stays as it is.
-    """
-    if not steps:
-        return fn(value) if isinstance(value, str) else value
-    head, rest = steps[0], steps[1:]
-    if head == "[]":
-        return _map_items(value, rest, fn)
-    if head.startswith("["):
-        return _map_position(value, int(head[1:-1]), rest, fn)
-    return _map_field(value, head, rest, fn)
-
-
-def _map_items(value: Any, rest: tuple[str, ...], fn: Callable[[str], str]) -> Any:
-    if not isinstance(value, tuple | list):
-        return value
-    return tuple(_map_at(item, rest, fn) for item in value)
-
-
-def _map_position(
-    value: Any, index: int, rest: tuple[str, ...], fn: Callable[[str], str]
-) -> Any:
-    if not isinstance(value, tuple | list) or index >= len(value):
-        return value
-    return (*value[:index], _map_at(value[index], rest, fn), *value[index + 1 :])
-
-
-def _map_field(
-    value: Any, name: str, rest: tuple[str, ...], fn: Callable[[str], str]
-) -> Any:
-    if isinstance(value, BaseModel):
-        return value.model_copy(update={name: _map_at(getattr(value, name), rest, fn)})
-    if isinstance(value, dict) and name in value:
-        return {**value, name: _map_at(value[name], rest, fn)}
-    return value
-
-
-def _rename_refs[M: BaseModel](model: M, fn: Callable[[str], str]) -> M:
-    """`model` with `fn` applied to every id of its reference fields."""
-    for path in dict.fromkeys(path for path, _ in references(model)):
-        model = _map_at(model, _steps(path), fn)
-    return model
-
-
-def _rename_provenance(
-    ref: ProvenanceRef, fn: Callable[[str], str], pending: Mapping[str, str]
-) -> ProvenanceRef:
-    if ref.ref != PENDING:
-        return ref.model_copy(update={"ref": fn(ref.ref)})
-    if ref.kind not in pending:
-        raise ValueError(f"a record cites {PENDING}, but the delta holds no {ref.kind}")
-    return ref.model_copy(update={"ref": pending[ref.kind]})
-
-
-def _untyped_ids[V](value: V, fn: Callable[[str], str]) -> V:
-    """`value` with `fn` applied to the ids that only this value holds and no
-    reference field types: the outputs of a run and the items of a claim scope."""
-    if isinstance(value, DeterministicRun):
-        return value.model_copy(
-            update={
-                "outputs": tuple(fn(item) for item in value.outputs),
-                "findings": tuple(fn(item) for item in value.findings),
-            }
-        )
-    if isinstance(value, ClaimScope):
-        return value.model_copy(update={"items": frozenset(map(fn, value.items))})
-    return value
-
-
-def _rename_extras(
-    value: Any, fn: Callable[[str], str], pending: Mapping[str, str]
-) -> Any:
-    """`value` with `fn` applied to the ids that no reference field types and to
-    each provenance reference, where `pending` names what the pending reference
-    `n0` stands for."""
-    if isinstance(value, ProvenanceRef):
-        return _rename_provenance(value, fn, pending)
-    value = _untyped_ids(value, fn)
-    if isinstance(value, BaseModel):
-        names = type(value).model_fields
-        return value.model_copy(
-            update={n: _rename_extras(getattr(value, n), fn, pending) for n in names}
-        )
-    if isinstance(value, tuple):
-        return tuple(_rename_extras(item, fn, pending) for item in value)
-    return value
-
-
-def _renamed_record[R: Record](
-    record: R, fn: Callable[[str], str], pending: Mapping[str, str]
-) -> R:
-    renamed = _rename_extras(record, fn, pending)
-    return _rename_refs(renamed.model_copy(update={"id": fn(record.id)}), fn)
-
-
-def _renamed_edit(
-    snap: Snapshot, edit: Edit, fn: Callable[[str], str], pending: Mapping[str, str]
-) -> Edit:
-    """The edit with `fn` applied to the ids inside its new field values, which
-    the reference fields of the edited record type locate, and with each
-    provenance reference of a new `derived_from` renamed as in a record."""
-    record = find(snap, edit.id)
-    if record is None:
-        return edit
-    paths = tuple(_steps(ref.path) for ref in reference_fields(type(record)))
-    fields = tuple(
-        (name, _renamed_value(value, name, paths, fn, pending))
-        for name, value in edit.fields
-    )
-    return edit.model_copy(update={"fields": fields})
-
-
-def _renamed_value(
-    text: str,
-    name: str,
-    paths: Iterable[tuple[str, ...]],
-    fn: Callable[[str], str],
-    pending: Mapping[str, str],
-) -> str:
-    value = json.loads(text)
-    for steps in paths:
-        if steps[0] == name:
-            value = _map_at(value, steps[1:], fn)
-    if name == "derived_from":
-        value = [_renamed_ref_json(ref, fn, pending) for ref in value]
-    return canonical(value)
-
-
-def _renamed_ref_json(
-    ref: Any, fn: Callable[[str], str], pending: Mapping[str, str]
-) -> Any:
-    renamed = _rename_provenance(ProvenanceRef.model_validate(ref), fn, pending)
-    return renamed.model_dump()
-
-
-def _renamed_update(update: QuestionUpdate, fn: Callable[[str], str]) -> QuestionUpdate:
-    if update.answer is None:
-        return update
-    return update.model_copy(update={"answer": fn(update.answer)})
-
-
-def _renamed_delta(
-    snap: Snapshot,
-    delta: CandidateDelta,
-    fn: Callable[[str], str],
-    pending: Mapping[str, str],
-) -> CandidateDelta:
-    """The delta with `fn` applied to every id it holds and each pending
-    reference replaced. `snap` types the records the edits change."""
-    made = tuple(_renamed_record(n.record, fn, pending) for n in delta.new)
-    return delta.model_copy(
-        update={
-            "answers": tuple(_renamed_record(a, fn, pending) for a in delta.answers),
-            "new": tuple(NewRecord(handle=r.id, record=r) for r in made),
-            "claims": tuple(_renamed_record(c, fn, pending) for c in delta.claims),
-            "findings": tuple(_renamed_record(f, fn, pending) for f in delta.findings),
-            "runs": tuple(_renamed_record(r, fn, pending) for r in delta.runs),
-            "edits": tuple(_renamed_edit(snap, e, fn, pending) for e in delta.edits),
-            "question_updates": tuple(
-                _renamed_update(u, fn) for u in delta.question_updates
-            ),
-        }
-    )
-
-
 # Canonical ids.
 
 
@@ -487,7 +305,7 @@ def _sole(delta: CandidateDelta, mapping: Mapping[str, str]) -> dict[str, str]:
 def _allocated(
     snap: Snapshot, delta: CandidateDelta, mapping: Mapping[str, str]
 ) -> CandidateDelta:
-    return _renamed_delta(snap, delta, _swap(mapping), _sole(delta, mapping))
+    return renamed_delta(snap, delta, swap(mapping), _sole(delta, mapping))
 
 
 def allocate_handles(snap: Snapshot, delta: CandidateDelta) -> CandidateDelta:
@@ -961,7 +779,7 @@ def _shifted(
     handles = _handles_of(raw)
     mapping = {handle: f"n{used + n}" for n, handle in enumerate(handles, 1)}
     answer = f"n{used + len(handles) + 1}"
-    renamed = _renamed_delta(snap, raw, _swap(mapping), {"answer": answer})
+    renamed = renamed_delta(snap, raw, swap(mapping), {"answer": answer})
     return _cites_edits(renamed), answer
 
 
@@ -1623,7 +1441,7 @@ def _stepped(
     raw = _with_run(spec, subject, _unheld(snap, spec.consequence(snap, subject)))
     handles = _handles_of(raw)
     mapping = {handle: f"n{used + n}" for n, handle in enumerate(handles, 1)}
-    shifted = _renamed_delta(snap, raw, _swap(mapping), _sole(raw, mapping))
+    shifted = renamed_delta(snap, raw, swap(mapping), _sole(raw, mapping))
     return shifted, len(handles)
 
 
