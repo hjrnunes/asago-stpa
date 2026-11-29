@@ -16,10 +16,11 @@ reference field, such as `system`, is no alias and stays as it is.
 import json
 import re
 from collections.abc import Callable, Collection, Iterator, Sequence
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel
 
+from asago_stpa.acquire.protocol import TransportInfo
 from asago_stpa.aliasing import AliasError, AliasTable, is_handle
 from asago_stpa.idwords import kind_of, takes
 from asago_stpa.method.replies import (
@@ -57,11 +58,17 @@ _NON_ANSWERS: dict[str, type[BaseModel]] = {
 }
 
 
+# Why a reply that is not valid JSON ended where it did: the output limit cut it
+# off, or the limit was used up before the first character of the reply.
+Cause = Literal["cut_off", "empty_on_limit"]
+
+
 class DecodeFailure(Frozen):
     """A reply that is no JSON object with a `children` object."""
 
     request_id: str
     problems: tuple[str, ...]
+    cause: Cause | None = None
 
 
 class RestrictionError(ValueError):
@@ -91,6 +98,19 @@ RUNAWAY_PROBLEM = (
     "finished a child. Write the JSON object at once, with no more than one "
     "space or line break between its parts"
 )
+
+# What the correction says for each cause. The parser's message names a column
+# number, which tells a model nothing about a reply that stopped short.
+CAUSE_PROBLEMS: dict[Cause, str] = {
+    "cut_off": (
+        "the reply was cut off before the JSON was finished. Answer in fewer "
+        "words, and keep each statement short, so the whole object fits"
+    ),
+    "empty_on_limit": (
+        "the reply was empty: the output limit was used up before the JSON "
+        "began. Spend less of the output on reasoning and start the JSON sooner"
+    ),
+}
 
 _ROOT = re.compile(r'\s*\{\s*"children"\s*:\s*\{')
 _SEPARATOR = re.compile(r"\s*(,)?\s*")
@@ -133,8 +153,32 @@ def _finished_children(raw: str) -> dict[str, Any] | None:
     return children or None
 
 
+def decode_cause(
+    raw: str, error: json.JSONDecodeError, detail: TransportInfo | None
+) -> Cause | None:
+    """Why the reply stopped short, or None when the text shows no cut.
+
+    A reply cut at the output limit reports `length`. A reply that reports
+    nothing, as a replayed one does, is cut when its error lies at the end of
+    the text or inside a string that never closes.
+    """
+    info = detail or TransportInfo()
+    if info.finish_reason == "length":
+        reasoned = (info.reasoning_tokens or 0) > 0
+        return "cut_off" if raw.strip() or not reasoned else "empty_on_limit"
+    if not raw.strip():
+        return None
+    at_end = error.pos >= len(raw.rstrip())
+    if error.msg.startswith("Unterminated string") or at_end:
+        return "cut_off"
+    return None
+
+
 def decode(
-    raw: str, children: tuple[str, ...], request_id: str = ""
+    raw: str,
+    children: tuple[str, ...],
+    request_id: str = "",
+    detail: TransportInfo | None = None,
 ) -> dict[str, Any] | DecodeFailure:
     """The reply object in `raw`, or the failure that says why there is none.
 
@@ -142,7 +186,8 @@ def decode(
     are the reply keys the request expects, which the failure names. A reply that
     is not valid JSON and ends in a whitespace runaway (`RUNAWAY_WHITESPACE`)
     keeps the children written in full before it; with none, the failure says so
-    (`RUNAWAY_PROBLEM`).
+    (`RUNAWAY_PROBLEM`). `detail` is what the transport reported; with it the
+    failure names the cause of a reply that stopped short (`decode_cause`).
     """
     try:
         reply = json.loads(raw)
@@ -153,7 +198,8 @@ def decode(
                 return {"children": finished}
             return DecodeFailure(request_id=request_id, problems=(RUNAWAY_PROBLEM,))
         problem = f"{error.msg} at line {error.lineno}, column {error.colno}"
-        return DecodeFailure(request_id=request_id, problems=(problem,))
+        cause = decode_cause(raw, error, detail)
+        return DecodeFailure(request_id=request_id, problems=(problem,), cause=cause)
     except RecursionError:
         problem = "the reply is nested too deeply"
         return DecodeFailure(request_id=request_id, problems=(problem,))

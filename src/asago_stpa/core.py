@@ -129,6 +129,7 @@ from asago_stpa.prompts.render import (
     render_request,
 )
 from asago_stpa.replies.compile import (
+    CAUSE_PROBLEMS,
     DecodeFailure,
     as_context_request,
     decode,
@@ -1380,7 +1381,7 @@ def compile_submission(
     """
     rnd = _round(snap, prepared, submission, max_corrections)
     names = tuple(info.child for info in prepared.child_info)
-    reply = decode(submission.content, names, prepared.request_id)
+    reply = decode(submission.content, names, prepared.request_id, submission.detail)
     if isinstance(reply, DecodeFailure):
         return reply
     children = reply["children"]
@@ -1402,9 +1403,10 @@ def failure_delta(
     the problem as its correction, or ends unknown when it has had its
     corrections or the reply repeats the failed one. It changes nothing else."""
     rnd = _round(snap, prepared, submission, max_corrections)
-    problem = (
+    generic = (
         f"the reply was not valid JSON for the schema: {'; '.join(failure.problems)}"
     )
+    problem = CAUSE_PROBLEMS[failure.cause] if failure.cause else generic
     outcomes = tuple(
         invalid_outcome(snap, rnd, key, problem) for key in prepared.children
     )
