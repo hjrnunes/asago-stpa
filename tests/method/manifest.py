@@ -221,8 +221,8 @@ def _seeded(applied: Applied) -> bool:
         applied.created == {"ToolElement": 5, "ControlAction": 1, "Claim": 2}
         and [element.id for element in elements]
         == ["TL-1", "TA-1", "TA-2", "TA-3", "TA-4"]
-        and (action.label, action.issuer, action.confirmed, action.seeded_from)
-        == ("pay_invoice", None, False, "TL-1")
+        and (action.label, action.issuers, action.confirmed, action.seeded_from)
+        == ("pay_invoice", (), False, "TL-1")
         and {claim.subject for claim in claims} == {"TA-3", "TA-4"}
     )
 
@@ -254,10 +254,10 @@ def _identified_actions(applied: Applied) -> bool:
     (edit,) = applied.delta.edits
     return (
         applied.created == {"ControlAction": 1}
-        and action.issuer == applied.subject.key
+        and action.issuers == (applied.subject.key,)
         and action.seeded_from is None
         and edit.id == "CA-2"
-        and dict(edit.fields)["issuer"] == f'"{applied.subject.key}"'
+        and dict(edit.fields)["issuers"] == f'["{applied.subject.key}"]'
     )
 
 

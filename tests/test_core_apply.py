@@ -1172,7 +1172,7 @@ def _flow_into_missing_entity():
 
 def _with_issuerless_action():
     snap = h.bundle()
-    action = get(snap, "CA-1").model_copy(update={"id": "CA-2", "issuer": None})
+    action = get(snap, "CA-1").model_copy(update={"id": "CA-2", "issuers": ()})
     return with_added(snap, action)
 
 
@@ -1236,7 +1236,7 @@ def test_a_delta_that_adds_no_entity_leaves_the_dangling_finding_open():
 def test_editing_an_issuerless_action_stales_its_finding():
     snap = _structure_run(_with_issuerless_action())
     assert _status(snap, UNALLOCATED, "CA-2") == "open"
-    after = apply(snap, _editing(snap, "CA-2", issuer="R-1"))
+    after = apply(snap, _editing(snap, "CA-2", issuers=("R-1",)))
     assert _status(after, UNALLOCATED, "CA-2") == "stale"
 
 
@@ -2066,7 +2066,7 @@ def test_an_edit_of_one_issuers_action_stales_the_questions_of_that_issuer_only(
     snap = _settled(payments_complete().snapshot, "identify_beliefs")
     edit = Edit(id="CA-1", rev=0, fields=(("label", '"settle_invoice"'),))
     after = apply(snap, CandidateDelta(base_rev=snap.rev, edits=(edit,)))
-    assert after.control_actions[0].issuer == "R-2"
+    assert after.control_actions[0].issuers == ("R-2",)
     assert _statuses_by_subject(after) == {"R-1": {"answered"}, "R-2": {"stale"}}
 
 

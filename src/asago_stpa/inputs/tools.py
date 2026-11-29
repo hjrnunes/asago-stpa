@@ -541,7 +541,7 @@ def _action(bound: _Bound) -> ControlAction:
     value, and `confirmed=False` leaves them for a later step to settle."""
     return ControlAction(
         id=UNNUMBERED,
-        issuer=None,
+        issuers=(),
         label=bound.tool.name,
         params=tuple(
             Param(name=param.name, tool_arg=arg_id)

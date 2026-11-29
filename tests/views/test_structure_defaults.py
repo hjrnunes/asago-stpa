@@ -178,7 +178,9 @@ def test_the_enforcement_view_shows_the_responsibilities_that_trace_to_the_const
     ]
     assert traced and set(traced) <= set(refs_of(view.responsibilities))
     issued = {
-        a.id for a in pay_snap_requirements.control_actions if a.issuer in set(traced)
+        a.id
+        for a in pay_snap_requirements.control_actions
+        if set(a.issuers) & set(traced)
     }
     assert issued <= set(refs_of(view.actions))
     assert refs_of(view.vulnerabilities) == ["V-1"]
@@ -335,7 +337,7 @@ def test_the_variables_and_flows_an_update_assessment_cites_are_shown(
     )
     snap = pay_snap_requirements
     assert {v.id for v in snap.variables} <= refs.elements
-    assert {a.id for a in snap.control_actions if a.issuer == "R-2"} <= refs.elements
+    assert {a.id for a in snap.control_actions if "R-2" in a.issuers} <= refs.elements
     assert get(snap, "BU-1").flow in refs.elements
 
 

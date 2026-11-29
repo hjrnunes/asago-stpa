@@ -172,7 +172,7 @@ Reply fields:
 Procedure:
 1. Read the responsibility, its holder, the control actions it already issues and the candidates seeded from tools.
 2. List each action the holder must be able to issue to carry out the responsibility. Name again an action the responsibility already issues, in the words the view gives it, when the holder still needs it; add only the actions that the view lacks.
-3. When an action is a seeded candidate, name that tool so the candidate is confirmed and no second action is created.
+3. When an action is a seeded candidate, name that tool so the candidate is confirmed and no second action is created. A tool has one action for each holder: when another responsibility of the same holder already issues the action of the tool, name the tool and the responsibility joins that action.
 4. Say whether each action is discrete or continuous and whether it stops something.
 5. Cite the sentences that mention the action.
 6. Do not claim that a tool is called, who may call it or what a call changes: the catalog shows only that the capability exists.

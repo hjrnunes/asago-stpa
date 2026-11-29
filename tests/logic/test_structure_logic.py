@@ -209,11 +209,11 @@ def _no_function_served(snap):
 
 
 def _issuer_removed(snap):
-    return revised(snap, "CA-1", issuer=None)
+    return revised(snap, "CA-1", issuers=())
 
 
 def _issuer_missing(snap):
-    return revised(snap, "CA-1", issuer="R-9")
+    return revised(snap, "CA-1", issuers=("R-9",))
 
 
 ACTION_SUBJECT_BREAKERS = {
@@ -374,7 +374,7 @@ def _second_recipient_is_the_controller(snap):
 
 
 def _action_without_issuer(snap):
-    return revised(snap, "CA-2", issuer=None)
+    return revised(snap, "CA-2", issuers=())
 
 
 MULTI_PROCESS_BREAKERS = {

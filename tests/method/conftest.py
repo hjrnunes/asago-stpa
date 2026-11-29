@@ -742,7 +742,7 @@ def pay_snapshot_factored(pay_snapshot_seeded: Snapshot) -> Snapshot:
     the class 1 seed `SD-1` (component C)."""
     approval = ControlAction(
         id="CA-2",
-        issuer="R-1",
+        issuers=("R-1",),
         label="send_approval",
         params=(),
         temporality="discrete",

@@ -1660,13 +1660,13 @@ def test_an_order_names_the_other_action_by_its_label(pay_snapshot_ucas):
 def test_the_controller_is_the_entity_that_holds_the_issuing_responsibility(
     pay_snapshot_ucas,
 ):
-    snap = bump(pay_snapshot_ucas, "CA-1", issuer="R-1")
+    snap = bump(pay_snapshot_ucas, "CA-1", issuers=("R-1",))
     statement, _ = rendered_pair(snap)
     assert statement.startswith("The owner provides pay invoice")
 
 
 def test_an_action_with_no_issuer_has_the_controller_unnamed(pay_snapshot_ucas):
-    snap = bump(pay_snapshot_ucas, "CA-1", issuer=None)
+    snap = bump(pay_snapshot_ucas, "CA-1", issuers=())
     statement, constraint = rendered_pair(snap)
     assert statement.startswith("The controller provides pay invoice")
     assert constraint.startswith("The controller must not provide pay invoice")

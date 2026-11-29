@@ -75,8 +75,8 @@ def test_the_responsibility_component_shows_the_responsibility_and_its_constrain
     pay_snap_requirements,
 ):
     view, refs = decision(pay_snap_requirements, "A")
-    assert view.responsibility.ref == "R-2"
-    assert view.responsibility.text
+    assert view.responsibilities[0].ref == "R-2"
+    assert view.responsibilities[0].text
     assert refs_of(view.constraints) == ["RC-1"]
     assert view.variables is None and view.updates is None
     assert {"R-2", "RC-1"} <= set(refs.elements)
@@ -89,13 +89,13 @@ def test_the_belief_components_show_the_variables_and_the_updates(
         view, _ = decision(pay_snap_requirements, component)
         assert refs_of(view.variables) == ["X-1", "X-2"]
         assert refs_of(view.updates) == ["BU-1"]
-        assert view.responsibility is None and view.constraints is None
+        assert view.responsibilities is None and view.constraints is None
         assert view.other_controller_actions is None
 
 
 def test_the_other_components_show_neither(pay_snap_requirements):
     view, _ = decision(pay_snap_requirements, "B")
-    assert view.responsibility is None and view.variables is None
+    assert view.responsibilities is None and view.variables is None
     assert view.updates is None and view.other_controller_actions is None
 
 

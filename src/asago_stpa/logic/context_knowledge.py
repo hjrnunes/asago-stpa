@@ -1,7 +1,7 @@
 """Context-knowledge chain checks.
 
 For one UCA and one variable of its context, the chain runs from the action to
-its issuer, to the beliefs the issuer holds about the variable, to the updates
+its issuers, to the beliefs the issuers hold about the variable, to the updates
 and flows that feed those beliefs, and to the claims about them. `chain_facts`
 reads the chain once into `ChainFacts`. Each rule is a predicate over those
 facts, and `CHAIN_RULES` lists them in the order the findings follow.
@@ -141,7 +141,7 @@ class UpdateFacts(Frozen):
 class ChainFacts(Frozen):
     """What one pass over the chain of a UCA and a variable read.
 
-    `beliefs` are the beliefs of the issuer that represent the variable and
+    `beliefs` are the beliefs of the issuers that represent the variable and
     that no source states absent or shows inadequate. `absent_beliefs` are the
     ones that a source states absent and `inadequate_beliefs` the ones that a
     source shows inadequate. `updates` are the updates of `beliefs` whose flow
@@ -340,10 +340,12 @@ def _flows(updates: Iterable[BeliefUpdate]) -> tuple[str, ...]:
     return tuple(u.flow for u in updates)
 
 
-def _held(snap: Snapshot, issuer: str | None, variable: str) -> tuple[Belief, ...]:
-    """The beliefs of `issuer` that represent `variable`."""
+def _held(
+    snap: Snapshot, issuers: tuple[str, ...], variable: str
+) -> tuple[Belief, ...]:
+    """The beliefs of the `issuers` that represent `variable`."""
     return tuple(
-        b for b in snap.beliefs if b.holder == issuer and variable in b.represents
+        b for b in snap.beliefs if b.holder in issuers and variable in b.represents
     )
 
 
@@ -377,8 +379,8 @@ def _unmet(
     return absent, inadequate
 
 
-def _links(snap: Snapshot, issuer: str | None, variable: str) -> _Links:
-    held = _held(snap, issuer, variable)
+def _links(snap: Snapshot, issuers: tuple[str, ...], variable: str) -> _Links:
+    held = _held(snap, issuers, variable)
     absent, inadequate = _unmet(snap, _ids(held))
     live = _without(_ids(held), (*absent, *inadequate))
     updates = _updates_of(snap, live)
@@ -461,7 +463,7 @@ def chain_facts(snap: Snapshot, uca_id: str, variable: str) -> ChainFacts:
     """
     uca = _the(snap.ucas, uca_id)
     action = _the(snap.control_actions, uca.action)
-    links = _links(snap, action.issuer, variable)
+    links = _links(snap, action.issuers, variable)
     controls = _controls_of(snap, action.id)
     effect = _effect(snap, _ids(controls))
     judged = _judged(snap, uca_id, variable)

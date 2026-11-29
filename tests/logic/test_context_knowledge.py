@@ -467,7 +467,7 @@ def test_a_belief_that_leaves_the_variable_out_is_not_part_of_the_chain(
 
 
 def test_an_action_without_an_issuer_has_no_beliefs(complete_snapshot):
-    snap = revised(complete_snapshot, "CA-1", issuer=None)
+    snap = revised(complete_snapshot, "CA-1", issuers=())
     assert rules_of(snap)[0] == KNOWLEDGE_UNDOCUMENTED
 
 

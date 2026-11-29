@@ -2089,7 +2089,7 @@ def test_a_new_action_reopens_only_the_controller_that_issues_it(
 ):
     snap = pay_snapshot_controllers
     before = subjects_of(PROFILE, snap)
-    extra = get(snap, "CA-1").model_copy(update={"id": "CA-2", "issuer": "R-1"})
+    extra = get(snap, "CA-1").model_copy(update={"id": "CA-2", "issuers": ("R-1",)})
     after = subjects_of(PROFILE, with_added(snap, extra))
     for old, new in zip(before, after, strict=True):
         assert (new.deps == old.deps) == (old.key == "E-2")

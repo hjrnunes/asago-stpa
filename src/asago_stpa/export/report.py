@@ -240,7 +240,7 @@ def _endpoint(ref: str | Placeholder, owner: str, side: str) -> _Node:
     return _Node(_ident(ref), _label(ref), "unresolved")
 
 
-def _holder(snap: Snapshot, issuer: str | None) -> str | None:
+def _holder(snap: Snapshot, issuer: str) -> str | None:
     """The entity that holds the responsibility: the most direct share, and the
     latest allocation among equal shares."""
     held = [a for a in snap.allocations if a.responsibility == issuer]
@@ -252,11 +252,13 @@ def _holder(snap: Snapshot, issuer: str | None) -> str | None:
 def _controller(
     snap: Snapshot, flow: ControlFlow, action: ControlAction | None
 ) -> _Node:
-    issuer = action.issuer if action else None
-    holder = _holder(snap, issuer)
+    issuers = action.issuers if action else ()
+    holders = (_holder(snap, issuer) for issuer in issuers)
+    holder = next((h for h in holders if h is not None), None)
     if holder is not None:
         return _endpoint(holder, flow.id, "source")
-    missing = f"no holder of {issuer}" if issuer else f"no issuer of {flow.action}"
+    named = ", ".join(issuers)
+    missing = f"no holder of {named}" if issuers else f"no issuer of {flow.action}"
     return _endpoint(Placeholder(missing=missing), flow.id, "source")
 
 

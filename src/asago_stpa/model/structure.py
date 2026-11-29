@@ -108,8 +108,10 @@ class Param(Frozen):
 
 
 class ControlAction(Grounded):
-    # None until a later step resolves which responsibility issues the action.
-    issuer: RespId | None
+    # Empty until a later step resolves which responsibilities issue the action;
+    # first-seen order. The responsibilities that name the same tool for one
+    # holder share one action, so every issuer of an action has the same holder.
+    issuers: tuple[RespId, ...]
     label: str
     params: tuple[Param, ...]
     temporality: Literal["discrete", "continuous"]

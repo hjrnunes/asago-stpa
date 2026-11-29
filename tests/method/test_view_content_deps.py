@@ -39,9 +39,9 @@ def reopened(action: str, before: Snapshot, after: Snapshot) -> list[bool]:
 def controller_inputs(snap: Snapshot):
     """The information flows into the entity that holds the first responsibility
     that issues an action."""
-    action = next(a for a in snap.control_actions if a.issuer)
+    action = next(a for a in snap.control_actions if a.issuers)
     holder = next(
-        a.holder for a in snap.allocations if a.responsibility == action.issuer
+        a.holder for a in snap.allocations if a.responsibility == action.issuers[0]
     )
     return tuple(f for f in snap.information_flows if f.sink == holder)
 
@@ -211,17 +211,17 @@ def test_a_flow_about_the_variable_of_two_beliefs_reopens_the_update_question_of
 def test_a_constraint_of_the_responsibility_reopens_the_decision_questions(
     pay_snapshot_causes,
 ):
-    action = next(a for a in pay_snapshot_causes.control_actions if a.issuer)
+    action = next(a for a in pay_snapshot_causes.control_actions if a.issuers)
     constraint = ResponsibilityConstraint(
         id="RC-1",
-        responsibility=action.issuer,
+        responsibility=action.issuers[0],
         statement="Pay only after the owner approved the invoice.",
         basis="inference",
     )
     snap = with_added(pay_snapshot_causes, constraint)
     after = edited(snap, constraint, statement="Pay only against a signed approval.")
     assert any(reopened("explain_controller_decision", snap, after))
-    issuer = next(r for r in snap.responsibilities if r.id == action.issuer)
+    issuer = next(r for r in snap.responsibilities if r.id == action.issuers[0])
     held = edited(snap, issuer, statement="Pay what the owner approved.")
     assert any(reopened("explain_controller_decision", snap, held))
 
@@ -241,7 +241,7 @@ def test_an_action_of_another_controller_reopens_the_belief_update_questions(
 ):
     snap = pay_snapshot_causes
     first = snap.control_actions[0]
-    rival = first.model_copy(update={"id": "CA-99", "issuer": "R-1"})
+    rival = first.model_copy(update={"id": "CA-99", "issuers": ("R-1",)})
     carried = snap.control_flows[0].model_copy(
         update={"id": "CF-99", "action": "CA-99"}
     )
@@ -255,7 +255,7 @@ def test_an_action_no_control_flow_carries_leaves_the_belief_update_questions(
 ):
     snap = pay_snapshot_causes
     first = snap.control_actions[0]
-    idle = first.model_copy(update={"id": "CA-99", "issuer": "R-1"})
+    idle = first.model_copy(update={"id": "CA-99", "issuers": ("R-1",)})
     after = with_added(snap, idle)
     assert not any(reopened("explain_belief_update", snap, after))
 

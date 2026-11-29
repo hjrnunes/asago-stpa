@@ -1319,7 +1319,7 @@ def test_a_sensor_question_the_structure_steps_scheduled_is_asked_here(
 def test_a_sensor_question_of_a_responsibility_no_seed_belongs_to_is_not_asked(
     pay_snapshot_seeded,
 ):
-    snap = bump(pay_snapshot_seeded, "CA-1", issuer="R-1")
+    snap = bump(pay_snapshot_seeded, "CA-1", issuers=("R-1",))
     scopes = [scope for _, scope in keys_of(INFORMATION, snap)]
     assert not any(scope.startswith("scheduled=R-2") for scope in scopes)
     assert any(scope.startswith("scheduled=R-1") for scope in scopes)

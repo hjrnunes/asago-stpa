@@ -262,7 +262,7 @@ def _structure() -> tuple[Record, ...]:
         ),
         ControlAction(
             id="CA-1",
-            issuer="R-2",
+            issuers=("R-2",),
             label="pay_invoice",
             params=(),
             temporality="discrete",

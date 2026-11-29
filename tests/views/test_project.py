@@ -82,7 +82,7 @@ PROBES = {
         ("identify_beliefs", "R-2"),
         (
             "subject",
-            "responsibility",
+            "responsibilities",
             "holder",
             "actions",
             "beliefs",
@@ -110,7 +110,7 @@ PROBES = {
         ("judge_providing", "CA-1"),
         (
             "action",
-            "responsibility",
+            "responsibilities",
             "constraints",
             "tool",
             "candidate_variables",
@@ -671,13 +671,13 @@ def test_the_judge_view_lists_the_neighbourhood_of_the_action(
 ):
     key = QuestionKey(action="judge_providing", subject="CA-1")
     v = project(pay_snap_structure, "judge_control_actions", key, pay_aliases)
-    assert (v.action.ref, v.action.label, v.action.issuer) == (
+    assert (v.action.ref, v.action.label, v.action.issuers) == (
         "CA-1",
         "pay_invoice",
-        "R-2",
+        ("R-2",),
     )
     assert v.action.controller == "E-2"
-    assert v.responsibility.ref == "R-2"
+    assert v.responsibilities[0].ref == "R-2"
     assert [c.ref for c in v.constraints] == ["RC-1"]
     assert v.tool.name == "pay_invoice"
     assert [c.ref for c in v.candidate_variables] == ["X-1", "X-2", "X-4"]
@@ -700,8 +700,8 @@ def test_the_judge_view_omits_what_the_judgement_does_not_need(
     v = project(pay_snap_structure, "judge_control_actions", key, pay_aliases)
     omitted = {"risk_cards", "stakeholders", "entities", "scope"}
     assert not omitted & set(type(v).model_fields)
-    assert v.responsibility.links == ("SC-1", "F-1")
-    assert "E-3" not in v.model_dump(mode="json")["responsibility"]["links"]
+    assert v.responsibilities[0].links == ("SC-1", "F-1")
+    assert "E-3" not in v.model_dump(mode="json")["responsibilities"][0]["links"]
 
 
 def test_the_judge_view_of_a_function_question_holds_the_function(
@@ -863,7 +863,7 @@ def test_the_belief_view_holds_the_responsibility_of_any_record_it_is_asked_abou
         view = project(
             pay_snap_requirements, "identify_beliefs_and_updates", key, pay_aliases
         )
-        assert view.responsibility.ref == "R-2", subject
+        assert view.responsibilities[0].ref == "R-2", subject
         assert view.holder.ref == "E-2"
         assert [a.ref for a in view.actions] == ["CA-1", "CA-3"]
         assert view.beliefs is None
@@ -896,7 +896,7 @@ def test_a_belief_question_about_no_responsibility_lists_no_variable(
     view = project(
         pay_snap_requirements, "identify_beliefs_and_updates", key, pay_aliases
     )
-    assert view.responsibility is None and view.variables == ()
+    assert view.responsibilities == () and view.variables == ()
 
 
 def test_the_belief_extensions_add_the_cited_sentences_and_every_schema(
@@ -1098,7 +1098,7 @@ def test_an_action_subject_shows_the_action_and_its_issuer_not_every_server(
     about the action; in live run 13 they were 18 of 25 records of each question."""
     base = pay_snap_requirements
     action = next(a for a in base.control_actions if a.id == "CA-1")
-    issuer = next(r for r in base.responsibilities if r.id == action.issuer)
+    issuer = next(r for r in base.responsibilities if r.id == action.issuers[0])
     other = issuer.model_copy(
         update={"id": "R-9", "statement": "Serve F-1 too.", "derived_from": ()}
     )
@@ -1110,7 +1110,7 @@ def test_an_action_subject_shows_the_action_and_its_issuer_not_every_server(
     )
     view = project(snap, "assess_coordination", key, pay_aliases)
     shown = {r.ref for r in view.records}
-    assert action.issuer in shown
+    assert action.issuers[0] in shown
     assert "R-9" not in shown
 
 

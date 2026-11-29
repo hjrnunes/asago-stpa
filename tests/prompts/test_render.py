@@ -881,13 +881,13 @@ def test_context_text_renders_nested_models_in_parentheses():
     action = ActionLine(
         ref="CA-1",
         label="pay_invoice",
-        issuer="R-2",
+        issuers=("R-2",),
         controller="E-2",
         params=(ParamLine(name="payee", arg="T1.a1"), ParamLine(name="note", arg=None)),
         tool="T1",
     )
     assert context_text(action) == (
-        "ref: CA-1; label: pay_invoice; issuer: R-2; controller: E-2; "
+        "ref: CA-1; label: pay_invoice; issuers: R-2; controller: E-2; "
         "params: (name: payee; arg: T1.a1), (name: note); tool: T1"
     )
 

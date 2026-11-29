@@ -313,7 +313,7 @@ def test_a_belief_update_of_a_belief_nobody_holds_is_a_group_of_its_own(
 
 def test_an_action_nobody_issues_is_a_group_of_its_own(pay_snapshot_updated):
     action = get(pay_snapshot_updated, "CA-2")
-    snap = with_replaced(pay_snapshot_updated, revised(action, issuer=None))
+    snap = with_replaced(pay_snapshot_updated, revised(action, issuers=()))
     assert fan_out_key(snap, h.question("trace_control_paths", "CA-2")) == "CA-2"
     assert fan_out_key(snap, h.question("trace_control_paths", "CA-1")) == "R-2"
 

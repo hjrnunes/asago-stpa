@@ -191,7 +191,7 @@ def _ucas_of(snap: Snapshot, scenarios: Iterable[LossScenario]) -> tuple[UCA, ..
 def _issued_updates(snap: Snapshot, action: ControlAction) -> tuple[BeliefUpdate, ...]:
     """The belief updates of the beliefs held by the responsibility that issues
     the action: the feedback the controller decides on."""
-    held = {b.id for b in snap.beliefs if b.holder == action.issuer}
+    held = {b.id for b in snap.beliefs if b.holder in action.issuers}
     return tuple(u for u in snap.belief_updates if u.belief in held)
 
 

@@ -415,7 +415,7 @@ def test_a_better_share_draws_the_action_before_a_later_worse_one():
 
 def test_a_control_action_without_an_issuer_comes_from_an_unresolved_node():
     bundle = payments_complete()
-    snap = _revised(bundle.snapshot, "CA-1", issuer=None)
+    snap = _revised(bundle.snapshot, "CA-1", issuers=())
     lines = mermaid(
         _on(bundle, **{"control_actions": snap.control_actions})
     ).splitlines()
@@ -587,7 +587,7 @@ def test_a_uca_without_a_statement_shows_its_id():
 def test_a_uca_of_an_unconfirmed_action_gets_a_row_and_the_action_is_a_candidate():
     draft = ControlAction(
         id="CA-2",
-        issuer=None,
+        issuers=(),
         label="pay_draft",
         params=(),
         temporality="discrete",

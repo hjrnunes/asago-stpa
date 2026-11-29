@@ -33,6 +33,7 @@ from asago_stpa.ids import next_ids, prefix_of
 from asago_stpa.logic.candidates import (
     CANDIDATE_TABLES,
     controller_of,
+    controller_of_action,
     rival_actions,
     shared_candidates,
 )
@@ -551,8 +552,10 @@ def _origin_of(snap: Snapshot, locus: str) -> Literal["agent_flaw", "human_flaw"
 
 
 def _controller_of(snap: Snapshot, action: ControlAction) -> Entity | None:
-    """The entity that holds the responsibility issuing the action."""
-    return _holder(snap, action.issuer)
+    """The entity that holds the responsibilities issuing the action; they share
+    one holder, so the first that has one decides."""
+    held = (_holder(snap, issuer) for issuer in action.issuers)
+    return next((h for h in held if h is not None), None)
 
 
 def _uca_of(snap: Snapshot, seed: ScenarioSeed) -> UCA:
@@ -599,9 +602,9 @@ def _names(snap: Snapshot, uca: UCA, action: ControlAction) -> Names:
 
 
 def _flows_of(snap: Snapshot, action: ControlAction) -> tuple[str, ...]:
-    """The information flows that update a belief of the issuer, in the order of
+    """The information flows that update a belief of an issuer, in the order of
     the updates and each once."""
-    held = {b.id for b in snap.beliefs if b.holder == action.issuer}
+    held = {b.id for b in snap.beliefs if b.holder in action.issuers}
     return merged(u.flow for u in snap.belief_updates if u.belief in held)
 
 
@@ -695,18 +698,18 @@ def _class_of(snap: Snapshot, number: int) -> tuple[ScenarioSeed, ...]:
     return tuple(s for s in current_seeds(snap) if s.scenario_class == number)
 
 
-def _responsibility_of(snap: Snapshot, issuer: str | None) -> tuple[Record, ...]:
-    """The responsibility that issues the action, with its constraints."""
-    held = find(snap, issuer) if issuer else None
+def _responsibility_of(snap: Snapshot, issuers: tuple[str, ...]) -> tuple[Record, ...]:
+    """The responsibilities that issue the action, with their constraints."""
+    held = tuple(r for r in (find(snap, i) for i in issuers) if r is not None)
     constraints = tuple(
-        c for c in snap.responsibility_constraints if c.responsibility == issuer
+        c for c in snap.responsibility_constraints if c.responsibility in issuers
     )
-    return (*(() if held is None else (held,)), *constraints)
+    return (*held, *constraints)
 
 
-def _beliefs_of(snap: Snapshot, issuer: str | None) -> tuple[Belief, ...]:
-    """The beliefs the responsibility holds."""
-    return tuple(b for b in snap.beliefs if b.holder == issuer)
+def _beliefs_of(snap: Snapshot, issuers: tuple[str, ...]) -> tuple[Belief, ...]:
+    """The beliefs the responsibilities hold."""
+    return tuple(b for b in snap.beliefs if b.holder in issuers)
 
 
 def _updates_of(snap: Snapshot, beliefs: Iterable[Belief]) -> tuple[BeliefUpdate, ...]:
@@ -733,10 +736,10 @@ def _controller_reads(
     seed and the unsafe control action: the responsibility that issues the action
     with its constraints, the beliefs it holds with their updates, and the
     variables the beliefs represent."""
-    issuer = get(snap, uca.action).issuer
-    beliefs = _beliefs_of(snap, issuer)
+    issuers = get(snap, uca.action).issuers
+    beliefs = _beliefs_of(snap, issuers)
     return (
-        _responsibility_of(snap, issuer),
+        _responsibility_of(snap, issuers),
         (
             collection("beliefs", beliefs),
             collection("belief_updates", _updates_of(snap, beliefs)),
@@ -830,7 +833,7 @@ def _sharing_of(
     snap: Snapshot, action: ControlAction, rivals: tuple[ControlAction, ...]
 ) -> _Sharing:
     return _Sharing(
-        controllers=tuple((a.id, controller_of(snap, a.issuer)) for a in rivals),
+        controllers=tuple((a.id, controller_of_action(snap, a)) for a in rivals),
         shared=shared_candidates(snap, action, rivals),
     )
 
@@ -852,7 +855,7 @@ def _update_reads(snap: Snapshot, uca: UCA) -> _Reads:
     with the actions of other controllers, and those actions. The sharing is the
     one the view derives, so the two cannot differ."""
     action = get(snap, uca.action)
-    beliefs = _beliefs_of(snap, action.issuer)
+    beliefs = _beliefs_of(snap, action.issuers)
     rivals = rival_actions(snap, action)
     sharing = _sharing_of(snap, action, rivals)
     variables = _variables_of(snap, (*_represented(beliefs), *sharing.shared))
@@ -1018,7 +1021,7 @@ def _marked_questions(
     discharges."""
     action = get(snap, _uca_of(snap, seed).action)
     controller = _controller_of(snap, action)
-    related = {action.issuer, None if controller is None else controller.id, *nearby}
+    related = {*action.issuers, None if controller is None else controller.id, *nearby}
     return tuple(
         Subject(
             key=seed.id,

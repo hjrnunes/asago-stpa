@@ -379,7 +379,7 @@ def _unallocated(snap: Snapshot) -> tuple[Finding, ...]:
             QuestionDeps(records=_at(a)),
         )
         for a in snap.control_actions
-        if a.issuer is None and a.confirmed
+        if not a.issuers and a.confirmed
     )
     return (*responsibilities, *actions)
 

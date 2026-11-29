@@ -1125,7 +1125,7 @@ def test_the_proposal_of_an_action_with_no_candidate_is_a_run_with_no_output(
 
 
 def test_the_proposal_of_each_action_runs_on_its_own_subject(pay_snapshot_controllers):
-    snap = second_action(pay_snapshot_controllers, issuer=None)
+    snap = second_action(pay_snapshot_controllers, issuers=())
     first, second = subjects_of(PROPOSE, snap)
     assert run(PROPOSE, snap, subject=first).runs[0].outputs == ("X-1", "X-2", "X-4")
     (other,) = run(PROPOSE, snap, subject=second).runs

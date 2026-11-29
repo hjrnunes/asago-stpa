@@ -27,7 +27,7 @@ from pydantic import AfterValidator, Field, ValidationError, model_validator
 from asago_stpa.delta import CandidateDelta, Edit
 from asago_stpa.inputs.spans import segment
 from asago_stpa.inputs.tools import seed_from_tool_schemas, tool_elements
-from asago_stpa.logic.candidates import controller_of
+from asago_stpa.logic.candidates import controller_of, controller_of_action
 from asago_stpa.logic.judgements import with_handles
 from asago_stpa.method.common import (
     RUN_REF,
@@ -831,7 +831,7 @@ def allocation_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 
 def _held_actions(snap: Snapshot, responsibility: Responsibility) -> tuple[str, str]:
     """The control actions the responsibility issues, as one collection read."""
-    issued = (a for a in snap.control_actions if a.issuer == responsibility.id)
+    issued = (a for a in snap.control_actions if responsibility.id in a.issuers)
     return collection("control_actions", issued)
 
 
@@ -1046,7 +1046,7 @@ def _represented_by(snap: Snapshot, beliefs: Iterable[Belief]) -> tuple[Variable
 def _held(snap: Snapshot, entity: str) -> _Held:
     allocations = _among(snap.allocations, lambda a: a.holder, {entity})
     owned = {allocation.responsibility for allocation in allocations}
-    actions = _among(snap.control_actions, lambda a: a.issuer, owned)
+    actions = tuple(a for a in snap.control_actions if owned.intersection(a.issuers))
     beliefs = _among(snap.beliefs, lambda b: b.holder, owned)
     updates = _among(
         snap.belief_updates, lambda u: u.belief, {belief.id for belief in beliefs}
@@ -1504,12 +1504,12 @@ def _confirmed_by(
 def _confirmation(
     candidate: ControlAction, item: ActionItem, issuer: str
 ) -> tuple[Edit, ...]:
-    """The edit that gives the candidate its issuer and the two fields the
+    """The edit that gives the candidate its first issuer and the two fields the
     catalog leaves neutral."""
     return revision_of(
         candidate,
         (
-            ("issuer", issuer),
+            ("issuers", (issuer,)),
             ("confirmed", True),
             ("temporality", item.temporality),
             ("is_stop_command", item.is_stop_command),
@@ -1522,7 +1522,7 @@ def _new_action(
 ) -> ControlAction:
     return ControlAction(
         id=item.handle,
-        issuer=issuer,
+        issuers=(issuer,),
         label=item.label,
         params=(),
         temporality=item.temporality,
@@ -1548,7 +1548,7 @@ def _held_for(
 ) -> dict[str, ControlAction]:
     """The action the responsibility already issues that each item restates, by
     the item's handle. An action goes to the first item that restates it."""
-    free = [a for a in snap.control_actions if a.issuer == subject.key]
+    free = [a for a in snap.control_actions if subject.key in a.issuers]
     held: dict[str, ControlAction] = {}
     for item in items:
         match = next((a for a in free if _restates(a, item)), None)
@@ -1556,6 +1556,60 @@ def _held_for(
             free.remove(match)
             held[item.handle] = match
     return held
+
+
+def _merged(
+    snap: Snapshot,
+    subject: Subject,
+    items: Iterable[ActionItem],
+    claimed: set[str],
+) -> tuple[dict[str, ControlAction], set[str]]:
+    """What the items that name a tool do when the holder already has an action
+    for it: the action each one joins, by the item's handle, and the handles of
+    the items that add nothing.
+
+    A tool names one action per holder. An item whose tool an earlier item of the
+    answer, or an action of the responsibility, already covers adds nothing; one
+    whose tool another responsibility of the same holder has an action for joins
+    that action. `claimed` holds the tools the answer has covered so far. An item
+    that names no tool, or a responsibility that nobody holds, is left to the
+    rule that creates an action.
+    """
+    holder = controller_of(snap, subject.key)
+    joins: dict[str, ControlAction] = {}
+    dropped: set[str] = set()
+    for item in items:
+        if item.confirms is None:
+            continue
+        if item.confirms in claimed:
+            dropped.add(item.handle)
+            continue
+        claimed.add(item.confirms)
+        shared = None if holder is None else _shared(snap, holder, item.confirms)
+        if shared is not None:
+            joins[item.handle] = shared
+    return joins, dropped
+
+
+def _shared(snap: Snapshot, holder: str, tool: str) -> ControlAction | None:
+    """The confirmed action seeded from the tool that the holder issues."""
+    return next(
+        (
+            a
+            for a in snap.control_actions
+            if a.confirmed
+            and a.seeded_from == tool
+            and controller_of_action(snap, a) == holder
+        ),
+        None,
+    )
+
+
+def _joined(subject: Subject, shared: ControlAction) -> tuple[Edit, ...]:
+    """The edit that adds the responsibility to the issuers of the action, after
+    those it has; none when it is one of them."""
+    issuers = tuple(dict.fromkeys((*shared.issuers, subject.key)))
+    return revision_of(shared, (("issuers", issuers),))
 
 
 def _kept(
@@ -1585,15 +1639,18 @@ def _settled(
     items: Iterable[ActionItem],
     confirmed: dict[str, ControlAction],
     held: dict[str, ControlAction],
+    joins: dict[str, ControlAction],
 ) -> tuple[Edit, ...]:
-    """The edits that follow from the items: each confirms the candidate it names
-    or keeps the action it restates."""
+    """The edits that follow from the items: each confirms the candidate it names,
+    keeps the action it restates or joins the action of its tool."""
     edits: list[Edit] = []
     for item in items:
         if item.handle in confirmed:
             edits.extend(_confirmation(confirmed[item.handle], item, subject.key))
         elif item.handle in held:
             edits.extend(_kept(snap, subject, origin, held[item.handle], item))
+        elif item.handle in joins:
+            edits.extend(_joined(subject, joins[item.handle]))
     return tuple(edits)
 
 
@@ -1601,8 +1658,12 @@ def actions_consequence(
     snap: Snapshot, subject: Subject, answer: IdentifyControlActionsAnswer
 ) -> CandidateDelta:
     """An item that names a tool with an unconfirmed seed confirms that seed,
-    giving it the responsibility as issuer; it creates no record. Any other item
-    creates an action that cites the tool it names, if it names one.
+    giving it the responsibility as issuer; it creates no record. An item that
+    names a tool whose action the holder of the responsibility already has adds
+    the responsibility to the issuers of that action and creates none, and so does
+    a second item for one tool; the responsibility must have a holder, and the
+    action of another holder is no match. Any other item creates an action that
+    cites the tool it names, if it names one.
 
     A question asked again can name an action that the responsibility already
     issues, whether an earlier answer made it or confirmed it. The action stays,
@@ -1614,11 +1675,18 @@ def actions_consequence(
     confirmed = _confirmed_by(answer.actions, _candidates(snap))
     unconfirmed = [item for item in answer.actions if item.handle not in confirmed]
     held = _held_for(snap, subject, unconfirmed)
-    edits = _settled(snap, subject, origin, answer.actions, confirmed, held)
+    claimed = {
+        item.confirms
+        for item in answer.actions
+        if item.confirms and (item.handle in confirmed or item.handle in held)
+    }
+    rest = [item for item in unconfirmed if item.handle not in held]
+    joins, dropped = _merged(snap, subject, rest, claimed)
+    edits = _settled(snap, subject, origin, answer.actions, confirmed, held, joins)
     created = (
         _new_action(item, subject.key, origin)
-        for item in unconfirmed
-        if item.handle not in held
+        for item in rest
+        if item.handle not in joins and item.handle not in dropped
     )
     return CandidateDelta(new=added(created), edits=edits)
 
@@ -2605,7 +2673,10 @@ IDENTIFY_CONTROL_ACTIONS = ActionSpec(
         "issues, in the words the view gives it, when the holder still needs "
         "it; add only the actions that the view lacks.",
         "When an action is a seeded candidate, name that tool so the candidate "
-        "is confirmed and no second action is created.",
+        "is confirmed and no second action is created. A tool has one action for "
+        "each holder: when another responsibility of the same holder already "
+        "issues the action of the tool, name the tool and the responsibility "
+        "joins that action.",
         "Say whether each action is discrete or continuous and whether it "
         "stops something.",
         "Cite the sentences that mention the action.",

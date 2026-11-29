@@ -7,10 +7,10 @@
 {% set span_label = "Sentences that the responsibility, its actions and its beliefs cite" if child.key.action == "identify_beliefs" else "Sentences of the use case and the supporting documents" %}
 {{ frame(child) }}
 {{ field("Subject record", child.view.subject) -}}
-{{ field("Responsibility", child.view.responsibility) -}}
+{{ field("Responsibility" if child.view.responsibilities | length == 1 else "Responsibilities that issue the action", child.view.responsibilities) -}}
 {{ field("Holder", child.view.holder) -}}
-{{ field("Control actions of the responsibility", child.view.actions) -}}
-{{ field("Beliefs of the responsibility", child.view.beliefs) -}}
+{{ field("Control actions of the responsibility" if child.view.responsibilities | length == 1 else "Control actions of the responsibilities", child.view.actions) -}}
+{{ field("Beliefs of the responsibility" if child.view.responsibilities | length == 1 else "Beliefs of the responsibilities", child.view.beliefs) -}}
 {{ field("Variables", child.view.variables) -}}
 {% if child.view.entities %}
 {{ field("Entities", child.view.entities) -}}

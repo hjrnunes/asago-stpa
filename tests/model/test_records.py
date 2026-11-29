@@ -87,7 +87,7 @@ def test_responsibility_has_no_holder_field():
 def test_candidate_action_may_have_unresolved_issuer():
     ca = ControlAction(
         id="CA-1",
-        issuer=None,
+        issuers=(),
         label="pay_invoice",
         params=(),
         temporality="discrete",
@@ -265,7 +265,7 @@ MINIMAL: dict[type[BaseModel], dict] = {
     Param: {"name": "amount", "tool_arg": "TA-1"},
     ControlAction: {
         "id": "CA-1",
-        "issuer": "R-1",
+        "issuers": ("R-1",),
         "label": "pay_invoice",
         "params": (Param(name="amount", tool_arg=None),),
         "temporality": "discrete",
@@ -450,7 +450,7 @@ EXPECTED_REFERENCES = {
     Belief: {ref("holder", "element", "R"), ref("represents[]", "element", "X")},
     Param: {ref("tool_arg", "tool_arg", "TA")},
     ControlAction: {
-        ref("issuer", "element", "R"),
+        ref("issuers[]", "element", "R"),
         ref("params[].tool_arg", "tool_arg", "TA"),
         ref("seeded_from", "tool", "TL"),
     },
@@ -539,14 +539,14 @@ def test_control_action_references_its_issuer_tool_and_arguments():
         seeded_from="TL-1",
     )
     assert references(action) == (
-        ("issuer", "R-1"),
+        ("issuers[]", "R-1"),
         ("params[].tool_arg", "TA-2"),
         ("seeded_from", "TL-1"),
     )
 
 
 def test_unresolved_issuer_has_no_reference():
-    action = make(ControlAction, issuer=None, confirmed=False)
+    action = make(ControlAction, issuers=(), confirmed=False)
     assert references(action) == ()
 
 
@@ -565,10 +565,10 @@ def test_entities_and_actions_are_confirmed_unless_they_say_otherwise():
 
 
 def test_a_control_action_must_state_its_issuer_even_when_unresolved():
-    fields = {k: v for k, v in MINIMAL[ControlAction].items() if k != "issuer"}
+    fields = {k: v for k, v in MINIMAL[ControlAction].items() if k != "issuers"}
     with pytest.raises(ValidationError):
         ControlAction(**fields)
-    assert ControlAction(**fields, issuer=None).issuer is None
+    assert ControlAction(**fields, issuers=()).issuers == ()
 
 
 def test_variable_temporal_scope_defaults_to_none():

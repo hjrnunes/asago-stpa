@@ -141,9 +141,9 @@ def test_an_unsafe_control_action_that_cannot_reach_it_leaves_it_answered(
 def linked(snap: Snapshot) -> Snapshot:
     """`snap` where the responsibility of `CA-1` traces to the constraint of `V-5`,
     so `UCA-1` can reach `V-5`. `CA-2` has an issuer that traces to nothing."""
-    resp = get(snap, get(snap, "CA-1").issuer)
+    resp = get(snap, get(snap, "CA-1").issuers[0])
     traced = resp.model_copy(update={"rev": resp.rev + 1, "traces_to": ("SC-5a",)})
-    other = get(snap, "CA-1").model_copy(update={"id": "CA-2", "issuer": "R-1"})
+    other = get(snap, "CA-1").model_copy(update={"id": "CA-2", "issuers": ("R-1",)})
     return with_added(with_replaced(snap, traced), other)
 
 

@@ -453,7 +453,7 @@ def control_action(
     """A discrete control action issued by the responsibility `issuer`."""
     return ControlAction(
         id=action_id,
-        issuer=issuer,
+        issuers=() if issuer is None else (issuer,),
         label=f"act {action_id}",
         params=(),
         temporality="discrete",

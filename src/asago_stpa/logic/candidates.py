@@ -48,10 +48,10 @@ def _action(snap: Snapshot, action_id: str) -> ControlAction:
     return action
 
 
-def _traced_vulnerabilities(snap: Snapshot, issuer: str | None) -> frozenset[str]:
-    """The vulnerabilities of the constraints that the issuer traces to."""
-    held = find(snap, issuer) if issuer is not None else None
-    traced = held.traces_to if isinstance(held, Responsibility) else ()
+def _traced_vulnerabilities(snap: Snapshot, issuers: Iterable[str]) -> frozenset[str]:
+    """The vulnerabilities of the constraints that any issuer traces to."""
+    held = (find(snap, issuer) for issuer in issuers)
+    traced = {c for r in held if isinstance(r, Responsibility) for c in r.traces_to}
     return frozenset(
         v
         for constraint in snap.system_constraints
@@ -60,10 +60,10 @@ def _traced_vulnerabilities(snap: Snapshot, issuer: str | None) -> frozenset[str
     )
 
 
-def _traced_variables(snap: Snapshot, issuer: str | None) -> frozenset[str]:
-    """The variables of the vulnerabilities that the issuer's constraints trace
-    to."""
-    traced = _traced_vulnerabilities(snap, issuer)
+def _traced_variables(snap: Snapshot, issuers: Iterable[str]) -> frozenset[str]:
+    """The variables of the vulnerabilities that the constraints of the issuers
+    trace to."""
+    traced = _traced_vulnerabilities(snap, issuers)
     return frozenset(
         var for v in snap.vulnerabilities if v.id in traced for var in v.about
     )
@@ -84,10 +84,11 @@ def _path_variables(snap: Snapshot, action_id: str) -> frozenset[str]:
     return frozenset(v.id for v in snap.variables if v.subject in named)
 
 
-def _belief_variables(snap: Snapshot, issuer: str | None) -> frozenset[str]:
-    """The variables that any belief of the issuer represents."""
+def _belief_variables(snap: Snapshot, issuers: Iterable[str]) -> frozenset[str]:
+    """The variables that any belief of any issuer represents."""
+    wanted = frozenset(issuers)
     return frozenset(
-        var for b in snap.beliefs if b.holder == issuer for var in b.represents
+        var for b in snap.beliefs if b.holder in wanted for var in b.represents
     )
 
 
@@ -99,9 +100,9 @@ def context_variable_candidates(snap: Snapshot, action_id: str) -> tuple[str, ..
     """
     action = _action(snap, action_id)
     found = (
-        _traced_variables(snap, action.issuer)
+        _traced_variables(snap, action.issuers)
         | _path_variables(snap, action.id)
-        | _belief_variables(snap, action.issuer)
+        | _belief_variables(snap, action.issuers)
     )
     return tuple(sorted(found & {v.id for v in snap.variables}))
 
@@ -122,6 +123,17 @@ def controller_of(snap: Snapshot, responsibility: str | None) -> str | None:
     return None if allocation is None else allocation.holder
 
 
+def controller_of_action(snap: Snapshot, action: ControlAction | None) -> str | None:
+    """The entity that issues the action, None when no issuer has a holder.
+    The issuers of an action share one holder (the responsibilities that name
+    one tool for one holder share the action), so the first one that has a
+    holder decides."""
+    if action is None:
+        return None
+    held = (controller_of(snap, issuer) for issuer in action.issuers)
+    return next((h for h in held if h is not None), None)
+
+
 def acting_on(snap: Snapshot, variables: Iterable[str]) -> tuple[ControlAction, ...]:
     """The actions that a control flow carries and that take one of `variables`
     as a candidate. An action no control flow carries reaches no process, so it
@@ -139,15 +151,15 @@ def rival_actions(
     snap: Snapshot, action: ControlAction | None
 ) -> tuple[ControlAction, ...]:
     """The actions of other controllers that share a candidate variable with
-    `action`. An action whose issuer has no holder has no controller to compete
-    with, and neither has a rival whose issuer has none."""
+    `action`. An action whose issuers have no holder has no controller to compete
+    with, and neither has a rival whose issuers have none."""
     if action is None:
         return ()
-    own = controller_of(snap, action.issuer)
+    own = controller_of_action(snap, action)
     return tuple(
         a
         for a in acting_on(snap, context_variable_candidates(snap, action.id))
-        if a.id != action.id and controller_of(snap, a.issuer) not in (own, None)
+        if a.id != action.id and controller_of_action(snap, a) not in (own, None)
     )
 
 
@@ -168,11 +180,11 @@ def shared_candidates(
 def linked_vulnerabilities(
     snap: Snapshot, action: ControlAction | None
 ) -> tuple[Vulnerability, ...]:
-    """The vulnerabilities that the constraints the issuer of `action` traces to
+    """The vulnerabilities that the constraints the issuers of `action` trace to
     prevent, and those about a candidate variable of the action."""
     if action is None:
         return ()
-    traced = _traced_vulnerabilities(snap, action.issuer)
+    traced = _traced_vulnerabilities(snap, action.issuers)
     mine = set(context_variable_candidates(snap, action.id))
     return tuple(
         v for v in snap.vulnerabilities if v.id in traced or mine & set(v.about)

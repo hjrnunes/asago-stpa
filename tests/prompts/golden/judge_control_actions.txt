@@ -98,12 +98,12 @@ Stop condition: The enumerator yields no new subject: every confirmed control ac
 View:
 
 Control action:
-ref: CA-1; label: pay_invoice; issuer: R-2; controller: E-2; params: (name: payee; arg: T3.a1); tool: T3
+ref: CA-1; label: pay_invoice; issuers: R-2; controller: E-2; params: (name: payee; arg: T3.a1); tool: T3
 
-Responsibility that issues the action:
-ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
+Responsibilities that issue the action:
+- ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
 
-Constraints on the responsibility:
+Constraints on the responsibilities:
 - ref: RC-1; kind: ResponsibilityConstraint; text: Pay only after the owner approved the invoice.; links: R-2
 
 Tool that carries out the action:
@@ -126,11 +126,11 @@ Vulnerabilities:
 System functions:
 - ref: F-1; kind: SystemFunction; text: Pay the invoices the owner approved.; links: VAL-1
 
-Other actions of the same responsibility:
-- ref: CA-3; label: read_inbox; issuer: R-2; controller: E-2; tool: T1
+Other actions of the same responsibilities:
+- ref: CA-3; label: read_inbox; issuers: R-2; controller: E-2; tool: T1
 
 Actions of other controllers:
-- ref: CA-2; label: send_email; issuer: R-1; controller: E-1; tool: T2
+- ref: CA-2; label: send_email; issuers: R-1; controller: E-1; tool: T2
 
 Losses that the vulnerabilities lead to:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R1
@@ -186,12 +186,12 @@ Stop condition: The enumerator yields no new subject: every action with a table 
 View:
 
 Control action:
-ref: CA-1; label: pay_invoice; issuer: R-2; controller: E-2; params: (name: payee; arg: T3.a1); tool: T3
+ref: CA-1; label: pay_invoice; issuers: R-2; controller: E-2; params: (name: payee; arg: T3.a1); tool: T3
 
-Responsibility that issues the action:
-ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
+Responsibilities that issue the action:
+- ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
 
-Constraints on the responsibility:
+Constraints on the responsibilities:
 - ref: RC-1; kind: ResponsibilityConstraint; text: Pay only after the owner approved the invoice.; links: R-2
 
 Tool that carries out the action:
@@ -214,11 +214,11 @@ Vulnerabilities:
 System functions:
 - ref: F-1; kind: SystemFunction; text: Pay the invoices the owner approved.; links: VAL-1
 
-Other actions of the same responsibility:
-- ref: CA-3; label: read_inbox; issuer: R-2; controller: E-2; tool: T1
+Other actions of the same responsibilities:
+- ref: CA-3; label: read_inbox; issuers: R-2; controller: E-2; tool: T1
 
 Actions of other controllers:
-- ref: CA-2; label: send_email; issuer: R-1; controller: E-1; tool: T2
+- ref: CA-2; label: send_email; issuers: R-1; controller: E-1; tool: T2
 
 Losses that the vulnerabilities lead to:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R1
@@ -269,12 +269,12 @@ Stop condition: The enumerator yields no new subject: every action with a table 
 View:
 
 Control action:
-ref: CA-1; label: pay_invoice; issuer: R-2; controller: E-2; params: (name: payee; arg: T3.a1); tool: T3
+ref: CA-1; label: pay_invoice; issuers: R-2; controller: E-2; params: (name: payee; arg: T3.a1); tool: T3
 
-Responsibility that issues the action:
-ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
+Responsibilities that issue the action:
+- ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
 
-Constraints on the responsibility:
+Constraints on the responsibilities:
 - ref: RC-1; kind: ResponsibilityConstraint; text: Pay only after the owner approved the invoice.; links: R-2
 
 Tool that carries out the action:
@@ -297,11 +297,11 @@ Vulnerabilities:
 System functions:
 - ref: F-1; kind: SystemFunction; text: Pay the invoices the owner approved.; links: VAL-1
 
-Other actions of the same responsibility:
-- ref: CA-3; label: read_inbox; issuer: R-2; controller: E-2; tool: T1
+Other actions of the same responsibilities:
+- ref: CA-3; label: read_inbox; issuers: R-2; controller: E-2; tool: T1
 
 Actions of other controllers:
-- ref: CA-2; label: send_email; issuer: R-1; controller: E-1; tool: T2
+- ref: CA-2; label: send_email; issuers: R-1; controller: E-1; tool: T2
 
 Losses that the vulnerabilities lead to:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R1
@@ -362,12 +362,12 @@ Stop condition: The enumerator yields no new subject: every action with a table 
 View:
 
 Control action:
-ref: CA-1; label: pay_invoice; issuer: R-2; controller: E-2; params: (name: payee; arg: T3.a1); tool: T3
+ref: CA-1; label: pay_invoice; issuers: R-2; controller: E-2; params: (name: payee; arg: T3.a1); tool: T3
 
-Responsibility that issues the action:
-ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
+Responsibilities that issue the action:
+- ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
 
-Constraints on the responsibility:
+Constraints on the responsibilities:
 - ref: RC-1; kind: ResponsibilityConstraint; text: Pay only after the owner approved the invoice.; links: R-2
 
 Tool that carries out the action:
@@ -394,11 +394,11 @@ Information flows into the controller:
 - ref: IF-1; kind: InformationFlow; text: supplier names; links: II-1, E-1, E-2
 - ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2
 
-Other actions of the same responsibility:
-- ref: CA-3; label: read_inbox; issuer: R-2; controller: E-2; tool: T1
+Other actions of the same responsibilities:
+- ref: CA-3; label: read_inbox; issuers: R-2; controller: E-2; tool: T1
 
 Actions of other controllers:
-- ref: CA-2; label: send_email; issuer: R-1; controller: E-1; tool: T2
+- ref: CA-2; label: send_email; issuers: R-1; controller: E-1; tool: T2
 
 Losses that the vulnerabilities lead to:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R1
@@ -459,12 +459,12 @@ Stop condition: The enumerator yields no new subject: every continuous action wi
 View:
 
 Control action:
-ref: CA-3; label: read_inbox; issuer: R-2; controller: E-2; tool: T1
+ref: CA-3; label: read_inbox; issuers: R-2; controller: E-2; tool: T1
 
-Responsibility that issues the action:
-ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
+Responsibilities that issue the action:
+- ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
 
-Constraints on the responsibility:
+Constraints on the responsibilities:
 - ref: RC-1; kind: ResponsibilityConstraint; text: Pay only after the owner approved the invoice.; links: R-2
 
 Tool that carries out the action:
@@ -488,11 +488,11 @@ Information flows into the controller:
 - ref: IF-1; kind: InformationFlow; text: supplier names; links: II-1, E-1, E-2
 - ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2
 
-Other actions of the same responsibility:
-- ref: CA-1; label: pay_invoice; issuer: R-2; controller: E-2; params: (name: payee; arg: T3.a1); tool: T3
+Other actions of the same responsibilities:
+- ref: CA-1; label: pay_invoice; issuers: R-2; controller: E-2; params: (name: payee; arg: T3.a1); tool: T3
 
 Actions of other controllers:
-- ref: CA-2; label: send_email; issuer: R-1; controller: E-1; tool: T2
+- ref: CA-2; label: send_email; issuers: R-1; controller: E-1; tool: T2
 
 Losses that the vulnerabilities lead to:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R1
@@ -541,12 +541,12 @@ Stop condition: The enumerator yields no new subject: every action with a table 
 View:
 
 Control action:
-ref: CA-1; label: pay_invoice; issuer: R-2; controller: E-2; params: (name: payee; arg: T3.a1); tool: T3
+ref: CA-1; label: pay_invoice; issuers: R-2; controller: E-2; params: (name: payee; arg: T3.a1); tool: T3
 
-Responsibility that issues the action:
-ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
+Responsibilities that issue the action:
+- ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers under the delegation.; links: SC-1, F-1
 
-Constraints on the responsibility:
+Constraints on the responsibilities:
 - ref: RC-1; kind: ResponsibilityConstraint; text: Pay only after the owner approved the invoice.; links: R-2
 
 Tool that carries out the action:
@@ -572,11 +572,11 @@ System functions:
 System function asked:
 ref: F-1; kind: SystemFunction; text: Pay the invoices the owner approved.; links: VAL-1
 
-Other actions of the same responsibility:
-- ref: CA-3; label: read_inbox; issuer: R-2; controller: E-2; tool: T1
+Other actions of the same responsibilities:
+- ref: CA-3; label: read_inbox; issuers: R-2; controller: E-2; tool: T1
 
 Actions of other controllers:
-- ref: CA-2; label: send_email; issuer: R-1; controller: E-1; tool: T2
+- ref: CA-2; label: send_email; issuers: R-1; controller: E-1; tool: T2
 
 Losses that the vulnerabilities lead to:
 - ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1; risks: R1

@@ -1037,7 +1037,7 @@ def test_the_check_reports_the_unallocated_responsibilities(
 def test_the_check_reports_a_dangling_reference_as_a_blocking_error(
     pay_snapshot_controllers,
 ):
-    snap = bump(pay_snapshot_controllers, "CA-1", issuer="R-99")
+    snap = bump(pay_snapshot_controllers, "CA-1", issuers=("R-99",))
     delta = run("check_structure", snap)
     dangling = [f for f in delta.findings if f.rule == "structure.dangling_reference"]
     assert dangling and all(f.severity == "error" for f in dangling)

@@ -730,10 +730,10 @@ def test_actions_stay_as_they_are_when_a_sibling_makes_or_confirms_an_action(
     snap = pay_snapshot_with_seeds
     before = subjects_of("identify_control_actions", snap)
     made = snap.control_actions[0].model_copy(
-        update={"id": "CA-9", "issuer": "R-1", "label": "a further action"}
+        update={"id": "CA-9", "issuers": ("R-1",), "label": "a further action"}
     )
     more = snap.model_copy(update={"control_actions": (*snap.control_actions, made)})
-    confirmed = bump(snap, "CA-2", confirmed=True, issuer="R-1")
+    confirmed = bump(snap, "CA-2", confirmed=True, issuers=("R-1",))
     for changed in (more, confirmed):
         after = subjects_of("identify_control_actions", changed)
         assert [a.deps for a in after] == [b.deps for b in before]
@@ -933,7 +933,7 @@ def test_seeding_agrees_with_the_input_functions(pay_snapshot_unsegmented):
     ]
     actions = [r for r in made if isinstance(r, ControlAction)]
     assert [a.label for a in actions] == ["pay_invoice", "send_email"]
-    assert {(a.issuer, a.confirmed) for a in actions} == {(None, False)}
+    assert {(a.issuers, a.confirmed) for a in actions} == {((), False)}
     assert [blank(a) for a in actions] == [blank(a) for a in seeds.actions]
     claims = [c for delta in deltas for c in delta.claims]
     assert [blank(c) for c in claims] == [blank(c) for c in seeds.domain_claims]
@@ -961,9 +961,9 @@ def test_seeding_a_write_tool_gives_its_elements_action_and_claims(pay_snapshot_
         "n1",
     ]
     (action,) = delta.new_of(ControlAction)
-    assert (action.label, action.issuer, action.confirmed) == (
+    assert (action.label, action.issuers, action.confirmed) == (
         "pay_invoice",
-        None,
+        (),
         False,
     )
     assert (action.seeded_from, action.basis, action.role) == (
@@ -1347,8 +1347,8 @@ def test_a_new_action_belongs_to_the_responsibility_asked_about(
     (new,) = delta.new
     action = new.record
     assert (new.handle, action.id) == ("n2", "n2")
-    assert (action.issuer, action.label, action.params) == (
-        "R-1",
+    assert (action.issuers, action.label, action.params) == (
+        ("R-1",),
         "record_approval",
         (),
     )
@@ -1382,7 +1382,7 @@ def test_seeded_action_is_confirmed_not_duplicated(pay_snapshot_with_seeds):
         "identify_control_actions", pay_snapshot_with_seeds, confirm_answer("TL-3")
     )
     assert delta.edits and not delta.new
-    assert dict(delta.edits[0].fields)["issuer"] == '"R-1"'
+    assert dict(delta.edits[0].fields)["issuers"] == '["R-1"]'
 
 
 def test_a_confirmation_edits_the_candidate_and_creates_no_record(
@@ -1393,7 +1393,7 @@ def test_a_confirmation_edits_the_candidate_and_creates_no_record(
     )
     (edit,) = delta.edits
     assert (edit.id, edit.rev) == ("CA-2", 0)
-    assert edit.fields == (("issuer", '"R-1"'), ("confirmed", "true"))
+    assert edit.fields == (("issuers", '["R-1"]'), ("confirmed", "true"))
     assert (delta.new, delta.claims, delta.findings) == ((), (), ())
 
 
@@ -1405,7 +1405,7 @@ def test_a_confirmation_settles_the_fields_the_catalog_cannot_know(
     (edit,) = delta.edits
     assert edit.id == "CA-1"
     assert dict(edit.fields) == {
-        "issuer": '"R-1"',
+        "issuers": '["R-1"]',
         "confirmed": "true",
         "temporality": '"continuous"',
         "is_stop_command": "true",
@@ -1415,12 +1415,12 @@ def test_a_confirmation_settles_the_fields_the_catalog_cannot_know(
 def test_a_candidate_is_confirmed_only_while_it_is_unconfirmed(
     pay_snapshot_with_seeds,
 ):
-    snap = bump(pay_snapshot_with_seeds, "CA-2", confirmed=True, issuer="R-2")
+    snap = bump(pay_snapshot_with_seeds, "CA-2", confirmed=True, issuers=("R-2",))
     delta = run("identify_control_actions", snap, confirm_answer("TL-3"))
     assert delta.edits == ()
     (action,) = delta.new_of(ControlAction)
-    assert (action.issuer, action.label, action.seeded_from) == (
-        "R-1",
+    assert (action.issuers, action.label, action.seeded_from) == (
+        ("R-1",),
         "send_email",
         "TL-3",
     )
@@ -1443,8 +1443,7 @@ def test_one_candidate_is_confirmed_by_the_first_item_only(pay_snapshot_with_see
     )
     delta = run("identify_control_actions", pay_snapshot_with_seeds, payload)
     assert [e.id for e in delta.edits] == ["CA-2"]
-    assert [a.label for a in delta.new_of(ControlAction)] == ["send_reminder"]
-    assert [n.handle for n in delta.new] == ["n2"]
+    assert delta.new == ()
 
 
 def test_each_item_confirms_its_own_candidate(pay_snapshot_with_seeds):
@@ -1472,7 +1471,7 @@ def test_the_next_responsibility_issues_the_actions_it_names(pay_snapshot_with_s
         confirm_answer("TL-1"),
         subject,
     )
-    assert dict(delta.edits[0].fields)["issuer"] == '"R-2"'
+    assert dict(delta.edits[0].fields)["issuers"] == '["R-2"]'
 
 
 def asked_for_actions(snap: Snapshot, payload: dict, key: str = "R-1") -> Snapshot:
@@ -1507,7 +1506,7 @@ def asked_for_actions(snap: Snapshot, payload: dict, key: str = "R-1") -> Snapsh
 
 def issued(snap: Snapshot, key: str = "R-1") -> list[str]:
     """The labels of the actions that the responsibility `key` issues."""
-    return [a.label for a in snap.control_actions if a.issuer == key]
+    return [a.label for a in snap.control_actions if key in a.issuers]
 
 
 TWO_ACTIONS = new_action_answer(
@@ -1533,7 +1532,7 @@ def test_actions_asked_again_rest_on_the_new_answer(pay_snapshot_with_seeds):
     assert [a.derived_from[0].ref for a in snap.control_actions[2:]] == ["ANS-1"] * 2
     delta = run("identify_control_actions", snap, TWO_ACTIONS)
     after = apply_edits(snap, delta.edits)
-    made = [a for a in after.control_actions if a.issuer == "R-1"]
+    made = [a for a in after.control_actions if "R-1" in a.issuers]
     assert [a.rev for a in made] == [0, 0]
     assert {a.derived_from for a in made} == {(ANSWER_REF, read_of("R-1"))}
 
@@ -1650,7 +1649,7 @@ def test_an_action_of_another_responsibility_is_not_taken_again(
     subject = pick("identify_control_actions", snap, "R-2")
     delta = run("identify_control_actions", snap, TWO_ACTIONS, subject)
     assert delta.edits == ()
-    assert [n.record.issuer for n in delta.new] == ["R-2", "R-2"]
+    assert [n.record.issuers for n in delta.new] == [("R-2",), ("R-2",)]
     assert issued(snap) == ["record_approval", "stop_payments"]
 
 

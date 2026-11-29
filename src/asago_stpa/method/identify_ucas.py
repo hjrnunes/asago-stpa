@@ -1057,9 +1057,11 @@ def unassessed_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 def _controller(
     snap: Snapshot, action: ControlAction
 ) -> tuple[ResponsibilityAllocation, Entity] | None:
-    """The latest allocation of the responsibility that issues the action, and the
-    entity that holds it; None when the action has no issuer or nobody holds it."""
-    allocation = allocation_of(snap, action.issuer)
+    """The latest allocation of the first responsibility that issues the action
+    and has a holder, and the entity that holds it; None when the action has no
+    issuer or nobody holds one. The issuers share one holder."""
+    found = (allocation_of(snap, issuer) for issuer in action.issuers)
+    allocation = next((a for a in found if a is not None), None)
     return None if allocation is None else (allocation, get(snap, allocation.holder))
 
 
@@ -1110,11 +1112,11 @@ def _claims_read(snap: Snapshot, pairs: frozenset[str]) -> tuple[tuple[str, str]
 
 
 def _on_variable(snap: Snapshot, uca_id: str, variable: str) -> tuple[Belief, ...]:
-    """The beliefs of the issuer of the action of the unsafe control action that
+    """The beliefs of the issuers of the action of the unsafe control action that
     represent the variable."""
-    issuer = get(snap, get(snap, uca_id).action).issuer
+    issuers = get(snap, get(snap, uca_id).action).issuers
     return tuple(
-        b for b in snap.beliefs if b.holder == issuer and variable in b.represents
+        b for b in snap.beliefs if b.holder in issuers and variable in b.represents
     )
 
 
@@ -1577,10 +1579,10 @@ def knowledge_check_consequence(snap: Snapshot, subject: Subject) -> CandidateDe
     )
 
 
-def _beliefs_about(snap: Snapshot, issuer: str | None, variable: str) -> set[str]:
-    """The beliefs of the issuer that represent the variable."""
+def _beliefs_about(snap: Snapshot, issuers: tuple[str, ...], variable: str) -> set[str]:
+    """The beliefs of the issuers that represent the variable."""
     return {
-        b.id for b in snap.beliefs if b.holder == issuer and variable in b.represents
+        b.id for b in snap.beliefs if b.holder in issuers and variable in b.represents
     }
 
 
@@ -1595,7 +1597,7 @@ def _check_knowledge(
     """Raise when the answer names a belief the issuer does not hold about the
     variable, or a flow that feeds none of them."""
     action = get(snap, uca.action)
-    held = _beliefs_about(snap, action.issuer, variable)
+    held = _beliefs_about(snap, action.issuers, variable)
     stray = _first_outside(answer.beliefs, held)
     if stray is not None:
         raise ValueError(

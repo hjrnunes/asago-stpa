@@ -176,7 +176,7 @@ def _action(
 ) -> ControlAction:
     return ControlAction(
         id=action_id,
-        issuer=issuer,
+        issuers=(issuer,),
         label=label,
         params=(),
         temporality=temporality,

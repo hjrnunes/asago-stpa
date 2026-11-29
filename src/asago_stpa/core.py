@@ -1993,8 +1993,10 @@ def _responsibility(snap: Snapshot, head: str) -> str:
     match find(snap, head):
         case Belief(holder=holder):
             return holder
-        case ControlAction(issuer=str() as issuer):
-            return issuer
+        case ControlAction(issuers=(first, *_)):
+            # The request is grouped by one responsibility; the first issuer
+            # stands for the group and no question reads it as the only one.
+            return first
         case BeliefUpdate(belief=belief):
             return _holder(snap, belief, head)
         case _:
@@ -2063,7 +2065,7 @@ def fan_out_key(snap: Snapshot, question: Question) -> str | None:
       constraint takes its vulnerability, and a variable takes the vulnerability
       that is about it.
     - `per_responsibility`: a responsibility is its own entity. A belief takes its
-      holder, a control action its issuer and a belief update the holder of its
+      holder, a control action its first issuer and a belief update the holder of its
       belief.
     - `per_controller`, `per_class1_seed` and `per_class2_seed`: the entity or the
       seed itself.

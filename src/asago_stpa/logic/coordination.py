@@ -87,8 +87,8 @@ def _effect_variables(snap: Snapshot, action_id: str) -> frozenset[str]:
 
 
 def _action_subjects(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
-    """Each (action, function, vulnerability) where the action's responsibility
-    serves the function and the vulnerability is about a variable the action
+    """Each (action, function, vulnerability) where a responsibility that issues
+    the action serves the function and the vulnerability is about a variable the action
     changes."""
     serves = {r.id: r.serves for r in snap.responsibilities}
     found = []
@@ -96,7 +96,9 @@ def _action_subjects(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
         changed = _effect_variables(snap, action.id)
         found.extend(
             (action.id, function, v.id)
-            for function in serves.get(action.issuer, ())
+            for function in dict.fromkeys(
+                f for issuer in action.issuers for f in serves.get(issuer, ())
+            )
             for v in snap.vulnerabilities
             if changed.intersection(v.about)
         )
@@ -180,7 +182,7 @@ def _processes_reached(
     for action in snap.control_actions:
         recipients = _entity_recipients(snap, action.id, entities)
         for holder, own in held.items():
-            if action.issuer in own:
+            if not own.isdisjoint(action.issuers):
                 reached.setdefault(holder, set()).update(
                     r for r in recipients if own.isdisjoint(held.get(r, ()))
                 )

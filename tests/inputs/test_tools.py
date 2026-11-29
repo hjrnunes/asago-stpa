@@ -154,7 +154,7 @@ def test_write_tool_seeds_unconfirmed_action_with_valid_references(pay_tools):
     els = tool_elements(cat)
     seeds = seed_from_tool_schemas(cat, els)
     assert [a.label for a in seeds.actions] == ["pay_invoice", "send_email"]
-    assert all(not a.confirmed and a.issuer is None for a in seeds.actions)
+    assert all(not a.confirmed and not a.issuers for a in seeds.actions)
     ids = {e.id for e in els}
     assert all(
         a.seeded_from in ids and all(p.tool_arg in ids for p in a.params)

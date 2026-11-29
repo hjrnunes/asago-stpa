@@ -1408,16 +1408,12 @@
           "title": "Is Stop Command",
           "type": "boolean"
         },
-        "issuer": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Issuer"
+        "issuers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Issuers",
+          "type": "array"
         },
         "label": {
           "title": "Label",
@@ -1467,7 +1463,7 @@
       },
       "required": [
         "id",
-        "issuer",
+        "issuers",
         "label",
         "params",
         "temporality",
