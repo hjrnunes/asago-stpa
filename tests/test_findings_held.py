@@ -89,7 +89,13 @@ def test_a_finding_that_is_stale_or_resolved_is_found_again(status):
     [
         ("rule", CAPPED),
         ("subjects", ("E-1",)),
-        ("message", "V-1.losses[] names L-998, which does not resolve"),
+        (
+            "message",
+            (
+                "V-1.losses[] names L-998, which does not resolve; "
+                "L-998 is not held, and losses[] takes loss ids"
+            ),
+        ),
     ],
 )
 def test_a_finding_that_differs_in_rule_subjects_or_message_is_found_again(

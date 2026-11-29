@@ -672,7 +672,7 @@ def test_a_span_alias_in_a_risk_field_names_the_alias_and_both_namespaces(
         "risk",
         "span",
     )
-    assert str(error.value) == "'S1' is a span alias; expected a risk alias"
+    assert str(error.value).startswith("answer.risk holds 'S1', which is a sentence id")
 
 
 def test_an_alias_the_table_does_not_hold_is_refused(pay_aliases):
@@ -1349,7 +1349,7 @@ def test_a_wrong_namespace_alias_names_the_namespace_it_belongs_to(risk_child):
     wrong = restore_branch(
         flat_of(prepared.children[0], kind="answer", risk="S1"), answer
     )
-    with pytest.raises(AliasError, match="S1.*span.*risk"):
+    with pytest.raises(AliasError, match="S1.*sentence.*risk"):
         resolve_child(answer, wrong, prepared.aliases)
 
 
@@ -2092,7 +2092,10 @@ def test_split_rejected_drops_the_child_that_the_check_names(three_children):
     assert [n.handle for n in split.new] == ["n4", "n5", "n7"]
     first, second, third = split.question_updates
     assert first.status == "open" and first.answer is None
-    assert first.correction == "RD-1.losses[] names L-999, which does not resolve"
+    assert first.correction == (
+        "RD-1.losses[] names L-999, which does not resolve; "
+        "L-999 is not held, and losses[] takes loss ids"
+    )
     assert (second.status, second.answer) == ("answered", "n6")
     assert (third.status, third.answer) == ("answered", "n8")
     assert split.request.outcome == "partial"
