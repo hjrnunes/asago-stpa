@@ -1583,7 +1583,7 @@ def test_a_region_names_only_the_columns_of_the_table(name, request):
 def test_a_region_names_only_the_values_of_the_column(name, request):
     snap = judged_snapshot(name, request)
     context = [{"var": "X-1", "values": ["revoked", "lapsed"]}]
-    with pytest.raises(ValueError, match="'lapsed' is not a value of X-1 in CT-1"):
+    with pytest.raises(ValueError, match="X-1 in CT-1; the values of X-1 are "):
         run(name, snap, regions(judged_region(name, context=context)))
 
 

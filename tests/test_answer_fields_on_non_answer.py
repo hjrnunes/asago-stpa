@@ -39,8 +39,12 @@ UNKNOWN_SHAPE = (
 MISSING_CONTEXT_SHAPE = (
     "A reply of kind missing_context has only these fields: kind, needs (a kind "
     "of context that the request offers) and missing_input (what the view "
-    "lacks). If you cannot name both, answer the question or give "
-    "not_assessable with missing_input."
+    'lacks), for example {"kind": "missing_context", "needs": "<a kind the '
+    'request lists>", "missing_input": "<what the view lacks>"}. Fields of '
+    "the answer, such as regions, belong only in a reply of kind answer. If "
+    "you cannot name both, answer the question or give not_assessable with "
+    'missing_input, for example {"kind": "not_assessable", "missing_input": '
+    '"<what the view lacks>"}.'
 )
 
 
