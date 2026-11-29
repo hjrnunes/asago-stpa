@@ -360,6 +360,14 @@ def _field_problem(
         f"{path} holds {first.alias!r}, which is "
         f"{kind_of(first.alias, first.actual)}{more}; "
         f"it takes {takes(ref.namespace, ref.prefixes, examples)}"
+        f"{'' if examples else _none_held(ref)}"
+    )
+
+
+def _none_held(ref: RefField) -> str:
+    """The sentence end for a field whose view holds no id to write there."""
+    return ", and this request holds none" + (
+        "; write [] there" if ref.path.endswith("[]") else ""
     )
 
 

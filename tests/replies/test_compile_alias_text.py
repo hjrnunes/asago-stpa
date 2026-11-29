@@ -33,6 +33,13 @@ def table() -> AliasTable:
     )
 
 
+@pytest.fixture
+def no_variables(table) -> AliasTable:
+    """The request of the step that creates the first variables."""
+    kept = tuple(e for e in table.entries if not e.alias.startswith("X-"))
+    return AliasTable(entries=kept)
+
+
 def _problem(answer, payload, table) -> str:
     with pytest.raises(AliasError) as error:
         resolve_child(answer, restore_branch(payload, answer), table)
@@ -102,7 +109,7 @@ def test_a_handle_is_still_accepted_in_an_element_field(table):
     assert resolve_child(answer, restore_branch(payload, answer), table)
 
 
-def test_the_first_failing_reply_of_the_vulnerability_variables_request(table):
+def test_the_first_failing_reply_of_the_vulnerability_variables_request(no_variables):
     payload = {
         "kind": "answer",
         "existing": [f"S{n}" for n in range(1, 13)],
@@ -120,9 +127,9 @@ def test_the_first_failing_reply_of_the_vulnerability_variables_request(table):
         "needs": None,
     }
     answer = by_name("identify_vulnerability_variables").answer
-    assert _problem(answer, payload, table) == (
+    assert _problem(answer, payload, no_variables) == (
         "answer.existing holds 'S1', which is a sentence id, and 11 more; "
-        "it takes variable ids such as X-3, X-7, X-9"
+        "it takes variable ids, and this request holds none; write [] there"
     )
 
 
@@ -162,4 +169,15 @@ def test_an_id_no_table_holds_in_about_says_so():
     assert _dangling_messages(("X-999",)) == (
         "V-1.about[] names X-999, which does not resolve; "
         "X-999 is not held, and about[] takes variable ids",
+    )
+
+
+def test_a_scalar_field_that_holds_no_id_does_not_ask_for_a_list(no_variables):
+    payload = {"kind": "answer", "risk": "R1", "summary": "", "spans": []}
+    bare = AliasTable(
+        entries=tuple(e for e in no_variables.entries if e.namespace != "risk")
+    )
+    assert _problem(CITES, payload, bare) == (
+        "answer.risk holds 'R1', which is not an id of this request; "
+        "it takes risk ids, and this request holds none"
     )
