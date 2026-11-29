@@ -3,7 +3,7 @@ The subject is one control action, shown as the control action in the view, with
 A context variable describes how things are in the system, not what a controller believes. Keep a candidate only when the action is safe at one of its values and unsafe at another. Leave out a variable whose value would not change whether the action is safe. Add a new variable only when the sources name a condition that decides whether the action is safe and no candidate covers it.
 
 Reply fields:
-- `selected`: the ids of the variables that make up the context, at least one, each once, in the order of the table columns. Name each new variable by its handle.
+- `selected`: the ids of the variables that make up the context, at least one, each once, in the order of the table columns. Name each new variable by its handle. This is one list that holds the ids of the existing variables and the handles of the new ones together, for example `["X-1", "n1"]`.
 - `new`: one entry for each new variable. Leave it empty when you add none.
   - `handle`: a handle such as n1, the one that `selected` uses for the variable.
   - `name`: a name that states what is true of the system, such as "the payment is within the approved limit".

@@ -2,7 +2,7 @@ The subject is the risk card {{ child.subject }}, which the view lists among the
 
 Reply fields:
 - `status`: `expressed` when the risk leads to at least one loss, `outside_boundary` when the risk lies outside the system boundary, `not_applicable` when it does not apply to this system, `unresolved` when the sources leave it open.
-- `losses`: the ids of the existing losses that the risk leads to, and the handle of each new loss. Name no loss unless the status is `expressed`.
+- `losses`: the ids of the existing losses that the risk leads to, and the handle of each new loss. This is one list that holds both, for example `["L-1", "n1"]`. Name no loss unless the status is `expressed`.
 - `new_losses`: the losses you add for this risk.
   - `handle`: a handle such as n1 that `losses` names.
   - `statement`: the loss, in one sentence that names the outcome.
