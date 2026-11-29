@@ -82,7 +82,14 @@ SELF_CYCLES = frozenset(
 # change the digest of the spec for an edit that no reader sees. Every action whose
 # consequence creates records can produce the same edit; this test lists only the
 # ones the recorded cases show.
-OUTSIDE_SPEC = (("classify_source_spans", "edits entities"),)
+#
+# `identify_belief_updates` edits `claims.derived_from` the same way: a belief
+# asked again that restates the claim of its earlier answer (the unassessed claim
+# of the belief) cites the held claim for the new answer.
+OUTSIDE_SPEC = (
+    ("classify_source_spans", "edits entities"),
+    ("identify_belief_updates", "edits claims"),
+)
 
 
 @pytest.fixture(scope="module")
