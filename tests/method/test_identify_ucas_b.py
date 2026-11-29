@@ -569,9 +569,9 @@ def test_answer_references_are_the_id_fields(spec):
 @pytest.mark.parametrize(
     ("fields", "message"),
     [
-        ({"beliefs": ["B-1", "B-1"]}, "belief twice"),
-        ({"flows": ["IF-1", "IF-1"]}, "flow twice"),
-        ({"spans": ["SP-1", "SP-1"]}, "span twice"),
+        ({"beliefs": ["B-1", "B-1"]}, "belief B-1 twice"),
+        ({"flows": ["IF-1", "IF-1"]}, "flow IF-1 twice"),
+        ({"spans": ["SP-1", "SP-1"]}, "span SP-1 twice"),
         ({"verdict": "partly"}, "verdict"),
         ({"reason": " "}, "blank|at least 1"),
     ],
@@ -609,7 +609,7 @@ def test_an_explanation_takes_each_disposition(disposition):
         ({"ucas": ["UCA-1"]}, "names no unsafe"),
         (
             {"disposition": "reached_elsewhere", "ucas": ["UCA-1", "UCA-1"]},
-            "unsafe control action twice",
+            "unsafe control action UCA-1 twice",
         ),
         ({"disposition": "maybe"}, "disposition"),
         ({"reason": " "}, "blank|at least 1"),

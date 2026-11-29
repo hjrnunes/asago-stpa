@@ -580,9 +580,9 @@ def test_an_attack_is_a_failure(name):
     ("fields", "message"),
     [
         ({"verbs": []}, "verbs"),
-        ({"verbs": ["inject", "inject"]}, "verb twice"),
+        ({"verbs": ["inject", "inject"]}, "verb inject twice"),
         ({"verbs": ["steal"]}, "verbs"),
-        ({"spans": ["SP-3", "SP-3"]}, "sentence twice"),
+        ({"spans": ["SP-3", "SP-3"]}, "sentence SP-3 twice"),
         ({"hypothetical": True, "rationale": "r"}, "cites no sentence"),
         ({"spans": []}, "marked hypothetical"),
         ({"spans": [], "hypothetical": True}, "needs a rationale"),

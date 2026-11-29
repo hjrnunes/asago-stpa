@@ -565,11 +565,11 @@ def test_a_region_context_is_a_cube_of_the_model():
 @pytest.mark.parametrize(
     ("selected", "new", "message"),
     [
-        (["n1", "X-1"], [], "each new variable"),
-        (["X-1"], [new_variable()], "each new variable"),
-        (["n1", "n2"], [new_variable("n1")], "each new variable"),
+        (["n1", "X-1"], [], "n1, which new does not declare"),
+        (["X-1"], [new_variable()], "add n1 to selected"),
+        (["n1", "n2"], [new_variable("n1")], "n2, which new does not declare"),
         (["X-1", "X-1"], [], "twice"),
-        (["n1"], [new_variable("n1"), new_variable("n1")], "two new variables"),
+        (["n1"], [new_variable("n1"), new_variable("n1")], "n1 twice"),
         ([], [], "at least 1 item"),
     ],
 )
@@ -605,7 +605,7 @@ def test_a_new_variable_has_a_name_and_a_usable_domain(fields, message):
         ({"vulnerabilities": []}, "hazardous region names at least one"),
         ({"verdict": "excluded", "vulnerabilities": []}, "excluded region names"),
         ({"verdict": "unresolved"}, "unresolved region names no"),
-        ({"vulnerabilities": ["V-1", "V-1"]}, "vulnerability twice"),
+        ({"vulnerabilities": ["V-1", "V-1"]}, "vulnerability V-1 twice"),
         ({"rationale": " "}, "blank|at least 1"),
         ({"scope_assumptions": [" "]}, "blank|at least 1"),
     ],

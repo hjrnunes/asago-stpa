@@ -445,7 +445,7 @@ def test_an_assessment_takes_each_kind_of_evidence(kind):
         ({"observation_role": None}, "only a proxy"),
         ({"evidence_kind": "rumour"}, "evidence_kind"),
         ({"observation_role": "witness"}, "observation_role"),
-        ({"spans": ["SP-3", "SP-3"]}, "sentence twice"),
+        ({"spans": ["SP-3", "SP-3"]}, "sentence SP-3 twice"),
         ({"completion": " "}, "completion"),
         ({"residual": ""}, "residual"),
     ],
