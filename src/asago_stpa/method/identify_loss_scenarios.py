@@ -2027,7 +2027,7 @@ CONSIDER_ATTACKED_INFORMATION = ActionSpec(
         "Read the class 2 seed and one information flow that feeds the controller, "
         "or the open place where the flow is missing, and ask whether an "
         "adversary could alter, block or expose the information.",
-        "Name no assumption when none could.",
+        "Answer not applicable when no adversary could.",
         "Otherwise name, for each attack, an actor the analysis holds, the verbs "
         "the actor needs, the element they apply to and one sentence that explains "
         "the attack.",
@@ -2041,6 +2041,7 @@ CONSIDER_ATTACKED_INFORMATION = ActionSpec(
     allowed_extensions=("spans",),
     question=template_path(ATTACKED_INFORMATION_ACTION),
     answer=AnswerSchema(content=ConsiderAttackedInformationAnswer),
+    not_applicable=True,
     consequence=attacked_information_consequence,
     creates=("AdversaryAssumption", "Claim", "CausalFactor"),
     revises=(),

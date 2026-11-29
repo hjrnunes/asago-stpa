@@ -6,12 +6,12 @@ The sources leave open which flows feed the controller, and the view says what i
 The scope names one information flow that feeds the controller, and the view shows it. Ask the question of the information that this flow carries.
 {% endif %}
 
-Name no assumption when no adversary could. Otherwise name one assumption for each attack: an actor that the analysis holds, the verbs the actor needs, the element that they apply to and one sentence that explains the attack. The verbs are `read` the content, `modify` it, `inject` content that nobody sent, `impersonate` another actor, `delay` the content, `suppress` it, `replay` an earlier message, and `disclose` it to someone who must not see it. An actor that fits is one of the actors the view shows, and the access claims say which of them can reach the flows. When no actor the analysis holds fits, name no assumption for that attack.
+Answer `not_applicable` with a reason when no adversary could attack the information. Otherwise name one assumption for each attack: an actor that the analysis holds, the verbs the actor needs, the element that they apply to and one sentence that explains the attack. The verbs are `read` the content, `modify` it, `inject` content that nobody sent, `impersonate` another actor, `delay` the content, `suppress` it, `replay` an earlier message, and `disclose` it to someone who must not see it. An actor that fits is one of the actors the view shows, and the access claims say which of them can reach the flows. When no actor the analysis holds fits, name no assumption for that attack.
 
 Cite the sentences of the sources that give the actor that access. When no sentence does, mark the capability hypothetical, cite no sentence and give the rationale for assuming it.
 
 Reply fields:
-- `assumptions`: one entry for each attack. Leave it empty when no adversary could attack the information.
+- `assumptions`: one entry for each attack. Leave it empty when no actor the analysis holds fits.
   - `actor`: the id of an actor that the analysis holds.
   - `verbs`: what the actor does, from `read`, `modify`, `inject`, `impersonate`, `delay`, `suppress`, `replay` and `disclose`, at least one and each once.
   - `locus`: the id of the element that the attack applies to.

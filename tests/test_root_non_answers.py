@@ -121,6 +121,7 @@ OPTED = {
     "check_information_causes",
     "explain_control_path",
     "explain_process_behaviour",
+    "consider_attacked_information",
 }
 
 
