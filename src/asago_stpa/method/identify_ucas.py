@@ -246,9 +246,10 @@ class SelectContextVariablesAnswer(Frozen):
     def _is_consistent(self) -> Self:
         problem = handle_problem(
             (item.handle for item in self.new),
-            (item for item in self.selected if _HANDLE.fullmatch(item)),
+            self.selected,
             "new",
             "selected",
+            "and keep the order of the table columns",
         )
         if problem:
             raise ValueError(problem)

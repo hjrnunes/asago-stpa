@@ -6,6 +6,8 @@ the answer or run that produced the records as `n0`. `apply` allocates the
 canonical ids and replaces both.
 """
 
+import json
+import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable
 
@@ -332,6 +334,9 @@ def numbered[T](
     return added(build(f"n{position}", item) for position, item in enumerate(items, 1))
 
 
+_HANDLE = re.compile(r"n[1-9][0-9]*")
+
+
 def next_handles(taken: Iterable[str], count: int) -> tuple[str, ...]:
     """`count` handles numbered after the highest handle in `taken`."""
     highest = max((int(handle[1:]) for handle in taken), default=0)
@@ -355,18 +360,37 @@ def stray_problem(
     return f"{by} names {_listed(stray)}, which {of} does not declare" if stray else ""
 
 
+def _is_handle(entry: str) -> bool:
+    return _HANDLE.fullmatch(entry) is not None
+
+
+def _corrected(entries: Iterable[str], declared: Iterable[str]) -> list[str]:
+    """The entries that stand: every non-handle and every declared handle, in
+    the reply's order, then the declared handles the entries lack."""
+    declared = set(declared)
+    kept = [e for e in dict.fromkeys(entries) if not _is_handle(e) or e in declared]
+    return kept + sorted_handles(declared - set(kept))
+
+
 def handle_problem(
-    declared: Iterable[str], named: Iterable[str], declares: str, names: str
+    declared: Iterable[str],
+    entries: Iterable[str],
+    declares: str,
+    names: str,
+    hint: str,
 ) -> str | None:
-    """One message that names every way the handles `names` holds differ from
-    those `declares` holds: handles left out, handles added and handles
-    declared twice. None when they agree."""
-    declared, named = list(declared), set(named)
+    """One message that names every way the handles among `entries` (the list
+    `names`) differ from those `declares` holds: handles left out, handles added
+    and handles declared twice. When handles are left out, the message shows the
+    list to write, followed by `hint`. None when they agree."""
+    declared, entries = list(declared), list(entries)
+    named = {entry for entry in entries if _is_handle(entry)}
     left_out = set(declared) - named
     twice = {handle for handle, count in Counter(declared).items() if count > 1}
+    shown = json.dumps(_corrected(entries, declared))
     parts = (
         f"{names} must name each handle {declares} declares: "
-        f"add {_listed(left_out)} to {names}"
+        f"write {names}: {shown} {hint}"
         if left_out
         else "",
         stray_problem(named, declared, names, declares),

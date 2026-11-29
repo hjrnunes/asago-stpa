@@ -566,7 +566,7 @@ def test_a_region_context_is_a_cube_of_the_model():
     ("selected", "new", "message"),
     [
         (["n1", "X-1"], [], "n1, which new does not declare"),
-        (["X-1"], [new_variable()], "add n1 to selected"),
+        (["X-1"], [new_variable()], 'write selected: .*"X-1", "n1"'),
         (["n1", "n2"], [new_variable("n1")], "n2, which new does not declare"),
         (["X-1", "X-1"], [], "twice"),
         (["n1"], [new_variable("n1"), new_variable("n1")], "n1 twice"),

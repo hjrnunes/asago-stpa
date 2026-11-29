@@ -34,59 +34,94 @@ def test_sorted_handles_order_by_number_and_drop_repeats():
 
 
 def test_no_problem_when_the_named_handles_are_the_declared_ones():
-    assert handle_problem(["n1", "n2"], ["n2", "n1"], "new", "named") is None
+    assert handle_problem(["n1", "n2"], ["L-1", "n2", "n1"], "new", "named", "") is None
 
 
 def test_the_problem_reports_each_kind_in_one_message_in_order():
-    message = handle_problem(["n1", "n1", "n2"], ["n7", "n2"], "new", "named")
+    message = handle_problem(["n1", "n1", "n2"], ["n7", "n2"], "new", "named", "h")
     assert message is not None
     missing, stray, twice = message.split("; ")
-    assert "named must name" in missing
-    assert "add n1 to named" in missing
+    assert 'write named: ["n2", "n1"] h' in missing
     assert "named names n7" in stray
     assert "new declares n1 twice" in twice
 
 
-def test_relate_risks_names_the_handles_the_losses_leave_out():
+def test_relate_risks_shows_the_existing_ids_and_the_declared_handles():
     message = problem_of(
-        "relate_risks_to_losses",
-        expressed(["L-1", "n9", "n8"], ["n1", "n2", "n3", "n4"]),
+        "relate_risks_to_losses", expressed(["L-1", "L-3"], ["n1", "n2"])
     )
-    assert "losses must name each" in message
-    assert "add n1, n2, n3, n4 to losses" in message
+    assert 'write losses: ["L-1", "L-3", "n1", "n2"]' in message
+    assert "existing ids and the handles of the new losses together" in message
+
+
+def test_relate_risks_drops_an_undeclared_handle_from_the_shown_list():
+    message = problem_of(
+        "relate_risks_to_losses", expressed(["L-1", "n9", "n8"], ["n1", "n2"])
+    )
+    assert 'write losses: ["L-1", "n1", "n2"]' in message
     assert "losses names n8, n9, which new_losses does not declare" in message
+
+
+def test_relate_risks_keeps_a_declared_handle_in_the_reply_order():
+    message = problem_of(
+        "relate_risks_to_losses", expressed(["n3", "L-1"], ["n1", "n3"])
+    )
+    assert 'write losses: ["n3", "L-1", "n1"]' in message
 
 
 def test_relate_risks_sorts_handles_by_number():
     message = problem_of(
         "relate_risks_to_losses", expressed(["n1"], ["n1", "n10", "n2"])
     )
-    assert "add n2, n10 to losses" in message
+    assert '["n1", "n2", "n10"]' in message
 
 
 def test_relate_risks_names_the_handle_declared_twice():
     message = problem_of("relate_risks_to_losses", expressed(["n1"], ["n1", "n1"]))
     assert "new_losses declares n1 twice" in message
-    assert "add" not in message
+    assert "write" not in message
+
+
+def test_relate_risks_that_leaves_nothing_out_shows_no_list():
+    message = problem_of("relate_risks_to_losses", expressed(["n1", "n7"], ["n1"]))
+    assert "write" not in message
+    assert "losses names n7, which new_losses does not declare" in message
 
 
 def test_relate_risks_leaves_an_existing_id_to_the_engine():
     message = problem_of("relate_risks_to_losses", expressed(["L-1"], ["n1"]))
-    assert "add n1 to losses" in message
-    assert "L-1" not in message
+    assert 'write losses: ["L-1", "n1"]' in message
+    assert "L-1 is not" not in message
 
 
 def test_relate_risks_reports_every_problem_in_one_message():
     message = problem_of("relate_risks_to_losses", expressed(["n7"], ["n1", "n1"]))
-    assert message.index("add n1") < message.index("n7") < message.index("twice")
+    assert message.index("write losses") < message.index("n7") < message.index("twice")
 
 
-def test_select_context_variables_names_the_missing_and_the_stray_handles():
+def test_select_context_variables_shows_the_list_in_the_table_order():
     message = problem_of(
         "select_context_variables",
-        {"selected": ["X-1", "n5"], "new": [variable("n1"), variable("n2")]},
+        {"selected": ["X-2", "X-1"], "new": [variable("n2"), variable("n1")]},
     )
-    assert "add n1, n2 to selected" in message
+    assert 'write selected: ["X-2", "X-1", "n1", "n2"]' in message
+    assert "keep the order of the table columns" in message
+
+
+def test_select_context_variables_drops_the_stray_handle_from_the_list():
+    message = problem_of(
+        "select_context_variables",
+        {"selected": ["X-1", "n5"], "new": [variable("n1")]},
+    )
+    assert 'write selected: ["X-1", "n1"]' in message
+    assert "selected names n5, which new does not declare" in message
+
+
+def test_select_context_variables_that_leaves_nothing_out_shows_no_list():
+    message = problem_of(
+        "select_context_variables", {"selected": ["X-1", "n5"], "new": []}
+    )
+    assert "write" not in message
     assert "selected names n5, which new does not declare" in message
 
 

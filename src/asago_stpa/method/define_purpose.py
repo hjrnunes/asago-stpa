@@ -9,7 +9,6 @@ canonical ids and swaps them in.
 """
 
 import json
-import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Literal, Self
@@ -106,8 +105,6 @@ MAX_REVIEW_ROUNDS = 2
 # digest of its content: it stays answered whatever the wording becomes.
 SETTLED_READ = "settled"
 
-_HANDLE = re.compile(r"n[1-9][0-9]*")
-
 
 # Answers.
 
@@ -183,9 +180,10 @@ class RelateRisksToLossesAnswer(Frozen):
 def _handle_problem(answer: RelateRisksToLossesAnswer) -> str | None:
     return handle_problem(
         (loss.handle for loss in answer.new_losses),
-        (item for item in answer.losses if _HANDLE.fullmatch(item)),
+        answer.losses,
         "new_losses",
         "losses",
+        "(the existing ids and the handles of the new losses together)",
     )
 
 
