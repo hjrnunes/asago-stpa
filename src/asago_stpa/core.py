@@ -167,21 +167,45 @@ _VALUE_LIMIT = 40
 _WRONG_ITEM = (
     "{path} is {value}, not an item. Every item of this list is an object with "
     "the fields that the schema gives; write each value inside an item, not "
-    "beside the items."
+    "beside the items"
 )
 _SPAN_ALIAS = re.compile(r"S[1-9][0-9]*")
 _SPAN_KEY_HINT = (
     '{key} is a span id, not a field; write spans: ["{key}"] '
-    "in the item and leave the key {key} out."
+    "in the item and leave the key {key} out"
 )
 # The kinds that are not an answer, and the fields they own.
 _NON_ANSWER_KINDS = frozenset(
     ("not_applicable", "unknown", "not_assessable", "missing_context")
 )
+# What a correction says of a non-answer kind: its fields, and the way out for a
+# reply that meant to answer. A sample of a model that kept writing missing_context
+# without needs gave an answer far more often when the text offered that way out
+# than when it gave an example reply.
+_KIND_SHAPE = {
+    "not_applicable": (
+        "A reply of kind not_applicable has only these fields: kind, reason. If the "
+        "question applies to its subject, answer it."
+    ),
+    "unknown": (
+        "A reply of kind unknown has only these fields: kind, note. If the sources "
+        "settle the answer, give kind answer with it."
+    ),
+    "not_assessable": (
+        "A reply of kind not_assessable has only these fields: kind, missing_input. "
+        "If the view holds what the question needs, answer it."
+    ),
+    "missing_context": (
+        "A reply of kind missing_context has only these fields: kind, needs (a kind "
+        "of context that the request offers) and missing_input (what the view "
+        "lacks). If you cannot name both, answer the question or give "
+        "not_assessable with missing_input."
+    ),
+}
 _ENVELOPE_FIELDS = frozenset(("reason", "note", "missing_input", "needs"))
 _ANSWER_FIELD_HINT = (
     "{path}: you chose kind {kind}, which has no field {field}. If {field} is "
-    "your answer, give kind answer with it; otherwise leave {field} out."
+    "your answer, give kind answer with it; otherwise leave {field} out"
 )
 # The field of each non-answer that says why.
 _REASON_FIELD = {
@@ -639,8 +663,30 @@ def _problem(error: ValueError) -> str:
         if i["type"] == "missing" and i["loc"][-1] == "spans"
     )
     text = "; ".join(_item_text(i, missing) for i in items)
-    strays = [i for i in items if _is_stray(i) and not _is_answer_field(i)]
-    return f"{text}. {_STRAY_FIELD_HINT}" if strays else text
+    hints = _hints(items)
+    return f"{text}. {' '.join(hints)}" if hints else text
+
+
+def _hints(items: list[Any]) -> list[str]:
+    """The sentences that follow the errors: the general hint for a field of
+    another branch, and for each non-answer kind that has a field it does not use
+    or lacks one it needs, the exact shape of that kind."""
+    strays = any(_is_stray(i) and not _is_answer_field(i) for i in items)
+    hints = [_STRAY_FIELD_HINT] if strays else []
+    return hints + _shapes(items)
+
+
+def _shapes(items: list[Any]) -> list[str]:
+    """One sentence for each non-answer kind whose reply has a field it does not
+    use or lacks one it needs: the fields of the kind and the way out."""
+    kinds = dict.fromkeys(
+        i["loc"][0]
+        for i in items
+        if len(i["loc"]) == 2
+        and i["loc"][0] in _NON_ANSWER_KINDS
+        and i["type"] in ("extra_forbidden", "missing")
+    )
+    return [_KIND_SHAPE[kind] for kind in kinds]
 
 
 def _is_wrong_item(item: Any) -> bool:
@@ -798,7 +844,10 @@ def missing_context_outcome(
     if child.info.widened:
         raise RepeatedAsk(child.info.widened[0])
     if not content.missing_input.strip():
-        raise ValueError("name in missing_input what the view lacks")
+        raise ValueError(
+            "name in missing_input what the view lacks. If you cannot, answer the "
+            "question or give not_assessable with missing_input"
+        )
     reason = f"{MISSING_CONTEXT}{needs}"
     update = QuestionUpdate(key=key, status="open", reason=reason)
     return ChildOutcome(key=key, update=update)

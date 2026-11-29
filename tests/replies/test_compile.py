@@ -2225,6 +2225,21 @@ def test_missing_context_that_is_not_offered_raises(judge_child):
         )
 
 
+def test_an_ask_without_missing_input_shows_the_reply_to_write(judge_child):
+    snap, prepared = judge_child
+    rnd = Round(prepared=prepared, max_corrections=2, repeated=False)
+    with pytest.raises(ValueError) as caught:
+        missing_context_outcome(
+            rnd,
+            _children(snap, prepared)[0],
+            MissingContext(kind="missing_context", needs="tool_schema"),
+        )
+    assert str(caught.value) == (
+        "name in missing_input what the view lacks. If you cannot, answer the "
+        "question or give not_assessable with missing_input"
+    )
+
+
 @pytest.mark.usefixtures("no_roots")
 def test_a_non_answer_that_names_context_stays_one_in_a_family_without_a_view(
     judge_child,
@@ -2449,6 +2464,12 @@ def test_a_validation_error_becomes_one_line_of_fields_and_messages():
     )
 
 
+UNKNOWN_SHAPE = (
+    "A reply of kind unknown has only these fields: kind, note. If the sources "
+    "settle the answer, give kind answer with it."
+)
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
     count: int
@@ -2538,7 +2559,7 @@ def test_a_non_answer_that_carries_answer_fields_names_the_answer_kind():
     assert _problem(error) == (
         "unknown.values: you chose kind unknown, which has no field values. "
         "If values is your answer, give kind answer with it; "
-        "otherwise leave values out."
+        "otherwise leave values out. " + UNKNOWN_SHAPE
     )
 
 
@@ -2555,7 +2576,7 @@ def test_each_non_answer_kind_names_the_answer_kind_for_an_answer_field():
 def test_a_misplaced_envelope_field_keeps_the_general_hint():
     error = _reply_failure({"kind": "unknown", "note": "x", "reason": "y"})
     assert _problem(error) == (
-        f"unknown.reason: Extra inputs are not permitted. {HINT}"
+        f"unknown.reason: Extra inputs are not permitted. {HINT} " + UNKNOWN_SHAPE
     )
 
 
@@ -2585,7 +2606,7 @@ def test_a_span_id_used_as_a_key_says_to_write_it_in_spans():
         "answer.stakeholders.1.spans: Field required; "
         "answer.stakeholders.1.S11: S11 is a span id, not a field; "
         'write spans: ["S11"] '
-        "in the item and leave the key S11 out."
+        "in the item and leave the key S11 out"
     )
 
 
@@ -2610,7 +2631,7 @@ def test_a_key_that_is_not_a_span_id_keeps_the_plain_message():
 
 _WRONG_ITEM_TAIL = (
     "Every item of this list is an object with the fields that the schema "
-    "gives; write each value inside an item, not beside the items."
+    "gives; write each value inside an item, not beside the items"
 )
 
 

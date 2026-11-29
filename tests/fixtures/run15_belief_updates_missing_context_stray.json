@@ -1,0 +1,125 @@
+{
+ "line161": {
+  "c1": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": "E-6",
+   "item": "",
+   "sink": "E-3",
+   "spans": []
+  },
+  "c2": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": "E-6",
+   "item": "",
+   "sink": "E-3",
+   "spans": []
+  },
+  "c3": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": "E-6",
+   "item": "",
+   "sink": "E-3",
+   "spans": []
+  },
+  "c4": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": "E-6",
+   "item": "",
+   "sink": "E-3",
+   "spans": []
+  },
+  "c5": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": "E-6",
+   "item": "",
+   "sink": "E-3",
+   "spans": []
+  },
+  "c6": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": "E-6",
+   "item": "",
+   "sink": "E-3",
+   "spans": []
+  },
+  "c7": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": "E-6",
+   "item": "",
+   "sink": "E-3",
+   "spans": []
+  }
+ },
+ "line162": {
+  "c1": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": null,
+   "item": null,
+   "sink": null,
+   "spans": null,
+   "needs": "tool_schema"
+  },
+  "c2": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": null,
+   "item": null,
+   "sink": null,
+   "spans": null,
+   "needs": "tool_schema"
+  },
+  "c3": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": null,
+   "item": null,
+   "sink": null,
+   "spans": null,
+   "needs": "tool_schema"
+  },
+  "c4": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": null,
+   "item": null,
+   "sink": null,
+   "spans": null,
+   "needs": "tool_schema"
+  },
+  "c5": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": null,
+   "item": null,
+   "sink": null,
+   "spans": null,
+   "needs": "tool_schema"
+  },
+  "c6": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": null,
+   "item": null,
+   "sink": null,
+   "spans": null,
+   "needs": "tool_schema"
+  },
+  "c7": {
+   "kind": "missing_context",
+   "status": "not_assessable",
+   "source": null,
+   "item": null,
+   "sink": null,
+   "spans": null,
+   "needs": "tool_schema"
+  }
+ }
+}
