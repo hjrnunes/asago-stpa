@@ -705,9 +705,8 @@ def _given_text(path: str, item: Any) -> str:
         return _NOT_A_LIST_OBJECT.format(
             path=path, shown="an object", example=_object_example(value)
         )
-    return _NOT_A_LIST.format(
-        path=path, shown=_quoted(value), example=f"[{json.dumps(value)}]"
-    )
+    example = json.dumps(_cut(value) if isinstance(value, str) else value)
+    return _NOT_A_LIST.format(path=path, shown=_quoted(value), example=f"[{example}]")
 
 
 def _object_example(value: dict) -> str:
@@ -763,11 +762,14 @@ def _is_wrong_item(item: Any) -> bool:
     )
 
 
+def _cut(text: str) -> str:
+    return text if len(text) <= _VALUE_LIMIT else text[:_VALUE_LIMIT] + "..."
+
+
 def _quoted(value: Any) -> str:
     """The offending value, named by its type and cut to a short text."""
     if isinstance(value, str):
-        shown = value if len(value) <= _VALUE_LIMIT else value[:_VALUE_LIMIT] + "..."
-        return f'the string "{shown}"'
+        return f'the string "{_cut(value)}"'
     if isinstance(value, bool | int | float):
         return f"the value {value}"
     return "a list" if isinstance(value, list) else f"a {type(value).__name__}"

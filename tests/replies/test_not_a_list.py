@@ -111,6 +111,14 @@ def test_a_wrong_type_of_another_kind_keeps_the_message_of_the_model():
     assert _problem(error) == "answer.name: Input should be a valid string"
 
 
+def test_a_long_string_is_cut_in_the_text_and_in_the_example():
+    text = _problem(error_of("tuple_type", "x" * 500))
+    cut = "x" * 40 + "..."
+    assert f'the string "{cut}"' in text
+    assert text.endswith(f'such as ["{cut}"]')
+    assert "x" * 41 not in text
+
+
 def test_the_example_is_valid_json():
     text = _problem(error_of("tuple_type", "x"))
     assert json.loads(text.rsplit("such as ", 1)[1]) == ["x"]
