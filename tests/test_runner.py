@@ -322,6 +322,7 @@ def _dangling(delta):
     return delta.model_copy(update={"new": tuple(broken(n) for n in delta.new)})
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_child_that_a_blocking_finding_names_is_reopened(pay_input, monkeypatch):
     compile_submission = runner.compile_submission
 
@@ -343,6 +344,7 @@ def test_a_child_that_a_blocking_finding_names_is_reopened(pay_input, monkeypatc
     assert len(snap.losses) == 3
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_delta_that_no_finding_blocks_applies_whole(pay_input):
     res = asyncio.run(run(pay_input, RelatingAcquirer(), Budgets(max_requests=2)))
     snap = res.snapshot

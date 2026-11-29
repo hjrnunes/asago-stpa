@@ -1506,6 +1506,7 @@ def _without_consequence(monkeypatch, name, **changes):
     use_spec(monkeypatch, name, consequence=refuse, **changes)
 
 
+@pytest.mark.usefixtures("no_roots")
 @pytest.mark.parametrize(
     ("kind", "field"),
     [
@@ -1532,6 +1533,7 @@ def test_a_non_answer_is_recorded_on_the_question_without_a_consequence(
     assert (delta.new, delta.claims, delta.edits, delta.findings) == ((), (), (), ())
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_children_of_one_reply_take_distinct_handles(three_children):
     prepared = three_children.prepared
     one, two, three = prepared.children
@@ -2213,6 +2215,7 @@ def test_missing_context_that_is_not_offered_raises(judge_child):
         )
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_non_answer_that_names_context_stays_one_in_a_family_without_a_view(
     judge_child,
 ):

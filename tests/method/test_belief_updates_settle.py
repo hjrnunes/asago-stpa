@@ -12,6 +12,8 @@ The budget is one request more than the run needs.
 import asyncio
 from collections import Counter
 
+import pytest
+
 from asago_stpa.acquire.protocol import RenderedRequest, Submission
 from asago_stpa.model.ledger import Budgets
 from asago_stpa.model.snapshot import Snapshot, get
@@ -62,6 +64,7 @@ def run_from(snap: Snapshot, acquirer: Counting, requests: int) -> Snapshot:
     return asyncio.run(resume(snap, acquirer, Budgets(max_requests=requests))).snapshot
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_beliefs_that_each_name_a_flow_end_answered_inside_the_budget(
     pay_snapshot_held_beliefs,
 ):
@@ -75,6 +78,7 @@ def test_beliefs_that_each_name_a_flow_end_answered_inside_the_budget(
     } == {"B-1": "answered", "B-2": "answered"}
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_each_belief_keeps_the_one_flow_it_made(pay_snapshot_held_beliefs):
     acquirer = Counting(updating(pay_snapshot_held_beliefs))
     final = run_from(pay_snapshot_held_beliefs, acquirer, BUDGET)

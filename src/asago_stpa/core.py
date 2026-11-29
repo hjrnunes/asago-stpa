@@ -78,7 +78,13 @@ from asago_stpa.method.identify_ucas import (
     contradiction_consequence,
 )
 from asago_stpa.method.registry import ACTION_SPECS, by_name
-from asago_stpa.method.replies import MissingContext, NotApplicable
+from asago_stpa.method.replies import (
+    MissingContext,
+    NotApplicable,
+    NotAssessable,
+    Unknown,
+)
+from asago_stpa.method.roots import ROOT_ACTIONS
 from asago_stpa.method.spec import ActionSpec, Subject
 from asago_stpa.model.base import (
     Frozen,
@@ -131,6 +137,7 @@ from asago_stpa.replies.compile import (
 from asago_stpa.replies.schema import reply_schema
 from asago_stpa.reuse import kept_answer, recites, reused, without_restated
 from asago_stpa.rewrite import renamed_delta, swap
+from asago_stpa.views.facts import view_facts
 from asago_stpa.views.project import project_live, view_ids_live
 
 # A reply child that the reply does not hold.
@@ -139,11 +146,20 @@ _ABSENT = object()
 _FAILED_OUTCOMES = ("partial", "decode_failed")
 # The reason a question carries after its model asked for more context.
 MISSING_CONTEXT = "missing_context:"
+# The reason an open root question carries after its first non-answer, so that a
+# second non-answer ends it.
+RECHECK = "recheck_non_answer"
 # The correction of a reply that ends a question not applicable when the question
 # always applies.
 _NOT_OFFERED = (
     "not_applicable is not offered for this question; answer it from the view, "
     "or give unknown with a note or not_assessable with missing_input."
+)
+# The correction of the first non-answer to a root question.
+_RECHECK_TEXT = (
+    "The view holds {facts}. Answer the question from it. If something this "
+    "question names is truly absent from the view, say exactly which: in "
+    "missing_input for not_assessable, in note for unknown."
 )
 # The sentence that ends a correction about a field of another branch.
 _STRAY_FIELD_HINT = (
@@ -934,6 +950,45 @@ def _content_of(rnd: Round, child: PreparedChild, payload: Any) -> BaseModel:
     return content
 
 
+class SecondChance(ValueError):
+    """A non-answer to a root question that has had no second chance. The message
+    says what the view holds, and `kept` is the reason that marks the chance as
+    given."""
+
+    kept = RECHECK
+
+
+def _rechecked(snap: Snapshot, rnd: Round, key: QuestionKey) -> bool:
+    """Whether the root question has had its second chance, or has none left: it
+    carries the mark, or a correction would pass the `max_corrections` bound."""
+    held = _question_of(snap, key)
+    return (
+        held is None or held.reason == RECHECK or held.attempts >= rnd.max_corrections
+    )
+
+
+def _second_chance(
+    snap: Snapshot, rnd: Round, child: PreparedChild, content: BaseModel
+) -> None:
+    """Raises `SecondChance` when `content` is the first non-answer to a root
+    question and the view of the question holds something to name. The question
+    then reopens with that message as its correction (see `invalid_outcome`)."""
+    key = child.info.key
+    if (
+        not isinstance(content, Unknown | NotAssessable)
+        or key.action not in ROOT_ACTIONS
+    ):
+        return
+    if _rechecked(snap, rnd, key):
+        return
+    refs = view_ids_live(
+        live_snapshot(snap), rnd.prepared.family, key, frozenset(child.info.widened)
+    )
+    facts = view_facts(refs, rnd.prepared.aliases)
+    if facts is not None:
+        raise SecondChance(_RECHECK_TEXT.format(facts=facts))
+
+
 def _outcome_of(
     snap: Snapshot, rnd: Round, child: PreparedChild, content: BaseModel, used: int
 ) -> ChildOutcome:
@@ -941,6 +996,7 @@ def _outcome_of(
         return missing_context_outcome(rnd, child, content)
     if isinstance(content, child.spec.answer.content):  # type: ignore[union-attr]
         return answer_outcome(snap, rnd, child, content, used)
+    _second_chance(snap, rnd, child, content)
     return non_answer_outcome(rnd, child, content, used)
 
 
@@ -964,7 +1020,7 @@ def child_outcome(
         content = _content_of(rnd, child, payload)
         return _outcome_of(snap, rnd, child, content, used)
     except ValueError as error:
-        kept = error.kept if isinstance(error, RepeatedAsk) else None
+        kept = error.kept if isinstance(error, RepeatedAsk | SecondChance) else None
         return invalid_outcome(snap, rnd, child.info.key, _problem(error), kept)
 
 

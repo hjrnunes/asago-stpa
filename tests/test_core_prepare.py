@@ -855,6 +855,7 @@ def test_the_request_after_a_non_answer_that_asks_is_widened(
     assert TOOL_SCHEMA in second.user and TOOL_SCHEMA not in first.user
 
 
+@pytest.mark.usefixtures("no_roots")
 @pytest.mark.parametrize("kind", ASKING)
 def test_a_non_answer_that_names_a_kind_already_shown_stays_a_non_answer(
     kind, pay_snap_missing_tool_schema
@@ -890,6 +891,7 @@ def test_not_applicable_that_names_an_offered_kind_stays_not_applicable(
     assert update.correction is None
 
 
+@pytest.mark.usefixtures("no_roots")
 @pytest.mark.parametrize("kind", ASKING)
 @pytest.mark.parametrize("needs", [None, "", "  ", "risk_cards", "no_such_kind"])
 def test_a_non_answer_that_names_no_offered_kind_is_a_plain_non_answer(

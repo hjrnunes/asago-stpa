@@ -12,6 +12,7 @@ without a subject again and again exhausts it.
 
 import asyncio
 
+import pytest
 from ledger import ledger_helpers as h
 from stale_helpers import (
     CURRENT,
@@ -121,6 +122,7 @@ def test_a_conflict_resolved_asks_the_questions_of_the_rebuilt_table(
     assert HISTORY not in acquirer.asked
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_variable_that_leaves_a_vulnerability_is_asked_again_when_it_returns(
     pay_snapshot_tabled,
 ):
@@ -154,6 +156,7 @@ def allocation_states(snap: Snapshot) -> dict[str, str]:
     }
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_variable_the_run_allocates_ends_answered_not_stale(pay_snapshot_allocation):
     final = run_from(pay_snapshot_allocation, Recording(ALLOCATING), ALLOCATION_BUDGET)
     assert not final.budget_exhausted
@@ -165,6 +168,7 @@ def test_a_variable_the_run_allocates_ends_answered_not_stale(pay_snapshot_alloc
     )
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_an_allocated_variable_is_asked_again_when_an_entity_changes(
     pay_snapshot_allocation,
 ):
@@ -180,6 +184,7 @@ def test_an_allocated_variable_is_asked_again_when_an_entity_changes(
     assert set(allocation_states(again).values()) == {"answered"}
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_the_run_status_stays_incomplete_while_only_unenumerated_questions_are_stale(
     pay_snapshot_tabled,
 ):

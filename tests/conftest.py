@@ -38,6 +38,7 @@ from resolve_helpers import blocked_snapshot, claim_revised
 from runner_helpers import payments_run_input
 from views import view_helpers
 
+from asago_stpa import core
 from asago_stpa.acquire.approval import ENV_VAR
 from asago_stpa.aliasing import AliasTable, ViewRefs, build_alias_table
 from asago_stpa.core import PreparedRequest
@@ -118,6 +119,15 @@ def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.delenv(ENV_VAR, raising=False)
+
+
+@pytest.fixture
+def no_roots(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every non-answer final at its first reply. A root question gets a
+    second chance after a non-answer; a test that answers unknown to whatever it
+    does not script, or that reads one non-answer as the end of a question, would
+    otherwise see the extra round."""
+    monkeypatch.setattr(core, "ROOT_ACTIONS", frozenset())
 
 
 @pytest.fixture

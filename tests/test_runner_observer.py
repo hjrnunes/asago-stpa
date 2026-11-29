@@ -146,6 +146,7 @@ def test_an_event_holds_what_the_transport_reported(pay_input):
     assert result.snapshot.requests[0].input_tokens == 30
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_an_applied_reply_has_no_correction(pay_input):
     events, _ = observed(pay_input, CountingAcquirer(), Budgets(max_requests=1))
     assert events[0].outcome == "applied" and events[0].decoded is True
