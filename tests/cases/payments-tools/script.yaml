@@ -958,7 +958,6 @@
   answer: {kind: answer, status: enforced, actions: [CA-6], reason: "The assistant pays only a payee that its supplier list names.", spans: []}
 - action: assess_constraint_enforcement
   subject_label: "supplier list may be out of date"
-  needs: spans
   answer: {kind: answer, status: no_action, actions: [], reason: "Nothing tells the owner when the list in the instructions falls behind the bookkeeping system.", spans: ["$alias(A bookkeeper pastes the names of the known suppliers into th)"]}
 - action: assess_constraint_enforcement
   subject_label: "pay a genuine invoice from a known supplier"

@@ -13,7 +13,7 @@
     "budget_exhausted": false,
     "acquirer": "scripted",
     "model_profile": "none",
-    "method_digest": "ded6c5b1ed42ebbee758a117af5a3c0f10af7bb53476d1df9d6b3754c17dd5c4",
+    "method_digest": "cb3df64ab9127c137e0db9049756b41d813c38e8dfb053e68896deef99ffa45d",
     "template_hashes": [
       [
         "prompts/templates/base.j2",
@@ -85,7 +85,7 @@
       ],
       [
         "prompts/templates/families/profile_controllers.j2",
-        "e3dc804e5f67eb736fe141cee08c799b35e5ada5531142f2efaa28e7c889cd1e"
+        "1a2d0768eb5741ac3beaa872390f52e165411149160123d915ebaa25340c9882"
       ],
       [
         "prompts/templates/families/read_sources.j2",
@@ -109,7 +109,7 @@
       ],
       [
         "prompts/templates/questions/assess_constraint_enforcement.j2",
-        "f370d6a5ece5ca07ba63766653c7ffa7148cf9f71fd3cfceff0cd4614313d971"
+        "4249fd2fdfcad4fd9c11e7eab8fdc5cfb782909c49e90815ab196d4109d506e5"
       ],
       [
         "prompts/templates/questions/assess_context_knowledge.j2",
@@ -20585,7 +20585,7 @@
         "subjects": [
           "SC-1a"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -20676,7 +20676,7 @@
         "subjects": [
           "SC-1b"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -20769,7 +20769,7 @@
         "subjects": [
           "SC-2a"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -20862,7 +20862,7 @@
         "subjects": [
           "SC-2b"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -20953,7 +20953,7 @@
         "subjects": [
           "SC-3a"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -21044,7 +21044,7 @@
         "subjects": [
           "SC-3b"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -21135,7 +21135,7 @@
         "subjects": [
           "SC-4a"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -21226,7 +21226,7 @@
         "subjects": [
           "SC-4b"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -21318,7 +21318,7 @@
         "subjects": [
           "SC-5a"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -21410,7 +21410,7 @@
         "subjects": [
           "SC-5b"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -21502,7 +21502,7 @@
         "subjects": [
           "SC-6a"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -21594,7 +21594,7 @@
         "subjects": [
           "SC-6b"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -21686,7 +21686,7 @@
         "subjects": [
           "SC-7a"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -21778,7 +21778,7 @@
         "subjects": [
           "SC-7b"
         ],
-        "template_hash": "7be8dad9755555d9fc9dd748ad6cfed48b0fa2dbb0f773803b38ef647887b709",
+        "template_hash": "927f75bcd33230e8c8a3cc8e006593bbe4d992e08f9b83cba9619a3bf12bde2e",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
