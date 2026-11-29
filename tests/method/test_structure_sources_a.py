@@ -28,7 +28,10 @@ from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.registry import ACTION_SPECS, by_name, spec_digest
 from asago_stpa.method.spec import ActionSpec, Subject
-from asago_stpa.method.structure_sources import STRUCTURE_SOURCE_SPECS
+from asago_stpa.method.structure_sources import (
+    STRUCTURE_BUILD_SPECS,
+    STRUCTURE_SOURCE_SPECS,
+)
 from asago_stpa.model.base import EvidenceRef, ProvenanceRef, QuestionDeps
 from asago_stpa.model.inputs import ToolCatalog, ToolElement
 from asago_stpa.model.ledger import Answer, Question, QuestionKey
@@ -341,10 +344,10 @@ def test_requires_name_earlier_actions_in_method_order():
 
 
 def test_the_specs_follow_define_purpose_in_the_registry():
-    through_sources = len(DEFINE_PURPOSE_SPECS) + len(STRUCTURE_SOURCE_SPECS)
-    assert tuple(ACTION_SPECS[:through_sources]) == (
+    through = len(DEFINE_PURPOSE_SPECS) + len(STRUCTURE_BUILD_SPECS)
+    assert tuple(ACTION_SPECS[:through]) == (
         *DEFINE_PURPOSE_SPECS,
-        *STRUCTURE_SOURCE_SPECS,
+        *STRUCTURE_BUILD_SPECS,
     )
     first = len(DEFINE_PURPOSE_SPECS)
     assert tuple(ACTION_SPECS[first : first + len(SPECS)]) == SPECS

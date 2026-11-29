@@ -1132,6 +1132,75 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
         snapshot_fixture="pay_snapshot_allocation",
     ),
     ActionCase(
+        name="trace_control_paths",
+        answer_fields=(
+            "recipient",
+            "path",
+            "effects",
+            "dispatch_delay",
+            "delay",
+            "withdrawable",
+            "binding",
+            "carried",
+            "spans",
+        ),
+        consequence=_control_path,
+        sample={
+            "kind": "answer",
+            "recipient": "E-3",
+            "path": ["E-3"],
+            "effects": [{"variable": "X-4", "result": "the payment settles"}],
+            "dispatch_delay": None,
+            "delay": {"amount": 2, "unit": "minute"},
+            "withdrawable": False,
+            "binding": "TL-1",
+            "carried": [{"item": "payment instruction", "describes": ["X-4"]}],
+            "spans": ["SP-2"],
+        },
+        snapshot_fixture="pay_snapshot_tool_actions",
+    ),
+    ActionCase(
+        name="check_structure",
+        answer_fields=(),
+        consequence=_structure_checked,
+        snapshot_fixture="pay_snapshot_responsibilities",
+    ),
+    ActionCase(
+        name="review_control_structure",
+        answer_fields=("tips",),
+        consequence=_reviewed,
+        sample={
+            "kind": "answer",
+            "tips": [
+                {
+                    "tip": "no_vague_labels",
+                    "ok": False,
+                    "edits": [
+                        {
+                            "element": "CA-1",
+                            "field": "label",
+                            "value": "pay_approved_invoice",
+                        }
+                    ],
+                    "note": "The label does not say what the action pays.",
+                },
+                {
+                    "tip": "every_process_controlled",
+                    "ok": False,
+                    "edits": [],
+                    "note": "The mail system has no controller.",
+                },
+            ],
+        },
+        snapshot_fixture="pay_snapshot_controllers",
+    ),
+    ActionCase(
+        name="apply_structure_revisions",
+        answer_fields=(),
+        consequence=_revised,
+        snapshot_fixture="pay_snapshot_reviewed",
+    ),
+    ActionCase(
         name="identify_beliefs",
         answer_fields=("beliefs",),
         consequence=_beliefs,
@@ -1165,34 +1234,6 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
             "spans": ["SP-4"],
         },
         snapshot_fixture="pay_snapshot_held_beliefs",
-    ),
-    ActionCase(
-        name="trace_control_paths",
-        answer_fields=(
-            "recipient",
-            "path",
-            "effects",
-            "dispatch_delay",
-            "delay",
-            "withdrawable",
-            "binding",
-            "carried",
-            "spans",
-        ),
-        consequence=_control_path,
-        sample={
-            "kind": "answer",
-            "recipient": "E-3",
-            "path": ["E-3"],
-            "effects": [{"variable": "X-4", "result": "the payment settles"}],
-            "dispatch_delay": None,
-            "delay": {"amount": 2, "unit": "minute"},
-            "withdrawable": False,
-            "binding": "TL-1",
-            "carried": [{"item": "payment instruction", "describes": ["X-4"]}],
-            "spans": ["SP-2"],
-        },
-        snapshot_fixture="pay_snapshot_tool_actions",
     ),
     ActionCase(
         name="profile_controllers",
@@ -1290,47 +1331,6 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
             "spans": ["SP-2"],
         },
         snapshot_fixture="pay_snapshot_two_holders",
-    ),
-    ActionCase(
-        name="check_structure",
-        answer_fields=(),
-        consequence=_structure_checked,
-        snapshot_fixture="pay_snapshot_responsibilities",
-    ),
-    ActionCase(
-        name="review_control_structure",
-        answer_fields=("tips",),
-        consequence=_reviewed,
-        sample={
-            "kind": "answer",
-            "tips": [
-                {
-                    "tip": "no_vague_labels",
-                    "ok": False,
-                    "edits": [
-                        {
-                            "element": "CA-1",
-                            "field": "label",
-                            "value": "pay_approved_invoice",
-                        }
-                    ],
-                    "note": "The label does not say what the action pays.",
-                },
-                {
-                    "tip": "every_process_controlled",
-                    "ok": False,
-                    "edits": [],
-                    "note": "The mail system has no controller.",
-                },
-            ],
-        },
-        snapshot_fixture="pay_snapshot_controllers",
-    ),
-    ActionCase(
-        name="apply_structure_revisions",
-        answer_fields=(),
-        consequence=_revised,
-        snapshot_fixture="pay_snapshot_reviewed",
     ),
     ActionCase(
         name="propose_context_variables",

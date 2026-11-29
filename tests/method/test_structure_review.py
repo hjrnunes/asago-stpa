@@ -22,12 +22,10 @@ from asago_stpa.delta import CandidateDelta, Edit
 from asago_stpa.logic.checks import check_structure
 from asago_stpa.logic.coordination import KINDS, coordination_subjects
 from asago_stpa.method.common import ANSWER_REF, RUN_REF
-from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.registry import ACTION_SPECS, by_name, spec_digest
 from asago_stpa.method.spec import ActionSpec, Subject
 from asago_stpa.method.structure_review import STRUCTURE_REVIEW_SPECS
-from asago_stpa.method.structure_sources import STRUCTURE_SOURCE_SPECS
 from asago_stpa.model.base import EvidenceRef, ProvenanceRef, QuestionDeps, deps_digest
 from asago_stpa.model.claims import Claim, ClaimScope, EffectValue
 from asago_stpa.model.findings import RULES
@@ -71,7 +69,7 @@ SHAPE = {
     "assess_coordination": (
         "assess_coordination",
         ("other_controllers", "spans"),
-        ("check_structure",),
+        (),
     ),
     "review_control_structure": ("review_control_structure", (), (REVISIONS,)),
 }
@@ -107,6 +105,7 @@ REQUIRES = {
         "derive_system_constraints",
         "identify_control_actions",
         "trace_control_paths",
+        "apply_structure_revisions",
     ),
     "enumerate_coordination_subjects": (
         "assign_responsibilities",
@@ -118,7 +117,12 @@ REQUIRES = {
         "assess_constraint_enforcement",
         "enumerate_coordination_subjects",
     ),
-    "check_structure": ("assess_coordination",),
+    "check_structure": (
+        "assign_responsibilities",
+        "identify_responsibility_constraints",
+        "identify_control_actions",
+        "trace_control_paths",
+    ),
     "review_control_structure": ("check_structure",),
     "apply_structure_revisions": ("review_control_structure",),
 }
@@ -278,8 +282,7 @@ def test_revises_match_ownership():
 
 def test_every_spec_has_a_manifest_row_and_a_fixture():
     rows = [case.name for case in ACTION_MANIFEST]
-    first = len(DEFINE_PURPOSE_SPECS) + len(STRUCTURE_SOURCE_SPECS)
-    assert rows[first : first + len(NAMES)] == list(NAMES)
+    assert set(NAMES) <= set(rows)
     assert all(case.snapshot_fixture for case in CASES.values())
     assert all(CASES[s.name].sample for s in JUDGEMENT)
     assert all(CASES[s.name].sample is None for s in DETERMINISTIC)
@@ -378,12 +381,14 @@ def test_requires_name_earlier_actions_in_method_order():
 
 
 def test_the_specs_follow_the_structure_sources_in_the_registry():
-    first = len(DEFINE_PURPOSE_SPECS) + len(STRUCTURE_SOURCE_SPECS)
-    assert tuple(ACTION_SPECS[:first]) == (
-        *DEFINE_PURPOSE_SPECS,
-        *STRUCTURE_SOURCE_SPECS,
-    )
-    assert tuple(ACTION_SPECS[first : first + len(SPECS)]) == SPECS
+    order = [s.name for s in ACTION_SPECS]
+    check = order.index("check_structure")
+    assert order[check : check + 3] == [
+        "check_structure",
+        "review_control_structure",
+        "apply_structure_revisions",
+    ]
+    assert order.index("assess_loop_conditions") > order.index("identify_beliefs")
     assert len({s.name for s in ACTION_SPECS}) == len(ACTION_SPECS)
 
 

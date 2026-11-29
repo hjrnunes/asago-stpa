@@ -1098,6 +1098,7 @@ ASSESS_CONSTRAINT_ENFORCEMENT = ActionSpec(
         "derive_system_constraints",
         "identify_control_actions",
         "trace_control_paths",
+        REVISIONS_ACTION,
     ),
     gates=(ENUMERATION_ACTION,),
     stop_when="The enumerator yields no new subject: every system constraint "
@@ -1206,7 +1207,7 @@ ASSESS_COORDINATION = ActionSpec(
         "assess_constraint_enforcement",
         ENUMERATION_ACTION,
     ),
-    gates=("check_structure",),
+    gates=(),
     stop_when="The enumerator yields no new subject: every coordination "
     "subject is assessed.",
 )
@@ -1247,7 +1248,12 @@ CHECK_STRUCTURE = ActionSpec(
     consequence=structure_consequence,
     creates=("Finding",),
     revises=(),
-    requires=("assess_coordination",),
+    requires=(
+        "assign_responsibilities",
+        "identify_responsibility_constraints",
+        "identify_control_actions",
+        "trace_control_paths",
+    ),
     gates=(),
     stop_when="The enumerator yields no new subject: the last run saw the "
     "current structure.",
@@ -1349,12 +1355,20 @@ APPLY_STRUCTURE_REVISIONS = ActionSpec(
     "current review answer and the records it edits.",
 )
 
-STRUCTURE_REVIEW_SPECS: tuple[ActionSpec, ...] = (
-    ASSESS_LOOP_CONDITIONS,
-    ASSESS_CONSTRAINT_ENFORCEMENT,
-    ENUMERATE_COORDINATION_SUBJECTS,
-    ASSESS_COORDINATION,
+STRUCTURE_CHECK_SPECS: tuple[ActionSpec, ...] = (
     CHECK_STRUCTURE,
     REVIEW_CONTROL_STRUCTURE,
     APPLY_STRUCTURE_REVISIONS,
 )
+STRUCTURE_ASSESS_SPECS: tuple[ActionSpec, ...] = (
+    ASSESS_LOOP_CONDITIONS,
+    ASSESS_CONSTRAINT_ENFORCEMENT,
+    ENUMERATE_COORDINATION_SUBJECTS,
+    ASSESS_COORDINATION,
+)
+STRUCTURE_REVIEW_SPECS: tuple[ActionSpec, ...] = (
+    *STRUCTURE_ASSESS_SPECS,
+    *STRUCTURE_CHECK_SPECS,
+)
+"""The specs of the step's review module; the registry puts the check and the
+review before the beliefs and the assessments after them."""

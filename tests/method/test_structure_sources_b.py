@@ -122,6 +122,7 @@ REQUIRES = {
         "identify_control_actions",
         "decompose_variables",
         "allocate_variables",
+        "apply_structure_revisions",
     ),
     "identify_belief_updates": ("identify_beliefs",),
 }
@@ -323,7 +324,11 @@ def with_evidence(snap: Snapshot, item_id: str, *spans: str) -> Snapshot:
 def test_specs_match_method_counts():
     assert [s.name for s in SPECS] == list(NAMES)
     assert [s.name for s in ALL_SPECS] == list(ALL_NAMES)
-    assert [s.name for s in STRUCTURE_SOURCE_SPECS] == [*A_NAMES, *ALL_NAMES]
+    assert [s.name for s in STRUCTURE_SOURCE_SPECS] == [
+        *A_NAMES,
+        *NAMES,
+        *PATH_NAMES,
+    ]
     assert Counter(s.kind for s in ALL_SPECS) == EXPECTED_KINDS
     assert Counter(s.label for s in ALL_SPECS) == EXPECTED_LABELS
 
@@ -340,8 +345,7 @@ def test_revises_match_ownership():
 
 def test_every_spec_has_a_manifest_row_and_a_fixture():
     rows = [case.name for case in ACTION_MANIFEST]
-    first = len(DEFINE_PURPOSE_SPECS) + len(A_NAMES)
-    assert rows[first : first + len(ALL_NAMES)] == list(ALL_NAMES)
+    assert set(ALL_NAMES) <= set(rows)
     assert all(case.sample for case in CASES.values())
     assert {n: c.snapshot_fixture for n, c in CASES.items()} == FIXTURES
 
@@ -407,13 +411,10 @@ def test_requires_name_earlier_actions_in_method_order():
 
 
 def test_the_specs_follow_the_first_seven_in_the_registry():
-    through_sources = len(DEFINE_PURPOSE_SPECS) + len(STRUCTURE_SOURCE_SPECS)
-    assert tuple(ACTION_SPECS[:through_sources]) == (
-        *DEFINE_PURPOSE_SPECS,
-        *STRUCTURE_SOURCE_SPECS,
-    )
-    first = len(DEFINE_PURPOSE_SPECS) + len(A_NAMES)
-    assert tuple(ACTION_SPECS[first : first + len(SPECS)]) == SPECS
+    order = [s.name for s in ACTION_SPECS]
+    positions = [order.index(s.name) for s in SPECS]
+    assert positions == sorted(positions)
+    assert positions[0] > order.index("apply_structure_revisions")
     assert len({s.name for s in ACTION_SPECS}) == len(ACTION_SPECS)
 
 
@@ -1299,12 +1300,11 @@ def test_path_specs_require_earlier_actions_in_method_order():
 
 
 def test_the_path_specs_close_the_structure_sources_in_the_registry():
-    through_sources = len(DEFINE_PURPOSE_SPECS) + len(STRUCTURE_SOURCE_SPECS)
-    assert tuple(ACTION_SPECS[:through_sources]) == (
-        *DEFINE_PURPOSE_SPECS,
-        *STRUCTURE_SOURCE_SPECS,
-    )
-    assert STRUCTURE_SOURCE_SPECS[-3:] == tuple(named(n) for n in PATH_NAMES)
+    order = [s.name for s in ACTION_SPECS]
+    assert order.index(TRACE) == len(DEFINE_PURPOSE_SPECS) + len(A_NAMES)
+    positions = [order.index(n) for n in (PROFILE, ASSESS)]
+    assert positions == sorted(positions)
+    assert positions[0] > order.index("apply_structure_revisions")
     assert len({s.name for s in ACTION_SPECS}) == len(ACTION_SPECS)
 
 

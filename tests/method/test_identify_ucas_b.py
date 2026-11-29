@@ -43,8 +43,13 @@ from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.identify_ucas import IDENTIFY_UCAS_SPECS
 from asago_stpa.method.registry import ACTION_SPECS, by_name, spec_digest
 from asago_stpa.method.spec import ActionSpec
-from asago_stpa.method.structure_review import SILAWI, STRUCTURE_REVIEW_SPECS
-from asago_stpa.method.structure_sources import STRUCTURE_SOURCE_SPECS
+from asago_stpa.method.structure_review import (
+    SILAWI,
+    STRUCTURE_REVIEW_SPECS,
+)
+from asago_stpa.method.structure_sources import (
+    STRUCTURE_SOURCE_SPECS,
+)
 from asago_stpa.model.base import EvidenceRef, ProvenanceRef, cube
 from asago_stpa.model.claims import (
     Claim,

@@ -2471,6 +2471,7 @@ IDENTIFY_BELIEFS = ActionSpec(
         "identify_control_actions",
         "decompose_variables",
         "allocate_variables",
+        "apply_structure_revisions",
     ),
     gates=(),
     stop_when="The enumerator yields no new subject: every responsibility has "
@@ -2709,6 +2710,22 @@ ASSESS_BELIEF_UPDATES = ActionSpec(
     "its authority and its freshness readings, or none to give.",
 )
 
+STRUCTURE_BUILD_SPECS: tuple[ActionSpec, ...] = (
+    SEGMENT_SOURCES,
+    CLASSIFY_SOURCE_SPANS,
+    SEED_FROM_TOOL_SCHEMAS,
+    ASSIGN_RESPONSIBILITIES,
+    IDENTIFY_RESPONSIBILITY_CONSTRAINTS,
+    IDENTIFY_CONTROL_ACTIONS,
+    ALLOCATE_VARIABLES,
+    TRACE_CONTROL_PATHS,
+)
+STRUCTURE_BELIEF_SPECS: tuple[ActionSpec, ...] = (
+    IDENTIFY_BELIEFS,
+    IDENTIFY_BELIEF_UPDATES,
+    PROFILE_CONTROLLERS,
+    ASSESS_BELIEF_UPDATES,
+)
 STRUCTURE_SOURCE_SPECS: tuple[ActionSpec, ...] = (
     SEGMENT_SOURCES,
     CLASSIFY_SOURCE_SPANS,
@@ -2723,3 +2740,5 @@ STRUCTURE_SOURCE_SPECS: tuple[ActionSpec, ...] = (
     PROFILE_CONTROLLERS,
     ASSESS_BELIEF_UPDATES,
 )
+"""The specs of the step's sources in their own order; the registry splits them
+around the review (`STRUCTURE_BUILD_SPECS` first, `STRUCTURE_BELIEF_SPECS` after)."""

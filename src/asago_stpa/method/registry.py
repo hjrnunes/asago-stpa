@@ -8,15 +8,25 @@ from asago_stpa.method.families import FAMILIES, Family
 from asago_stpa.method.identify_loss_scenarios import LOSS_SCENARIO_SPECS
 from asago_stpa.method.identify_ucas import IDENTIFY_UCAS_SPECS
 from asago_stpa.method.spec import ActionSpec, sha256_json, spec_digest
-from asago_stpa.method.structure_review import STRUCTURE_REVIEW_SPECS
-from asago_stpa.method.structure_sources import STRUCTURE_SOURCE_SPECS
+from asago_stpa.method.structure_review import (
+    STRUCTURE_ASSESS_SPECS,
+    STRUCTURE_CHECK_SPECS,
+)
+from asago_stpa.method.structure_sources import (
+    STRUCTURE_BELIEF_SPECS,
+    STRUCTURE_BUILD_SPECS,
+)
 
-# The step modules append their specs here, in method order. The claim check
+# The step modules append their specs here, in method order. The control
+# structure is built, checked and reviewed before anything reads it: beliefs and
+# the assessments of the structure come after the review's edits. The claim check
 # runs after every step, so it closes the tuple.
 ACTION_SPECS: tuple[ActionSpec, ...] = (
     *DEFINE_PURPOSE_SPECS,
-    *STRUCTURE_SOURCE_SPECS,
-    *STRUCTURE_REVIEW_SPECS,
+    *STRUCTURE_BUILD_SPECS,
+    *STRUCTURE_CHECK_SPECS,
+    *STRUCTURE_BELIEF_SPECS,
+    *STRUCTURE_ASSESS_SPECS,
     *IDENTIFY_UCAS_SPECS,
     *LOSS_SCENARIO_SPECS,
     *REQUIREMENT_SPECS,

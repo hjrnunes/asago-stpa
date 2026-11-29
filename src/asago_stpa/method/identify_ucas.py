@@ -1706,6 +1706,7 @@ PROPOSE_CONTEXT_VARIABLES = ActionSpec(
         "identify_beliefs",
         "trace_control_paths",
         "apply_structure_revisions",
+        "assess_coordination",
     ),
     gates=(),
     stop_when="The enumerator yields no new subject: the last run saw the "

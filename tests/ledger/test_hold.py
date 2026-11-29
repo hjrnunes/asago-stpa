@@ -43,7 +43,6 @@ RELATE = "relate_risks_to_losses"
 CHECK = "check_risk_loss_tracing"
 # Actions that no other action requires, each with entries in the payments ledger.
 LEAVES = (
-    "identify_responsibility_constraints",
     "assess_context_knowledge",
     "explain_uncited_vulnerabilities",
 )
