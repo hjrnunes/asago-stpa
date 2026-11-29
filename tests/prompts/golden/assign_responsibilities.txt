@@ -125,7 +125,7 @@ Sentences that the entities and responsibilities cite:
 
 Subject: R-1
 
-The subject is one responsibility, shown as the subject record. The view lists the system constraints that the responsibility traces to. Write the constraints that bind its holder: the conditions that the holder's behaviour must meet for the responsibility to be fulfilled.
+The subject is one responsibility, shown as the subject record. The view lists the system constraints that the responsibility traces to and the sentences that they and the responsibility cite. Write the constraints that bind its holder: the conditions that the holder's behaviour must meet for the responsibility to be fulfilled.
 
 Reply fields:
 - `constraints`: one entry for each constraint.
@@ -136,7 +136,7 @@ Procedure:
 1. Read the responsibility and the system constraints it traces to.
 2. State each condition the holder's behaviour must meet for the responsibility to be fulfilled.
 3. Write each condition as something the holder must do or must not do.
-4. Cite the sentences that support each constraint; leave the citation empty only for a constraint you infer.
+4. Cite the sentences that support each constraint. A constraint that the responsibility and its system constraints already state, or that you infer, takes an empty citation: write the constraint, and do not end the question because no sentence supports it.
 
 Sources:
 - Poh thesis, section 3.3.2
@@ -153,8 +153,6 @@ none
 
 Sentences that the entities and responsibilities cite:
 - span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
 
 ## Question c3: Name the control actions that carry out one responsibility
 

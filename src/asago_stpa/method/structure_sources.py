@@ -2541,13 +2541,15 @@ IDENTIFY_RESPONSIBILITY_CONSTRAINTS = ActionSpec(
         "State each condition the holder's behaviour must meet for the "
         "responsibility to be fulfilled.",
         "Write each condition as something the holder must do or must not do.",
-        "Cite the sentences that support each constraint; leave the citation "
-        "empty only for a constraint you infer.",
+        "Cite the sentences that support each constraint. A constraint that the "
+        "responsibility and its system constraints already state, or that you "
+        "infer, takes an empty citation: write the constraint, and do not end "
+        "the question because no sentence supports it.",
     ),
     enumerate=responsibility_constraint_subjects,
     view=FAMILY,
     concepts=("responsibility", "responsibility_constraint", "system_constraint"),
-    allowed_extensions=("spans",),
+    allowed_extensions=(),
     question=template_path("identify_responsibility_constraints"),
     answer=AnswerSchema(content=IdentifyResponsibilityConstraintsAnswer),
     consequence=responsibility_constraints_consequence,

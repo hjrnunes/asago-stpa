@@ -616,6 +616,7 @@ EXTENSIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
 SHOWN_BY_DEFAULT: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("assess_constraint_enforcement", ("spans",)),
     ("identify_control_actions", ("spans",)),
+    ("identify_responsibility_constraints", ("spans",)),
 )
 
 
@@ -1472,13 +1473,17 @@ def _assignment(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
 def _responsibility_constraints(
     ctx: _Ctx, key: QuestionKey, ext: frozenset[str]
 ) -> BaseModel:
-    """The responsibility and the system constraints it traces to."""
+    """The responsibility, the system constraints it traces to and the sentences
+    that the responsibility and its holder cite, which the procedure tells the
+    model to cite for each constraint it writes. The constraints hold no
+    sentences of their own."""
     responsibility = _typed(ctx, _part(key, 0), Responsibility)
     traced = _ordered(ctx, () if responsibility is None else responsibility.traces_to)
+    holder = ctx.index.get(ctx.holders.get(_rid(responsibility), ""))
     return _shown(
         subject=_subject(ctx, key),
         constraints=_items(ctx, traced),
-        spans=_when(ext, "spans", lambda: _cited(ctx, _cites(ctx))),
+        spans=_cited(ctx, (responsibility, holder, *traced)),
     )
 
 

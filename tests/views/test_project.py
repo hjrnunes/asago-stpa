@@ -1476,7 +1476,41 @@ def test_the_constraints_view_shows_the_responsibility_and_what_it_traces_to(
     )
     assert view.subject.ref == "R-2"
     assert [c.ref for c in view.constraints] == ["SC-1"]
-    assert _filled(view) == {"subject", "constraints"}
+    assert _filled(view) == {"subject", "constraints", "spans"}
+
+
+def test_the_constraints_view_holds_the_sentences_the_responsibility_and_holder_cite(
+    pay_snap_requirements, pay_aliases
+):
+    snap = pay_snap_requirements
+    view = _family_view(snap, pay_aliases, "identify_responsibility_constraints", "R-2")
+    cited = {
+        e.ref
+        for r in (*snap.responsibilities, *snap.entities)
+        if r.id in ("R-2", "E-2")
+        for e in r.evidence
+        if e.kind == "span"
+    }
+    texts = {s.text for s in snap.spans if s.id in cited}
+    assert texts
+    assert {line.text for line in view.spans} == texts
+    assert len(view.spans) < len(snap.spans)
+
+
+def test_the_constraints_view_does_not_change_when_spans_are_named(
+    pay_snap_requirements, pay_aliases
+):
+    key = QuestionKey(action="identify_responsibility_constraints", subject="R-2")
+    plain = project(pay_snap_requirements, "assign_responsibilities", key, pay_aliases)
+    wide = project(
+        pay_snap_requirements,
+        "assign_responsibilities",
+        key,
+        pay_aliases,
+        frozenset({"spans"}),
+    )
+    assert plain == wide
+    assert by_name("identify_responsibility_constraints").allowed_extensions == ()
 
 
 def test_the_actions_view_shows_the_holder_and_the_actions_the_responsibility_issues(
