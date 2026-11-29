@@ -195,6 +195,14 @@ def _status_problem(answer: RelateRisksToLossesAnswer) -> str | None:
     return None
 
 
+NO_VULNERABILITY = (
+    "vulnerabilities is empty, but every loss arises from at least one "
+    "vulnerability. Name at least one vulnerability the loss arises from. If the "
+    "view supports none, reply with kind not_assessable and name in "
+    "missing_input what is missing."
+)
+
+
 class VulnerabilityItem(Frozen):
     system: str
     condition: str
@@ -204,6 +212,12 @@ class VulnerabilityItem(Frozen):
 class IdentifyVulnerabilitiesAnswer(Frozen):
     kind: Literal["answer"]
     vulnerabilities: tuple[VulnerabilityItem, ...]
+
+    @model_validator(mode="after")
+    def _names_one(self) -> Self:
+        if not self.vulnerabilities:
+            raise ValueError(NO_VULNERABILITY)
+        return self
 
 
 class Rewrite(Frozen):
@@ -1346,6 +1360,9 @@ IDENTIFY_VULNERABILITIES = ActionSpec(
         "List every loss the vulnerability can lead to, not only the loss the "
         "question names.",
         "Describe a state of the system, not a cause or a component fault.",
+        "Never answer with an empty list: every loss arises from at least one "
+        "vulnerability. If the view supports none, answer not_assessable and "
+        "name in missing_input what is missing.",
     ),
     enumerate=vulnerability_subjects,
     view=VULNERABILITY_FAMILY,
