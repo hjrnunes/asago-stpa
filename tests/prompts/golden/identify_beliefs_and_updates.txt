@@ -129,6 +129,9 @@ Variables:
 - ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
 - ref: X-3; name: approval reply received; subject: E-2; domain: not received, received
 
+Information flows into the holder:
+none
+
 Tools:
 - tool: T1; name: read_inbox; description: read_inbox.
 - tool: T2; name: send_email; description: send_email.
@@ -266,9 +269,6 @@ ref: E-2; kind: Entity; detail: llm_agent; text: assistant
 Control actions of the responsibility:
 - ref: CA-1; kind: ControlAction; text: pay_invoice; links: R-2
 - ref: CA-3; kind: ControlAction; text: read_inbox; links: R-2
-
-Beliefs of the responsibility:
-- ref: B-1; kind: Belief; text: current_states_and_modes; links: R-2, X-1, X-2
 
 Variables:
 - ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
