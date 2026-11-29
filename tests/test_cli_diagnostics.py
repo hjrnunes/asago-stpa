@@ -136,7 +136,8 @@ def test_a_reply_cut_at_the_token_cap_shows_its_finish_reason(live):
     (line,) = lines_of(run.out)
     assert (line["finish_reason"], line["reasoning_tokens"]) == ("length", 0)
     assert line["decoded"] is False and line["outcome"] == "decode_failed"
-    assert line["corrections"][0].startswith("c1: the reply was not valid JSON")
+    assert line["corrections"][0].startswith("c1: the reply was cut off")
+    assert "max_completion_tokens" in line
 
 
 def test_the_key_and_the_prompt_never_reach_the_file(live):

@@ -39,6 +39,7 @@ LINE_KEYS = [
     "family",
     "finish_reason",
     "input_tokens",
+    "max_completion_tokens",
     "model_profile",
     "outcome",
     "output_tokens",
@@ -71,6 +72,7 @@ def event(**changes) -> RequestEvent:
         "output_tokens": 7,
         "reasoning_tokens": 5,
         "finish_reason": "length",
+        "max_completion_tokens": 8192,
         "transport_retries": 1,
         "reply_chars": 42,
     }
@@ -112,7 +114,8 @@ def test_a_line_is_one_compact_object_with_sorted_keys():
     assert line == (
         '{"acquirer":"llm","attempt":1,"children":["act|subj|scope","act|other|"],'
         '"corrections":["c2: bad"],"decoded":true,"error":null,"family":"fam-x",'
-        '"finish_reason":"length","input_tokens":11,"model_profile":"fam-alpha",'
+        '"finish_reason":"length","input_tokens":11,"max_completion_tokens":8192,'
+        '"model_profile":"fam-alpha",'
         '"outcome":"partial","output_tokens":7,"pass_index":2,"reasoning_tokens":5,'
         '"reply_chars":42,"request_id":"0123456789abcdef","seconds":1.235,'
         '"system_chars":100,"transport_retries":1,"user_chars":250}'
@@ -149,6 +152,7 @@ def test_a_line_of_a_failed_request_has_nulls_and_zeros():
     assert data["decoded"] is None and data["error"] == "TransportError"
     assert data["acquirer"] is None and data["finish_reason"] is None
     assert data["reasoning_tokens"] is None and data["model_profile"] is None
+    assert data["max_completion_tokens"] is None
     assert data["input_tokens"] == 0 and data["output_tokens"] == 0
     assert data["reply_chars"] == 0 and data["transport_retries"] == 0
     assert data["corrections"] == []

@@ -7,7 +7,14 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from acquire_helpers import FakeAcquirer, ScriptedClient, completion, profiles_file
+from acquire_helpers import (
+    FakeAcquirer,
+    ScriptedClient,
+    completion,
+    profile_entry,
+    profiles_file,
+    write_profiles,
+)
 from openai.types.chat import ChatCompletion
 
 from asago_stpa.acquire.llm import LlmAcquirer, load_profile
@@ -63,7 +70,9 @@ def test_the_finish_reason_and_reasoning_tokens_of_a_response_are_read(
     tmp_path, rendered
 ):
     detail = detail_of(tmp_path, rendered, reply("length", 4096))
-    assert detail == TransportInfo(finish_reason="length", reasoning_tokens=4096)
+    assert detail == TransportInfo(
+        finish_reason="length", reasoning_tokens=4096, max_completion_tokens=8192
+    )
 
 
 def test_a_parsed_sdk_completion_gives_its_details(tmp_path, rendered):
@@ -71,12 +80,16 @@ def test_a_parsed_sdk_completion_gives_its_details(tmp_path, rendered):
     body["choices"][0]["finish_reason"] = "length"
     body["usage"]["completion_tokens_details"] = {"reasoning_tokens": 7}
     detail = detail_of(tmp_path, rendered, ChatCompletion.model_validate(body))
-    assert detail == TransportInfo(finish_reason="length", reasoning_tokens=7)
+    assert detail == TransportInfo(
+        finish_reason="length", reasoning_tokens=7, max_completion_tokens=8192
+    )
 
 
 def test_a_parsed_sdk_completion_without_details_gives_none(tmp_path, rendered):
     detail = detail_of(tmp_path, rendered, completion())
-    assert detail == TransportInfo(finish_reason="stop", reasoning_tokens=None)
+    assert detail == TransportInfo(
+        finish_reason="stop", reasoning_tokens=None, max_completion_tokens=8192
+    )
 
 
 def test_a_zero_reasoning_count_is_kept(tmp_path, rendered):
@@ -95,7 +108,9 @@ def test_a_finish_reason_of_another_type_is_none(tmp_path, rendered, value):
 
 def test_a_response_without_usage_has_no_reasoning_tokens(tmp_path, rendered):
     detail = detail_of(tmp_path, rendered, reply("stop", usage=None))
-    assert detail == TransportInfo(finish_reason="stop", reasoning_tokens=None)
+    assert detail == TransportInfo(
+        finish_reason="stop", reasoning_tokens=None, max_completion_tokens=8192
+    )
 
 
 def test_usage_without_details_has_no_reasoning_tokens(tmp_path, rendered):
@@ -115,7 +130,9 @@ def test_usage_with_null_details_has_no_reasoning_tokens(tmp_path, rendered):
 @pytest.mark.parametrize("choices", [[], ()])
 def test_a_response_without_choices_has_no_finish_reason(tmp_path, rendered, choices):
     detail = detail_of(tmp_path, rendered, reply(choices=choices))
-    assert detail == TransportInfo(finish_reason=None, reasoning_tokens=4)
+    assert detail == TransportInfo(
+        finish_reason=None, reasoning_tokens=4, max_completion_tokens=8192
+    )
 
 
 def test_the_first_choice_gives_the_finish_reason(tmp_path, rendered):
@@ -149,3 +166,24 @@ def test_the_detail_is_not_part_of_a_replay_line(tmp_path, rendered):
     assert sorted(data) == ["acquirer", "content", "key", "model_profile", "usage"]
     assert data["usage"] == {"input_tokens": 3, "output_tokens": 2}
     assert "length" not in line
+
+
+def test_the_detail_holds_the_token_cap_the_request_sent(tmp_path, rendered):
+    profile = load_profile(profiles_file(tmp_path), "fam-beta")
+    client = ScriptedClient([completion()])
+    acquirer = LlmAcquirer(profile, ("fam-beta",), client=client)
+    detail = asyncio.run(acquirer.acquire(rendered)).detail
+    (call,) = client.calls
+    assert detail.max_completion_tokens == call["max_completion_tokens"] == 16384
+
+
+def test_the_detail_has_no_token_cap_when_the_request_sent_none(tmp_path, rendered):
+    path = write_profiles(
+        tmp_path / "none.yaml",
+        {"fam-open": profile_entry(context_window=65536)},
+    )
+    client = ScriptedClient([completion()])
+    acquirer = LlmAcquirer(load_profile(path, "fam-open"), ("fam-open",), client=client)
+    detail = asyncio.run(acquirer.acquire(rendered)).detail
+    assert "max_completion_tokens" not in client.calls[0]
+    assert detail.max_completion_tokens is None
