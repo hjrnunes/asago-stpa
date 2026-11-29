@@ -9,7 +9,9 @@ dependants start early.
 
 An entry that ended `unknown` on invalid replies is not handled while another
 action requires its action (see `holds_later_steps`): the actions that need it
-wait, and the run ends incomplete with the entry named by `held_questions`.
+wait. The run asks such an entry once more when nothing else is left (see
+`reopen_for_fresh_ask`), and ends incomplete with the entry named by
+`held_questions` when that ask fails too.
 
 A `scheduled` entry is asked later, in its destination step, and that step
 cannot start before the action that scheduled it finishes. For the actions that
@@ -250,6 +252,19 @@ def held_questions(snap: Snapshot) -> tuple[Question, ...]:
     )
 
 
+def fresh_ask_questions(snap: Snapshot, budgets: Budgets) -> tuple[Question, ...]:
+    """The held questions that have not had their fresh ask, in ledger order: those
+    that hold later steps (see `held_questions`) with attempts at most
+    `max_corrections`. A bound of 0 leaves none, since a question then ends at its
+    first invalid reply and has no chance to be given."""
+    bound = budgets.max_corrections
+    return tuple(
+        q
+        for q in held_questions(snap)
+        if bound >= 1 and holds_later_steps(q) and q.attempts <= bound
+    )
+
+
 def run_status_of(snap: Snapshot) -> RunStatus:
     """The run status of the snapshot: the one entry point that the bundle and
     the validation share, so that they cannot differ on what holds the run."""
@@ -342,6 +357,33 @@ def reopen_deferred(snap: Snapshot, room: int) -> Snapshot:
         if question.status == "deferred" and ranks[at] <= room
         else question
         for at, question in enumerate(snap.questions)
+    )
+    return snap.model_copy(update={"questions": questions})
+
+
+def _fresh(question: Question, budgets: Budgets) -> Question:
+    """The question open for its fresh ask. Its attempts go one past the correction
+    bound, which stays as the mark that the ask is spent: a reply that fails ends
+    the question at once (no correction is left) and `fresh_ask_questions` skips it."""
+    return question.model_copy(
+        update={
+            "status": "open",
+            "reason": None,
+            "correction": None,
+            "attempts": budgets.max_corrections + 1,
+        }
+    )
+
+
+def reopen_for_fresh_ask(snap: Snapshot, budgets: Budgets) -> Snapshot:
+    """The snapshot with each question of `fresh_ask_questions` open for one fresh
+    ask, with no correction and no reason, so that its request shows nothing of the
+    failed chain. A snapshot with no such question comes back as it is."""
+    keys = frozenset(q.key for q in fresh_ask_questions(snap, budgets))
+    if not keys:
+        return snap
+    questions = tuple(
+        _fresh(q, budgets) if q.key in keys else q for q in snap.questions
     )
     return snap.model_copy(update={"questions": questions})
 
