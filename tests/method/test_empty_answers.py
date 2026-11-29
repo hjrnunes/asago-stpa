@@ -34,6 +34,12 @@ CASES = {
         "VAL-1",
         ("State at least one loss", "not_applicable", "reason"),
     ),
+    "assemble_scenarios": (
+        "scenarios",
+        "pay_snapshot_causes",
+        "UCA-1",
+        ("Name at least one scenario", "not_applicable", "missing_input"),
+    ),
 }
 FUNCTIONS = "identify_system_functions"
 FUNCTIONS_WORDS = ("State at least one function", "not_assessable", "missing_input")

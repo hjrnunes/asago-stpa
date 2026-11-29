@@ -619,9 +619,9 @@ def scenario_payload(**fields) -> dict:
     return {"kind": "answer", "scenarios": [{**item, **fields}]}
 
 
-def test_an_assembly_may_name_no_scenario_and_each_scenario_names_a_seed():
-    empty = named(ASSEMBLE).answer.validate({"kind": "answer", "scenarios": []})
-    assert empty.scenarios == ()
+def test_an_assembly_names_a_scenario_and_each_scenario_names_a_seed():
+    with pytest.raises(ValidationError, match="Name at least one scenario"):
+        named(ASSEMBLE).answer.validate({"kind": "answer", "scenarios": []})
     with pytest.raises(ValidationError):
         named(ASSEMBLE).answer.validate(scenario_payload(seeds=[]))
 
@@ -1254,9 +1254,9 @@ def test_every_scenario_of_the_answer_is_made_and_may_span_seeds(pay_snapshot_ca
     assert first.requires == ("FAC-2", "FAC-3")
 
 
-def test_an_assembly_with_no_scenario_records_nothing(pay_snapshot_causes):
-    delta = run(ASSEMBLE, pay_snapshot_causes, {"kind": "answer", "scenarios": []})
-    assert delta == CandidateDelta()
+def test_an_assembly_with_no_scenario_is_not_an_answer(pay_snapshot_causes):
+    with pytest.raises(ValidationError, match="Name at least one scenario"):
+        run(ASSEMBLE, pay_snapshot_causes, {"kind": "answer", "scenarios": []})
 
 
 @pytest.mark.parametrize(

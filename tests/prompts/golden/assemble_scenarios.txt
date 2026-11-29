@@ -100,7 +100,7 @@ The subject is one unsafe control action. The view shows the action, its vulnera
 Join the factors into loss scenarios. For each scenario, name the seeds it belongs to, the factors that are all required, and the groups of factors of which one suffices. Name the vulnerabilities of the unsafe control action that the scenario shows, and the assumptions it rests on. Say whether the causes are failures, the process operating as specified, or a mix of both. Say how far the scenario is refined: `open` when the factors do not yet make a whole scenario, `refined` when they do, and `not_applicable` when the scenario does not apply. These are the values of `status` in an ordinary answer. Give a reason for a scenario that is `open` or `not_applicable`.
 
 Reply fields:
-- `scenarios`: one entry for each loss scenario. Leave it empty when the factors make none.
+- `scenarios`: one entry for each loss scenario. Never leave it empty: every unsafe control action has at least one loss scenario. When the factors make none, give one scenario with status `open` or `not_applicable` and its reason, or answer not_assessable and name in missing_input what is missing.
   - `seeds`: the ids of the seeds of this unsafe control action that the scenario belongs to, at least one.
   - `requires`: the ids of the factors that must all hold. Leave it empty when no factor is required.
   - `alternatives`: groups of factor ids, one list for each group. A scenario holds when at least one factor of each group holds.
@@ -116,6 +116,7 @@ Procedure:
 3. Name the vulnerabilities of the unsafe control action that the scenario shows and the assumptions it rests on.
 4. Mark whether the causes are failures, the process operating as specified, or a mix of both.
 5. Record how far the scenario is refined, and give a reason when it is open or does not apply.
+6. Never answer with an empty list: every unsafe control action has at least one loss scenario. Give an open or not_applicable scenario with its reason, or answer not_assessable and name in missing_input what is missing.
 
 Sources:
 - Thomas scenario slides, slides 39 and 122, the causes that hold together and the failure and non-failure scenarios

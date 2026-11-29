@@ -478,9 +478,25 @@ class ScenarioItem(Frozen):
     reason: Text | None
 
 
+NO_SCENARIO = (
+    "scenarios is empty, but every unsafe control action has at least one loss "
+    "scenario. Name at least one scenario that joins the factors. If the factors "
+    "do not yet make a whole scenario, give one with status open and the reason; "
+    "if none applies, give one with status not_applicable and the reason; if the "
+    "view lacks what you need, reply with kind not_assessable and name in "
+    "missing_input what is missing."
+)
+
+
 class AssembleScenariosAnswer(Frozen):
     kind: Literal["answer"]
     scenarios: tuple[ScenarioItem, ...]
+
+    @model_validator(mode="after")
+    def _names_one(self) -> Self:
+        if not self.scenarios:
+            raise ValueError(NO_SCENARIO)
+        return self
 
 
 # What the snapshot says of a locus.
@@ -2249,6 +2265,10 @@ ASSEMBLE_SCENARIOS = ActionSpec(
         "specified, or a mix of both.",
         "Record how far the scenario is refined, and give a reason when it is "
         "open or does not apply.",
+        "Never answer with an empty list: every unsafe control action has at "
+        "least one loss scenario. Give an open or not_applicable scenario with "
+        "its reason, or answer not_assessable and name in missing_input what is "
+        "missing.",
     ),
     enumerate=assembly_subjects,
     view=ASSEMBLY_FAMILY,
