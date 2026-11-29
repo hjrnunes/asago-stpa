@@ -2087,7 +2087,7 @@ def test_check_does_not_report_what_the_snapshot_already_has(three_children):
 def test_split_rejected_drops_the_child_that_the_check_names(three_children):
     snap = three_children.snap
     delta = _dangling(_compiled(three_children))
-    split = split_rejected(delta, check(snap, delta))
+    split = split_rejected(three_children.snap, delta, check(snap, delta))
     assert [a.id for a in split.answers] == ["n6", "n8"]
     assert [n.handle for n in split.new] == ["n4", "n5", "n7"]
     first, second, third = split.question_updates
@@ -2106,7 +2106,7 @@ def test_split_rejected_drops_the_child_that_the_check_names(three_children):
 def test_a_split_delta_adds_nothing_that_dangles(three_children):
     snap = three_children.snap
     delta = _dangling(_compiled(three_children))
-    split = split_rejected(delta, check(snap, delta))
+    split = split_rejected(three_children.snap, delta, check(snap, delta))
     after = add_outputs(snap, allocate_handles(snap, split))
     assert _dangling_in(after) == _dangling_in(snap)
     assert check(snap, split).blocking == ()
@@ -2114,11 +2114,16 @@ def test_a_split_delta_adds_nothing_that_dangles(three_children):
 
 def test_split_rejected_leaves_a_delta_the_check_does_not_name(three_children):
     delta = _compiled(three_children)
-    assert split_rejected(delta, CheckReport(blocking=(), findings=())) is delta
+    assert (
+        split_rejected(
+            three_children.snap, delta, CheckReport(blocking=(), findings=())
+        )
+        is delta
+    )
     stray = check(three_children.snap, _dangling(delta)).blocking[0]
     elsewhere = stray.model_copy(update={"subjects": ("n99",)})
     report = CheckReport(blocking=(elsewhere,), findings=(elsewhere,))
-    assert split_rejected(delta, report) is delta
+    assert split_rejected(three_children.snap, delta, report) is delta
 
 
 def test_split_rejected_joins_the_messages_of_one_child(three_children):
@@ -2126,8 +2131,46 @@ def test_split_rejected_joins_the_messages_of_one_child(three_children):
     stray = check(three_children.snap, _dangling(delta)).blocking[0]
     other = stray.model_copy(update={"message": "second problem", "subjects": ("n1",)})
     report = CheckReport(blocking=(stray, other, other), findings=())
-    split = split_rejected(delta, report)
+    split = split_rejected(three_children.snap, delta, report)
     assert split.question_updates[0].correction == f"{stray.message}; second problem"
+
+
+def _with_attempts(snap, key, attempts):
+    held = tuple(
+        q.model_copy(update={"attempts": attempts}) if q.key == key else q
+        for q in snap.questions
+    )
+    return snap.model_copy(update={"questions": held})
+
+
+@pytest.mark.parametrize(("attempts", "bound"), [(0, 1), (1, 2), (2, 3), (0, 2)])
+def test_split_rejected_reopens_a_question_below_its_correction_bound(
+    three_children, attempts, bound
+):
+    delta = _dangling(_compiled(three_children))
+    report = check(three_children.snap, delta)
+    key = three_children.prepared.children[0]
+    snap = _with_attempts(three_children.snap, key, attempts)
+    first = split_rejected(snap, delta, report, bound).question_updates[0]
+    assert first.status == "open" and first.reason is None
+    assert first.correction == report.blocking[0].message
+
+
+@pytest.mark.parametrize(("attempts", "bound"), [(0, 0), (1, 1), (2, 2), (3, 2)])
+def test_split_rejected_ends_a_question_that_has_had_its_corrections(
+    three_children, attempts, bound
+):
+    delta = _dangling(_compiled(three_children))
+    report = check(three_children.snap, delta)
+    key = three_children.prepared.children[0]
+    snap = _with_attempts(three_children.snap, key, attempts)
+    split = split_rejected(snap, delta, report, bound)
+    first, second, third = split.question_updates
+    assert first.status == "unknown" and first.correction is None
+    assert first.answer is None
+    assert first.reason == f"invalid_after_corrections: {report.blocking[0].message}"
+    assert [a.id for a in split.answers] == ["n6", "n8"]
+    assert second.status == third.status == "answered"
 
 
 def test_split_rejected_takes_the_edits_and_claims_of_the_child(vuln_review):
@@ -2138,7 +2181,9 @@ def test_split_rejected_takes_the_edits_and_claims_of_the_child(vuln_review):
     )
     delta = delta.model_copy(update={"claims": (claim,)})
     blocking = delta.findings[0].model_copy(update={"subjects": (delta.answers[0].id,)})
-    split = split_rejected(delta, CheckReport(blocking=(blocking,), findings=()))
+    split = split_rejected(
+        vuln_review.snap, delta, CheckReport(blocking=(blocking,), findings=())
+    )
     assert (split.answers, split.edits, split.claims, split.findings) == (
         (),
         (),
@@ -2160,7 +2205,9 @@ def test_split_rejected_takes_an_edit_that_only_cites_a_record_again(vuln_review
         _only(vuln_review, **rewrite_reply(vuln_review.prepared.children[0])), "L-1"
     )
     blocking = delta.findings[0].model_copy(update={"subjects": (delta.answers[0].id,)})
-    split = split_rejected(delta, CheckReport(blocking=(blocking,), findings=()))
+    split = split_rejected(
+        vuln_review.snap, delta, CheckReport(blocking=(blocking,), findings=())
+    )
     assert split.edits == ()
 
 
@@ -2175,7 +2222,9 @@ def test_split_rejected_gives_a_recite_to_the_answer_of_the_delta_not_an_earlier
     edit = Edit(id="L-1", rev=0, fields=(("derived_from", json.dumps(cited)),))
     delta = delta.model_copy(update={"edits": (*delta.edits, edit)})
     blocking = delta.findings[0].model_copy(update={"subjects": (delta.answers[0].id,)})
-    split = split_rejected(delta, CheckReport(blocking=(blocking,), findings=()))
+    split = split_rejected(
+        vuln_review.snap, delta, CheckReport(blocking=(blocking,), findings=())
+    )
     assert split.edits == ()
 
 
@@ -2187,7 +2236,7 @@ def test_split_rejected_keeps_an_edit_that_only_cites_a_record_again_of_a_child_
     )
     other = delta.findings[0].model_copy(update={"subjects": ("n99",)})
     report = CheckReport(blocking=(other,), findings=())
-    assert split_rejected(delta, report) is delta
+    assert split_rejected(vuln_review.snap, delta, report) is delta
 
 
 # The other steps of a compiled delta.
@@ -2922,7 +2971,9 @@ def test_check_names_the_record_whose_edit_dangles(snap_vuln_review):
 
 def test_split_rejected_keeps_a_delta_that_records_no_request(three_children):
     delta = _dangling(_compiled(three_children)).model_copy(update={"request": None})
-    split = split_rejected(delta, check(three_children.snap, delta))
+    split = split_rejected(
+        three_children.snap, delta, check(three_children.snap, delta)
+    )
     assert split.request is None
     assert len(split.answers) == 2
 
@@ -2946,6 +2997,6 @@ def test_split_rejected_drops_the_runs_of_the_child(three_children):
 
     runs = (run("n20", first), run("n21", second))
     held = delta.model_copy(update={"runs": runs})
-    split = split_rejected(held, check(three_children.snap, held))
+    split = split_rejected(three_children.snap, held, check(three_children.snap, held))
     assert [a.id for a in split.answers] == [a.id for a in delta.answers[1:]]
     assert [r.id for r in split.runs] == ["n21"]

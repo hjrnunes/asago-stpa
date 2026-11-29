@@ -21,8 +21,15 @@ from asago_stpa.acquire.replay import ReplayAcquirer, ReplayMiss
 from asago_stpa.core import deterministic_items, pending_work
 from asago_stpa.invariants import InvariantError
 from asago_stpa.ledger.generate import completed_steps, held_questions, run_status_of
-from asago_stpa.model.ledger import Budgets, QuestionKey, RequestRecord
+from asago_stpa.logic.ledger_state import ended_on_invalid_replies
+from asago_stpa.model.ledger import (
+    INVALID_AFTER_CORRECTIONS,
+    Budgets,
+    QuestionKey,
+    RequestRecord,
+)
 from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.replies.compile import DecodeFailure
 from asago_stpa.runner import (
     RunAborted,
     RunResult,
@@ -346,6 +353,64 @@ def test_a_child_that_a_blocking_finding_names_is_reopened(pay_input, monkeypatc
     assert [q.status for q in rest] == ["answered"] * 3
     assert snap.requests[1].outcome == "partial"
     assert len(snap.losses) == 3
+
+
+def _always_dangling(monkeypatch):
+    """Make every record that names losses name one that does not exist, so a
+    model that repeats its reply is blocked each time."""
+    compile_submission = runner.compile_submission
+
+    def broken(new):
+        if not hasattr(new.record, "losses"):
+            return new
+        record = new.record.model_copy(update={"losses": ("L-999",)})
+        return new.model_copy(update={"record": record})
+
+    def compiled(snap, prepared, submission, max_corrections):
+        delta = compile_submission(snap, prepared, submission, max_corrections)
+        if isinstance(delta, DecodeFailure):
+            return delta
+        return delta.model_copy(update={"new": tuple(broken(n) for n in delta.new)})
+
+    monkeypatch.setattr(runner, "compile_submission", compiled)
+
+
+def _asks(snap, key):
+    return sum(key in request.children for request in snap.requests)
+
+
+@pytest.mark.parametrize("max_corrections", [0, 1, 2, 3])
+def test_a_reply_that_a_finding_keeps_blocking_ends_unknown_at_the_bound(
+    pay_input, monkeypatch, max_corrections
+):
+    _always_dangling(monkeypatch)
+    budgets = Budgets(max_requests=12, max_corrections=max_corrections)
+    snap = asyncio.run(run(pay_input, RelatingAcquirer(), budgets)).snapshot
+    keys = [q.key for q in snap.questions if q.key.action == "relate_risks_to_losses"]
+    ended = [q for q in snap.questions if q.key in keys and q.status == "unknown"]
+    assert ended
+    for question in ended:
+        assert question.reason.startswith(f"{INVALID_AFTER_CORRECTIONS}: ")
+        assert "L-999" in question.reason
+        assert question.attempts == max_corrections
+        assert _asks(snap, question.key) == max_corrections + 1
+    assert all(q.status != "open" for q in snap.questions if q.key in keys)
+
+
+def test_a_question_that_a_finding_blocked_counts_as_one_that_ended_invalid(
+    pay_input, monkeypatch
+):
+    _always_dangling(monkeypatch)
+    snap = asyncio.run(
+        run(pay_input, RelatingAcquirer(), Budgets(max_requests=12))
+    ).snapshot
+    invalid = [
+        q
+        for q in snap.questions
+        if q.key.action == "relate_risks_to_losses" and q.status == "unknown"
+    ]
+    assert invalid
+    assert all(ended_on_invalid_replies(q) for q in invalid)
 
 
 def test_a_delta_that_no_finding_blocks_applies_whole(pay_input):

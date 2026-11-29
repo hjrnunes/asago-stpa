@@ -1734,7 +1734,7 @@ def test_a_split_delta_applies_without_a_dangling_reference(
     broken = _dangling(delta_three_answers)
     report = check(snap, broken)
     assert [f.rule for f in report.blocking] == ["structure.dangling_reference"]
-    after = apply(snap, split_rejected(broken, report))
+    after = apply(snap, split_rejected(snap, broken, report))
     assert _dangling_in(after) == _dangling_in(snap)
     held = {q.key: q for q in after.questions}
     first, second, third = (held[key] for key in prepared.children)
