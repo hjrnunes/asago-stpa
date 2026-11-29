@@ -27,6 +27,7 @@ from pydantic import AfterValidator, Field, ValidationError, model_validator
 from asago_stpa.delta import CandidateDelta, Edit
 from asago_stpa.inputs.spans import segment
 from asago_stpa.inputs.tools import seed_from_tool_schemas, tool_elements
+from asago_stpa.logic.candidates import controller_of
 from asago_stpa.logic.judgements import with_handles
 from asago_stpa.method.common import (
     RUN_REF,
@@ -44,6 +45,7 @@ from asago_stpa.method.common import (
     numbered,
     open_finding,
     provenance,
+    read_ref,
     recited,
     relevant_variables,
     revision_of,
@@ -353,17 +355,24 @@ class IdentifyBeliefUpdatesAnswer(Frozen):
 
     kind: Literal["answer"]
     status: Literal[
-        "evidenced", "stated_absent", "demonstrated_inadequate", "not_assessable"
+        "evidenced",
+        "inferred",
+        "stated_absent",
+        "demonstrated_inadequate",
+        "not_assessable",
     ]
     source: ElementRef | None = None
     item: str | None = None
     sink: ElementRef | None = None
     spans: tuple[SpanId, ...] = ()
+    flows: tuple[InfoFlowId, ...] = ()
 
     @model_validator(mode="after")
     def _is_consistent(self) -> Self:
         if self.status == "not_assessable":
             problem = _unassessed_problem(self)
+        elif self.status == "inferred":
+            problem = _inferred_problem(self)
         else:
             problem = _flow_problem(self)
         if problem:
@@ -380,9 +389,35 @@ _NO_FLOW = (
 )
 
 
+_INFER = (
+    "give kind answer with status inferred and write in flows the aliases of the "
+    "flows the view lists that carry the variable to the holder of the belief, "
+    "leaving source, item, sink and spans out."
+)
+
+
+def _inferred_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
+    """An inferred reply names the flows the analysis holds and nothing else."""
+    if answer.source or answer.item or answer.sink or answer.spans:
+        return (
+            "a reply with status inferred names no source, item, sink or sentence. "
+            "Name the flows in flows; if a sentence shows the flow, give status "
+            "evidenced and cite it in spans instead."
+        )
+    if not answer.flows:
+        return f"a reply with status inferred must name the flows in flows. {_NO_FLOW}"
+    return None
+
+
 def _flow_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
     """What a reply that names a flow leaves out, or None."""
     lead = f"a reply with status {answer.status} must"
+    if answer.flows:
+        return (
+            f"flows belong to status inferred, not {answer.status}. "
+            "If sentences show the flow, leave flows out and cite them in spans; "
+            f"otherwise {_INFER}"
+        )
     if not (answer.item or "").strip():
         return f"{lead} name the information item in item. {_NO_FLOW}"
     if answer.sink is None:
@@ -394,8 +429,8 @@ def _flow_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
 
 def _unassessed_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
     """A reply that cannot assess the update names no flow."""
-    if answer.source or answer.item or answer.sink or answer.spans:
-        return "a not_assessable reply names no source, item, sink or sentence"
+    if answer.source or answer.item or answer.sink or answer.spans or answer.flows:
+        return "a not_assessable reply names no source, item, sink, sentence or flow"
     return None
 
 
@@ -864,6 +899,14 @@ def belief_update_subjects(snap: Snapshot) -> tuple[Subject, ...]:
                 (
                     collection("information_flows", flows),
                     collection("information_items", _carried(snap, flows)),
+                    collection(
+                        "allocations",
+                        (
+                            a
+                            for a in snap.allocations
+                            if a.responsibility == belief.holder
+                        ),
+                    ),
                     entities,
                 ),
             ),
@@ -1830,6 +1873,8 @@ def belief_updates_consequence(
             claims=(_unassessed_claim(belief, origin),),
             findings=_feedback_gap(snap, belief, origin, subject.deps),
         )
+    if answer.status == "inferred":
+        return _inferred_delta(snap, subject, belief, answer, origin)
     records = _flow_records(belief, answer, origin)
     held = _held_update(snap, subject, records)
     if held is None:
@@ -1837,6 +1882,74 @@ def belief_updates_consequence(
     return CandidateDelta(
         edits=tuple(recited(record, origin) for record in held),
         claims=_flow_claims(answer, origin, held),
+    )
+
+
+def _unreaching(snap: Snapshot, belief: Belief, flow: InformationFlow) -> str | None:
+    """Why the flow does not update the belief, or None when it does: its sink is
+    an entity that holds the belief and its item describes a variable the belief
+    represents."""
+    holder = controller_of(snap, belief.holder)
+    item = next((i for i in snap.information_items if i.id == flow.item), None)
+    if flow.sink != holder:
+        return (
+            f"{flow.id} does not reach the holder of the belief "
+            f"({holder or 'no entity'}). Name only flows whose sink is the "
+            f"holder. {_NO_FLOW}"
+        )
+    if item is None or set(item.describes).isdisjoint(belief.represents):
+        return (
+            f"{flow.id} carries no variable the belief represents. Name only "
+            f"flows that carry one. {_NO_FLOW}"
+        )
+    return None
+
+
+def _inferred_delta(
+    snap: Snapshot,
+    subject: Subject,
+    belief: Belief,
+    answer: IdentifyBeliefUpdatesAnswer,
+    origin: tuple[ProvenanceRef, ...],
+) -> CandidateDelta:
+    """The updates that the named flows make of the belief, and the claim that the
+    model inferred them. The claim cites no sentence and reads each flow, so a
+    change to a flow reopens the question."""
+    flows = {flow.id: flow for flow in snap.information_flows}
+    for name in answer.flows:
+        if name not in flows:
+            raise ValueError(f"{name} is not a flow the analysis holds. {_NO_FLOW}")
+        problem = _unreaching(snap, belief, flows[name])
+        if problem:
+            raise ValueError(problem)
+    reads = (*origin, *(read_ref(snap, name) for name in answer.flows))
+    key = QuestionKey(action=BELIEF_UPDATES_ACTION, subject=subject.key)
+    held = {
+        update.flow: update
+        for update in snap.belief_updates
+        if update.belief == belief.id and made_by(snap, key, update)
+    }
+    fresh = tuple(name for name in answer.flows if name not in held)
+    handles = next_handles((), len(fresh) + 1)
+    updates = tuple(
+        BeliefUpdate(id=handle, flow=name, belief=belief.id, derived_from=reads)
+        for handle, name in zip(handles, fresh, strict=False)
+    )
+    claim = _stated(
+        handles[-1],
+        (),
+        reads,
+        subject=belief.id,
+        attribute="implementation",
+        scope=_scoped(belief.id, *answer.flows),
+        value=ImplementationValue(kind="implementation", implementation="evidenced"),
+    )
+    return CandidateDelta(
+        new=added(updates),
+        edits=tuple(
+            recited(held[name], reads) for name in answer.flows if name in held
+        ),
+        claims=(claim,),
     )
 
 

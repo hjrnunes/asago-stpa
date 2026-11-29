@@ -1223,7 +1223,7 @@ ACTION_MANIFEST: tuple[ActionCase, ...] = (
     ),
     ActionCase(
         name="identify_belief_updates",
-        answer_fields=("status", "source", "item", "sink", "spans"),
+        answer_fields=("status", "source", "item", "sink", "spans", "flows"),
         consequence=_belief_update,
         sample={
             "kind": "answer",

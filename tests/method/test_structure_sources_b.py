@@ -459,7 +459,7 @@ def test_answer_references_are_the_id_fields(spec):
     paths = {ref.path for ref in spec.answer.references()}
     expected = {
         "identify_beliefs": {"beliefs[].represents[]"},
-        "identify_belief_updates": {"source", "sink", "spans[]"},
+        "identify_belief_updates": {"source", "sink", "spans[]", "flows[]"},
     }
     assert paths == expected[spec.name]
 
@@ -703,7 +703,7 @@ def test_updates_are_asked_once_per_belief(pay_snapshot_held_beliefs):
     assert {s.scheduled_into for s in subjects} == {None}
     assert [s.deps.records for s in subjects] == [(("B-1", 0),), (("B-2", 0),)]
     assert {tuple(collection_names(s)) for s in subjects} == {
-        ("information_flows", "information_items", "entities")
+        ("information_flows", "information_items", "allocations", "entities")
     }
 
 
