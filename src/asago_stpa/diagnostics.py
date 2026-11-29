@@ -208,6 +208,10 @@ class TimedAcquirer:
         self._clock = clock
         self.seconds = 0.0
 
+    @property
+    def input_room_tokens(self) -> int | None:
+        return getattr(self._inner, "input_room_tokens", None)
+
     async def acquire(self, request: RenderedRequest) -> Submission:
         start = self._clock()
         try:

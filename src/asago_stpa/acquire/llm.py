@@ -9,6 +9,7 @@ key and no header value, and a transport failure reports the error type and the
 HTTP status without the text the server or the SDK sent.
 """
 
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any
@@ -294,6 +295,19 @@ class LlmAcquirer:
         self._profile = profile
         self._client = make_client(profile) if client is None else client
 
+    @property
+    def input_room_tokens(self) -> int | None:
+        """The tokens the profile leaves for a request's input: the context
+        window less the completion cap and the safety margin. None when the
+        profile declares no window."""
+        window = self._profile.context_window
+        if window is None:
+            return None
+        used = (self._profile.max_completion_tokens or 0) + (
+            self._profile.safety_margin or 0
+        )
+        return max(window - used, 0)
+
     async def acquire(self, request: RenderedRequest) -> Submission:
         kwargs = request_kwargs(
             self._profile,
@@ -333,10 +347,32 @@ def _retryable(error: openai.OpenAIError) -> bool:
     return isinstance(error, openai.APIStatusError) and error.status_code >= 500
 
 
+# What servers write in the 400 for a request that passes the context window.
+_CONTEXT_LENGTH = re.compile(
+    r"context.{0,20}(length|window)|maximum.{0,20}tokens|too many tokens"
+    r"|reduce the length|input.{0,20}too long",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _context_length(error: openai.OpenAIError) -> bool:
+    return (
+        isinstance(error, openai.APIStatusError)
+        and error.status_code == 400
+        and _CONTEXT_LENGTH.search(error.message) is not None
+    )
+
+
 def _describe(failures: Sequence[openai.OpenAIError]) -> str:
     # The SDK's message can quote the response body, which can echo a credential,
-    # so the text names the error type and the status only.
+    # so the text names the error type and the status only. A context-length
+    # failure is named in fixed words: the matched message is never repeated.
     last = failures[-1]
+    if _context_length(last):
+        return (
+            f"model request failed after {len(failures)} attempt(s): the request "
+            "was larger than the model's context window (HTTP 400)"
+        )
     status = (
         f" (HTTP {last.status_code})" if isinstance(last, openai.APIStatusError) else ""
     )

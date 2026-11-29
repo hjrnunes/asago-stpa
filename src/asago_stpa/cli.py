@@ -35,7 +35,7 @@ from asago_stpa.acquire.approval import (
     require_approved,
 )
 from asago_stpa.acquire.llm import LlmAcquirer, load_profile
-from asago_stpa.acquire.protocol import Acquirer
+from asago_stpa.acquire.protocol import Acquirer, TransportError
 from asago_stpa.acquire.replay import Recorder, ReplayAcquirer
 from asago_stpa.contract import ContractError, check_document, validate_bundle
 from asago_stpa.diagnostics import (
@@ -445,6 +445,37 @@ def print_summary(bundle: AnalysisBundle) -> None:
         print(note, file=sys.stderr)
 
 
+def stopped_report(report: str, reason: str) -> str:
+    """The report with a line under its title that says why the run stopped."""
+    title, rest = report.split("\n\n", 1)
+    return f"{title}\n\n> **The run stopped early.** {reason}\n\n{rest}"
+
+
+def publish_aborted(
+    aborted: RunAborted,
+    inp: AnalysisInput,
+    budgets: Budgets,
+    acquirer: Acquirer,
+    out: Path,
+) -> None:
+    """Write the outputs of a run that a transport failure stopped: the state
+    before the failing request, as an incomplete run, and a report that opens
+    with the stop reason. A replay miss writes nothing. A bundle that breaks the
+    contract leaves only `failed-snapshot.json`; the abort still propagates."""
+    if not isinstance(aborted.__cause__, TransportError):
+        return
+    bundle = build_bundle(
+        RunResult(snapshot=aborted.snapshot), inp, budgets, replay_info(acquirer)
+    )
+    report = stopped_report(render_report(bundle), str(aborted))
+    try:
+        write_outputs(bundle, report, out)
+    except ContractError as error:
+        write_failed(bundle, error, out)
+        return
+    print_summary(bundle)
+
+
 def publish_run(
     result: RunResult,
     inp: AnalysisInput,
@@ -474,7 +505,11 @@ def cmd_analyse(args: argparse.Namespace) -> int:
     )
     acquirer = make_acquirer(args, os.environ)
     timed, observer = observed(args, acquirer, replace=True)
-    result = asyncio.run(run(inp, timed, budgets, observer))
+    try:
+        result = asyncio.run(run(inp, timed, budgets, observer))
+    except RunAborted as aborted:
+        publish_aborted(aborted, inp, budgets, acquirer, args.out)
+        raise
     return publish_run(result, inp, budgets, acquirer, args.out)
 
 
@@ -488,7 +523,11 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     budgets = capped(bundle.run.budgets, args.max_requests, args.max_tokens)
     acquirer = make_acquirer(args, os.environ)
     timed, observer = observed(args, acquirer, replace=False)
-    result = asyncio.run(resume(snap, timed, budgets, observer))
+    try:
+        result = asyncio.run(resume(snap, timed, budgets, observer))
+    except RunAborted as aborted:
+        publish_aborted(aborted, snap.input, budgets, acquirer, args.out)
+        raise
     return publish_run(result, snap.input, budgets, acquirer, args.out)
 
 

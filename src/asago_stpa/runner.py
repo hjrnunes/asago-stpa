@@ -15,6 +15,8 @@ request, after the request ends, with the facts of that request; what the
 observer does with them is its own business.
 """
 
+import math
+
 from asago_stpa.acquire.protocol import Acquirer, Submission, TransportError
 from asago_stpa.acquire.replay import ReplayMiss
 from asago_stpa.core import (
@@ -41,9 +43,14 @@ from asago_stpa.logic.ledger_state import discharge_scheduled
 from asago_stpa.method.registry import ACTION_SPECS
 from asago_stpa.model.base import Frozen
 from asago_stpa.model.inputs import AnalysisInput
-from asago_stpa.model.ledger import Budgets
+from asago_stpa.model.ledger import Budgets, QuestionKey
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.replies.compile import DecodeFailure
+
+# The fewest characters per input token measured over the local models' runs
+# (the lowest was 2.0 on the worst model, with a median of 2.9). A request is
+# sized by this floor, so the estimate errs towards splitting.
+CHARS_PER_TOKEN = 2.0
 
 
 class RunAborted(RuntimeError):
@@ -145,6 +152,33 @@ def settle(
     return apply(snap, split_rejected(snap, compiled, report, budgets.max_corrections))
 
 
+def children_to_ask(
+    children: tuple[QuestionKey, ...], characters: int, room: int | None
+) -> tuple[QuestionKey, ...]:
+    """The children one request asks. All of them when the profile declares no
+    room, when only one child is left, or when the estimate of the request
+    (`characters` at `CHARS_PER_TOKEN`) fits in `room` tokens, a request that
+    reaches the room exactly included. Otherwise the first half, rounded up, in
+    order; the rest stay askable for later requests."""
+    if room is None or len(children) < 2 or characters / CHARS_PER_TOKEN <= room:
+        return children
+    return children[: math.ceil(len(children) / 2)]
+
+
+def prepare_within(snap: Snapshot, item: WorkItem, room: int | None) -> PreparedRequest:
+    """The request of `item`, with its children halved until the estimate fits
+    in `room` or one child is left. Each pass halves, so the loop ends after
+    log2(children) passes. A request that fits is the one `prepare` gives."""
+    while True:
+        prepared = prepare(snap, item)
+        kept = children_to_ask(
+            item.children, len(prepared.system) + len(prepared.user), room
+        )
+        if kept == item.children:
+            return prepared
+        item = item.model_copy(update={"children": kept})
+
+
 async def ask(
     snap: Snapshot,
     item: WorkItem,
@@ -154,11 +188,14 @@ async def ask(
 ) -> Snapshot:
     """The snapshot after one model call that asks the questions of `item`.
 
-    Every call adds exactly one request record. Raises `RunAborted` when the
+    Every call adds exactly one request record. When the acquirer declares an
+    `input_room_tokens`, the children of a request that would pass it are split
+    across requests (see `prepare_within`). Raises `RunAborted` when the
     acquirer fails. The observer, when there is one, gets one event after the
     reply is settled, or one event for the failure just before `RunAborted`.
     """
-    prepared = prepare(snap, item)
+    room = getattr(acquirer, "input_room_tokens", None)
+    prepared = prepare_within(snap, item, room)
     try:
         submission = await acquirer.acquire(prepared.rendered())
     except (TransportError, ReplayMiss) as error:

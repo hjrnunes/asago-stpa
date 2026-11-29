@@ -57,6 +57,10 @@ class Recorder:
         self._inner = inner
         self._path = path
 
+    @property
+    def input_room_tokens(self) -> int | None:
+        return getattr(self._inner, "input_room_tokens", None)
+
     async def acquire(self, request: RenderedRequest) -> Submission:
         submission = await self._inner.acquire(request)
         line = ReplayLine(
