@@ -42,6 +42,7 @@ from asago_stpa.runner import RunResult
 
 ANALYSIS_FILE = "analysis.json"
 REPORT_FILE = "report.md"
+FAILED_FILE = "failed-snapshot.json"
 # What a run reports when no request named an acquirer or a profile.
 NONE = "none"
 # The question statuses, in the order the contract declares them.
@@ -262,3 +263,20 @@ def write_outputs(bundle: AnalysisBundle, report: str, out_dir: Path) -> None:
         raise ContractError(issues)
     out_dir.mkdir(parents=True, exist_ok=True)
     publish(out_dir, ((ANALYSIS_FILE, document), (REPORT_FILE, report.encode("utf-8"))))
+
+
+def write_failed(bundle: AnalysisBundle, error: ContractError, out_dir: Path) -> None:
+    """Keep what a run ended with when the bundle breaks the contract.
+
+    `failed-snapshot.json` holds the issues and the bundle that failed them. It is
+    a diagnostic only: no schema describes it and no command reads it. A run
+    that fails the contract writes no `analysis.json`.
+    """
+    document = {
+        "diagnostic_only": True,
+        "issues": [issue.describe() for issue in error.issues],
+        "bundle": json.loads(bundle_bytes(bundle)),
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    data = json.dumps(document, indent=2).encode("utf-8") + b"\n"
+    publish(out_dir, ((FAILED_FILE, data),))

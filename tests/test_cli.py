@@ -937,7 +937,7 @@ def test_a_bound_a_correct_run_never_reaches_exits_1(tmp_path, monkeypatch):
     assert not (tmp_path / "o").exists()
 
 
-def test_an_output_that_breaks_the_contract_exits_1_and_writes_nothing(
+def test_an_output_that_breaks_the_contract_exits_1_and_keeps_only_a_diagnostic(
     tmp_path, monkeypatch
 ):
     def forged(bundle, report, out):
@@ -952,7 +952,12 @@ def test_an_output_that_breaks_the_contract_exits_1_and_writes_nothing(
     )
     result = run_cli(args)
     assert result.status == 1 and "handoff.mismatch" in result.err
-    assert not (tmp_path / "o").exists()
+    assert sorted(p.name for p in (tmp_path / "o").iterdir()) == [
+        "failed-snapshot.json"
+    ]
+    kept = json.loads((tmp_path / "o" / "failed-snapshot.json").read_text())
+    assert kept["diagnostic_only"] is True
+    assert kept["issues"] and kept["bundle"]["run"]
 
 
 # validate, schema and method.

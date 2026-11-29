@@ -198,6 +198,14 @@ those the replay answers included; `acquirer` tells them apart.
 continues an earlier run, so it appends to the file. The file is created with
 the first line, so a run that fails before its first request leaves none.
 
+#### Failed snapshot
+
+When the bundle of a finished run breaks the contract, the command exits 1 and
+writes no `analysis.json` or `report.md`. It writes `failed-snapshot.json` into
+`--out` instead: `diagnostic_only`, the `issues` and the `bundle` that failed
+them. The file is a debugging aid, not part of the contract, and no command
+reads it.
+
 Each line holds these fields, sorted by name:
 
 | Field | Type | Meaning |

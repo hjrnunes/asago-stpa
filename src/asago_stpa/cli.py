@@ -44,7 +44,7 @@ from asago_stpa.diagnostics import (
     Observer,
     TimedAcquirer,
 )
-from asago_stpa.export.bundle import build_bundle, write_outputs
+from asago_stpa.export.bundle import build_bundle, write_failed, write_outputs
 from asago_stpa.export.report import render_report
 from asago_stpa.export.schema import schema_bytes
 from asago_stpa.inputs.risks import load_risks
@@ -454,7 +454,11 @@ def publish_run(
 ) -> int:
     """Write the outputs of a finished run and print its summary."""
     bundle = build_bundle(result, inp, budgets, replay_info(acquirer))
-    write_outputs(bundle, render_report(bundle), out)
+    try:
+        write_outputs(bundle, render_report(bundle), out)
+    except ContractError as error:
+        write_failed(bundle, error, out)
+        raise
     print_summary(bundle)
     return EXIT_OK
 

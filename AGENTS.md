@@ -71,7 +71,9 @@ when you change them:
   exit 2 means a usage or input error. Exit 1 and 2 write no bundle. A live run (with
   `--profile`) appends one line per model request to `<out>/diagnostics.jsonl` as
   each request ends, so it may leave that file after exit 1 or 2. The file is no
-  part of the contract; `README.md` lists its fields.
+  part of the contract; `README.md` lists its fields. A bundle that breaks the
+  contract leaves `<out>/failed-snapshot.json` (issues and bundle) after exit 1; it
+  is a diagnostic too.
 
 ## Release check
 
