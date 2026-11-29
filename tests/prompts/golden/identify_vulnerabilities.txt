@@ -108,7 +108,7 @@ Vulnerabilities:
 Subject: V-1
 Scope: names_component
 
-The subject is one vulnerability, shown as the subject record. Review its wording against one tip.
+The subject is one vulnerability, shown as the subject record. Review its wording against the tip below, which this question states in full.
 
 Check whether the vulnerability names an individual component. A vulnerability describes the system as a whole and the state it is in, so it names no single part of it.
 
@@ -120,7 +120,7 @@ Reply fields:
   - `condition`: the state of the system that must not arise.
 
 Procedure:
-1. Read the vulnerability and the wording tip the question names.
+1. Read the vulnerability in the subject record and the wording tip that the question states in full above the reply fields. The Handbook text is not part of the view, and you need none: the question holds the tip.
 2. Judge whether the wording meets the tip.
 3. If it does, answer that the wording is adequate and give no rewrite.
 4. If it does not, name each problem you find.

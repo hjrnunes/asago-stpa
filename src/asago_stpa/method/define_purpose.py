@@ -1379,7 +1379,9 @@ REVIEW_VULNERABILITY_WORDING = ActionSpec(
         "range raises a review finding and stops nothing.",
     ),
     procedure=(
-        "Read the vulnerability and the wording tip the question names.",
+        "Read the vulnerability in the subject record and the wording tip that the "
+        "question states in full above the reply fields. The Handbook text is not "
+        "part of the view, and you need none: the question holds the tip.",
         "Judge whether the wording meets the tip.",
         "If it does, answer that the wording is adequate and give no rewrite.",
         "If it does not, name each problem you find.",

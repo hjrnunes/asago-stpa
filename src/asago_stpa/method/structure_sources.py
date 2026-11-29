@@ -489,11 +489,37 @@ class TraceControlPathsAnswer(Frozen):
         return self
 
 
+def _timing_written(answer: TraceControlPathsAnswer) -> tuple[str, ...]:
+    """The timing fields the reply fills, each as `name value`."""
+    given = {
+        "dispatch_delay": answer.dispatch_delay,
+        "delay": answer.delay,
+        "withdrawable": answer.withdrawable,
+    }
+    return tuple(
+        f"{name} {_timing_value(value)}"
+        for name, value in given.items()
+        if value is not None
+    )
+
+
+def _timing_value(value: Duration | bool) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return f"{value.amount} {value.unit}"
+
+
 def _trace_problem(answer: TraceControlPathsAnswer) -> str | None:
     """What a trace states without the part it depends on, or None."""
-    timed = (answer.dispatch_delay, answer.delay, answer.withdrawable)
-    if any(part is not None for part in timed) and not answer.effects:
-        return "a delay or a withdrawal belongs to an effect: name the effect"
+    written = _timing_written(answer)
+    if written and not answer.effects:
+        names = ", ".join(w.split(" ")[0] for w in written)
+        return (
+            "a delay or a withdrawal belongs to an effect, and effects is empty: "
+            f"you wrote {', '.join(written)}. If the action changes a variable, "
+            f"name it in effects (variable and result) and keep {names} there; "
+            f"if it changes none, write {names} as null"
+        )
     if answer.carried and answer.recipient is None:
         return "carried information needs the recipient that receives it"
     return None
