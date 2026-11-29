@@ -60,3 +60,17 @@ def test_the_correction_for_a_span_id_key_of_local_run_2():
         'write spans: ["S11"] '
         "in the item and leave the key S11 out."
     )
+
+
+def test_the_correction_for_a_bare_string_in_the_stakeholders_of_local_run_2():
+    """Inkling-2-Mini wrote one object, then the string "spans" as item 1."""
+    schema = AnswerSchema(content=IdentifyStakeholdersAnswer)
+    reply = {
+        "kind": "answer",
+        "stakeholders": [{"name": "The owner", "spans": ["S1"]}, "spans"],
+    }
+    with pytest.raises(ValidationError) as caught:
+        schema.validate(reply)
+    text = _problem(caught.value)
+    assert text.startswith('answer.stakeholders.1 is the string "spans", not an item.')
+    assert "write each value inside an item" in text

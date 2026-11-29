@@ -2608,6 +2608,37 @@ def test_a_key_that_is_not_a_span_id_keeps_the_plain_message():
     assert _problem(error) == "answer.stakeholders.0.Sx: Extra inputs are not permitted"
 
 
+_WRONG_ITEM_TAIL = (
+    "Every item of this list is an object with the fields that the schema "
+    "gives; write each value inside an item, not beside the items."
+)
+
+
+def test_a_list_item_that_is_not_an_object_is_quoted_and_told_what_an_item_is():
+    error = _reply_failure_for(
+        _Items,
+        {
+            "kind": "answer",
+            "stakeholders": [{"name": "a", "spans": []}, "spans", "S1", 3, ["x"]],
+        },
+    )
+    assert _problem(error) == (
+        'answer.stakeholders.1 is the string "spans", not an item. '
+        + _WRONG_ITEM_TAIL
+        + '; answer.stakeholders.2 is the string "S1", not an item. '
+        + _WRONG_ITEM_TAIL
+        + "; answer.stakeholders.3 is the value 3, not an item. "
+        + _WRONG_ITEM_TAIL
+        + "; answer.stakeholders.4 is a list, not an item. "
+        + _WRONG_ITEM_TAIL
+    )
+
+
+def test_a_long_string_item_is_cut():
+    error = _reply_failure_for(_Items, {"kind": "answer", "stakeholders": ["x" * 100]})
+    assert f'is the string "{"x" * 40}...", not an item.' in _problem(error)
+
+
 def test_any_other_error_keeps_its_own_text():
     assert _problem(ValueError("the loss is gone")) == "the loss is gone"
 

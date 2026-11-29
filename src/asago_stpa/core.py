@@ -163,6 +163,12 @@ _STRAY_FIELD_HINT = (
     "Leave out every field that the kind you chose does not use, "
     "or set it to null, not to an empty string."
 )
+_VALUE_LIMIT = 40
+_WRONG_ITEM = (
+    "{path} is {value}, not an item. Every item of this list is an object with "
+    "the fields that the schema gives; write each value inside an item, not "
+    "beside the items."
+)
 _SPAN_ALIAS = re.compile(r"S[1-9][0-9]*")
 _SPAN_KEY_HINT = (
     '{key} is a span id, not a field; write spans: ["{key}"] '
@@ -602,6 +608,8 @@ def _item_text(item: Any, spans_missing: frozenset[tuple] = frozenset()) -> str:
     if _is_answer_field(item):
         kind, field = item["loc"]
         return _ANSWER_FIELD_HINT.format(path=path, kind=kind, field=field)
+    if _is_wrong_item(item):
+        return _WRONG_ITEM.format(path=path, value=_quoted(item["input"]))
     if _is_span_key(item):
         key = item["loc"][-1]
         if tuple(item["loc"][:-1]) in spans_missing:
@@ -633,6 +641,26 @@ def _problem(error: ValueError) -> str:
     text = "; ".join(_item_text(i, missing) for i in items)
     strays = [i for i in items if _is_stray(i) and not _is_answer_field(i)]
     return f"{text}. {_STRAY_FIELD_HINT}" if strays else text
+
+
+def _is_wrong_item(item: Any) -> bool:
+    """Whether the error item is a list item that is not an object, where the
+    list holds objects."""
+    return (
+        item["type"] in ("model_type", "dict_type")
+        and isinstance(item["loc"][-1], int)
+        and not isinstance(item["input"], dict | None)
+    )
+
+
+def _quoted(value: Any) -> str:
+    """The offending value, named by its type and cut to a short text."""
+    if isinstance(value, str):
+        shown = value if len(value) <= _VALUE_LIMIT else value[:_VALUE_LIMIT] + "..."
+        return f'the string "{shown}"'
+    if isinstance(value, bool | int | float):
+        return f"the value {value}"
+    return "a list" if isinstance(value, list) else f"a {type(value).__name__}"
 
 
 def _is_span_key(item: Any) -> bool:
