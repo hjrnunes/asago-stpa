@@ -1181,7 +1181,16 @@ def test_a_correction_below_the_bound_reopens_and_counts_one_attempt(
 
 
 @pytest.mark.parametrize(
-    ("attempts", "status"), [(0, "open"), (1, "open"), (2, "unknown"), (3, "unknown")]
+    ("attempts", "status"),
+    [
+        (0, "open"),
+        (1, "open"),
+        (2, "unknown"),
+        (3, "open"),
+        (4, "open"),
+        (5, "unknown"),
+        (6, "unknown"),
+    ],
 )
 def test_the_correction_bound_decides_between_open_and_unknown(
     three_children, attempts, status

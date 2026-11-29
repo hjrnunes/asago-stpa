@@ -9,12 +9,13 @@ method enumerates now is reopened, and only when it has not had its fresh ask.
 import pytest
 from ledger import ledger_helpers as h
 
-from asago_stpa.core import askable, pending_work
+from asago_stpa.core import askable, correction_limit, pending_work
 from asago_stpa.ledger.generate import (
     fresh_ask_questions,
     held_questions,
     reopen_for_fresh_ask,
 )
+from asago_stpa.logic.ledger_state import staled
 from asago_stpa.model.ledger import Budgets, Question, QuestionStatus
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.runner import finish
@@ -191,3 +192,14 @@ def test_every_held_question_reopens_together(settled):
     assert held_questions(after) == ()
     assert entries(after, LEAF) == entries(snap, LEAF)
     assert entries(after, HELD) == entries(snap, HELD)
+
+
+def test_a_question_that_goes_stale_after_its_fresh_chain_starts_a_normal_chain(
+    settled,
+):
+    snap = reopen_for_fresh_ask(ended(settled, HELD), BUDGETS)
+    (fresh,) = entries(snap, HELD)
+    answered = h.with_status(fresh, "answered", reason=None, attempts=4)
+    again = staled(answered)
+    assert (again.status, again.attempts) == ("stale", 0)
+    assert correction_limit(again.attempts, BUDGETS.max_corrections) == 2

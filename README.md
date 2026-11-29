@@ -112,14 +112,16 @@ A question ends `unknown` with a reason that starts with
 valid. If another action requires the action of that question, the actions that
 need it wait. When the run has nothing else to do, it asks each such question
 once more, with no correction and no earlier reply in the request, if the request
-budget has a request left; the question's attempts then stand one past
-`max_corrections`, and `report.md` lists it under "Asked again after invalid
-replies" with its final status. A question that fails that ask too stays held:
-the run asks none of the questions of the actions that need it, runs none of
-their deterministic checks and ends `incomplete`. `report.md` lists the question under
-"Questions holding later steps", and the note on standard error ends with
-`; held by` and its key. A model that answers `unknown` itself, and a question of
-an action that nothing requires, end the run `closed_with_unknowns` as before.
+budget has a request left. That ask has corrections of its own, up to
+`max_corrections`. The attempts of the question stand one past `max_corrections`
+from the ask on, and `report.md` lists it under "Asked again after invalid
+replies" with its final status. A question that fails the ask and its corrections
+stays held: the run asks none of the questions of the actions that need it, runs
+none of their deterministic checks and ends `incomplete`. `report.md` lists the
+question under "Questions holding later steps", and the note on standard error
+ends with `; held by` and its key. A model that answers `unknown` itself, and a
+question of an action that nothing requires, end the run `closed_with_unknowns`
+as before.
 
 The `resolve` command applies the decisions in a YAML file to an analysis
 and continues the run. Each decision names the sha256 of the `analysis.json`

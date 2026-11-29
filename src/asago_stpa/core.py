@@ -564,7 +564,7 @@ def corrected(
     """The update of a question whose reply is no valid answer: it reopens with
     the problem as its correction until it has had `max_corrections` of them,
     then it ends unknown."""
-    if attempts >= max_corrections:
+    if attempts >= correction_limit(attempts, max_corrections):
         reason = f"{INVALID_AFTER_CORRECTIONS}: {problem}"
         return QuestionUpdate(key=key, status="unknown", reason=reason)
     return QuestionUpdate(key=key, status="open", reason=reason, correction=problem)
@@ -814,6 +814,18 @@ def identical_failure(key: QuestionKey) -> ChildOutcome:
     return ChildOutcome(key=key, update=update, failed=True)
 
 
+def correction_limit(attempts: int, max_corrections: int) -> int:
+    """The attempts at which a question that fails again ends unknown. A question
+    with at most `max_corrections` attempts is in its first chain and ends at
+    `max_corrections`. One above that is in the chain of its fresh ask, which the
+    ledger marks by setting attempts to `max_corrections + 1` (see
+    `ledger.generate.reopen_for_fresh_ask`), and it ends once it has had
+    `max_corrections` corrections of its own."""
+    if attempts <= max_corrections:
+        return max_corrections
+    return 2 * max_corrections + 1
+
+
 def invalid_outcome(
     snap: Snapshot,
     rnd: Round,
@@ -824,7 +836,8 @@ def invalid_outcome(
     """The outcome of a child whose reply is no valid answer.
 
     The question reopens with the problem as its correction, until it has had
-    `max_corrections` of them; then it ends unknown. A reply that repeats a
+    `max_corrections` of them (see `correction_limit`: its fresh ask has its own
+    chain); then it ends unknown. A reply that repeats a
     failed one ends it unknown at once. The reopened question keeps `reason`, so
     that a view widened by an earlier ask stays widened.
     """

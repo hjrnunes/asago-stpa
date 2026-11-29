@@ -781,9 +781,9 @@ def test_each_budget_ends_the_run_with_the_state_the_contract_names(pay_input):
 # source spans need nothing the run has not built, and every action after them
 # needs one of the two.
 ASKED_WHILE_HELD = {"define_scope", "classify_source_spans"}
-# The requests of that run: a reply that is no JSON and its correction for each of
-# the four batches, then one fresh ask for each batch.
-INVALID_REQUESTS = 12
+# The requests of that run: a reply that is no JSON and its repeat, which ends the
+# chain, for each of the four batches, then the same pair for the fresh ask.
+INVALID_REQUESTS = 16
 CORRECTIONS = Budgets().max_corrections
 
 
@@ -807,10 +807,11 @@ def test_a_run_of_invalid_replies_ends_incomplete_on_its_own():
     assert next_pass(snap, Budgets()) is None
 
 
-def test_every_held_question_had_one_fresh_ask_after_its_corrections():
+def test_every_held_question_had_a_fresh_ask_and_its_repeat():
     snap = _invalid().snapshot
-    assert [r.attempt for r in snap.requests] == [0, 1] * 4 + [CORRECTIONS + 1] * 4
-    assert {q.attempts for q in snap.questions} == {CORRECTIONS + 1}
+    fresh = [CORRECTIONS + 1, CORRECTIONS + 2]
+    assert [r.attempt for r in snap.requests] == [0, 1] * 4 + fresh * 4
+    assert {q.attempts for q in snap.questions} == {CORRECTIONS + 2}
 
 
 def test_no_request_is_made_for_an_action_that_needs_a_held_question():
@@ -828,9 +829,7 @@ def test_the_run_names_the_questions_that_hold_it():
     held = held_questions(snap)
     assert held == snap.questions
     assert len(held) == 61
-    assert {(q.reason or "").split(":")[0] for q in held} == {
-        "invalid_after_corrections"
-    }
+    assert {q.reason for q in held} == {"identical_failure"}
 
 
 def test_a_run_that_ended_held_does_not_ask_again_when_resumed():
@@ -855,8 +854,8 @@ def test_a_genuine_unknown_lets_the_actions_that_need_it_go_on():
         (7, True),
         (8, False),
         (9, True),
-        (11, True),
-        (12, False),
+        (15, True),
+        (16, False),
         (400, False),
     ],
 )

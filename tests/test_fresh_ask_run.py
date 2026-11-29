@@ -28,6 +28,10 @@ CORRECTION = "does not declare"
 # The asks of a chain: the first one and the two corrections.
 CHAIN = 3
 MARK = Budgets().max_corrections + 1
+# A fresh ask has corrections of its own, as many as the first chain had.
+FRESH = Budgets().max_corrections
+# The attempts of a question that failed its fresh chain.
+FRESH_END = 2 * Budgets().max_corrections + 1
 
 
 def go(acq: FlakyAcquirer, **budgets: int) -> RunResult:
@@ -120,26 +124,26 @@ def test_a_question_that_fails_its_fresh_ask_ends_unknown_and_holds_as_before():
     held = relate(res.snapshot)[FIRST]
     assert held.status == "unknown"
     assert (held.reason or "").startswith("invalid_after_corrections:")
-    assert held.attempts == MARK
+    assert held.attempts == FRESH_END
     assert held_questions(res.snapshot) == (held,)
     assert run_status_of(res.snapshot) == "incomplete"
     assert not res.snapshot.budget_exhausted
     assert "identify_vulnerabilities" not in asked_actions(res.snapshot)
 
 
-def test_no_third_ask_follows_a_failed_fresh_ask():
+def test_a_failed_fresh_ask_has_its_own_corrections_and_then_no_ask_follows():
     acq, res = _failed()
-    assert acq.asks[FIRST] == CHAIN + 1
-    assert len(relate_requests(res.snapshot)) == CHAIN + 1
+    assert acq.asks[FIRST] == CHAIN + 1 + FRESH
+    assert len(relate_requests(res.snapshot)) == CHAIN + 1 + FRESH
     assert next_pass(res.snapshot, Budgets()) is None
 
 
-def test_a_failed_fresh_ask_costs_one_request(monkeypatch):
+def test_a_failed_fresh_chain_costs_the_fresh_ask_and_its_corrections(monkeypatch):
     fresh = _failed()[1].snapshot
     without_fresh_asks(monkeypatch)
     plain = go(FlakyAcquirer({FIRST: 99})).snapshot
     assert len(plain.requests) == 7
-    assert len(fresh.requests) == 8
+    assert len(fresh.requests) == 7 + 1 + FRESH
     assert relate(plain)[FIRST].attempts == MARK - 1
 
 
@@ -149,6 +153,43 @@ def test_a_run_that_ended_held_does_not_ask_again_when_resumed():
     again = asyncio.run(resume(res.snapshot, acq, Budgets()))
     assert acq.calls == []
     assert again.snapshot.model_dump_json() == res.snapshot.model_dump_json()
+
+
+# The fresh ask has its own corrections.
+
+
+@cache
+def _corrected() -> tuple[FlakyAcquirer, RunResult]:
+    acq = FlakyAcquirer({FIRST: CHAIN + 1})
+    return acq, go(acq)
+
+
+def test_a_fresh_ask_that_fails_once_is_corrected_and_answers():
+    acq, res = _corrected()
+    held = relate(res.snapshot)[FIRST]
+    assert acq.asks[FIRST] == CHAIN + 2
+    assert (held.status, held.attempts) == ("answered", MARK + 1)
+    assert held_questions(res.snapshot) == ()
+
+
+def test_a_correction_shows_in_the_fresh_chain_only_after_a_failed_fresh_reply():
+    acq, _ = _corrected()
+    singles = [c for c in acq.calls if [i.key.subject for i in c.child_info] == [FIRST]]
+    assert [CORRECTION in c.user for c in singles] == [True, True, False, True]
+    assert "names n4" in singles[3].user and "names n3" not in singles[3].user
+    assert "names n2" not in singles[2].user and "names n3" not in singles[2].user
+
+
+def test_no_two_requests_of_a_run_share_an_id():
+    for run_of in (_recovered, _corrected, _failed):
+        ids = [r.request_id for r in run_of()[1].snapshot.requests]
+        assert len(ids) == len(set(ids))
+
+
+def test_the_first_fresh_request_is_no_repeat_when_its_reply_differs():
+    _, res = _failed()
+    outcomes = [r.outcome for r in res.snapshot.requests if r.attempt >= MARK]
+    assert outcomes == ["partial"] * (1 + FRESH)
 
 
 # An identical failure is eligible too.
@@ -277,7 +318,7 @@ def test_the_questions_that_fail_the_fresh_ask_stay_held_and_the_rest_answer():
     snap = go(acq).snapshot
     assert [q.key.subject for q in held_questions(snap)] == [SECOND]
     assert relate(snap)[FIRST].status == "answered"
-    assert acq.asks[SECOND] == CHAIN + 1
+    assert acq.asks[SECOND] == CHAIN + 1 + FRESH
 
 
 # A run with no invalid unknown is as it was.
