@@ -8,8 +8,9 @@ from reply_helpers import CitesRisk, answer_of
 from asago_stpa.aliasing import AliasEntry, AliasError, AliasTable
 from asago_stpa.logic.checks import _dangling
 from asago_stpa.method.registry import by_name
+from asago_stpa.model.base import RefField
 from asago_stpa.model.snapshot import get, with_replaced
-from asago_stpa.replies.compile import resolve_child, restore_branch
+from asago_stpa.replies.compile import _merged, resolve_child, restore_branch
 
 CITES = answer_of(CitesRisk)
 
@@ -181,3 +182,26 @@ def test_a_scalar_field_that_holds_no_id_does_not_ask_for_a_list(no_variables):
         "answer.risk holds 'R1', which is not an id of this request; "
         "it takes risk ids, and this request holds none"
     )
+
+
+def _ref(path: str, namespace: str, *prefixes: str) -> RefField:
+    return RefField(path=path, namespace=namespace, prefixes=prefixes)
+
+
+def test_rules_of_one_field_take_the_prefixes_of_each() -> None:
+    merged = _merged((_ref("a", "element", "X"), _ref("a", "element", "V", "X")))
+    assert merged == (_ref("a", "element", "X", "V"),)
+
+
+def test_a_rule_with_no_prefix_takes_any_beside_one_with_prefixes() -> None:
+    assert _merged((_ref("a", "element", "X"), _ref("a", "element"))) == (
+        _ref("a", "element"),
+    )
+    assert _merged((_ref("a", "element"), _ref("a", "element", "X"))) == (
+        _ref("a", "element"),
+    )
+
+
+def test_rules_of_other_paths_or_namespaces_stay_apart() -> None:
+    refs = (_ref("a", "element", "X"), _ref("b", "element", "X"), _ref("a", "span"))
+    assert _merged(refs) == refs
