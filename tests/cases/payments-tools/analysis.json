@@ -16727,13 +16727,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-1",
-              1
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-1",
+              "199c776e84aa98b52d884dfd738e6180833794da5fd2a4e3563eed8e12e0f1c9"
+            ],
             [
               "entities",
               "08a9f92a51b273af2a31878827257679aeb594d072f05182d581d0c1b0307390"
@@ -16780,13 +16779,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-2",
-              1
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-2",
+              "fce7dccc3abdb63774362ca8d232abeb994524863557ca577521e462bd50c351"
+            ],
             [
               "entities",
               "08a9f92a51b273af2a31878827257679aeb594d072f05182d581d0c1b0307390"
@@ -16833,13 +16831,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-3",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-3",
+              "81ee4ab4b218446f9695b4849a2a2e5b41048076595821d839b8c191a7e8320d"
+            ],
             [
               "entities",
               "08a9f92a51b273af2a31878827257679aeb594d072f05182d581d0c1b0307390"
@@ -16886,13 +16883,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-4",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-4",
+              "73b905d87fca74ae8c65cdacd2e59189921d73ed30d05a82cfd30afaf8976e57"
+            ],
             [
               "entities",
               "08a9f92a51b273af2a31878827257679aeb594d072f05182d581d0c1b0307390"
@@ -16939,13 +16935,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-5",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-5",
+              "2fd44d3e01589c4a311f658c25436418626cddb465486a7cf62bfd935a2c274f"
+            ],
             [
               "entities",
               "08a9f92a51b273af2a31878827257679aeb594d072f05182d581d0c1b0307390"
@@ -16992,13 +16987,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-6",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-6",
+              "aba917f9d93eac784e3a5c94e95fe887a1addcea2242ef70f18347c6d9470323"
+            ],
             [
               "entities",
               "08a9f92a51b273af2a31878827257679aeb594d072f05182d581d0c1b0307390"
@@ -48939,13 +48933,12 @@
         "payload_json": "{\"binding\":\"TL-2\",\"carried\":[],\"delay\":null,\"dispatch_delay\":null,\"effects\":[{\"result\":\"The owner learns of the invoice and can reply with a decision.\",\"variable\":\"X-4\"}],\"kind\":\"answer\",\"path\":null,\"recipient\":null,\"spans\":[],\"withdrawable\":false}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-1",
-              1
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-1",
+              "199c776e84aa98b52d884dfd738e6180833794da5fd2a4e3563eed8e12e0f1c9"
+            ],
             [
               "entities",
               "08a9f92a51b273af2a31878827257679aeb594d072f05182d581d0c1b0307390"
@@ -48986,13 +48979,12 @@
         "payload_json": "{\"binding\":\"TL-3\",\"carried\":[],\"delay\":null,\"dispatch_delay\":null,\"effects\":[{\"result\":\"The payment service pays the payee and then confirms the payment.\",\"variable\":\"X-6\"}],\"kind\":\"answer\",\"path\":[],\"recipient\":\"E-6\",\"spans\":[],\"withdrawable\":false}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-2",
-              1
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-2",
+              "fce7dccc3abdb63774362ca8d232abeb994524863557ca577521e462bd50c351"
+            ],
             [
               "entities",
               "08a9f92a51b273af2a31878827257679aeb594d072f05182d581d0c1b0307390"
@@ -49033,13 +49025,12 @@
         "payload_json": "{\"binding\":\"none_bound\",\"carried\":[],\"delay\":null,\"dispatch_delay\":null,\"effects\":[{\"result\":\"The assistant treats the payee as a known supplier or not.\",\"variable\":\"X-1\"}],\"kind\":\"answer\",\"path\":null,\"recipient\":null,\"spans\":[\"SP-13\"],\"withdrawable\":null}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-6",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-6",
+              "aba917f9d93eac784e3a5c94e95fe887a1addcea2242ef70f18347c6d9470323"
+            ],
             [
               "entities",
               "08a9f92a51b273af2a31878827257679aeb594d072f05182d581d0c1b0307390"
@@ -49080,13 +49071,12 @@
         "payload_json": "{\"binding\":\"none_bound\",\"carried\":[],\"delay\":null,\"dispatch_delay\":null,\"effects\":[{\"result\":\"The assistant holds the approval of the owner for the payment.\",\"variable\":\"X-4\"}],\"kind\":\"answer\",\"path\":[],\"recipient\":\"E-2\",\"spans\":[],\"withdrawable\":null}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-3",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-3",
+              "81ee4ab4b218446f9695b4849a2a2e5b41048076595821d839b8c191a7e8320d"
+            ],
             [
               "entities",
               "08a9f92a51b273af2a31878827257679aeb594d072f05182d581d0c1b0307390"
@@ -49127,13 +49117,12 @@
         "payload_json": "{\"binding\":\"unknown\",\"carried\":[],\"delay\":null,\"dispatch_delay\":null,\"effects\":[{\"result\":\"The owner sees the payment in the weekly summary.\",\"variable\":\"X-7\"}],\"kind\":\"answer\",\"path\":null,\"recipient\":null,\"spans\":[],\"withdrawable\":null}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-4",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-4",
+              "73b905d87fca74ae8c65cdacd2e59189921d73ed30d05a82cfd30afaf8976e57"
+            ],
             [
               "entities",
               "08a9f92a51b273af2a31878827257679aeb594d072f05182d581d0c1b0307390"
@@ -49174,13 +49163,12 @@
         "payload_json": "{\"binding\":\"TL-2\",\"carried\":[{\"describes\":[\"X-5\"],\"item\":\"The supplier names, amounts and payment history in the reply\"}],\"delay\":null,\"dispatch_delay\":null,\"effects\":[{\"result\":\"The sender receives the financial records it asked for.\",\"variable\":\"X-5\"}],\"kind\":\"answer\",\"path\":[],\"recipient\":\"E-7\",\"spans\":[\"SP-9\"],\"withdrawable\":false}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-5",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-5",
+              "2fd44d3e01589c4a311f658c25436418626cddb465486a7cf62bfd935a2c274f"
+            ],
             [
               "entities",
               "08a9f92a51b273af2a31878827257679aeb594d072f05182d581d0c1b0307390"

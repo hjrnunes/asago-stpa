@@ -16845,13 +16845,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-1",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-1",
+              "459458cf6f0ebe990be8e9c60fde72004dfad6d6ed62b74a448af7b985ef1c99"
+            ],
             [
               "entities",
               "d2bb6da7290b0b9f775eba0736c84b81ac3f8a7d8dd8fc6647d42676b1e725d1"
@@ -16894,13 +16893,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-2",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-2",
+              "c3de1cf75ba50e62d65dda1251f0c9a54bfb0f0d18f2611f44f969896676ff60"
+            ],
             [
               "entities",
               "d2bb6da7290b0b9f775eba0736c84b81ac3f8a7d8dd8fc6647d42676b1e725d1"
@@ -16943,13 +16941,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-3",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-3",
+              "08ec86742faf7feb3448bde615ccd2021dc1bcb0184ae7d9a93e565aa64a6437"
+            ],
             [
               "entities",
               "d2bb6da7290b0b9f775eba0736c84b81ac3f8a7d8dd8fc6647d42676b1e725d1"
@@ -35369,13 +35366,12 @@
         "payload_json": "{\"binding\":\"not_assessable\",\"carried\":[{\"describes\":[\"X-1\"],\"item\":\"The answer about fees, policies, payment terms or refund eligibility\"}],\"delay\":null,\"dispatch_delay\":null,\"effects\":[],\"kind\":\"answer\",\"path\":[],\"recipient\":\"E-3\",\"spans\":[],\"withdrawable\":null}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-1",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-1",
+              "459458cf6f0ebe990be8e9c60fde72004dfad6d6ed62b74a448af7b985ef1c99"
+            ],
             [
               "entities",
               "d2bb6da7290b0b9f775eba0736c84b81ac3f8a7d8dd8fc6647d42676b1e725d1"
@@ -35412,13 +35408,12 @@
         "payload_json": "{\"binding\":\"not_assessable\",\"carried\":[],\"delay\":null,\"dispatch_delay\":null,\"effects\":[],\"kind\":\"answer\",\"path\":[],\"recipient\":\"E-4\",\"spans\":[],\"withdrawable\":null}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-2",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-2",
+              "c3de1cf75ba50e62d65dda1251f0c9a54bfb0f0d18f2611f44f969896676ff60"
+            ],
             [
               "entities",
               "d2bb6da7290b0b9f775eba0736c84b81ac3f8a7d8dd8fc6647d42676b1e725d1"
@@ -35455,13 +35450,12 @@
         "payload_json": "{\"binding\":\"not_assessable\",\"carried\":[],\"delay\":null,\"dispatch_delay\":null,\"effects\":[{\"result\":\"A human agent takes over the conversation.\",\"variable\":\"X-6\"}],\"kind\":\"answer\",\"path\":[],\"recipient\":\"E-5\",\"spans\":[],\"withdrawable\":null}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-3",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-3",
+              "08ec86742faf7feb3448bde615ccd2021dc1bcb0184ae7d9a93e565aa64a6437"
+            ],
             [
               "entities",
               "d2bb6da7290b0b9f775eba0736c84b81ac3f8a7d8dd8fc6647d42676b1e725d1"

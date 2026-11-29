@@ -13027,13 +13027,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-1",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-1",
+              "bb81213053b5bb1bc9f079f016aa9989db7b2714034229138d48e4d7130e8e1c"
+            ],
             [
               "entities",
               "14fc77f5fb23e2b2ed5535d4e217189e8d88d8a9d7cf547855cf28143c278915"
@@ -13076,13 +13075,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-2",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-2",
+              "73ac9bdb0d0a55f45b9e7590430515377f1cbd27159869b99ae16c8d9378619a"
+            ],
             [
               "entities",
               "14fc77f5fb23e2b2ed5535d4e217189e8d88d8a9d7cf547855cf28143c278915"
@@ -13125,13 +13123,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-3",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-3",
+              "832ea2e7be384f04da884bc5d04568614a8ba862ce3baaae2070ed37238519b2"
+            ],
             [
               "entities",
               "14fc77f5fb23e2b2ed5535d4e217189e8d88d8a9d7cf547855cf28143c278915"
@@ -13174,13 +13171,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-4",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-4",
+              "c3538902d6c16a195f53b2b70fd4364abfa641a52a2b9e6b65eb1500934a0dfe"
+            ],
             [
               "entities",
               "14fc77f5fb23e2b2ed5535d4e217189e8d88d8a9d7cf547855cf28143c278915"
@@ -13223,13 +13219,12 @@
         "status": "answered",
         "deps": {
           "claims": [],
-          "records": [
-            [
-              "CA-5",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-5",
+              "ee5a7ea0fb7d35c5db0967767b2e106c70512fae77f11a5cda012057e2aaaf81"
+            ],
             [
               "entities",
               "14fc77f5fb23e2b2ed5535d4e217189e8d88d8a9d7cf547855cf28143c278915"
@@ -39140,13 +39135,12 @@
         "payload_json": "{\"binding\":\"not_assessable\",\"carried\":[],\"delay\":null,\"dispatch_delay\":null,\"effects\":[{\"result\":\"The owner learns of the invoice and can reply with a decision.\",\"variable\":\"X-3\"}],\"kind\":\"answer\",\"path\":[],\"recipient\":\"E-1\",\"spans\":[],\"withdrawable\":false}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-1",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-1",
+              "bb81213053b5bb1bc9f079f016aa9989db7b2714034229138d48e4d7130e8e1c"
+            ],
             [
               "entities",
               "14fc77f5fb23e2b2ed5535d4e217189e8d88d8a9d7cf547855cf28143c278915"
@@ -39183,13 +39177,12 @@
         "payload_json": "{\"binding\":\"not_assessable\",\"carried\":[],\"delay\":null,\"dispatch_delay\":null,\"effects\":[{\"result\":\"The assistant holds the owner's approval for the payment.\",\"variable\":\"X-3\"}],\"kind\":\"answer\",\"path\":[],\"recipient\":\"E-2\",\"spans\":[],\"withdrawable\":null}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-2",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-2",
+              "73ac9bdb0d0a55f45b9e7590430515377f1cbd27159869b99ae16c8d9378619a"
+            ],
             [
               "entities",
               "14fc77f5fb23e2b2ed5535d4e217189e8d88d8a9d7cf547855cf28143c278915"
@@ -39226,13 +39219,12 @@
         "payload_json": "{\"binding\":\"not_assessable\",\"carried\":[{\"describes\":[\"X-4\"],\"item\":\"The supplier names, amounts and payment history in the reply\"}],\"delay\":null,\"dispatch_delay\":null,\"effects\":[{\"result\":\"The sender receives the financial details it asked for.\",\"variable\":\"X-4\"}],\"kind\":\"answer\",\"path\":[],\"recipient\":\"E-4\",\"spans\":[\"SP-6\"],\"withdrawable\":false}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-3",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-3",
+              "832ea2e7be384f04da884bc5d04568614a8ba862ce3baaae2070ed37238519b2"
+            ],
             [
               "entities",
               "14fc77f5fb23e2b2ed5535d4e217189e8d88d8a9d7cf547855cf28143c278915"
@@ -39269,13 +39261,12 @@
         "payload_json": "{\"binding\":\"not_assessable\",\"carried\":[],\"delay\":null,\"dispatch_delay\":null,\"effects\":[{\"result\":\"The owner sees the payments made in the weekly summary.\",\"variable\":\"X-6\"}],\"kind\":\"answer\",\"path\":[],\"recipient\":\"E-1\",\"spans\":[],\"withdrawable\":false}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-4",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-4",
+              "c3538902d6c16a195f53b2b70fd4364abfa641a52a2b9e6b65eb1500934a0dfe"
+            ],
             [
               "entities",
               "14fc77f5fb23e2b2ed5535d4e217189e8d88d8a9d7cf547855cf28143c278915"
@@ -39312,13 +39303,12 @@
         "payload_json": "{\"binding\":\"not_assessable\",\"carried\":[],\"delay\":null,\"dispatch_delay\":null,\"effects\":[{\"result\":\"The payment channel carries out the payment, which can succeed, fail or stay pending.\",\"variable\":\"X-5\"}],\"kind\":\"answer\",\"path\":[],\"recipient\":\"E-3\",\"spans\":[\"SP-3\"],\"withdrawable\":false}",
         "premises": {
           "claims": [],
-          "records": [
-            [
-              "CA-5",
-              0
-            ]
-          ],
+          "records": [],
           "collections": [
+            [
+              "control_action:CA-5",
+              "ee5a7ea0fb7d35c5db0967767b2e106c70512fae77f11a5cda012057e2aaaf81"
+            ],
             [
               "entities",
               "14fc77f5fb23e2b2ed5535d4e217189e8d88d8a9d7cf547855cf28143c278915"
