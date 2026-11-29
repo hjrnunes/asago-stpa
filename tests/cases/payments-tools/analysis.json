@@ -13,7 +13,7 @@
     "budget_exhausted": false,
     "acquirer": "scripted",
     "model_profile": "none",
-    "method_digest": "27a447492b0e8dfca7c0830c8d228291cb99fcb27b1276e767f0745478bbb833",
+    "method_digest": "1e2ba3d667fa09cbab13dc5cd6233aca571b4b163ba15357e4558a4f012e5ebc",
     "template_hashes": [
       [
         "prompts/templates/base.j2",
@@ -265,7 +265,7 @@
       ],
       [
         "prompts/templates/questions/review_vulnerability_wording.j2",
-        "b603851eba18067f9aee0115ddd273e2747f93cfd6ae8e738ca9ae36357c9449"
+        "1d931bc1b266afdc158f34aeadc868c9de8db4e6a25907c7acf868ad8a5d3d95"
       ],
       [
         "prompts/templates/questions/select_context_variables.j2",
@@ -11500,7 +11500,7 @@
         "subjects": [
           "V-1"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11540,7 +11540,7 @@
         "subjects": [
           "V-1"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11580,7 +11580,7 @@
         "subjects": [
           "V-1"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11620,7 +11620,7 @@
         "subjects": [
           "V-1"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11660,7 +11660,7 @@
         "subjects": [
           "V-2"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11700,7 +11700,7 @@
         "subjects": [
           "V-2"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11740,7 +11740,7 @@
         "subjects": [
           "V-2"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11780,7 +11780,7 @@
         "subjects": [
           "V-2"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11820,7 +11820,7 @@
         "subjects": [
           "V-3"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11860,7 +11860,7 @@
         "subjects": [
           "V-3"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11900,7 +11900,7 @@
         "subjects": [
           "V-3"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11940,7 +11940,7 @@
         "subjects": [
           "V-3"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11980,7 +11980,7 @@
         "subjects": [
           "V-4"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12020,7 +12020,7 @@
         "subjects": [
           "V-4"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12060,7 +12060,7 @@
         "subjects": [
           "V-4"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12100,7 +12100,7 @@
         "subjects": [
           "V-4"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12140,7 +12140,7 @@
         "subjects": [
           "V-5"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12180,7 +12180,7 @@
         "subjects": [
           "V-5"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12220,7 +12220,7 @@
         "subjects": [
           "V-5"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12260,7 +12260,7 @@
         "subjects": [
           "V-5"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12300,7 +12300,7 @@
         "subjects": [
           "V-6"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12340,7 +12340,7 @@
         "subjects": [
           "V-6"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12380,7 +12380,7 @@
         "subjects": [
           "V-6"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12420,7 +12420,7 @@
         "subjects": [
           "V-6"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12460,7 +12460,7 @@
         "subjects": [
           "V-7"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12500,7 +12500,7 @@
         "subjects": [
           "V-7"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12540,7 +12540,7 @@
         "subjects": [
           "V-7"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -12580,7 +12580,7 @@
         "subjects": [
           "V-7"
         ],
-        "template_hash": "a436e9d85d6a23856d657734bf8495f46780afffbbf33b1d5ee31a0407429fd0",
+        "template_hash": "1c50b67bc048aaa96f38012690e0826b3f541f42ca2ca593a94581bb788d6a00",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
