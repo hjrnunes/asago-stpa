@@ -6,6 +6,7 @@ the answer or run that produced the records as `n0`. `apply` allocates the
 canonical ids and replaces both.
 """
 
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable
 
 from pydantic import BaseModel
@@ -335,6 +336,50 @@ def next_handles(taken: Iterable[str], count: int) -> tuple[str, ...]:
     """`count` handles numbered after the highest handle in `taken`."""
     highest = max((int(handle[1:]) for handle in taken), default=0)
     return tuple(f"n{highest + step}" for step in range(1, count + 1))
+
+
+def sorted_handles(handles: Iterable[str]) -> list[str]:
+    """The distinct handles, in numeric order: `n2` before `n10`."""
+    return sorted(set(handles), key=lambda handle: int(handle[1:]))
+
+
+def _listed(handles: Iterable[str]) -> str:
+    return ", ".join(sorted_handles(handles))
+
+
+def stray_problem(
+    named: Iterable[str], declared: Iterable[str], by: str, of: str
+) -> str:
+    """The message that says `by` names handles `of` does not declare, or ""."""
+    stray = set(named) - set(declared)
+    return f"{by} names {_listed(stray)}, which {of} does not declare" if stray else ""
+
+
+def handle_problem(
+    declared: Iterable[str], named: Iterable[str], declares: str, names: str
+) -> str | None:
+    """One message that names every way the handles `names` holds differ from
+    those `declares` holds: handles left out, handles added and handles
+    declared twice. None when they agree."""
+    declared, named = list(declared), set(named)
+    left_out = set(declared) - named
+    twice = {handle for handle, count in Counter(declared).items() if count > 1}
+    parts = (
+        f"{names} must name each handle {declares} declares: "
+        f"add {_listed(left_out)} to {names}"
+        if left_out
+        else "",
+        stray_problem(named, declared, names, declares),
+        f"{declares} declares {_listed(twice)} twice" if twice else "",
+    )
+    return "; ".join(part for part in parts if part) or None
+
+
+def require_once(items: Iterable[str], what: str) -> None:
+    """Raise, naming the entry, when two of `items` are the same."""
+    repeated = [item for item, count in Counter(items).items() if count > 1]
+    if repeated:
+        raise ValueError(f"{what} {', '.join(repeated)} twice")
 
 
 def merged(*groups: Iterable[str]) -> tuple[str, ...]:

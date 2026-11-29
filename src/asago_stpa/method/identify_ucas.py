@@ -96,11 +96,13 @@ from asago_stpa.method.common import (
     deps,
     domain_claim,
     evidence,
+    handle_problem,
     judged_ucas,
     next_handles,
     numbered,
     provenance,
     related_ucas,
+    require_once,
     revision_of,
     template_path,
 )
@@ -195,17 +197,10 @@ _HANDLE = re.compile(r"n[1-9][0-9]*")
 # Answers.
 
 
-def _once(items: Iterable[str], what: str) -> None:
-    """Raise when two of `items` are the same."""
-    held = list(items)
-    if len(set(held)) != len(held):
-        raise ValueError(f"{what} twice")
-
-
 def _context_is_usable(context: Cube) -> Cube:
     """Raise when the context names a variable twice or a variable with no value.
     An empty context stands for every row."""
-    _once((entry.var for entry in context), "the context names a variable")
+    require_once((entry.var for entry in context), "the context names a variable")
     for entry in context:
         if not entry.values:
             raise ValueError(f"the context names no value of {entry.var}")
@@ -249,16 +244,15 @@ class SelectContextVariablesAnswer(Frozen):
 
     @model_validator(mode="after")
     def _is_consistent(self) -> Self:
-        declared = [item.handle for item in self.new]
-        if len(set(declared)) != len(declared):
-            raise ValueError("a handle names two new variables")
-        _once(self.selected, "selected names a variable")
-        named = {item for item in self.selected if _HANDLE.fullmatch(item)}
-        if named != set(declared):
-            raise ValueError(
-                "selected must name each new variable by its handle, "
-                "and no other handle"
-            )
+        problem = handle_problem(
+            (item.handle for item in self.new),
+            (item for item in self.selected if _HANDLE.fullmatch(item)),
+            "new",
+            "selected",
+        )
+        if problem:
+            raise ValueError(problem)
+        require_once(self.selected, "selected names a variable")
         return self
 
 
@@ -290,7 +284,7 @@ class JudgedRegion(Frozen):
 
     @model_validator(mode="after")
     def _names_its_vulnerabilities(self) -> Self:
-        _once(self.vulnerabilities, "the region names a vulnerability")
+        require_once(self.vulnerabilities, "the region names a vulnerability")
         problem = _vulnerability_problem(self.verdict, self.vulnerabilities)
         if problem:
             raise ValueError(problem)
@@ -376,7 +370,7 @@ class NeedRegion(Frozen):
 
     @model_validator(mode="after")
     def _names_each_function_once(self) -> Self:
-        _once(self.functions, "the region names a function")
+        require_once(self.functions, "the region names a function")
         return self
 
 
@@ -402,9 +396,9 @@ class AssessContextKnowledgeAnswer(Frozen):
 
     @model_validator(mode="after")
     def _names_each_once(self) -> Self:
-        _once(self.beliefs, "the answer names a belief")
-        _once(self.flows, "the answer names a flow")
-        _once(self.spans, "the answer cites a span")
+        require_once(self.beliefs, "the answer names a belief")
+        require_once(self.flows, "the answer names a flow")
+        require_once(self.spans, "the answer cites a span")
         return self
 
 
@@ -422,7 +416,7 @@ class ExplainUncitedVulnerabilityAnswer(Frozen):
 
     @model_validator(mode="after")
     def _names_unsafe_control_actions_only_when_reached(self) -> Self:
-        _once(self.ucas, "the answer names an unsafe control action")
+        require_once(self.ucas, "the answer names an unsafe control action")
         reached = self.disposition == "reached_elsewhere"
         if reached and not self.ucas:
             raise ValueError(

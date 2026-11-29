@@ -53,6 +53,7 @@ from asago_stpa.method.common import (
     evidence,
     numbered,
     provenance,
+    require_once,
     revision_of,
     structure_variables,
     template_path,
@@ -144,13 +145,6 @@ EditableField = Literal["name", "statement", "share", "label", "recipient"]
 # Answers.
 
 
-def _require_once(items: Iterable[str], what: str) -> None:
-    """Raise when two of `items` are the same."""
-    held = list(items)
-    if len(set(held)) != len(held):
-        raise ValueError(f"{what} twice")
-
-
 class ConditionReading(Frozen):
     """What the analysis shows about one condition of the loop.
 
@@ -180,7 +174,7 @@ class AssessLoopConditionsAnswer(Frozen):
 
     @model_validator(mode="after")
     def _conditions_are_distinct(self) -> Self:
-        _require_once((c.condition for c in self.conditions), "a condition is read")
+        require_once((c.condition for c in self.conditions), "a condition is read")
         return self
 
 
@@ -246,9 +240,9 @@ class ReviewControlStructureAnswer(Frozen):
 
     @model_validator(mode="after")
     def _tips_and_elements_are_distinct(self) -> Self:
-        _require_once((t.tip for t in self.tips), "a tip is read")
+        require_once((t.tip for t in self.tips), "a tip is read")
         edits = (e.element for t in self.tips for e in t.edits)
-        _require_once(edits, "an element is edited")
+        require_once(edits, "an element is edited")
         return self
 
 

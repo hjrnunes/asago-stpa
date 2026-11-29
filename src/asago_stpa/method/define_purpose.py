@@ -34,6 +34,7 @@ from asago_stpa.method.common import (
     documents,
     domain_claim,
     evidence,
+    handle_problem,
     listed_variables,
     made_by,
     merged,
@@ -180,13 +181,12 @@ class RelateRisksToLossesAnswer(Frozen):
 
 
 def _handle_problem(answer: RelateRisksToLossesAnswer) -> str | None:
-    declared = [loss.handle for loss in answer.new_losses]
-    named = [item for item in answer.losses if _HANDLE.fullmatch(item)]
-    if len(set(declared)) != len(declared):
-        return "new_losses declares one handle twice"
-    if set(declared) != set(named):
-        return "losses must name each new loss by its handle, and no other handle"
-    return None
+    return handle_problem(
+        (loss.handle for loss in answer.new_losses),
+        (item for item in answer.losses if _HANDLE.fullmatch(item)),
+        "new_losses",
+        "losses",
+    )
 
 
 def _status_problem(answer: RelateRisksToLossesAnswer) -> str | None:
@@ -253,9 +253,9 @@ class IdentifySystemFunctionsAnswer(Frozen):
 
 def _require_distinct(handles: Iterable[str]) -> None:
     """Raise when two new variables share a handle."""
-    declared = list(handles)
-    if len(set(declared)) != len(declared):
-        raise ValueError("a handle names two new variables")
+    for handle, count in Counter(handles).items():
+        if count > 1:
+            raise ValueError(f"{handle} names two new variables")
 
 
 class NewVariable(Frozen):

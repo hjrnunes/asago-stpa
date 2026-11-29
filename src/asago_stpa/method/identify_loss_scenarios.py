@@ -57,6 +57,7 @@ from asago_stpa.method.common import (
     not_made_by_action,
     provenance,
     read_ref,
+    require_once,
     template_path,
 )
 from asago_stpa.method.define_purpose import SOURCE, THESIS
@@ -226,13 +227,6 @@ ActorRole = Literal[
 # Answers.
 
 
-def _distinct(items: Iterable[str], what: str) -> None:
-    """Raise when two of `items` are the same."""
-    held = list(items)
-    if len(set(held)) != len(held):
-        raise ValueError(f"{what} twice")
-
-
 def _has_rationale(rationale: str | None) -> bool:
     """Whether `rationale` holds any word."""
     return bool((rationale or "").strip())
@@ -255,15 +249,15 @@ def _capability(
     hypothetical: bool,
     rationale: str | None,
 ) -> None:
-    _distinct(verbs, "the answer names a verb")
-    _distinct(spans, "the answer cites a sentence")
+    require_once(verbs, "the answer names a verb")
+    require_once(spans, "the answer cites a sentence")
     _grounded(spans, hypothetical, rationale)
 
 
 def _context_is_usable(context: Cube) -> Cube:
     """Raise when the context names a variable twice or a variable with no value.
     An empty context stands for every context."""
-    _distinct((entry.var for entry in context), "the context names a variable")
+    require_once((entry.var for entry in context), "the context names a variable")
     for entry in context:
         if not entry.values:
             raise ValueError(f"the context names no value of {entry.var}")

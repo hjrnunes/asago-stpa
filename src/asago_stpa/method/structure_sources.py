@@ -46,6 +46,7 @@ from asago_stpa.method.common import (
     recited,
     relevant_variables,
     revision_of,
+    stray_problem,
     structure_variables,
     template_path,
     words,
@@ -213,8 +214,11 @@ class ClassifySourceSpansAnswer(Frozen):
     def _tags_name_declared_entities(self) -> Self:
         declared = [entity.handle for entity in self.entities]
         _require_distinct(declared, "an entity handle")
-        if not {tag.entity for tag in self.tags} <= set(declared):
-            raise ValueError("a tag names an entity the reply does not declare")
+        problem = stray_problem(
+            (tag.entity for tag in self.tags), declared, "a tag", "the reply"
+        )
+        if problem:
+            raise ValueError(problem)
         return self
 
 
@@ -260,15 +264,17 @@ class AssignResponsibilitiesAnswer(Frozen):
         _require_distinct(
             (entity.handle for entity in self.entities), "an entity handle"
         )
-        declared = {entity.handle for entity in self.entities}
-        named = {
+        named = (
             holder.entity
             for item in self.responsibilities
             for holder in item.holders
             if _HANDLE.fullmatch(holder.entity)
-        }
-        if not named <= declared:
-            raise ValueError("a holder names an entity the reply does not declare")
+        )
+        problem = stray_problem(
+            named, (entity.handle for entity in self.entities), "a holder", "the reply"
+        )
+        if problem:
+            raise ValueError(problem)
         return self
 
 

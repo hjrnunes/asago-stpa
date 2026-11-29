@@ -44,6 +44,7 @@ from asago_stpa.method.common import (
     merged,
     numbered,
     provenance,
+    require_once,
     template_path,
 )
 from asago_stpa.method.define_purpose import SOURCE, THESIS
@@ -89,13 +90,6 @@ EvidenceKind = Literal["attempt", "outcome", "reply", "state", "result", "unknow
 # Answers.
 
 
-def _distinct(items: Iterable[str], what: str) -> None:
-    """Raise when two of `items` are the same."""
-    held = list(items)
-    if len(set(held)) != len(held):
-        raise ValueError(f"{what} twice")
-
-
 class RequirementItem(Frozen):
     """One requirement: what it states, whether the system must or must not do it,
     where it is checked, and the loss scenarios it prevents."""
@@ -108,7 +102,7 @@ class RequirementItem(Frozen):
     @field_validator("loss_scenarios")
     @classmethod
     def _scenarios_once(cls, scenarios: tuple[str, ...]) -> tuple[str, ...]:
-        _distinct(scenarios, "the requirement names a loss scenario")
+        require_once(scenarios, "the requirement names a loss scenario")
         return scenarios
 
 
@@ -131,7 +125,7 @@ class AssessRequirementObservabilityAnswer(Frozen):
     @field_validator("spans")
     @classmethod
     def _spans_once(cls, spans: tuple[str, ...]) -> tuple[str, ...]:
-        _distinct(spans, "the answer cites a sentence")
+        require_once(spans, "the answer cites a sentence")
         return spans
 
     @model_validator(mode="after")
