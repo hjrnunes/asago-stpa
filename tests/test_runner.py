@@ -389,11 +389,12 @@ def test_a_reply_that_a_finding_keeps_blocking_ends_unknown_at_the_bound(
     keys = [q.key for q in snap.questions if q.key.action == "relate_risks_to_losses"]
     ended = [q for q in snap.questions if q.key in keys and q.status == "unknown"]
     assert ended
+    ended_at = 2 * max_corrections + 1 if max_corrections else 0
     for question in ended:
         assert question.reason.startswith(f"{INVALID_AFTER_CORRECTIONS}: ")
         assert "L-999" in question.reason
-        assert question.attempts == max_corrections
-        assert _asks(snap, question.key) == max_corrections + 1
+        assert question.attempts == ended_at
+        assert _asks(snap, question.key) == ended_at + 1
     assert all(q.status != "open" for q in snap.questions if q.key in keys)
 
 

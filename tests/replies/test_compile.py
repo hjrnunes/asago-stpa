@@ -2165,7 +2165,7 @@ def test_split_rejected_reopens_a_question_below_its_correction_bound(
     assert first.correction == report.blocking[0].message
 
 
-@pytest.mark.parametrize(("attempts", "bound"), [(0, 0), (1, 1), (2, 2), (3, 2)])
+@pytest.mark.parametrize(("attempts", "bound"), [(0, 0), (1, 1), (2, 2), (5, 2)])
 def test_split_rejected_ends_a_question_that_has_had_its_corrections(
     three_children, attempts, bound
 ):
