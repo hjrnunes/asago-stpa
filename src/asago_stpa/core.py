@@ -98,6 +98,7 @@ from asago_stpa.model.base import (
 from asago_stpa.model.claims import Claim, ClaimConflict
 from asago_stpa.model.findings import RULES, Finding
 from asago_stpa.model.ledger import (
+    INVALID_AFTER_CORRECTIONS,
     TERMINAL,
     Answer,
     Budgets,
@@ -551,12 +552,32 @@ def _without[R: Record](
     return tuple(r for r in records if owners.get(r.id) not in rejected)
 
 
-def _reopened(update: QuestionUpdate, reasons: Mapping[str, str]) -> QuestionUpdate:
+def corrected(
+    attempts: int,
+    max_corrections: int,
+    key: QuestionKey,
+    problem: str,
+    reason: str | None = None,
+) -> QuestionUpdate:
+    """The update of a question whose reply is no valid answer: it reopens with
+    the problem as its correction until it has had `max_corrections` of them,
+    then it ends unknown."""
+    if attempts >= max_corrections:
+        reason = f"{INVALID_AFTER_CORRECTIONS}: {problem}"
+        return QuestionUpdate(key=key, status="unknown", reason=reason)
+    return QuestionUpdate(key=key, status="open", reason=reason, correction=problem)
+
+
+def _reopened(
+    snap: Snapshot,
+    max_corrections: int,
+    update: QuestionUpdate,
+    reasons: Mapping[str, str],
+) -> QuestionUpdate:
     if update.answer not in reasons:
         return update
-    return QuestionUpdate(
-        key=update.key, status="open", correction=reasons[update.answer]
-    )
+    attempts = _attempts(snap, update.key)
+    return corrected(attempts, max_corrections, update.key, reasons[update.answer])
 
 
 def _corrections(owners: Mapping[str, str], report: CheckReport) -> dict[str, str]:
@@ -572,12 +593,18 @@ def _corrections(owners: Mapping[str, str], report: CheckReport) -> dict[str, st
     }
 
 
-def split_rejected(delta: CandidateDelta, report: CheckReport) -> CandidateDelta:
+def split_rejected(
+    snap: Snapshot,
+    delta: CandidateDelta,
+    report: CheckReport,
+    max_corrections: int = Budgets().max_corrections,
+) -> CandidateDelta:
     """The delta without the children whose output a blocking finding names.
 
     Each such child loses its answer, records, claims, findings and edits. Its
-    question reopens with the messages of the findings as the correction. The
-    other children stay.
+    question reopens with the messages of the findings as the correction, until
+    it has had `max_corrections` of them; then it ends unknown. The other
+    children stay.
     """
     owners = _owners(delta)
     joined = _corrections(owners, report)
@@ -595,7 +622,8 @@ def split_rejected(delta: CandidateDelta, report: CheckReport) -> CandidateDelta
             "runs": _without(delta.runs, owners, rejected),
             "edits": tuple(e for e in delta.edits if owners.get(e.id) not in rejected),
             "question_updates": tuple(
-                _reopened(u, joined) for u in delta.question_updates
+                _reopened(snap, max_corrections, u, joined)
+                for u in delta.question_updates
             ),
             "request": _partial(delta.request),
         }
@@ -800,13 +828,8 @@ def invalid_outcome(
     """
     if rnd.repeated:
         return identical_failure(key)
-    if _attempts(snap, key) >= rnd.max_corrections:
-        reason = f"invalid_after_corrections: {problem}"
-        update = QuestionUpdate(key=key, status="unknown", reason=reason)
-    else:
-        update = QuestionUpdate(
-            key=key, status="open", reason=reason, correction=problem
-        )
+    attempts = _attempts(snap, key)
+    update = corrected(attempts, rnd.max_corrections, key, problem, reason)
     return ChildOutcome(key=key, update=update, failed=True)
 
 

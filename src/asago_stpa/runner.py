@@ -137,7 +137,7 @@ def settle(
         )
         return apply(snap, failure)
     report = check(snap, compiled)
-    return apply(snap, split_rejected(compiled, report))
+    return apply(snap, split_rejected(snap, compiled, report, budgets.max_corrections))
 
 
 async def ask(
