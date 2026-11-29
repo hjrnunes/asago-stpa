@@ -79,9 +79,9 @@ def test_the_correction_for_a_table_with_a_column_lists_it():
     assert str(caught.value) == (
         "X-37 is not a column of CT-22; the columns are X-17 (not read and not "
         "handled, read and handled); X-37 was left out because no source states "
-        "its domain. A region with context [] covers every row. If you need X-37, "
-        "do not answer for it: reply with kind not_assessable and name X-37 in "
-        "missing_input"
+        "its domain. Leave X-37 out of the context of the region; a region with "
+        "context [] covers every row. The other choice is to reply with kind "
+        "not_assessable and name X-37 in missing_input"
     )
 
 

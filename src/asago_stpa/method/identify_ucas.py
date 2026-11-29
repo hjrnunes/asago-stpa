@@ -859,8 +859,8 @@ def _no_column(table: ContextTable, var: str) -> str:
     way_out = f"reply with kind not_assessable and name {var} in missing_input"
     if held:
         return (
-            f"{head}A region with context [] covers every row. If you need {var}, "
-            f"do not answer for it: {way_out}"
+            f"{head}Leave {var} out of the context of the region; a region with "
+            f"context [] covers every row. The other choice is to {way_out}"
         )
     return (
         f"{head}A region with context [] covers every context, so you may judge "
