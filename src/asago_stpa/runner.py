@@ -3,7 +3,8 @@
 A run opens passes. A pass starts with `sync_ledger`, then settles the
 deterministic work that is due and asks the pending questions one request at a
 time until nothing is pending. The run ends when a new pass would add no
-question and leave nothing to ask. Each budget stops the run incomplete, with
+question and leave nothing to ask; a last pass first asks again each question that
+invalid replies hold (see `fresh_pass`). Each budget stops the run incomplete, with
 `budget_exhausted` set, and a stopped run resumes where it stopped: a snapshot
 that holds an open pass skips the sync that opened it.
 
@@ -31,7 +32,11 @@ from asago_stpa.core import (
 )
 from asago_stpa.diagnostics import Observer, failed_event, settled_event
 from asago_stpa.invariants import InvariantError
-from asago_stpa.ledger.generate import completed_steps, sync_ledger
+from asago_stpa.ledger.generate import (
+    completed_steps,
+    reopen_for_fresh_ask,
+    sync_ledger,
+)
 from asago_stpa.logic.ledger_state import discharge_scheduled
 from asago_stpa.method.registry import ACTION_SPECS
 from asago_stpa.model.base import Frozen
@@ -203,14 +208,30 @@ async def run_pass(
     return snap.model_copy(update={"pass_open": False})
 
 
+def fresh_pass(opened: Snapshot, budgets: Budgets) -> Snapshot | None:
+    """The snapshot of the last pass, which asks again each question that invalid
+    replies hold, or None when there is none to ask or no budget to ask it.
+
+    It runs only when the run would end otherwise: a question that is asked while
+    other work goes on may never be needed, and a run that a budget stops keeps
+    the held question as it is."""
+    if over_budget(opened, budgets):
+        return None
+    reopened = reopen_for_fresh_ask(opened, budgets)
+    if reopened is opened or not pending_work(reopened, budgets):
+        return None
+    return reopened.model_copy(update={"pass_open": True})
+
+
 def next_pass(snap: Snapshot, budgets: Budgets) -> Snapshot | None:
     """The snapshot that opens the next pass, or None when that pass would add
-    no question and leave nothing pending."""
+    no question and leave nothing pending and no held question is left to ask
+    again (see `fresh_pass`)."""
     opened = sync_ledger(snap, budgets)
     if len(opened.questions) == len(snap.questions) and not pending_work(
         opened, budgets
     ):
-        return None
+        return fresh_pass(opened, budgets)
     return opened.model_copy(update={"pass_open": True})
 
 

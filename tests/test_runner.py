@@ -781,6 +781,10 @@ def test_each_budget_ends_the_run_with_the_state_the_contract_names(pay_input):
 # source spans need nothing the run has not built, and every action after them
 # needs one of the two.
 ASKED_WHILE_HELD = {"define_scope", "classify_source_spans"}
+# The requests of that run: a reply that is no JSON and its correction for each of
+# the four batches, then one fresh ask for each batch.
+INVALID_REQUESTS = 12
+CORRECTIONS = Budgets().max_corrections
 
 
 @cache
@@ -799,8 +803,14 @@ def test_a_run_of_invalid_replies_ends_incomplete_on_its_own():
     snap = _invalid().snapshot
     assert run_status_of(snap) == "incomplete"
     assert not snap.budget_exhausted
-    assert len(snap.requests) == 8 < Budgets().max_requests
+    assert len(snap.requests) == INVALID_REQUESTS < Budgets().max_requests
     assert next_pass(snap, Budgets()) is None
+
+
+def test_every_held_question_had_one_fresh_ask_after_its_corrections():
+    snap = _invalid().snapshot
+    assert [r.attempt for r in snap.requests] == [0, 1] * 4 + [CORRECTIONS + 1] * 4
+    assert {q.attempts for q in snap.questions} == {CORRECTIONS + 1}
 
 
 def test_no_request_is_made_for_an_action_that_needs_a_held_question():
@@ -818,7 +828,9 @@ def test_the_run_names_the_questions_that_hold_it():
     held = held_questions(snap)
     assert held == snap.questions
     assert len(held) == 61
-    assert {q.reason for q in held} == {"identical_failure"}
+    assert {(q.reason or "").split(":")[0] for q in held} == {
+        "invalid_after_corrections"
+    }
 
 
 def test_a_run_that_ended_held_does_not_ask_again_when_resumed():
@@ -837,22 +849,31 @@ def test_a_genuine_unknown_lets_the_actions_that_need_it_go_on():
 
 
 @pytest.mark.parametrize(
-    ("max_requests", "exhausted"), [(3, True), (7, True), (8, False), (400, False)]
+    ("max_requests", "exhausted"),
+    [
+        (3, True),
+        (7, True),
+        (8, False),
+        (9, True),
+        (11, True),
+        (12, False),
+        (400, False),
+    ],
 )
 def test_the_request_budget_ends_a_held_run_incomplete(max_requests, exhausted):
     budgets = Budgets(max_requests=max_requests)
     res = asyncio.run(run(payments_run_input(), ConstantAcquirer("not json"), budgets))
     assert res.snapshot.budget_exhausted is exhausted
-    assert len(res.snapshot.requests) == min(max_requests, 8)
+    assert len(res.snapshot.requests) == min(max_requests, INVALID_REQUESTS)
     assert run_status_of(res.snapshot) == "incomplete"
 
 
 @pytest.mark.parametrize(
-    ("max_passes", "exhausted"), [(1, True), (2, False), (64, False)]
+    ("max_passes", "exhausted"), [(1, True), (2, True), (3, False), (64, False)]
 )
 def test_the_pass_budget_ends_a_held_run_without_a_loop_error(max_passes, exhausted):
     budgets = Budgets(max_passes=max_passes)
     res = asyncio.run(run(payments_run_input(), ConstantAcquirer("not json"), budgets))
     assert res.snapshot.budget_exhausted is exhausted
-    assert res.snapshot.pass_index == min(max_passes, 2)
+    assert res.snapshot.pass_index == min(max_passes, 3)
     assert run_status_of(res.snapshot) == "incomplete"
