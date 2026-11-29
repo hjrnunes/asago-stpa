@@ -1366,9 +1366,8 @@ def test_the_structure_view_lists_every_structure_record_once(
     )
     refs = [item.ref for item in view.structure]
     assert len(refs) == len(set(refs))
-    assert {"E-1", "R-2", "RAL-2", "X-5", "B-2", "CA-3", "CF-2", "IF-2", "BU-2"} <= set(
-        refs
-    )
+    assert {"E-1", "R-2", "RAL-2", "X-5", "CA-3", "CF-2"} <= set(refs)
+    assert not {"B-2", "II-2", "IF-2", "BU-2"} & set(refs)
     assert not {"UCA-1", "SD-1", "REQ-1", "CL-1"} & set(refs)
 
 
@@ -1385,9 +1384,7 @@ def test_a_record_item_holds_its_kind_words_and_links(
     assert by_ref["E-2"].kind == "Entity"
     assert by_ref["E-2"].text == "assistant"
     assert by_ref["E-2"].detail == "llm_agent"
-    assert by_ref["B-2"].links == ("R-1", "X-1", "X-3")
-    assert by_ref["IF-2"].text == "approval reply"
-    assert by_ref["IF-2"].links == ("II-2", "E-1", "E-2")
+    assert by_ref["CF-2"].links
 
 
 def test_the_scope_view_of_a_subject_that_is_a_record_names_it(

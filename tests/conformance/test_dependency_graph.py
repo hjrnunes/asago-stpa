@@ -55,8 +55,6 @@ CYCLE_COMPONENTS = (
             "apply_structure_revisions",
             "assign_responsibilities",
             "decompose_variables",
-            "identify_belief_updates",
-            "identify_beliefs",
             "identify_control_actions",
             "identify_responsibility_constraints",
             "review_control_structure",
@@ -66,7 +64,12 @@ CYCLE_COMPONENTS = (
     ),
 )
 SELF_CYCLES = frozenset(
-    {"relate_risks_to_losses", "seed_scenarios", "render_ucas_and_constraints"}
+    {
+        "relate_risks_to_losses",
+        "seed_scenarios",
+        "render_ucas_and_constraints",
+        "identify_belief_updates",
+    }
 )
 
 # What recorded answers write beside the `creates` and `revises` of the spec.

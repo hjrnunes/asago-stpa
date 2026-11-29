@@ -103,13 +103,13 @@ FINDING_ACTION = "identify_vulnerabilities"
 # The tables a view leaves out of a question because only later questions make
 # them: the question would read an empty table as input that is missing. The
 # purpose questions run in the order of their tables (stakeholders, values,
-# losses); the question that lists the beliefs of a responsibility runs before
-# the questions that make the information flows.
+# losses); the question that traces the control paths runs before the questions
+# that make the beliefs.
 NOT_YET_MADE: tuple[tuple[str, str, frozenset[str]], ...] = (
     ("define_scope", "define_purpose", frozenset({"stakeholders", "values", "losses"})),
     ("identify_stakeholders", "define_purpose", frozenset({"values", "losses"})),
     ("identify_stakeholder_values", "define_purpose", frozenset({"losses"})),
-    ("identify_beliefs", "identify_beliefs_and_updates", frozenset({"flows"})),
+    ("trace_control_paths", "identify_beliefs_and_updates", frozenset({"beliefs"})),
 )
 
 # The record tables of the control structure, in the order a reader takes them.
@@ -125,6 +125,15 @@ _STRUCTURE = (
     "information_items",
     "information_flows",
     "belief_updates",
+)
+
+# The tables of the control structure that the review sees: the beliefs and the
+# information come after it.
+_REVIEWED = tuple(
+    table
+    for table in _STRUCTURE
+    if table
+    not in ("beliefs", "information_items", "information_flows", "belief_updates")
 )
 
 # The tables whose records can name a subject of coordination: the structure,
@@ -1585,7 +1594,7 @@ def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
         responsibility=_one(ctx, responsibility),
         holder=_one(ctx, ctx.index.get(holder or "")),
         actions=None if own else _items(ctx, actions),
-        beliefs=None if own else _items(ctx, beliefs),
+        beliefs=None if own or "beliefs" in later else _items(ctx, beliefs),
         variables=_variable_lines(
             ctx, _belief_variables(ctx, key.action, responsibility, beliefs, record)
         ),
@@ -1904,7 +1913,7 @@ def _held(ctx: _Ctx, table: str) -> tuple[Record, ...]:
 
 def _review_structure(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     return ReviewControlStructureView(
-        structure=_items(ctx, (r for table in _STRUCTURE for r in _held(ctx, table)))
+        structure=_items(ctx, (r for table in _REVIEWED for r in _held(ctx, table)))
     )
 
 

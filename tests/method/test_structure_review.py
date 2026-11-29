@@ -739,11 +739,16 @@ def test_the_review_is_one_question_over_the_records_the_reviewer_sees(
     assert {"E-1", "R-1", "RAL-1", "CA-1", "CF-1"} <= held
     assert not held & {"X-1", "B-1", "II-1", "IF-1", "BU-1", "V-1", "SC-1a"}
     tables = {name for name, _ in subject.deps.collections}
-    assert {"variables", "beliefs", "information_items"} <= tables
-    assert {"information_flows", "belief_updates"} <= tables
+    assert "variables" in tables
+    assert not tables & {
+        "beliefs",
+        "information_items",
+        "information_flows",
+        "belief_updates",
+    }
 
 
-def test_a_revised_record_or_a_new_belief_reopens_the_review_and_a_new_loss_does_not(
+def test_a_revised_record_reopens_the_review_and_a_new_belief_or_loss_does_not(
     pay_snapshot_controllers,
 ):
     (before,) = subjects_of("review_control_structure", pay_snapshot_controllers)
@@ -759,7 +764,7 @@ def test_a_revised_record_or_a_new_belief_reopens_the_review_and_a_new_loss_does
         "review_control_structure", with_added(pay_snapshot_controllers, loss)
     )
     assert revised.deps != before.deps
-    assert added.deps != before.deps
+    assert added.deps == before.deps
     assert unseen.deps == before.deps
 
 

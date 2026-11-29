@@ -35,7 +35,7 @@ from asago_stpa.model.snapshot import TABLES, Snapshot, get, with_added, with_re
 from asago_stpa.resolve import ResolutionEntry, resolve
 from asago_stpa.runner import resume
 from asago_stpa.testing.scripted import UNSCRIPTED
-from asago_stpa.views.project import _STRUCTURE as _SHOWN
+from asago_stpa.views.project import _REVIEWED as _SHOWN
 
 ENFORCEMENT = "assess_constraint_enforcement"
 COORDINATION = "assess_coordination"
@@ -59,20 +59,15 @@ STRUCTURE = (
     "control_flows",
 )
 # The tables of the control structure that the reviewer sees, in the order it sees
-# them: the six above and the variables, beliefs and information the review reads
-# but does not revise.
+# them: the six above and the variables the review reads but does not revise.
 REVIEWED = (
     "entities",
     "responsibilities",
     "allocations",
     "responsibility_constraints",
     "variables",
-    "beliefs",
     "control_actions",
     "control_flows",
-    "information_items",
-    "information_flows",
-    "belief_updates",
 )
 RENAME = {"element": "CA-1", "field": "label", "value": "pay_it"}
 SINK = {"element": "E-9", "field": "name", "value": "the sink"}
@@ -298,13 +293,7 @@ def test_a_review_note_reads_the_structure_the_review_read(pay_snapshot_controll
     assert _apart_from(found.dependencies, NOTE_READ) == _review_reads(snap)
     assert [
         name for name, _ in _apart_from(found.dependencies, NOTE_READ).collections
-    ] == [
-        "variables",
-        "beliefs",
-        "information_items",
-        "information_flows",
-        "belief_updates",
-    ]
+    ] == ["variables"]
     assert len(_names(found.dependencies, NOTE_READ)) == 1
     assert [record for record, _ in found.dependencies.records] == [
         "E-1",
@@ -911,10 +900,6 @@ def test_editing_a_record_of_the_structure_stales_the_review_note(
     ("item_id", "fields"),
     [
         ("X-1", {"name": "the amount"}),
-        ("B-1", {"category": "previous_states"}),
-        ("II-1", {"label": "the invoice total"}),
-        ("IF-1", {"role": "proposed"}),
-        ("BU-1", {"belief": "B-2"}),
     ],
 )
 def test_editing_a_record_the_reviewer_sees_stales_the_review_and_its_note(
@@ -933,6 +918,24 @@ def test_a_record_the_reviewer_does_not_see_leaves_the_review_and_its_note_open(
 ):
     snap = _reviewed(pay_snapshot_controllers)
     after = apply(snap, _adding(snap, _copy_of(snap, item_id)))
+    assert _statuses(after) == {(NOTE, ()): "open"}
+    assert [q.status for q in after.questions] == ["answered"]
+
+
+@pytest.mark.parametrize(
+    ("item_id", "fields"),
+    [
+        ("B-1", {"category": "previous_states"}),
+        ("II-1", {"label": "the invoice total"}),
+        ("IF-1", {"role": "proposed"}),
+        ("BU-1", {"belief": "B-2"}),
+    ],
+)
+def test_a_belief_or_information_record_leaves_the_review_and_its_note_open(
+    pay_snapshot_controllers, item_id, fields
+):
+    snap = _reviewed_by_note(pay_snapshot_controllers)
+    after = apply(snap, _editing(snap, item_id, **fields))
     assert _statuses(after) == {(NOTE, ()): "open"}
     assert [q.status for q in after.questions] == ["answered"]
 
@@ -1401,6 +1404,9 @@ def test_a_clash_of_claims_about_a_record_the_review_may_revise_blocks_it(
 # A change to each of the records the review only shows, as the fields it sets.
 MOVED = {
     "X-1": {"name": "The payee is listed"},
+}
+# Records that come after the review: they are no part of what it reads.
+LATER = {
     "B-1": {"category": "capabilities"},
     "II-1": {"label": "The supplier names"},
     "IF-1": {"role": "required"},
@@ -1415,6 +1421,15 @@ def test_a_record_the_review_only_shows_stales_it_when_it_moves(
     reviewed = _reviewed_in_a_run(pay_snapshot_controllers)
     after = apply(reviewed, _editing(reviewed, subject, **MOVED[subject]))
     assert _status_of_review(after) == "stale"
+
+
+@pytest.mark.parametrize("subject", LATER)
+def test_a_record_that_comes_after_the_review_leaves_it_answered(
+    pay_snapshot_controllers, subject
+):
+    reviewed = _reviewed_in_a_run(pay_snapshot_controllers)
+    after = apply(reviewed, _editing(reviewed, subject, **LATER[subject]))
+    assert _status_of_review(after) == "answered"
 
 
 @pytest.mark.parametrize("subject", MOVED)

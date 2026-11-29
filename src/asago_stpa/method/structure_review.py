@@ -294,20 +294,18 @@ def _structure_records(snap: Snapshot) -> tuple[Record, ...]:
 
 
 # The tables of the control structure that the reviewer sees, in the order it
-# sees them. The review reads the variables, beliefs and information it may not
-# revise, because a note about them is wrong once any of them moves.
+# sees them. The review reads the variables it may not revise, because a note
+# about them is wrong once any of them moves. It sees no belief and no
+# information: the beliefs come after the review, so a table that they make would
+# reopen it.
 REVIEWED = (
     "entities",
     "responsibilities",
     "allocations",
     "responsibility_constraints",
     "variables",
-    "beliefs",
     "control_actions",
     "control_flows",
-    "information_items",
-    "information_flows",
-    "belief_updates",
 )
 
 

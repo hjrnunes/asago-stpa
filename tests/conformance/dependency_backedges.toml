@@ -146,17 +146,6 @@ fix = ""
 cycle = true
 
 [[backedge]]
-writer = "trace_control_paths"
-reader = "identify_belief_updates"
-mechanism = "collection"
-resource = "information_flows"
-via = "create"
-status = "hazard"
-reason = "Both actions create information flows, and identify_belief_updates reads the flows that carry information about its variables (`belief_update_subjects`) without requiring trace_control_paths. The probe confirms it (2 stale or due)."
-fix = "Make identify_belief_updates require trace_control_paths, or read only the flows its own answers made."
-cycle = true
-
-[[backedge]]
 writer = "apply_structure_revisions"
 reader = "assign_responsibilities"
 mechanism = "collection"
@@ -202,28 +191,6 @@ cycle = true
 
 [[backedge]]
 writer = "apply_structure_revisions"
-reader = "identify_beliefs"
-mechanism = "collection"
-resource = "control_actions"
-via = "*"
-status = "benign"
-reason = "Bounded to one re-ask. The reader reads the records the review revises, so the edits of the review reopen it once. The review takes one answer that asks for edits and reads no record after it, and apply_structure_revisions applies the edits of an answer once (a later run of it does nothing), so no loop returns to the writer. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` shows each reader asked one more time than in a run without an edit."
-fix = ""
-cycle = true
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "identify_beliefs"
-mechanism = "record-rev"
-resource = "responsibilities"
-via = "*"
-status = "benign"
-reason = "Bounded to one re-ask. The reader reads the records the review revises, so the edits of the review reopen it once. The review takes one answer that asks for edits and reads no record after it, and apply_structure_revisions applies the edits of an answer once (a later run of it does nothing), so no loop returns to the writer. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` shows each reader asked one more time than in a run without an edit."
-fix = ""
-cycle = true
-
-[[backedge]]
-writer = "apply_structure_revisions"
 reader = "trace_control_paths"
 mechanism = "collection"
 resource = "entities"
@@ -243,171 +210,6 @@ status = "benign"
 reason = "Bounded to one re-ask. The reader reads the records the review revises, so the edits of the review reopen it once. The review takes one answer that asks for edits and reads no record after it, and apply_structure_revisions applies the edits of an answer once (a later run of it does nothing), so no loop returns to the writer. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` shows each reader asked one more time than in a run without an edit."
 fix = ""
 cycle = true
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "profile_controllers"
-mechanism = "collection"
-resource = "control_actions"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "profile_controllers"
-mechanism = "collection"
-resource = "control_flows"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "profile_controllers"
-mechanism = "record-rev"
-resource = "allocations"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "profile_controllers"
-mechanism = "record-rev"
-resource = "entities"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "profile_controllers"
-mechanism = "record-rev"
-resource = "responsibilities"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_loop_conditions"
-mechanism = "collection"
-resource = "control_actions"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_loop_conditions"
-mechanism = "collection"
-resource = "control_flows"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_constraint_enforcement"
-mechanism = "collection"
-resource = "control_actions"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_constraint_enforcement"
-mechanism = "collection"
-resource = "control_flows"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_constraint_enforcement"
-mechanism = "collection"
-resource = "responsibilities"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "enumerate_coordination_subjects"
-mechanism = "collection"
-resource = "allocations"
-via = "*"
-status = "benign"
-reason = "A run of this enumerator writes a run record only, so a edit that makes it due again reopens nothing itself. The write is declared in the spec and no recorded answer makes it."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "enumerate_coordination_subjects"
-mechanism = "collection"
-resource = "control_actions"
-via = "*"
-status = "benign"
-reason = "A run of this enumerator writes a run record only, so a edit that makes it due again reopens nothing itself. The write is declared in the spec and no recorded answer makes it."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "enumerate_coordination_subjects"
-mechanism = "collection"
-resource = "control_flows"
-via = "*"
-status = "benign"
-reason = "A run of this enumerator writes a run record only, so a edit that makes it due again reopens nothing itself. The write is declared in the spec and no recorded answer makes it."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "enumerate_coordination_subjects"
-mechanism = "collection"
-resource = "entities"
-via = "*"
-status = "benign"
-reason = "A run of this enumerator writes a run record only, so a edit that makes it due again reopens nothing itself. The write is declared in the spec and no recorded answer makes it."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "enumerate_coordination_subjects"
-mechanism = "collection"
-resource = "responsibilities"
-via = "*"
-status = "benign"
-reason = "A run of this enumerator writes a run record only, so a edit that makes it due again reopens nothing itself. The write is declared in the spec and no recorded answer makes it."
-fix = ""
-cycle = false
 
 [[backedge]]
 writer = "apply_structure_revisions"
@@ -638,7 +440,7 @@ via = "create"
 status = "benign"
 reason = "`structure_variables` leaves out the variables that an answer of select_context_variables made, so the digest of the variables the reader reads does not change when the action adds a context variable. The graph takes the digest as the whole `variables` table. The write is declared in the spec and no recorded answer makes it."
 fix = ""
-cycle = true
+cycle = false
 
 [[backedge]]
 writer = "select_context_variables"
@@ -1367,160 +1169,6 @@ fix = ""
 cycle = false
 
 [[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_coordination"
-mechanism = "collection"
-resource = "allocations"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write coordination assessments and findings, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_coordination"
-mechanism = "collection"
-resource = "control_actions"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write coordination assessments and findings, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_coordination"
-mechanism = "collection"
-resource = "control_flows"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write coordination assessments and findings, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_coordination"
-mechanism = "collection"
-resource = "entities"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write coordination assessments and findings, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_coordination"
-mechanism = "collection"
-resource = "responsibilities"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write coordination assessments and findings, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_coordination"
-mechanism = "record-rev"
-resource = "control_actions"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write coordination assessments and findings, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_coordination"
-mechanism = "record-rev"
-resource = "entities"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write coordination assessments and findings, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_coordination"
-mechanism = "record-rev"
-resource = "responsibilities"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write coordination assessments and findings, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_constraint_enforcement"
-mechanism = "collection"
-resource = "allocations"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_constraint_enforcement"
-mechanism = "collection"
-resource = "entities"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_loop_conditions"
-mechanism = "collection"
-resource = "allocations"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_loop_conditions"
-mechanism = "collection"
-resource = "entities"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "assess_loop_conditions"
-mechanism = "collection"
-resource = "responsibilities"
-via = "*"
-status = "benign"
-reason = "The review revises the structure after the assessments, so an edit reopens them on purpose. They write claims or assessments, which neither review_control_structure nor apply_structure_revisions reads, so no cycle returns to the writer. The edits are declared (`*`) and no recorded review makes one."
-fix = ""
-cycle = false
-
-[[backedge]]
-writer = "apply_structure_revisions"
-reader = "identify_belief_updates"
-mechanism = "collection"
-resource = "entities"
-via = "*"
-status = "hazard"
-reason = "Real feedback loop by design: apply_structure_revisions edits the entities the review revised, the reader reads the whole `entities` collection (the reply may name any entity as the source or the sink of a flow), and it writes flows and updates, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
-fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
-cycle = true
-
-[[backedge]]
 writer = "identify_belief_updates"
 reader = "identify_belief_updates"
 mechanism = "collection"
@@ -1529,17 +1177,6 @@ via = "create"
 status = "benign"
 reason = "Each belief subject reads the items that the flows about its variables carry (`_carried`), and only the flows that no belief update answer made are read (`candidate_flows`), so the items of the other updates are no part of the question. An answer for one belief reopens no other."
 fix = ""
-cycle = true
-
-[[backedge]]
-writer = "trace_control_paths"
-reader = "identify_belief_updates"
-mechanism = "collection"
-resource = "information_items"
-via = "create"
-status = "hazard"
-reason = "Each belief subject reads the items that the flows about its variables carry (`_carried`), and trace_control_paths creates items for the flows it finds, so a path answer reopens the belief updates of the variables it carries. The items are a collection, not records, on purpose: citing an item again moves its revision, and a belief that read it would reopen on every question asked again."
-fix = "Declare the items the action makes, and let the reader read only the items of the flows of other actions."
 cycle = true
 
 [[backedge]]
@@ -1585,3 +1222,113 @@ status = "hazard"
 reason = "Real feedback loop by design: apply_structure_revisions edits the structure records the review revised, the reader reads them, and it writes entities, responsibilities and allocations, which the review and the apply read in turn. The edits are the declared `*`; no recorded review makes one, so the loop is unobserved."
 fix = "Let the reader ignore the edited field, or re-ask only after the last review round."
 cycle = true
+
+[[backedge]]
+writer = "assess_belief_updates"
+reader = "check_structure"
+mechanism = "collection"
+resource = "claims"
+via = "create"
+status = "benign"
+reason = "The check is deterministic and reads every table so that it can find a dangling reference. It runs again over the larger structure when claims grows, and writes findings that no question reads: the review does not read them, so nothing asks again."
+fix = ""
+cycle = false
+
+[[backedge]]
+writer = "assess_constraint_enforcement"
+reader = "check_structure"
+mechanism = "collection"
+resource = "constraint_assessments"
+via = "create"
+status = "benign"
+reason = "The check is deterministic and reads every table so that it can find a dangling reference. It runs again over the larger structure when constraint_assessments grows, and writes findings that no question reads: the review does not read them, so nothing asks again."
+fix = ""
+cycle = false
+
+[[backedge]]
+writer = "assess_coordination"
+reader = "check_structure"
+mechanism = "collection"
+resource = "coordination_assessments"
+via = "create"
+status = "benign"
+reason = "The check is deterministic and reads every table so that it can find a dangling reference. It runs again over the larger structure when coordination_assessments grows, and writes findings that no question reads: the review does not read them, so nothing asks again."
+fix = ""
+cycle = false
+
+[[backedge]]
+writer = "assess_loop_conditions"
+reader = "check_structure"
+mechanism = "collection"
+resource = "loop_assessments"
+via = "create"
+status = "benign"
+reason = "The check is deterministic and reads every table so that it can find a dangling reference. It runs again over the larger structure when loop_assessments grows, and writes findings that no question reads: the review does not read them, so nothing asks again."
+fix = ""
+cycle = false
+
+[[backedge]]
+writer = "identify_belief_updates"
+reader = "check_structure"
+mechanism = "collection"
+resource = "belief_updates"
+via = "create"
+status = "benign"
+reason = "The check is deterministic and reads every table so that it can find a dangling reference. It runs again over the larger structure when belief_updates grows, and writes findings that no question reads: the review does not read them, so nothing asks again."
+fix = ""
+cycle = false
+
+[[backedge]]
+writer = "identify_belief_updates"
+reader = "check_structure"
+mechanism = "collection"
+resource = "claims"
+via = "create"
+status = "benign"
+reason = "The check is deterministic and reads every table so that it can find a dangling reference. It runs again over the larger structure when claims grows, and writes findings that no question reads: the review does not read them, so nothing asks again."
+fix = ""
+cycle = false
+
+[[backedge]]
+writer = "identify_belief_updates"
+reader = "check_structure"
+mechanism = "collection"
+resource = "information_flows"
+via = "create"
+status = "benign"
+reason = "The check is deterministic and reads every table so that it can find a dangling reference. It runs again over the larger structure when information_flows grows, and writes findings that no question reads: the review does not read them, so nothing asks again."
+fix = ""
+cycle = false
+
+[[backedge]]
+writer = "identify_belief_updates"
+reader = "check_structure"
+mechanism = "collection"
+resource = "information_items"
+via = "create"
+status = "benign"
+reason = "The check is deterministic and reads every table so that it can find a dangling reference. It runs again over the larger structure when information_items grows, and writes findings that no question reads: the review does not read them, so nothing asks again."
+fix = ""
+cycle = false
+
+[[backedge]]
+writer = "identify_beliefs"
+reader = "check_structure"
+mechanism = "collection"
+resource = "beliefs"
+via = "create"
+status = "benign"
+reason = "The check is deterministic and reads every table so that it can find a dangling reference. It runs again over the larger structure when beliefs grows, and writes findings that no question reads: the review does not read them, so nothing asks again."
+fix = ""
+cycle = false
+
+[[backedge]]
+writer = "profile_controllers"
+reader = "check_structure"
+mechanism = "collection"
+resource = "claims"
+via = "create"
+status = "benign"
+reason = "The check is deterministic and reads every table so that it can find a dangling reference. It runs again over the larger structure when claims grows, and writes findings that no question reads: the review does not read them, so nothing asks again."
+fix = ""
+cycle = false
