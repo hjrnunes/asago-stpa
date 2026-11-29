@@ -51,6 +51,7 @@ LINE_KEYS = [
     "system_chars",
     "transport_retries",
     "user_chars",
+    "whitespace_cut",
 ]
 
 
@@ -118,7 +119,7 @@ def test_a_line_is_one_compact_object_with_sorted_keys():
         '"model_profile":"fam-alpha",'
         '"outcome":"partial","output_tokens":7,"pass_index":2,"reasoning_tokens":5,'
         '"reply_chars":42,"request_id":"0123456789abcdef","seconds":1.235,'
-        '"system_chars":100,"transport_retries":1,"user_chars":250}'
+        '"system_chars":100,"transport_retries":1,"user_chars":250,"whitespace_cut":null}'
     )
 
 

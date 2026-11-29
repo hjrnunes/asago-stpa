@@ -2,7 +2,9 @@
 
 A profile file is YAML: each top-level key names a profile and holds its fields.
 The optional `stop` field is a list of one to four non-empty strings, sent as the
-request's `stop`; an empty list leaves it unset.
+request's `stop`; an empty list leaves it unset. The optional `stream` field, true
+or false (the default), makes the acquirer read the reply as a stream and close
+it when blanks run on after the answer (`acquire.stream`).
 A profile secret never reaches a message, a representation or a log line:
 validation errors name the field and never the value, `ModelProfile` prints no
 key and no header value, and a transport failure reports the error type and the
@@ -10,9 +12,9 @@ HTTP status without the text the server or the SDK sent.
 """
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, TypeVar
 
 import openai
 import yaml
@@ -34,7 +36,10 @@ from asago_stpa.acquire.protocol import (
     TransportInfo,
     Usage,
 )
+from asago_stpa.acquire.stream import Streamed, read_stream
 from asago_stpa.model.base import Frozen
+
+_T = TypeVar("_T")
 
 REQUIRED_FIELDS = ("base_url", "model", "api_key")
 OPTIONAL_FIELDS = (
@@ -57,6 +62,7 @@ OPTIONAL_FIELDS = (
     "strict_json_schema",
     "json_schema_strict",
     "stop",
+    "stream",
 )
 ALLOWED_FIELDS = frozenset((*REQUIRED_FIELDS, *OPTIONAL_FIELDS))
 
@@ -123,6 +129,7 @@ class ModelProfile(Frozen):
     strict_json_schema: StrictBool | None = None
     json_schema_strict: StrictBool = True
     stop: Annotated[tuple[_StopSequence, ...], Field(max_length=4)] | None = None
+    stream: StrictBool = False
 
     @field_validator("api_key")
     @classmethod
@@ -316,6 +323,8 @@ class LlmAcquirer:
             request.reply_schema,
             request.request_id,
         )
+        if self._profile.stream:
+            return await self._acquire_streamed(request, kwargs)
         response, retries = await self._create(kwargs)
         return Submission(
             request_id=request.request_id,
@@ -327,11 +336,45 @@ class LlmAcquirer:
             detail=_detail(response, kwargs),
         )
 
+    async def _acquire_streamed(
+        self, request: RenderedRequest, kwargs: dict[str, Any]
+    ) -> Submission:
+        chars = len(request.system) + len(request.user)
+        streamed, retries = await self._attempts(lambda: self._read(kwargs, chars))
+        return Submission(
+            request_id=request.request_id,
+            content=streamed.content,
+            acquirer="llm",
+            model_profile=self._profile.name,
+            usage=Usage(
+                input_tokens=streamed.input_tokens,
+                output_tokens=streamed.output_tokens,
+            ),
+            transport_retries=retries,
+            detail=TransportInfo(
+                finish_reason=streamed.finish_reason,
+                reasoning_tokens=streamed.reasoning_tokens,
+                max_completion_tokens=kwargs.get("max_completion_tokens"),
+                whitespace_cut=streamed.whitespace_cut,
+            ),
+        )
+
+    async def _read(self, kwargs: dict[str, Any], chars: int) -> Streamed:
+        stream = await self._client.chat.completions.create(
+            **kwargs, stream=True, stream_options={"include_usage": True}
+        )
+        return await read_stream(stream, chars)
+
     async def _create(self, kwargs: dict[str, Any]) -> tuple[Any, int]:
+        return await self._attempts(
+            lambda: self._client.chat.completions.create(**kwargs)
+        )
+
+    async def _attempts(self, fetch: Callable[[], Awaitable[_T]]) -> tuple[_T, int]:
         failures: list[openai.OpenAIError] = []
         for attempt in range(ATTEMPTS):
             try:
-                return await self._client.chat.completions.create(**kwargs), attempt
+                return await fetch(), attempt
             except openai.OpenAIError as error:
                 failures.append(error)
                 if not _retryable(error):

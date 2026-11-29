@@ -68,6 +68,7 @@ class TransportInfo(Frozen):
     finish_reason: str | None = None
     reasoning_tokens: int | None = None
     max_completion_tokens: int | None = None
+    whitespace_cut: int | None = None
 
 
 class Submission(Frozen):

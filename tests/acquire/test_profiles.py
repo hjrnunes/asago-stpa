@@ -135,6 +135,7 @@ def test_the_field_lists_follow_the_contract():
         "strict_json_schema",
         "json_schema_strict",
         "stop",
+        "stream",
     )
 
 
@@ -153,8 +154,10 @@ def test_a_profile_with_only_the_required_fields_has_the_defaults(tmp_path):
         "timeout",
         "sampling_controls",
         "json_schema_strict",
+        "stream",
     }
     assert all(getattr(p, field) is None for field in unset)
+    assert p.stream is False
 
 
 def test_every_optional_field_loads(tmp_path):
