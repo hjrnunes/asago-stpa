@@ -15,12 +15,13 @@ reference field, such as `system`, is no alias and stays as it is.
 
 import json
 import re
-from collections.abc import Callable, Collection, Sequence
-from typing import Any
+from collections.abc import Callable, Collection, Iterator, Sequence
+from typing import Any, NamedTuple
 
 from pydantic import BaseModel
 
-from asago_stpa.aliasing import AliasTable, is_handle
+from asago_stpa.aliasing import AliasError, AliasTable, is_handle
+from asago_stpa.idwords import kind_of, takes
 from asago_stpa.method.replies import (
     AnswerSchema,
     MissingContext,
@@ -28,7 +29,7 @@ from asago_stpa.method.replies import (
     NotAssessable,
     Unknown,
 )
-from asago_stpa.model.base import Frozen
+from asago_stpa.model.base import Frozen, RefField
 from asago_stpa.replies.schema import admits_null, model_schema, path_steps
 
 # The wire fields that carry the non-answers, beside the content fields.
@@ -268,11 +269,109 @@ def resolve_child(
     resolved = payload
     if references:
         schema = model_schema(answer.content)
-        for ref in references:
-            steps = path_steps(ref.path)
-            resolve = _resolver(aliases, ref.namespace, _literals_at(schema, steps))
-            resolved = _resolve_at(resolved, steps, resolve)
+        rules = tuple(
+            _Rule(ref, path_steps(ref.path), _literals_at(schema, path_steps(ref.path)))
+            for ref in _merged(references)
+        )
+        _refuse_bad_aliases(payload, aliases, rules)
+        for rule in rules:
+            resolve = _resolver(aliases, rule.ref.namespace, rule.literals)
+            resolved = _resolve_at(resolved, rule.steps, resolve)
     return answer.validate(resolved)
+
+
+class ReplyAliasError(AliasError):
+    """The bad aliases of one child. The attributes of `AliasError` describe the
+    first one; the text names every reference field that holds a bad alias."""
+
+    def __init__(
+        self, alias: str, expected: str, actual: str | None, text: str
+    ) -> None:
+        super().__init__(alias, expected, actual)
+        self.args = (alias, expected, actual, text)
+        self.text = text
+
+    def __str__(self) -> str:
+        return self.text
+
+
+class _Rule(NamedTuple):
+    ref: RefField
+    steps: tuple[str, ...]
+    literals: frozenset[str]
+
+
+def _merged(references: Sequence[RefField]) -> tuple[RefField, ...]:
+    """One rule for each path and namespace. Rules that share both take the
+    prefixes of each, and a rule with no prefixes takes any."""
+    held: dict[tuple[str, str], tuple[str, ...]] = {}
+    for ref in references:
+        key = (ref.path, ref.namespace)
+        if key not in held:
+            held[key] = ref.prefixes
+        elif held[key] and ref.prefixes:
+            held[key] = tuple(dict.fromkeys((*held[key], *ref.prefixes)))
+        else:
+            held[key] = ()
+    return tuple(
+        RefField(path=p, namespace=n, prefixes=x) for (p, n), x in held.items()
+    )
+
+
+def _strings_at(
+    value: Any, steps: tuple[str, ...], path: str
+) -> Iterator[tuple[str, str]]:
+    """The (reply path, text) pairs that `steps` reach. The path counts the
+    indexes of lists, as a validation error does, except the index of the list
+    that holds the texts, so that a field has one path."""
+    if not steps:
+        if isinstance(value, str):
+            yield path, value
+        return
+    head, rest = steps[0], steps[1:]
+    if head == "[]" and isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _strings_at(item, rest, f"{path}.{index}" if rest else path)
+    elif isinstance(value, dict) and head in value:
+        yield from _strings_at(value[head], rest, f"{path}.{head}")
+
+
+def _bad_in(
+    payload: Any, aliases: AliasTable, rule: _Rule
+) -> list[tuple[str, AliasError]]:
+    resolve = _resolver(aliases, rule.ref.namespace, rule.literals)
+    bad: list[tuple[str, AliasError]] = []
+    for path, text in _strings_at(payload, rule.steps, "answer"):
+        try:
+            resolve(text)
+        except AliasError as error:
+            bad.append((path, error))
+    return bad
+
+
+def _field_problem(
+    aliases: AliasTable, ref: RefField, bad: list[tuple[str, AliasError]]
+) -> str:
+    """What one reference field holds that it must not, and what it takes."""
+    path, first = bad[0]
+    more = f", and {len(bad) - 1} more" if len(bad) > 1 else ""
+    examples = aliases.examples(ref.namespace, ref.prefixes)
+    return (
+        f"{path} holds {first.alias!r}, which is "
+        f"{kind_of(first.alias, first.actual)}{more}; "
+        f"it takes {takes(ref.namespace, ref.prefixes, examples)}"
+    )
+
+
+def _refuse_bad_aliases(
+    payload: Any, aliases: AliasTable, rules: tuple[_Rule, ...]
+) -> None:
+    found = [(rule.ref, _bad_in(payload, aliases, rule)) for rule in rules]
+    found = [(ref, bad) for ref, bad in found if bad]
+    if found:
+        first = found[0][1][0][1]
+        text = "; ".join(_field_problem(aliases, ref, bad) for ref, bad in found)
+        raise ReplyAliasError(first.alias, first.expected, first.actual, text)
 
 
 def _shape_problem(reply: Any, children: Sequence[str]) -> str | None:

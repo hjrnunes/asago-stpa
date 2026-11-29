@@ -13,8 +13,10 @@ before `SP-10` and the aliases follow the order of the text and the catalog.
 import hashlib
 import re
 from collections.abc import Iterable, Mapping
+from itertools import islice
 from typing import Literal
 
+from asago_stpa.ids import id_prefix
 from asago_stpa.model.base import Frozen, SortedSet
 from asago_stpa.model.snapshot import Snapshot, find
 
@@ -82,6 +84,20 @@ class AliasTable(Frozen):
     def enum(self, namespace: str) -> tuple[str, ...]:
         """The aliases of `namespace`, in table order."""
         return tuple(e.alias for e in self.entries if e.namespace == namespace)
+
+    def examples(
+        self, namespace: str, prefixes: Iterable[str] = (), limit: int = 3
+    ) -> tuple[str, ...]:
+        """The first `limit` aliases of `namespace` whose id starts with one of
+        `prefixes`, or any when there are none."""
+        # Only an element is its own id, so only its alias shows a prefix.
+        wanted = tuple(prefixes) if namespace == "element" else ()
+        held = (
+            alias
+            for alias in self.enum(namespace)
+            if not wanted or id_prefix(alias) in wanted
+        )
+        return tuple(islice(held, limit))
 
     def resolve(self, alias: str, namespace: str) -> str:
         """The id behind `alias`, which must belong to `namespace`.

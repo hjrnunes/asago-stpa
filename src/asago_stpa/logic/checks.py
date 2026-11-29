@@ -15,11 +15,18 @@ from asago_stpa.contract import (
     reference_holders,
 )
 from asago_stpa.ids import id_prefix, prefix_of
+from asago_stpa.idwords import kind_of, takes
 from asago_stpa.logic.claim_state import active_claims
 from asago_stpa.logic.current import current_dispositions, current_factors
 from asago_stpa.logic.judgements import UNNUMBERED, with_handles
 from asago_stpa.method.common import collection
-from asago_stpa.model.base import QuestionDeps, Record, references
+from asago_stpa.model.base import (
+    QuestionDeps,
+    Record,
+    RefField,
+    reference_fields,
+    references,
+)
 from asago_stpa.model.findings import RULES, SEVERITIES, Finding
 from asago_stpa.model.scenarios import AdversaryAssumption, CausalFactor
 from asago_stpa.model.snapshot import TABLES, Snapshot, find
@@ -291,6 +298,23 @@ def _dangling_reads(snap: Snapshot, holder: object, target: str) -> QuestionDeps
     )
 
 
+def _refusal(
+    rules: tuple[RefField, ...], field: str, target: str, held: frozenset[str]
+) -> str:
+    """What the field takes and what its target is, after the finding text.
+
+    The text holds no example ids: a finding is the same finding only while its
+    message is the same, so the text must not change when the snapshot grows.
+    """
+    at = [rule for rule in rules if rule.path == field]
+    if not at:
+        return ""
+    wanted = " or ".join(dict.fromkeys(takes(r.namespace, r.prefixes) for r in at))
+    if target not in held:
+        return f"; {target} is not held, and {field} takes {wanted}"
+    return f"; {target} is {kind_of(target, 'element')}, and {field} takes {wanted}"
+
+
 def _dangling_of(
     snap: Snapshot,
     held: frozenset[str],
@@ -299,12 +323,14 @@ def _dangling_of(
     label: str,
 ) -> tuple[Finding, ...]:
     admits = admits_of(holder, pools)
+    rules = reference_fields(type(holder))
     subjects = (holder.id,) if isinstance(holder, Record) else ()
     return tuple(
         _finding(
             "structure.dangling_reference",
             subjects,
-            f"{label}.{field} names {target}, which does not resolve",
+            f"{label}.{field} names {target}, which does not resolve"
+            + _refusal(rules, field, target, held),
             _dangling_reads(snap, holder, target),
         )
         for field, target in references(holder)
