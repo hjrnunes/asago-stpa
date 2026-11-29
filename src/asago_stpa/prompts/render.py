@@ -283,7 +283,8 @@ def render_request(
     system prompt offers the kinds of `remaining_extensions` of the questions,
     once each, and drops the offer when no question has a kind left.
     The fields of `shared_fields` stand once in a shared section before the
-    questions, and the system prompt says so only then.
+    questions, and the system prompt says so only then. It offers the non-answer
+    not_applicable only when some question may end so (`ActionSpec.not_applicable`).
 
     Raises `ValueError` for an id of the input that `aliases` lacks and for an
     action without a question, and `jinja2.TemplateNotFound` for a family
@@ -301,6 +302,7 @@ def render_request(
         entries=_entries(specs),
         extensions=_extensions(family.name, children, widened or {}),
         shared=bool(shared),
+        not_applicable=any(spec.not_applicable for spec in specs),
     )
     return system, user
 

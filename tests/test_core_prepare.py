@@ -880,7 +880,9 @@ def test_a_non_answer_that_names_another_kind_after_a_widening_is_corrected(
 
 def test_not_applicable_that_names_an_offered_kind_stays_not_applicable(
     pay_snap_missing_tool_schema,
+    monkeypatch,
 ):
+    use_spec(monkeypatch, CONTEXT_KEY.action, not_applicable=True)
     snap = changed(pay_snap_missing_tool_schema, CONTEXT_KEY, reason=None)
     p = prepare(snap, judgement(JUDGE, CONTEXT_KEY))
     update = update_for(snap, p, say_as(p, "not_applicable", "tool_schema"))

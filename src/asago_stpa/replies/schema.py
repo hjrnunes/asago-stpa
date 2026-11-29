@@ -68,11 +68,13 @@ def wire_schema(
     aliases: AliasTable,
     extensions: tuple[str, ...],
     restrictions: tuple[tuple[str, tuple[str, ...]], ...] = (),
+    not_applicable: bool = True,
 ) -> dict[str, Any]:
     """The flat reply object of one child.
 
     `extensions` are the kinds of extra context the child may ask for: when there
     are any, `kind` also allows `missing_context` and `needs` names them.
+    `kind` allows `not_applicable` only when `not_applicable` is true.
     `restrictions` pair a content field with the values it may take. The field
     becomes an enum of those values plus null.
 
@@ -84,7 +86,7 @@ def wire_schema(
     name = answer.content.__name__
     fields = _restrict(_content_fields(answer, aliases), restrictions, name)
     content = {
-        "kind": _kind(extensions),
+        "kind": _kind(extensions, not_applicable),
         **{field: schema for field, schema in fields.items() if field != "kind"},
     }
     envelope = {
@@ -121,7 +123,11 @@ def reply_schema(
     wider, narrower = dict(extensions), dict(restrictions)
     props = {
         key: wire_schema(
-            _answer_of(spec), aliases, wider.get(key, ()), narrower.get(key, ())
+            _answer_of(spec),
+            aliases,
+            wider.get(key, ()),
+            narrower.get(key, ()),
+            spec.not_applicable,
         )
         for key, spec in children
     }
@@ -188,8 +194,12 @@ def _answer_of(spec: ActionSpec) -> AnswerSchema:
     return spec.answer
 
 
-def _kind(extensions: tuple[str, ...]) -> dict[str, Any]:
-    kinds = (*_KINDS, "missing_context") if extensions else _KINDS
+def _kind(extensions: tuple[str, ...], not_applicable: bool) -> dict[str, Any]:
+    kinds = (
+        _KINDS if not_applicable else tuple(k for k in _KINDS if k != "not_applicable")
+    )
+    if extensions:
+        kinds = (*kinds, "missing_context")
     return {"type": "string", "enum": list(kinds)}
 
 

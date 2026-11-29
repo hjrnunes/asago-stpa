@@ -659,8 +659,12 @@ def test_a_reply_schema_holds_one_strict_object_per_child(pay_aliases):
     assert children["required"] == ["c1", "c2"]
     assert children["additionalProperties"] is False
     assert list(children["properties"]) == ["c1", "c2"]
-    assert children["properties"]["c1"] == wire_schema(first.answer, pay_aliases, ())
-    assert children["properties"]["c2"] == wire_schema(second.answer, pay_aliases, ())
+    assert children["properties"]["c1"] == wire_schema(
+        first.answer, pay_aliases, (), not_applicable=False
+    )
+    assert children["properties"]["c2"] == wire_schema(
+        second.answer, pay_aliases, (), not_applicable=False
+    )
 
 
 def test_a_reply_schema_is_plain_json(pay_aliases):
@@ -675,7 +679,10 @@ def test_extensions_are_kept_per_child(pay_aliases):
     )
     first, second = child_of(schema, "c1"), child_of(schema, "c2")
     assert "missing_context" not in first["properties"]["kind"]["enum"]
-    assert second["properties"]["kind"]["enum"] == [*KINDS, "missing_context"]
+    assert second["properties"]["kind"]["enum"] == [
+        *(k for k in KINDS if k != "not_applicable"),
+        "missing_context",
+    ]
     assert second["properties"]["needs"] == {"enum": ["spans", "risk_cards", None]}
 
 
@@ -692,7 +699,9 @@ def test_restrictions_narrow_only_the_child_they_name(pay_aliases):
     narrowed = child_of(schema, "c1")["properties"]["binding"]
     assert narrowed == {"enum": [*allowed, None]}
     assert child_of(schema, "c2")["properties"]["binding"] == STRING_OR_NULL
-    assert child_of(schema, "c3") == wire_schema(other.answer, pay_aliases, ())
+    assert child_of(schema, "c3") == wire_schema(
+        other.answer, pay_aliases, (), not_applicable=False
+    )
     assert (
         child_of(schema, "c1")["properties"]["spans"]
         == (child_of(schema, "c2")["properties"]["spans"])

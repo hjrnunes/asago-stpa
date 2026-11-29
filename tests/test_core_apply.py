@@ -19,6 +19,7 @@ from core_helpers import (
     submission,
     submission_raw,
     three_replies,
+    use_spec,
 )
 from ledger import ledger_helpers as h
 from pydantic import BaseModel
@@ -1788,7 +1789,8 @@ def test_placeholder_children_that_lack_different_input_each_answer(open_path):
 # Consequences, whole.
 
 
-def test_a_non_answer_is_recorded_without_records(three_children):
+def test_a_non_answer_is_recorded_without_records(three_children, monkeypatch):
+    use_spec(monkeypatch, "relate_risks_to_losses", not_applicable=True)
     snap, prepared = three_children
     key = prepared.children[0]
     reply = flat_of(key, kind="not_applicable", reason="Out of scope.")

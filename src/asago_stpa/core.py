@@ -78,7 +78,7 @@ from asago_stpa.method.identify_ucas import (
     contradiction_consequence,
 )
 from asago_stpa.method.registry import ACTION_SPECS, by_name
-from asago_stpa.method.replies import MissingContext
+from asago_stpa.method.replies import MissingContext, NotApplicable
 from asago_stpa.method.spec import ActionSpec, Subject
 from asago_stpa.model.base import (
     Frozen,
@@ -139,6 +139,12 @@ _ABSENT = object()
 _FAILED_OUTCOMES = ("partial", "decode_failed")
 # The reason a question carries after its model asked for more context.
 MISSING_CONTEXT = "missing_context:"
+# The correction of a reply that ends a question not applicable when the question
+# always applies.
+_NOT_OFFERED = (
+    "not_applicable is not offered for this question; answer it from the view, "
+    "or give unknown with a note or not_assessable with missing_input."
+)
 # The sentence that ends a correction about a field of another branch.
 _STRAY_FIELD_HINT = (
     "Leave out every field that the kind you chose does not use, "
@@ -900,9 +906,12 @@ def _content_of(rnd: Round, child: PreparedChild, payload: Any) -> BaseModel:
     if answer is None:
         raise ValueError(f"{child.spec.name} is deterministic and takes no reply")
     restored = restore_branch(_as_asked(rnd, child, payload), answer)
-    return resolve_child(
+    content = resolve_child(
         answer, restored, rnd.prepared.aliases, child.info.restrictions
     )
+    if isinstance(content, NotApplicable) and not child.spec.not_applicable:
+        raise ValueError(_NOT_OFFERED)
+    return content
 
 
 def _outcome_of(

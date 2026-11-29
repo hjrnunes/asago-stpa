@@ -587,6 +587,7 @@ def test_spec_fields_are_the_documented_set():
         "stop_when",
         "choices",
         "dedupes",
+        "not_applicable",
     }
 
 
@@ -805,6 +806,7 @@ CHANGES = {
     "view": "other_view",
     "concepts": ("scope", "purpose"),
     "allowed_extensions": ("spans",),
+    "not_applicable": True,
     "question": "prompts/templates/questions/other.j2",
     "answer": AnswerSchema(content=OtherAnswer),
     "creates": ("Scope", "Loss"),

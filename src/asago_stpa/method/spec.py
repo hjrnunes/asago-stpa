@@ -51,6 +51,7 @@ DIGEST_FIELDS = (
     "view",
     "concepts",
     "allowed_extensions",
+    "not_applicable",
     "question",
     "creates",
     "revises",
@@ -104,6 +105,10 @@ class ActionSpec(Frozen):
     keeps that answer when the reply says the same and adds nothing. An action
     whose later steps count its answers or records, or tell them apart by id and
     revision, sets it to False: each ask must leave answers and records of its own.
+    `not_applicable` says whether the question may end not applicable: only an
+    action whose question text names a case in which the question does not apply
+    to its subject sets it. A reply that gives that kind to any other question is
+    invalid, because the procedure of that question always applies.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -122,6 +127,7 @@ class ActionSpec(Frozen):
     view: str | None
     concepts: tuple[str, ...]
     allowed_extensions: tuple[str, ...]
+    not_applicable: bool = False
     question: str | None
     answer: AnswerSchema | None
     consequence: JudgementConsequence | DeterministicConsequence

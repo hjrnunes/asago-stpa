@@ -1497,13 +1497,13 @@ def test_a_value_the_consequence_refuses_reopens_the_question(tools_child):
 # Children that are no answer.
 
 
-def _without_consequence(monkeypatch, name):
+def _without_consequence(monkeypatch, name, **changes):
     """Make the action fail the test when its consequence runs."""
 
     def refuse(snap, subject, content):
         raise AssertionError("a consequence ran")
 
-    use_spec(monkeypatch, name, consequence=refuse)
+    use_spec(monkeypatch, name, consequence=refuse, **changes)
 
 
 @pytest.mark.parametrize(
@@ -1517,7 +1517,7 @@ def _without_consequence(monkeypatch, name):
 def test_a_non_answer_is_recorded_on_the_question_without_a_consequence(
     three_children, monkeypatch, kind, field
 ):
-    _without_consequence(monkeypatch, "relate_risks_to_losses")
+    _without_consequence(monkeypatch, "relate_risks_to_losses", not_applicable=True)
     prepared = three_children.prepared
     key = prepared.children[0]
     reply = flat_of(key, kind=kind, **{field: "The sources are silent."})

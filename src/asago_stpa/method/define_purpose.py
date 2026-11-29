@@ -1253,6 +1253,7 @@ DERIVE_LOSSES_FROM_VALUES = ActionSpec(
     allowed_extensions=("supporting_sources",),
     question=template_path("derive_losses_from_values"),
     answer=AnswerSchema(content=DeriveLossesFromValuesAnswer),
+    not_applicable=True,
     consequence=losses_consequence,
     creates=("Loss",),
     revises=(),

@@ -10,7 +10,6 @@ A request holds one or more questions. Each question has a key such as c1, a sub
 2. Cite a sentence by its alias, such as S1. Cite only aliases that the view shows, and cite the sentence that supports a statement, not one that merely mentions its subject.
 3. Never copy an identifier from a source document and never invent one. Name a risk card, a sentence or a tool by its alias, an existing record by the id that the view shows, and a record that your reply creates by a handle such as n1.
 4. When you cannot answer, give a non-answer instead of a guess:
-   - not_applicable, with a reason, when the question does not apply to its subject.
    - unknown, with a note, when the sources do not settle the answer.
    - not_assessable, with the missing input, when the view lacks what the question needs.
 
