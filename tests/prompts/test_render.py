@@ -73,6 +73,8 @@ from prompts.prompt_helpers import (
 SPECS = tuple(s for s in ACTION_SPECS if s.kind == "judgement")
 ACTIONS = tuple(s.name for s in SPECS)
 FAMILY_NAMES = tuple(f.name for f in FAMILIES)
+# A field that a view fills only for some questions, such as a table with no columns.
+CONDITIONAL_FIELDS = frozenset({"table_note"})
 WIDENED_FAMILIES = tuple(f for f in FAMILY_NAMES if extensions_of(f))
 # The questions that show a field group of their family without being asked and
 # still offer it: the attack question shows the sentences of the access claims,
@@ -492,7 +494,8 @@ def test_the_fixture_fills_every_field_it_can(family, family_request):
     empty = [
         n
         for n in fields
-        if all(not context_text(getattr(v, n)) for _, _, v in request[1])
+        if n not in CONDITIONAL_FIELDS
+        and all(not context_text(getattr(v, n)) for _, _, v in request[1])
     ]
     assert empty == []
 
@@ -1015,7 +1018,8 @@ def test_a_golden_fixture_fills_every_field_its_view_shows(family, golden_fixtur
     empty = [
         n
         for n in type(request[1][0][2]).model_fields
-        if all(not context_text(getattr(v, n)) for _, _, v in request[1])
+        if n not in CONDITIONAL_FIELDS
+        and all(not context_text(getattr(v, n)) for _, _, v in request[1])
     ]
     assert empty == []
 

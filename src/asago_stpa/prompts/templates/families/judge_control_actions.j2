@@ -7,6 +7,7 @@
 {{ field("Tool that carries out the action", child.view.tool) -}}
 {{ field("Candidate context variables", child.view.candidate_variables) -}}
 {{ field("Context variables selected for the action, with the values of their table columns", child.view.selected_variables) -}}
+{{ field("Note on the context table", child.view.table_note or none) -}}
 {{ field("Vulnerabilities", child.view.vulnerabilities) -}}
 {{ field("System functions", child.view.functions) -}}
 {{ field("System function asked", child.view.function) -}}

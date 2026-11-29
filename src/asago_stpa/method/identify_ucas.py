@@ -855,10 +855,16 @@ def _no_column(table: ContextTable, var: str) -> str:
         if var in table.omitted
         else ""
     )
+    head = f"{var} is not a column of {table.id}; {columns}{left_out}. "
+    way_out = f"reply with kind not_assessable and name {var} in missing_input"
+    if held:
+        return (
+            f"{head}A region with context [] covers every row. If you need {var}, "
+            f"do not answer for it: {way_out}"
+        )
     return (
-        f"{var} is not a column of {table.id}; {columns}{left_out}. If you need "
-        f"{var}, do not answer for it: reply with kind not_assessable and name "
-        f"{var} in missing_input"
+        f"{head}A region with context [] covers every context, so you may judge "
+        f"the action in general with one. The other choice is to {way_out}"
     )
 
 

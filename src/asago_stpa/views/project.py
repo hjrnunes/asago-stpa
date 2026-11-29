@@ -440,7 +440,8 @@ class JudgeControlActionsView(Frozen):
     those that concern the action.
     `spans` hold the sentences of the use case: the question that chooses the
     context variables shows them, and the questions about timing and duration
-    show them on request.
+    show them on request. `table_note` holds the way out for a table with no
+    columns and is empty for every other table.
     """
 
     action: ActionLine | None
@@ -458,6 +459,7 @@ class JudgeControlActionsView(Frozen):
     loss_statements: tuple[Item, ...] | None = None
     tool_schema: tuple[ToolSchema, ...] | None = None
     spans: tuple[SpanLine, ...] | None = None
+    table_note: str = ""
 
 
 class AssessContextKnowledgeView(Frozen):
@@ -2000,6 +2002,23 @@ def _selection_lines(
     )
 
 
+NO_COLUMNS_NOTE = (
+    "The context table of this action has no columns. The selected variables "
+    "that show no values are left out because no source states their domain. A "
+    "region with context [] covers every context, so you may judge the action in "
+    "general with one; or reply with a non-answer that names the missing "
+    "variables."
+)
+
+
+def _table_note(ctx: _Ctx, key: QuestionKey, head: str) -> str:
+    """The way out for a question whose table has no columns."""
+    if key.action == CONTEXT_ACTION:
+        return ""
+    table = current_table(ctx.snap, head)
+    return NO_COLUMNS_NOTE if table is not None and not table.columns else ""
+
+
 def _variables_in(ctx: _Ctx, ids: Iterable[str]) -> tuple[Variable, ...]:
     """The variables among `ids`, in the order of `ids`."""
     return tuple(r for r in _ordered(ctx, ids) if isinstance(r, Variable))
@@ -2057,6 +2076,7 @@ def _judge(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
             ext, "tool_schema", lambda: _tool_schemas(ctx, (tool or "",))
         ),
         spans=_judge_spans(ctx, key, ext, (action, *issuers, *constraints)),
+        table_note=_table_note(ctx, key, head),
     )
 
 
