@@ -947,12 +947,12 @@ def test_identify_vulnerabilities_keeps_every_loss_the_item_names(
     assert delta.new_of(Vulnerability)[0].losses == ("L-2", "L-1")
 
 
-def test_identify_vulnerabilities_with_no_vulnerability_adds_nothing(
+def test_identify_vulnerabilities_with_no_vulnerability_is_not_an_answer(
     pay_snapshot_all_traced,
 ):
     payload = {"kind": "answer", "vulnerabilities": []}
-    delta = run("identify_vulnerabilities", pay_snapshot_all_traced, payload)
-    assert delta.new == ()
+    with pytest.raises(ValidationError, match="at least one vulnerability"):
+        run("identify_vulnerabilities", pay_snapshot_all_traced, payload)
 
 
 def test_identify_vulnerabilities_allocates_ids_after_the_ones_held(
