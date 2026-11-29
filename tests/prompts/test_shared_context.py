@@ -138,3 +138,38 @@ def test_the_shared_section_loses_no_line_of_the_request(
     assert HEADING in once and HEADING not in repeated
     assert set(lines(repeated)) <= set(lines(once))
     assert len(once) < len(repeated)
+
+
+# The rows of one controller.
+
+
+def profile_rows(snap):
+    """A request of two rows of the profile of the same controller."""
+    every = keys_of(snap, "profile_controllers")
+    keys = [key for key in every if key.subject == every[0].subject]
+    assert len(keys) >= 2
+    return build_request(snap, "profile_controllers", keys[:2])
+
+
+def test_the_rows_of_one_controller_share_its_slice(pay_snap_prompts):
+    request = profile_rows(pay_snap_prompts)
+    found = shared_fields("profile_controllers", sections_of(request))
+    assert {"controller", "responsibilities", "actions", "beliefs"} <= found
+
+
+def test_the_slice_of_a_controller_stands_once_for_all_its_rows(pay_snap_prompts):
+    request = profile_rows(pay_snap_prompts)
+    _, user = render_request(*request)
+    assert user.count(HEADING) == 1
+    assert user.count("\nControl actions:\n") == 1
+    assert user.count(NOTE) == 2
+    assert user.index("\nControl actions:\n") < user.index("## Question c1:")
+
+
+def test_the_rows_request_loses_no_line_and_gets_shorter(pay_snap_prompts, monkeypatch):
+    request = profile_rows(pay_snap_prompts)
+    _, once = render_request(*request)
+    monkeypatch.setattr(render, "SHARED_FIELDS", ())
+    _, repeated = render_request(*request)
+    assert set(lines(repeated)) <= set(lines(once))
+    assert len(once) < len(repeated)

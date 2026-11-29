@@ -79,6 +79,20 @@ SHARED_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("scope", "losses", "vulnerabilities", "risk_cards"),
     ),
     ("identify_variables", ("variables", "spans")),
+    (
+        "profile_controllers",
+        (
+            "controller",
+            "responsibilities",
+            "actions",
+            "beliefs",
+            "updates",
+            "variables",
+            "entities",
+            "flows",
+            "spans",
+        ),
+    ),
 )
 
 

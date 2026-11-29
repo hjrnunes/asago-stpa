@@ -326,11 +326,6 @@ chars = 195000
 reason = "Up to 25 children share one request, and each child lists every constraint, function, entity and responsibility; the live run 5 requests reached 137,000 to 149,000 tokens this way."
 
 [[ceiling]]
-family = "profile_controllers"
-chars = 95500
-reason = "One child per controller, and each child lists the flows that touch its entity along with its responsibilities, actions, beliefs, belief updates, the variables the beliefs represent and the entities at the ends of its flows, which its rows read; the request is the sum over 13 controllers, about 7,000 characters each."
-
-[[ceiling]]
 family = "explain_path_and_process_causes"
 chars = 75000
 reason = "One child per class 3 or 4 seed, and each child lists its UCA, the seeds that invert it, the path records and the effect claims; the request is the sum over 14 children."
