@@ -371,14 +371,24 @@ class IdentifyBeliefUpdatesAnswer(Frozen):
         return self
 
 
+# The correction of a reply that names a flow and cites no sentence. The engine
+# adds the sentences on offer where it finds this text.
+CITE_SPANS = "write their aliases in spans"
+_NO_FLOW = (
+    "If no sentence shows it, give kind answer with status not_assessable and "
+    "leave source, item, sink and spans out."
+)
+
+
 def _flow_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
     """What a reply that names a flow leaves out, or None."""
+    lead = f"a reply with status {answer.status} must"
     if not (answer.item or "").strip():
-        return f"a {answer.status} reply names the information item"
+        return f"{lead} name the information item in item. {_NO_FLOW}"
     if answer.sink is None:
-        return f"a {answer.status} reply names the sink"
+        return f"{lead} name the entity that receives it in sink. {_NO_FLOW}"
     if not answer.spans:
-        return f"a {answer.status} reply cites the sentences that say so"
+        return f"{lead} cite the sentences that say so: {CITE_SPANS}. {_NO_FLOW}"
     return None
 
 

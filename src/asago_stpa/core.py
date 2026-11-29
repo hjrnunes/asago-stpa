@@ -86,6 +86,7 @@ from asago_stpa.method.replies import (
 )
 from asago_stpa.method.roots import ROOT_ACTIONS
 from asago_stpa.method.spec import ActionSpec, Subject
+from asago_stpa.method.structure_sources import CITE_SPANS
 from asago_stpa.model.base import (
     Frozen,
     Placeholder,
@@ -1167,7 +1168,22 @@ def child_outcome(
         return _outcome_of(snap, rnd, child, content, used)
     except ValueError as error:
         kept = error.kept if isinstance(error, RepeatedAsk | SecondChance) else None
-        return invalid_outcome(snap, rnd, child.info.key, _problem(error), kept)
+        problem = _with_offer(snap, rnd, child, _problem(error))
+        return invalid_outcome(snap, rnd, child.info.key, problem, kept)
+
+
+def _with_offer(snap: Snapshot, rnd: Round, child: PreparedChild, problem: str) -> str:
+    """`problem` and, when it asks for sentences, the ones the view holds."""
+    if CITE_SPANS not in problem:
+        return problem
+    refs = view_ids_live(
+        live_snapshot(snap),
+        rnd.prepared.family,
+        child.info.key,
+        frozenset(child.info.widened),
+    )
+    facts = view_facts(refs, rnd.prepared.aliases)
+    return problem if facts is None else f"{problem} The view holds {facts}."
 
 
 def _outcomes(
