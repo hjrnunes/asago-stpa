@@ -289,12 +289,21 @@ def test_a_non_answer_keeps_only_its_own_field(kind, fields, kept):
     assert PLAIN.validate(restored).kind == kind
 
 
-def test_a_non_answer_with_a_null_in_its_own_field_keeps_it():
-    payload = flat(PLAIN, kind="unknown")
+def test_a_not_applicable_with_a_null_reason_stays_invalid():
+    payload = flat(PLAIN, kind="not_applicable")
     restored = restore_branch(payload, PLAIN)
-    assert restored == {"kind": "unknown", "note": None}
+    assert restored == {"kind": "not_applicable", "reason": None}
     with pytest.raises(ValidationError):
         PLAIN.validate(restored)
+
+
+@pytest.mark.parametrize(
+    ("kind", "own"), [("unknown", "note"), ("not_assessable", "missing_input")]
+)
+def test_a_non_answer_with_a_null_explanation_records_that_none_was_given(kind, own):
+    restored = restore_branch(flat(PLAIN, kind=kind), PLAIN)
+    assert restored == {"kind": kind, own: "not given"}
+    assert PLAIN.validate(restored).kind == kind
 
 
 def test_a_content_field_with_content_under_a_non_answer_is_kept_for_validation():

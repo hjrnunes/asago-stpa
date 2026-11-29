@@ -54,15 +54,12 @@ def test_a_null_list_of_a_live_reply_gets_a_correction_that_says_to_write_a_list
     assert "Input should be a valid tuple" not in problem
 
 
-def test_a_null_missing_input_of_a_live_reply_gets_a_correction_that_names_the_field():
-    error = failure(
-        "assess_constraint_enforcement",
-        child_of("run9_enforcement_missing_input_null.json"),
-    )
-    problem = _problem(error)
-    assert "missing_input" in problem
-    assert "what the view lacks" in problem
-    assert "Input should be a valid string" not in problem
+def test_a_null_missing_input_of_a_live_reply_records_that_none_was_given():
+    answer = by_name("assess_constraint_enforcement").answer
+    child = child_of("run9_enforcement_missing_input_null.json")
+    content = resolve_child(answer, restore_branch(child, answer), spans())
+    assert content.kind == child["kind"] == "not_assessable"
+    assert content.missing_input == "not given"
 
 
 def test_a_wrong_type_that_is_no_null_keeps_the_message_of_the_model():

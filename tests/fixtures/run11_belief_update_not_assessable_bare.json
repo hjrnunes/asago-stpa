@@ -1,0 +1,20 @@
+{
+ "children": {
+  "c1": {
+   "kind": "not_assessable",
+   "status": null,
+   "source": null,
+   "item": null,
+   "sink": null,
+   "spans": null
+  },
+  "c2": {
+   "kind": "not_assessable",
+   "status": null,
+   "source": null,
+   "item": null,
+   "sink": null,
+   "spans": null
+  }
+ }
+}

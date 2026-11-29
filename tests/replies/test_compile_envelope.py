@@ -19,7 +19,7 @@ from asago_stpa.method.replies import (
     NotAssessable,
     Unknown,
 )
-from asago_stpa.replies.compile import decode, restore_branch
+from asago_stpa.replies.compile import NOT_GIVEN, decode, restore_branch
 
 PLAIN = answer_of(Plain)
 REASONED = answer_of(Reasoned)
@@ -31,6 +31,16 @@ OWN = {
 }
 TEXTS = ("reason", "note", "missing_input")
 ABSENT = object()
+
+
+def bare(kind):
+    """The restored child of a `kind` that has no explanation to move: an
+    `unknown` or a `not_assessable` records that none was given."""
+    if kind == "not_applicable":
+        return {"kind": kind}
+    return {"kind": kind, OWN[kind]: NOT_GIVEN}
+
+
 UNSET = [ABSENT, None, "", " ", "\t\n"]
 UNSET_IDS = ["absent", "null", "empty", "space", "whitespace"]
 CASES = [(kind, own, src) for kind, own in OWN.items() for src in TEXTS if src != own]
@@ -153,9 +163,10 @@ def test_two_explanations_in_the_other_fields_do_not_move(kind, state):
     first, second = (name for name in TEXTS if name != own)
     child = _child(kind, **{own: state, first: "one", second: "two"})
     restored = restore_branch(child, PLAIN)
-    expected = {"kind": kind} if state is ABSENT else {"kind": kind, own: state}
+    unset = state is ABSENT or (state is None and kind != "not_applicable")
+    expected = bare(kind) if unset else {"kind": kind, own: state}
     assert restored == expected
-    if state in (ABSENT, None):
+    if state in (ABSENT, None) and kind == "not_applicable":
         with pytest.raises(ValidationError):
             PLAIN.validate(restored)
 
@@ -174,14 +185,14 @@ def test_blank_sources_do_not_move(kind):
     own = OWN[kind]
     first, second = (name for name in TEXTS if name != own)
     restored = restore_branch(_child(kind, **{first: "", second: " "}), PLAIN)
-    assert restored == {"kind": kind}
+    assert restored == bare(kind)
 
 
 @pytest.mark.parametrize(("kind", "own", "source"), CASES, ids=CASE_IDS)
 @pytest.mark.parametrize("value", [0, 5, True, False, ["why"], {"a": "why"}, 1.5])
 def test_a_source_that_is_no_string_does_not_move(kind, own, source, value):
     restored = restore_branch(_child(kind, **{source: value}), PLAIN)
-    assert restored == {"kind": kind}
+    assert restored == bare(kind)
 
 
 @pytest.mark.parametrize(("kind", "own", "source"), CASES, ids=CASE_IDS)
@@ -204,7 +215,7 @@ def test_an_owned_field_that_is_no_string_is_not_replaced(kind):
 @pytest.mark.parametrize("needs", ["spans", "tool_schema"])
 def test_needs_is_never_a_source(kind, needs):
     child = _child(kind, needs=needs)
-    assert restore_branch(child, PLAIN) == {"kind": kind}
+    assert restore_branch(child, PLAIN) == bare(kind)
 
 
 @pytest.mark.parametrize(("kind", "own", "source"), CASES, ids=CASE_IDS)
@@ -288,6 +299,11 @@ def test_a_promoted_child_leaves_no_extra_field_error(kind, own, source):
 def test_a_field_other_than_the_envelope_never_moves():
     child = {"kind": "unknown", "remark": "why", "score": 1}
     restored = restore_branch(child, PLAIN)
-    assert restored == {"kind": "unknown", "remark": "why", "score": 1}
+    assert restored == {
+        "kind": "unknown",
+        "note": NOT_GIVEN,
+        "remark": "why",
+        "score": 1,
+    }
     with pytest.raises(ValidationError):
         PLAIN.validate(restored)

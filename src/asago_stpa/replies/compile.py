@@ -41,6 +41,10 @@ _EXPLANATION_OF = {
     "unknown": "note",
     "not_assessable": "missing_input",
 }
+# What a bare `unknown` or `not_assessable` records as its explanation.
+NOT_GIVEN = "not given"
+# The non-answers that a model may end with no explanation at all.
+_STATED_WITHOUT_TEXT = ("unknown", "not_assessable")
 # The text field that each kind with an explanation owns, a request for context
 # beside the three non-answers.
 _OWNED_TEXT = {**_EXPLANATION_OF, "missing_context": "missing_input"}
@@ -179,7 +183,7 @@ def restore_branch(payload: dict[str, Any], answer: AnswerSchema) -> dict[str, A
     if model is None:
         return _restore_object(payload, {})
     schema = model_schema(model)
-    promoted = _promote_explanation(payload, kind)
+    promoted = _not_given(_promote_explanation(payload, kind), kind)
     return _restore_object(_without_strangers(promoted, schema, kind), schema)
 
 
@@ -288,6 +292,18 @@ def _promote_explanation(payload: dict[str, Any], kind: str) -> dict[str, Any]:
         return payload
     sources = _texts_beside(payload, owned)
     return {**payload, owned: sources[0]} if len(sources) == 1 else payload
+
+
+def _not_given(payload: dict[str, Any], kind: str) -> dict[str, Any]:
+    """`payload` with `NOT_GIVEN` in the field that `kind` owns when an `unknown`
+    or a `not_assessable` leaves it absent or null and no other field has text
+    to move there. The status is the model's own; only its explanation is
+    missing. A blank string stays as it is.
+    """
+    owned = _EXPLANATION_OF.get(kind)
+    if kind not in _STATED_WITHOUT_TEXT or payload.get(owned) is not None:
+        return payload
+    return {**payload, owned: NOT_GIVEN}
 
 
 def _lacks_text(value: Any) -> bool:
