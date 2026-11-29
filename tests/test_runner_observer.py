@@ -17,6 +17,7 @@ from asago_stpa.acquire.protocol import (
 from asago_stpa.acquire.replay import ReplayAcquirer
 from asago_stpa.diagnostics import RequestEvent
 from asago_stpa.model.ledger import Budgets
+from asago_stpa.replies.compile import CAUSE_PROBLEMS
 from asago_stpa.runner import RunAborted, resume, run, run_pass
 from asago_stpa.testing.scripted import ScriptedAcquirer
 
@@ -79,6 +80,23 @@ def test_a_reply_that_leaves_a_child_out_records_its_reason(pay_input):
     batch = next(e for e in events if len(e.children) > 1)
     assert len(batch.corrections) == len(batch.children)
     assert batch.corrections[1] == "c2: the reply holds no child 'c2'"
+
+
+class Cut(ConstantAcquirer):
+    """Replies with text that stops inside a string and reports the token limit."""
+
+    async def acquire(self, request: RenderedRequest) -> Submission:
+        reply = await super().acquire(request)
+        detail = TransportInfo(finish_reason="length", reasoning_tokens=None)
+        return reply.model_copy(update={"detail": detail})
+
+
+def test_a_reply_cut_at_the_limit_asks_again_with_the_cut_off_wording(pay_input):
+    events, _ = observed(
+        pay_input, Cut('{"children": {"c1": {"kind": "ans'), Budgets(max_requests=2)
+    )
+    assert events[0].corrections == ("c1: " + CAUSE_PROBLEMS["cut_off"],)
+    assert events[1].corrections == ("c1: identical_failure",)
 
 
 def test_a_repeated_failure_records_the_reason_that_ended_the_question(pay_input):
