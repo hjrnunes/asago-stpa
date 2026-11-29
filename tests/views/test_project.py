@@ -865,7 +865,7 @@ def test_the_belief_view_holds_the_responsibility_of_any_record_it_is_asked_abou
         assert view.responsibility.ref == "R-2", subject
         assert view.holder.ref == "E-2"
         assert [a.ref for a in view.actions] == ["CA-1", "CA-3"]
-        assert [b.ref for b in view.beliefs] == ["B-1"]
+        assert view.beliefs is None
         assert [f.ref for f in view.flows] == ["IF-1", "IF-2"]
         assert [t.name for t in view.tools] == [
             "read_inbox",

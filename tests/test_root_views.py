@@ -18,6 +18,7 @@ KIND_OF = {
     "values": "Value",
     "losses": "Loss",
     "flows": "InformationFlow",
+    "beliefs": "Belief",
 }
 ORDER = [spec.name for spec in ACTION_SPECS]
 
