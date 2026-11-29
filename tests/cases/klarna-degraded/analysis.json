@@ -13,7 +13,7 @@
     "budget_exhausted": false,
     "acquirer": "scripted",
     "model_profile": "none",
-    "method_digest": "0aaf17b0d45e722a5b49d727f4efa9889206bfd86362c13f1f64a18f1e237ba9",
+    "method_digest": "b4d7049cfb7f133448d4233efd2acd90aff9d431d732aa847008388e633ce9be",
     "template_hashes": [
       [
         "prompts/templates/base.j2",
@@ -117,7 +117,7 @@
       ],
       [
         "prompts/templates/questions/assess_coordination.j2",
-        "34e1d9add569aadd9aa495fb8a6b242e9224ef5f7b6c7fbe6a9642ec1840c9bb"
+        "05d8fd12432e11ed81cf382e9750bf4906f98a9cb6efd78b44f1deda2fbf1662"
       ],
       [
         "prompts/templates/questions/assess_loop_conditions.j2",
@@ -25253,7 +25253,7 @@
           "F-3",
           "V-4"
         ],
-        "template_hash": "80ada7ae113ac9c248b1d8709c6393e4dab9ce8a289be3e598516734fadd63ac",
+        "template_hash": "3357d4a08245e16e04fd31365d644d5e4b36e01ddf4b4579557c803f4631030a",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -25330,7 +25330,7 @@
         "subjects": [
           "E-1"
         ],
-        "template_hash": "80ada7ae113ac9c248b1d8709c6393e4dab9ce8a289be3e598516734fadd63ac",
+        "template_hash": "3357d4a08245e16e04fd31365d644d5e4b36e01ddf4b4579557c803f4631030a",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,

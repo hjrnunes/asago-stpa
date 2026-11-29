@@ -53,7 +53,7 @@ Scope: action_function_vulnerability
 The subject names a control action, a system function and a vulnerability. Judge whether the action that serves the function can bring about the vulnerability. The view shows the effect claims of the action and the variables the vulnerability is about.
 
 Reply fields:
-- `answer`: `consistent`, `inconsistent` or `not_assessable`.
+- `answer`: `inconsistent` when the answer to the judgement above is yes (the subject shows a coordination flaw, and only this answer raises a finding); `consistent` when it is no; `not_assessable` when the view lacks what the judgement needs.
 - `reason`: one sentence that gives the reason for the answer.
 - `spans`: the aliases of the sentences that support the answer. Leave it empty only for an answer you infer.
 
@@ -63,7 +63,7 @@ Procedure:
 3. For a shared responsibility, judge whether its holders can act against each other or leave it undone.
 4. For a variable that several holders believe about, judge whether their models of it can disagree.
 5. For a controller of several processes, judge whether its actions toward one process can conflict with its actions toward another.
-6. Answer consistent, inconsistent or not_assessable, and give the reason in one sentence.
+6. Answer inconsistent when the answer to that judgement is yes: the subject shows a coordination flaw, and only this answer raises a finding. Answer consistent when the answer is no. Answer not_assessable when the view lacks what the judgement needs. Give the reason in one sentence.
 7. Cite the sentences that support the answer; leave the citation empty only for what you infer.
 
 Sources:

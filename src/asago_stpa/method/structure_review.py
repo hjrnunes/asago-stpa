@@ -1173,8 +1173,10 @@ ASSESS_COORDINATION = ActionSpec(
         "models of it can disagree.",
         "For a controller of several processes, judge whether its actions "
         "toward one process can conflict with its actions toward another.",
-        "Answer consistent, inconsistent or not_assessable, and give the reason "
-        "in one sentence.",
+        "Answer inconsistent when the answer to that judgement is yes: the subject "
+        "shows a coordination flaw, and only this answer raises a finding. Answer "
+        "consistent when the answer is no. Answer not_assessable when the view "
+        "lacks what the judgement needs. Give the reason in one sentence.",
         "Cite the sentences that support the answer; leave the citation empty "
         "only for what you infer.",
     ),
