@@ -156,6 +156,13 @@ _REASON_FIELD = {
     "unknown": "note",
     "not_assessable": "missing_input",
 }
+# The error types of a list or tuple field that got something else.
+_LIST_TYPES = ("tuple_type", "list_type", "set_type", "frozen_set_type")
+# What to write in a text field that got null, by field name.
+_NULL_TEXT = {
+    "missing_input": "write text that names what the view lacks, not null",
+    "": "write text, not null",
+}
 _BLOCKING = frozenset(rule.name for rule in RULES if rule.blocking)
 CONFLICT_RULE = "claims.conflicting"
 # What one request of each family covers, by the name of the family.
@@ -560,15 +567,28 @@ def _attempts(snap: Snapshot, key: QuestionKey) -> int:
     return 0 if question is None else question.attempts
 
 
+def _item_text(item: Any) -> str:
+    """One validation error as `path: message`. A null where the answer needs a
+    list or a text says what to write instead: the wire schema lets those fields
+    be null, so the model's own message would not tell it what is wrong."""
+    path = ".".join(str(step) for step in item["loc"])
+    if item["input"] is not None:
+        return f"{path}: {item['msg']}"
+    if item["type"] in _LIST_TYPES:
+        return (
+            f"{path}: write a list, with [] when it has no items; null is not allowed"
+        )
+    if item["type"] == "string_type":
+        return f"{path}: {_NULL_TEXT.get(item['loc'][-1], _NULL_TEXT[''])}"
+    return f"{path}: {item['msg']}"
+
+
 def _problem(error: ValueError) -> str:
     """The text of an error, as one line the model can act on."""
     if not isinstance(error, ValidationError):
         return str(error)
     items = error.errors()
-    text = "; ".join(
-        f"{'.'.join(str(step) for step in item['loc'])}: {item['msg']}"
-        for item in items
-    )
+    text = "; ".join(map(_item_text, items))
     return f"{text}. {_STRAY_FIELD_HINT}" if any(map(_is_stray, items)) else text
 
 

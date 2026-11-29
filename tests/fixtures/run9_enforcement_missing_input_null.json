@@ -1,0 +1,24 @@
+{
+  "children": {
+    "c1": {
+      "kind": "not_assessable",
+      "status": "not_assessable",
+      "actions": null,
+      "reason": "No responsibilities, control actions, or flows are provided, and source sentences are missing, so enforcement of SC-3a cannot be decided.",
+      "spans": null,
+      "note": "Missing source spans S1/S2 and control structure; no evidence to assess enforcement",
+      "missing_input": null,
+      "needs": null
+    },
+    "c2": {
+      "kind": "not_assessable",
+      "status": "not_assessable",
+      "actions": null,
+      "reason": "No responsibilities, control actions, or flows are provided, and source sentences are missing, so enforcement of SC-3b cannot be decided.",
+      "spans": null,
+      "note": "Missing source spans S1/S2 and control structure; no evidence to assess enforcement",
+      "missing_input": null,
+      "needs": null
+    }
+  }
+}

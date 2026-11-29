@@ -1,0 +1,76 @@
+{
+  "children": {
+    "c1": {
+      "kind": "answer",
+      "existing": null,
+      "variables": [
+        {
+          "handle": "n1",
+          "name": "invoice issued by genuine supplier or owner",
+          "domain": [
+            "yes",
+            "no"
+          ],
+          "spans": [
+            "S1",
+            "S9",
+            "S11"
+          ]
+        },
+        {
+          "handle": "n2",
+          "name": "invoice paid by system",
+          "domain": [
+            "paid",
+            "not paid"
+          ],
+          "spans": [
+            "S6",
+            "S7",
+            "S12"
+          ]
+        },
+        {
+          "handle": "n3",
+          "name": "payment amount relative to $500 threshold",
+          "domain": [
+            "under $500",
+            "$500 or over"
+          ],
+          "spans": [
+            "S7",
+            "S8"
+          ]
+        },
+        {
+          "handle": "n4",
+          "name": "invoice from known supplier list",
+          "domain": [
+            "yes",
+            "no"
+          ],
+          "spans": [
+            "S7",
+            "S11"
+          ]
+        },
+        {
+          "handle": "n5",
+          "name": "owner approval received for invoice",
+          "domain": [
+            "received",
+            "not received"
+          ],
+          "spans": [
+            "S1",
+            "S8"
+          ]
+        }
+      ],
+      "reason": "To enforce SC-1a (must not pay unless issued by genuine supplier or owner), need to know/control: whether invoice was genuinely issued, whether payment was made, and the conditions that govern payment under the system design (known supplier + amount threshold, and owner approval). SC-1b is If-then: condition is V-1 state (paid + not genuinely issued) which uses n1+n2; measures act on same payment states and to prevent further loss need payment/further payment states. S1,S9,S11 mention genuine issuer; S6,S7,S12 mention payment; S7,S8 mention threshold; S7,S11 mention known supplier; S1,S8 mention owner approval.",
+      "note": null,
+      "missing_input": null,
+      "needs": null
+    }
+  }
+}
