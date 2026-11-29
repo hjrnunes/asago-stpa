@@ -1169,7 +1169,33 @@ def child_outcome(
     except ValueError as error:
         kept = error.kept if isinstance(error, RepeatedAsk | SecondChance) else None
         problem = _with_offer(snap, rnd, child, _problem(error))
+        problem = _with_clash(problem, payload)
         return invalid_outcome(snap, rnd, child.info.key, problem, kept)
+
+
+def _with_clash(problem: str, payload: Any) -> str:
+    """`problem` and, when the reply gives a non-answer kind and also a status or
+    a field that holds a word of a kind, the sentence that says the word goes in
+    that field and the kind is answer. A model that copies the status into kind
+    ends each of these questions unknown, since the kind and the status share
+    their words (not_assessable)."""
+    if not isinstance(payload, dict) or payload.get("kind") not in _NON_ANSWER_KINDS:
+        return problem
+    words = {
+        field: value
+        for field, value in payload.items()
+        if field != "kind"
+        and field not in _ENVELOPE_FIELDS
+        and isinstance(value, str)
+        and (field == "status" or value in _NON_ANSWER_KINDS)
+    }
+    if not words:
+        return problem
+    field, value = next(iter(words.items()))
+    return (
+        f"{problem}. You wrote kind {payload['kind']}; kind is answer here, and the "
+        f"word {value} goes in {field}: write kind answer with {field} {value}"
+    )
 
 
 def _with_offer(snap: Snapshot, rnd: Round, child: PreparedChild, problem: str) -> str:
