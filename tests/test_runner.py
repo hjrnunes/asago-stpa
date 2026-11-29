@@ -519,11 +519,19 @@ def test_a_pass_that_resumes_counts_once_against_the_pass_budget():
     assert _json(resumed) == _json(full)
 
 
-def test_a_run_that_a_budget_stopped_does_not_continue():
+def test_a_run_that_a_budget_stopped_does_not_continue_under_the_same_budget():
     stopped = _stopped(2)
     acq = CountingAcquirer()
-    res = asyncio.run(resume(stopped.snapshot, acq, Budgets()))
+    res = asyncio.run(resume(stopped.snapshot, acq, Budgets(max_requests=2)))
     assert res.snapshot == stopped.snapshot and acq.calls == []
+
+
+def test_a_run_that_a_request_cap_stopped_continues_under_a_higher_cap():
+    stopped = _stopped(2)
+    assert stopped.snapshot.budget_exhausted
+    resumed = asyncio.run(resume(stopped.snapshot, ScriptedAcquirer(()), Budgets()))
+    assert not resumed.snapshot.budget_exhausted
+    assert _json(resumed) == _json(_full())
 
 
 def test_an_open_pass_beyond_the_pass_budget_stops_the_run():

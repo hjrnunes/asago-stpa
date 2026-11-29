@@ -65,8 +65,7 @@ def test_resuming_a_stopped_run_reproduces_the_uninterrupted_run(case, stop):
     )
     assert stopped.snapshot.budget_exhausted
     assert run_status_of(stopped.snapshot) == "incomplete"
-    reopened = stopped.snapshot.model_copy(update={"budget_exhausted": False})
-    resumed = asyncio.run(resume(reopened, _replay(case), Budgets()))
+    resumed = asyncio.run(resume(stopped.snapshot, _replay(case), Budgets()))
     assert resumed.snapshot.model_dump_json() == full.snapshot.model_dump_json()
     built = comparable(build_bundle(resumed, loaded.input, Budgets(), None))
     assert built == comparable(full)

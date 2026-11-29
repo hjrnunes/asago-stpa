@@ -60,7 +60,7 @@ from asago_stpa.model.inputs import AnalysisInput, SourceDocument, ToolCatalog
 from asago_stpa.model.ledger import Budgets
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.resolve import load_resolutions, resolve
-from asago_stpa.runner import RunAborted, RunResult, resume, run
+from asago_stpa.runner import RunAborted, RunResult, resume, run, spent_cap
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -427,7 +427,10 @@ def incomplete_note(bundle: AnalysisBundle) -> str | None:
         return None
     snap = bundle.snapshot
     unfinished = sum(question_unfinished(q) for q in snap.questions)
-    cause = "a budget stopped it; " if bundle.run.budget_exhausted else ""
+    cause = ""
+    if bundle.run.budget_exhausted:
+        spent = spent_cap(snap, bundle.run.budgets)
+        cause = f"a budget stopped it: {spent}; " if spent else "a budget stopped it; "
     return (
         f"note: the run is incomplete: {cause}{unfinished} unfinished questions, "
         f"{len(open_conflicts(snap))} open conflicts; "

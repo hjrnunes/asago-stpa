@@ -96,6 +96,31 @@ def over_budget(snap: Snapshot, budgets: Budgets) -> bool:
     return len(snap.requests) >= budgets.max_requests or tokens >= budgets.max_tokens
 
 
+def spent_cap(snap: Snapshot, budgets: Budgets) -> str | None:
+    """The first cap that `budgets` leaves no room under, with what the run used,
+    or None when each of the requests, the tokens and the passes has room. A cap
+    on new subjects per pass defers questions to a later pass and stops nothing."""
+    made = len(snap.requests)
+    tokens = sum(r.input_tokens + r.output_tokens for r in snap.requests)
+    left = budgets.max_passes - snap.pass_index + snap.pass_open
+    if made >= budgets.max_requests:
+        return f"the request cap of {budgets.max_requests} is spent ({made} made)"
+    if tokens >= budgets.max_tokens:
+        return f"the token cap of {budgets.max_tokens} is spent ({tokens} used)"
+    if left <= 0:
+        return f"the pass cap of {budgets.max_passes} is spent ({snap.pass_index} run)"
+    return None
+
+
+def reopened(snap: Snapshot, budgets: Budgets) -> Snapshot:
+    """The snapshot of a stopped run with its exhaustion cleared when `budgets`
+    leave room under every cap, so that a run a budget stopped continues under
+    higher caps. Under the caps that stopped it, it stays stopped."""
+    if snap.budget_exhausted and spent_cap(snap, budgets) is None:
+        return snap.model_copy(update={"budget_exhausted": False})
+    return snap
+
+
 def mark_exhausted(snap: Snapshot) -> Snapshot:
     """The snapshot of a run that a budget stopped, with work left."""
     return snap.model_copy(update={"budget_exhausted": True})
@@ -301,6 +326,7 @@ async def resume(
     `max_passes` passes run in all; reaching that with work left stops the run as
     a budget does.
     """
+    snap = reopened(snap, budgets)
     for _ in range(budgets.max_passes - snap.pass_index + snap.pass_open):
         if snap.budget_exhausted:
             return RunResult(snapshot=snap)
