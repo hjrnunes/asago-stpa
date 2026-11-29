@@ -201,10 +201,16 @@ _KIND_SHAPE = {
     "missing_context": (
         "A reply of kind missing_context has only these fields: kind, needs (a kind "
         "of context that the request offers) and missing_input (what the view "
-        "lacks). If you cannot name both, answer the question or give "
-        "not_assessable with missing_input."
+        'lacks), for example {"kind": "missing_context", "needs": "<a kind the '
+        'request lists>", "missing_input": "<what the view lacks>"}. Fields of '
+        "the answer, such as regions, belong only in a reply of kind answer. If "
+        "you cannot name both, answer the question or give not_assessable with "
+        'missing_input, for example {"kind": "not_assessable", "missing_input": '
+        '"<what the view lacks>"}.'
     ),
 }
+_NEEDS_LOC = ("missing_context", "needs")
+_NEEDS_HINT = "write one of the kinds of context that the request lists"
 _ENVELOPE_FIELDS = frozenset(("reason", "note", "missing_input", "needs"))
 _ANSWER_FIELD_HINT = (
     "{path}: you chose kind {kind}, which has no field {field}. If {field} is "
@@ -674,6 +680,8 @@ def _item_text(item: Any, spans_missing: frozenset[tuple] = frozenset()) -> str:
     if _is_answer_field(item):
         kind, field = item["loc"]
         return _ANSWER_FIELD_HINT.format(path=path, kind=kind, field=field)
+    if item["type"] == "missing" and tuple(item["loc"]) == _NEEDS_LOC:
+        return f"{path}: Field required ({_NEEDS_HINT})"
     if _is_wrong_item(item):
         return _WRONG_ITEM.format(path=path, value=_quoted(item["input"]))
     if _is_span_key(item):

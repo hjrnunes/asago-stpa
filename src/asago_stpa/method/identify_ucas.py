@@ -834,12 +834,32 @@ def _check_context(table: ContextTable, context: Cube) -> None:
     domains = dict(table.columns)
     for entry in context:
         if entry.var not in domains:
-            raise ValueError(f"{entry.var} is not a column of {table.id}")
+            raise ValueError(_no_column(table, entry.var))
         stray = sorted(entry.values - set(domains[entry.var]))
         if stray:
+            held = ", ".join(domains[entry.var])
             raise ValueError(
-                f"{stray[0]!r} is not a value of {entry.var} in {table.id}"
+                f"{stray[0]!r} is not a value of {entry.var} in {table.id}; "
+                f"the values of {entry.var} are {held}"
             )
+
+
+def _no_column(table: ContextTable, var: str) -> str:
+    """The correction for a region that names a variable the table has no column
+    for: the columns it has, and the reply that fits a question the table cannot
+    answer."""
+    held = "; ".join(f"{v} ({', '.join(values)})" for v, values in table.columns)
+    columns = f"the columns are {held}" if held else f"{table.id} has no columns"
+    left_out = (
+        f"; {var} was left out because no source states its domain"
+        if var in table.omitted
+        else ""
+    )
+    return (
+        f"{var} is not a column of {table.id}; {columns}{left_out}. If you need "
+        f"{var}, do not answer for it: reply with kind not_assessable and name "
+        f"{var} in missing_input"
+    )
 
 
 def _judgement(
