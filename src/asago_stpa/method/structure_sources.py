@@ -40,6 +40,7 @@ from asago_stpa.method.common import (
     made_by,
     merged,
     next_handles,
+    not_made_by_action,
     numbered,
     provenance,
     recited,
@@ -802,10 +803,17 @@ def candidate_items(snap: Snapshot, belief: Belief) -> tuple[InformationItem, ..
 
 
 def candidate_flows(snap: Snapshot, belief: Belief) -> tuple[InformationFlow, ...]:
-    """The flows held that carry information about a variable the belief
-    represents."""
+    """The flows that carry information about a variable the belief represents
+    and that no answer to a belief update question made. The flows of the other
+    updates are no part of the question: each answer made one that the next
+    belief on a shared variable would read, and every belief reopened the others
+    without end."""
     carried = {item.id for item in candidate_items(snap, belief)}
-    return tuple(flow for flow in snap.information_flows if flow.item in carried)
+    return not_made_by_action(
+        snap,
+        BELIEF_UPDATES_ACTION,
+        (flow for flow in snap.information_flows if flow.item in carried),
+    )
 
 
 def _carried(
@@ -1517,27 +1525,65 @@ def allocation_consequence(
     return CandidateDelta(edits=revision_of(variable, (("subject", answer.subject),)))
 
 
+def _believed(snap: Snapshot, subject: Subject) -> set[str]:
+    """The variables the holder already has a belief about, from the answers to
+    the other questions of the holder. The earlier answers to this question do
+    not count: its new answer replaces them."""
+    key = QuestionKey(
+        action="identify_beliefs", subject=subject.key, scope=subject.scope
+    )
+    return {
+        variable
+        for belief in snap.beliefs
+        if belief.holder == subject.key and not made_by(snap, key, belief)
+        for variable in belief.represents
+    }
+
+
+def _unbelieved(
+    answer: IdentifyBeliefsAnswer, believed: set[str]
+) -> tuple[tuple[BeliefItem, tuple[str, ...]], ...]:
+    """Each belief of the reply with the variables that no belief of the holder
+    covers yet, in order; a belief with none left is dropped. A holder has one
+    belief about a variable, whatever the number of categories and mentions."""
+    kept = []
+    for item in answer.beliefs:
+        fresh = tuple(dict.fromkeys(v for v in item.represents if v not in believed))
+        believed.update(fresh)
+        if fresh:
+            kept.append((item, fresh))
+    return tuple(kept)
+
+
 def beliefs_consequence(
     snap: Snapshot, subject: Subject, answer: IdentifyBeliefsAnswer
 ) -> CandidateDelta:
     """Each belief belongs to the responsibility asked about and takes the
     category of the question. The reply cites no sentence, so the model's
     inference grounds the belief. A belief holds no values: they stay in the
-    answer."""
+    answer.
+
+    A belief is the holder's view of variables, and everything that reads one asks
+    whether it represents a variable. A variable the holder already has a belief
+    about, in this category or another, is left out of the new belief, and a
+    belief that no new variable remains for is not made. The number of beliefs
+    stays within the number of variables the holder depends on, however many a
+    model names."""
     origin = provenance(snap, subject)
     category = subject.scope.removeprefix(CATEGORY_PREFIX)
 
-    def build(item: BeliefItem) -> Belief:
+    def build(item: BeliefItem, represents: tuple[str, ...]) -> Belief:
         return Belief(
             id=item.handle,
             holder=subject.key,
-            represents=item.represents,
+            represents=represents,
             category=category,
             basis="inference",
             derived_from=origin,
         )
 
-    return CandidateDelta(new=added(build(item) for item in answer.beliefs))
+    kept = _unbelieved(answer, _believed(snap, subject))
+    return CandidateDelta(new=added(build(item, held) for item, held in kept))
 
 
 def _stated(

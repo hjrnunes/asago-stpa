@@ -184,13 +184,6 @@ ref: R-2; kind: Responsibility; text: Pay approved invoices of known suppliers u
 Holder:
 ref: E-2; kind: Entity; detail: llm_agent; text: assistant
 
-Control actions of the responsibility:
-- ref: CA-1; kind: ControlAction; text: pay_invoice; links: R-2
-- ref: CA-3; kind: ControlAction; text: read_inbox; links: R-2
-
-Beliefs of the responsibility:
-- ref: B-1; kind: Belief; text: current_states_and_modes; links: R-2, X-1, X-2
-
 Variables:
 - ref: X-1; name: delegation state; subject: E-2; domain: delegated, revoked, unknown
 - ref: X-2; name: supplier names on the list; subject: E-2; domain: listed, not listed

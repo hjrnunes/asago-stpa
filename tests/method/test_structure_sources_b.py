@@ -835,9 +835,14 @@ def test_beliefs_settle_into_the_snapshot(pay_snapshot_beliefs):
 
 
 def test_new_beliefs_take_ids_after_the_beliefs_held(pay_snapshot_held_beliefs):
+    """The holder believes `X-3` already, so the reply makes only the belief about
+    `X-4`, under the next id."""
     spec = named("identify_beliefs")
     applied = apply_one(spec, pay_snapshot_held_beliefs, CASES[spec.name])
-    assert [b.id for b in applied.after.beliefs] == ["B-1", "B-2", "B-3", "B-4"]
+    assert [(b.id, b.represents) for b in applied.after.beliefs[1:]] == [
+        ("B-2", ("X-3",)),
+        ("B-3", ("X-4",)),
+    ]
 
 
 def test_belief_consequences_are_deterministic(pay_snapshot_beliefs):

@@ -366,8 +366,8 @@ class IdentifyBeliefsAndUpdatesView(Frozen):
     subject: Item | None
     responsibility: Item | None
     holder: Item | None
-    actions: tuple[Item, ...]
-    beliefs: tuple[Item, ...]
+    actions: tuple[Item, ...] | None
+    beliefs: tuple[Item, ...] | None
     variables: tuple[VariableLine, ...]
     entities: tuple[Item, ...]
     flows: tuple[Item, ...] | None
@@ -1506,6 +1506,24 @@ def _believed_about(
     return tuple(v for v in structure_variables(ctx.snap) if v.id in wanted)
 
 
+def _belief_variables(
+    ctx: _Ctx,
+    action: str,
+    responsibility: Responsibility | None,
+    beliefs: Iterable[Belief],
+    record: Record | None,
+) -> tuple[Variable, ...]:
+    """The variables a belief question lists. The question about the update of one
+    belief reads only the variables that belief represents; the question about the
+    beliefs of a responsibility reads the variables the responsibility depends on;
+    the others read every variable of the structure."""
+    if action == "identify_belief_updates" and isinstance(record, Belief):
+        return _among(structure_variables(ctx.snap), record.represents)
+    if action in NARROWED_BELIEF_ACTIONS:
+        return _believed_about(ctx, responsibility, beliefs)
+    return structure_variables(ctx.snap)
+
+
 # The questions of the belief family that read the sentences of the sources, and
 # those that name entities. The other questions of the family do not.
 _READS_SENTENCES = frozenset(
@@ -1541,6 +1559,7 @@ def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
     record = ctx.index.get(_part(key, 0))
     responsibility = _typed(ctx, _owner(ctx, record), Responsibility)
     holder = ctx.holders.get(_rid(responsibility))
+    own = key.action == "identify_belief_updates" and isinstance(record, Belief)
     actions = _issued_by(ctx, _rid(responsibility))
     beliefs = _beliefs_of(ctx, _rid(responsibility))
     later = _not_yet_made(key)
@@ -1550,13 +1569,10 @@ def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
         subject=_subject(ctx, key),
         responsibility=_one(ctx, responsibility),
         holder=_one(ctx, ctx.index.get(holder or "")),
-        actions=_items(ctx, actions),
-        beliefs=_items(ctx, beliefs),
+        actions=None if own else _items(ctx, actions),
+        beliefs=None if own else _items(ctx, beliefs),
         variables=_variable_lines(
-            ctx,
-            _believed_about(ctx, responsibility, beliefs)
-            if key.action in NARROWED_BELIEF_ACTIONS
-            else structure_variables(ctx.snap),
+            ctx, _belief_variables(ctx, key.action, responsibility, beliefs, record)
         ),
         entities=_items(ctx, entities),
         flows=_unless(later, "flows", lambda: _items(ctx, flows)),

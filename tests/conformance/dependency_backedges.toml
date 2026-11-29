@@ -140,9 +140,9 @@ reader = "identify_belief_updates"
 mechanism = "collection"
 resource = "information_flows"
 via = "create"
-status = "hazard"
-reason = "unsure: Each belief subject reads the flows that carry information about its variables (`_candidate_flows`). The action creates flows and items (outside its `creates`), so an answer for one belief reopens the beliefs that share a variable."
-fix = "Declare the flows the action makes, and read only the flows of other actions."
+status = "benign"
+reason = "Each belief subject reads the flows that carry information about its variables, and `candidate_flows` leaves out every flow that an answer to a belief update question made. The flows of the other updates are no part of the question, so an answer for one belief reopens no other. `tests/method/test_beliefs_bounded.py` shows each update question asked once."
+fix = ""
 cycle = true
 
 [[backedge]]
@@ -1526,9 +1526,9 @@ reader = "identify_belief_updates"
 mechanism = "collection"
 resource = "information_items"
 via = "create"
-status = "hazard"
-reason = "Each belief subject reads the items that the flows about its variables carry (`_carried`), and the action creates items beside the flows, so an answer for one belief reopens the beliefs that share a variable, as it does through `information_flows`. The items are a collection, not records, on purpose: a question asked again that states its flow again cites the item again (`recited`), which moves the revision of an item that another belief reads, and the two beliefs would reopen each other without end. The recorded cases show the creation."
-fix = "Declare the flows and items the action makes, and read only the flows and items of other actions."
+status = "benign"
+reason = "Each belief subject reads the items that the flows about its variables carry (`_carried`), and only the flows that no belief update answer made are read (`candidate_flows`), so the items of the other updates are no part of the question. An answer for one belief reopens no other."
+fix = ""
 cycle = true
 
 [[backedge]]
