@@ -827,6 +827,22 @@ def _check(snap: Snapshot, item: StructureEdit) -> None:
         raise ValueError(
             f"{item.value!r} does not fit {item.element}.{item.field}"
         ) from error
+    if item.field == "recipient":
+        _check_recipient(snap, item)
+
+
+def _check_recipient(snap: Snapshot, item: StructureEdit) -> None:
+    """Raise unless the value is the id of an entity the snapshot holds. A flow
+    names its recipient by id: a name, even the one this review gives the entity,
+    is no reference and leaves the flow dangling."""
+    if isinstance(find(snap, item.value), Entity):
+        return
+    named = tuple(e.id for e in snap.entities if e.name == item.value)
+    hint = f"; {item.value!r} is the name of {named[0]}, give the id" if named else ""
+    raise ValueError(
+        f"{item.value!r} is no entity of the structure, so it cannot be the "
+        f"recipient of {item.element}{hint}"
+    )
 
 
 def _is_note(tip: TipReading) -> bool:
@@ -906,6 +922,8 @@ def _problem(snap: Snapshot, pending: _Pending) -> str | None:
         return f"{item.element} is not in the snapshot"
     if getattr(record, item.field, None) == item.value:
         return None
+    if item.field == "recipient" and not isinstance(find(snap, item.value), Entity):
+        return f"{item.value!r} is no entity of the snapshot"
     if pending.read not in (None, record.rev):
         return (
             f"{item.element} is at revision {record.rev}, and the review read "

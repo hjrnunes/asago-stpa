@@ -1139,6 +1139,53 @@ def test_a_review_may_edit_each_kind_of_record_of_the_structure(
     assert run("review_control_structure", pay_snapshot_controllers, answer)
 
 
+def test_a_recipient_named_by_the_name_of_an_entity_is_refused(
+    pay_snapshot_controllers,
+):
+    # Live run 13: the review renamed E-3 and then gave the new name as the
+    # recipient of four flows, which left them dangling.
+    entity = get(pay_snapshot_controllers, "E-3")
+    answer = review_answer(
+        review_tip(
+            "functional_labels",
+            False,
+            [relabel(element="E-3", field="name", value="invoice payment function")],
+        ),
+        review_tip(
+            "every_process_controlled",
+            False,
+            [
+                relabel(
+                    element="CF-1", field="recipient", value="invoice payment function"
+                )
+            ],
+        ),
+    )
+    with pytest.raises(ValueError, match="no entity of the structure"):
+        run("review_control_structure", pay_snapshot_controllers, answer)
+    named = bump(pay_snapshot_controllers, entity.id, name="invoice payment function")
+    with pytest.raises(ValueError, match=f"name of {entity.id}, give the id"):
+        run("review_control_structure", named, answer)
+
+
+def test_a_recipient_that_names_no_entity_blocks_the_edit_instead_of_applying_it(
+    pay_snapshot_reviewed,
+):
+    answer = review_answer(
+        review_tip(
+            "every_process_controlled",
+            False,
+            [relabel(element="CF-1", field="recipient", value="E-99")],
+        )
+    )
+    snap = reviewed_by(pay_snapshot_reviewed, answer, answer_id="ANS-9")
+    delta = run("apply_structure_revisions", snap)
+    assert delta.edits == ()
+    (found,) = delta.findings
+    assert found.rule == "structure.dangling_reference"
+    assert "no entity of the snapshot" in found.message
+
+
 # The revisions.
 
 
