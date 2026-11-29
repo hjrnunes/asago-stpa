@@ -1905,6 +1905,31 @@ def _unreaching(snap: Snapshot, belief: Belief, flow: InformationFlow) -> str | 
     return None
 
 
+def _require_reaching(snap: Snapshot, belief: Belief, names: Iterable[str]) -> None:
+    """Raise when a name is no flow of the analysis or its flow does not update
+    the belief."""
+    flows = {flow.id: flow for flow in snap.information_flows}
+    for name in names:
+        if name not in flows:
+            raise ValueError(f"{name} is not a flow the analysis holds. {_NO_FLOW}")
+        problem = _unreaching(snap, belief, flows[name])
+        if problem:
+            raise ValueError(problem)
+
+
+def _updates_made(
+    snap: Snapshot, subject: Subject, belief: Belief
+) -> dict[str, BeliefUpdate]:
+    """The updates of the belief that an earlier answer to the question made, by
+    flow."""
+    key = QuestionKey(action=BELIEF_UPDATES_ACTION, subject=subject.key)
+    return {
+        update.flow: update
+        for update in snap.belief_updates
+        if update.belief == belief.id and made_by(snap, key, update)
+    }
+
+
 def _inferred_delta(
     snap: Snapshot,
     subject: Subject,
@@ -1915,20 +1940,9 @@ def _inferred_delta(
     """The updates that the named flows make of the belief, and the claim that the
     model inferred them. The claim cites no sentence and reads each flow, so a
     change to a flow reopens the question."""
-    flows = {flow.id: flow for flow in snap.information_flows}
-    for name in answer.flows:
-        if name not in flows:
-            raise ValueError(f"{name} is not a flow the analysis holds. {_NO_FLOW}")
-        problem = _unreaching(snap, belief, flows[name])
-        if problem:
-            raise ValueError(problem)
+    _require_reaching(snap, belief, answer.flows)
     reads = (*origin, *(read_ref(snap, name) for name in answer.flows))
-    key = QuestionKey(action=BELIEF_UPDATES_ACTION, subject=subject.key)
-    held = {
-        update.flow: update
-        for update in snap.belief_updates
-        if update.belief == belief.id and made_by(snap, key, update)
-    }
+    held = _updates_made(snap, subject, belief)
     fresh = tuple(name for name in answer.flows if name not in held)
     handles = next_handles((), len(fresh) + 1)
     updates = tuple(
