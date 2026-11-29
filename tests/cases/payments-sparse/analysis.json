@@ -13,7 +13,7 @@
     "budget_exhausted": false,
     "acquirer": "scripted",
     "model_profile": "none",
-    "method_digest": "0c32bdc0e46b42882f033a47a51ba46be974b845dae91c858eca4780ca91229c",
+    "method_digest": "27a447492b0e8dfca7c0830c8d228291cb99fcb27b1276e767f0745478bbb833",
     "template_hashes": [
       [
         "prompts/templates/base.j2",
@@ -193,7 +193,7 @@
       ],
       [
         "prompts/templates/questions/identify_belief_updates.j2",
-        "8589dcd6b30f8bebd2ca82802c5ffd3f88d6a6ca6c915b28695beeac3460c3b3"
+        "72025fac22130f6008fc618f5cc0caade2d6ca70a69d8a683696b04b6e17f3f1"
       ],
       [
         "prompts/templates/questions/identify_beliefs.j2",
@@ -209,7 +209,7 @@
       ],
       [
         "prompts/templates/questions/identify_responsibility_constraints.j2",
-        "40b9f38bab789976356c6d4ce9ebfa2a95971007e7d91afa489b39055f497b83"
+        "a8115b9b6cdfd974f8dd9475c1df669d869e6d93f58274530207939559a1071b"
       ],
       [
         "prompts/templates/questions/identify_stakeholder_values.j2",
@@ -6385,6 +6385,10 @@
               "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
             ],
             [
+              "allocations",
+              "533acbf17b44317941ee4127237800f86921cc061e513ff960b534c40a6c3a55"
+            ],
+            [
               "entities",
               "5dc73bc52c0b5bd8155fd1f493db949c5d4988d3354709037c229dedbea52708"
             ],
@@ -11334,7 +11338,7 @@
         "subjects": [
           "R-1"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11374,7 +11378,7 @@
         "subjects": [
           "R-2"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11414,7 +11418,7 @@
         "subjects": [
           "R-3"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11454,7 +11458,7 @@
         "subjects": [
           "R-4"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11494,7 +11498,7 @@
         "subjects": [
           "R-5"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11534,7 +11538,7 @@
         "subjects": [
           "R-6"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11574,7 +11578,7 @@
         "subjects": [
           "R-7"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11614,7 +11618,7 @@
         "subjects": [
           "R-8"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11654,7 +11658,7 @@
         "subjects": [
           "R-9"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11694,7 +11698,7 @@
         "subjects": [
           "R-10"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11734,7 +11738,7 @@
         "subjects": [
           "R-11"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11774,7 +11778,7 @@
         "subjects": [
           "R-12"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11814,7 +11818,7 @@
         "subjects": [
           "R-13"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11854,7 +11858,7 @@
         "subjects": [
           "R-14"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11894,7 +11898,7 @@
         "subjects": [
           "R-15"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -11934,7 +11938,7 @@
         "subjects": [
           "R-16"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -22022,6 +22026,10 @@
               "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
             ],
             [
+              "allocations",
+              "2fb9501681f76f358c3b5697326718ae807064a496c66302b39d084fab254998"
+            ],
+            [
               "entities",
               "5dc73bc52c0b5bd8155fd1f493db949c5d4988d3354709037c229dedbea52708"
             ]
@@ -22037,7 +22045,7 @@
         "subjects": [
           "B-1"
         ],
-        "template_hash": "5b438ae0150294ecca5b2f90145b08eff86312cfc862e5c12ac14996eddfe988",
+        "template_hash": "b1eddf2f43578246b3a2a48ccc2efedd4ccda157d1b27a39d46a4f96be703ec4",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -22071,6 +22079,10 @@
               "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
             ],
             [
+              "allocations",
+              "533acbf17b44317941ee4127237800f86921cc061e513ff960b534c40a6c3a55"
+            ],
+            [
               "entities",
               "5dc73bc52c0b5bd8155fd1f493db949c5d4988d3354709037c229dedbea52708"
             ]
@@ -22086,7 +22098,7 @@
         "subjects": [
           "B-2"
         ],
-        "template_hash": "5b438ae0150294ecca5b2f90145b08eff86312cfc862e5c12ac14996eddfe988",
+        "template_hash": "b1eddf2f43578246b3a2a48ccc2efedd4ccda157d1b27a39d46a4f96be703ec4",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -45784,8 +45796,8 @@
           "scope": ""
         },
         "request_id": "cef0103eacb6752e",
-        "content_digest": "53b2757a45289c579c343ec175e6f3f687d91b972aafa9baa16cd9d692c66ee0",
-        "payload_json": "{\"item\":\"The owner's reply to a request for approval\",\"kind\":\"answer\",\"sink\":\"E-2\",\"source\":\"E-1\",\"spans\":[\"SP-1\"],\"status\":\"evidenced\"}",
+        "content_digest": "44c387b42e0d4d6fb55ca345ddfb455ee7ba9fad6de4fa387d515e1c1c1ff0e5",
+        "payload_json": "{\"flows\":[],\"item\":\"The owner's reply to a request for approval\",\"kind\":\"answer\",\"sink\":\"E-2\",\"source\":\"E-1\",\"spans\":[\"SP-1\"],\"status\":\"evidenced\"}",
         "premises": {
           "claims": [],
           "records": [
@@ -45802,6 +45814,10 @@
             [
               "information_items",
               "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+            ],
+            [
+              "allocations",
+              "2fb9501681f76f358c3b5697326718ae807064a496c66302b39d084fab254998"
             ],
             [
               "entities",
@@ -45827,8 +45843,8 @@
           "scope": ""
         },
         "request_id": "52a54df60a37b28a",
-        "content_digest": "d25c71ff8bed5efc440ce5f95d36eb694f97e5ab5bb1a4b542b74ef6ab33849e",
-        "payload_json": "{\"item\":null,\"kind\":\"answer\",\"sink\":null,\"source\":null,\"spans\":[],\"status\":\"not_assessable\"}",
+        "content_digest": "80dc5f10bf0cdfccd977588a93e501da95257e1720c03181ae6a4772aeebee5f",
+        "payload_json": "{\"flows\":[],\"item\":null,\"kind\":\"answer\",\"sink\":null,\"source\":null,\"spans\":[],\"status\":\"not_assessable\"}",
         "premises": {
           "claims": [],
           "records": [
@@ -45845,6 +45861,10 @@
             [
               "information_items",
               "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+            ],
+            [
+              "allocations",
+              "533acbf17b44317941ee4127237800f86921cc061e513ff960b534c40a6c3a55"
             ],
             [
               "entities",

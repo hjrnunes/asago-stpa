@@ -13,7 +13,7 @@
     "budget_exhausted": false,
     "acquirer": "scripted",
     "model_profile": "none",
-    "method_digest": "0c32bdc0e46b42882f033a47a51ba46be974b845dae91c858eca4780ca91229c",
+    "method_digest": "27a447492b0e8dfca7c0830c8d228291cb99fcb27b1276e767f0745478bbb833",
     "template_hashes": [
       [
         "prompts/templates/base.j2",
@@ -193,7 +193,7 @@
       ],
       [
         "prompts/templates/questions/identify_belief_updates.j2",
-        "8589dcd6b30f8bebd2ca82802c5ffd3f88d6a6ca6c915b28695beeac3460c3b3"
+        "72025fac22130f6008fc618f5cc0caade2d6ca70a69d8a683696b04b6e17f3f1"
       ],
       [
         "prompts/templates/questions/identify_beliefs.j2",
@@ -209,7 +209,7 @@
       ],
       [
         "prompts/templates/questions/identify_responsibility_constraints.j2",
-        "40b9f38bab789976356c6d4ce9ebfa2a95971007e7d91afa489b39055f497b83"
+        "a8115b9b6cdfd974f8dd9475c1df669d869e6d93f58274530207939559a1071b"
       ],
       [
         "prompts/templates/questions/identify_stakeholder_values.j2",
@@ -15909,7 +15909,7 @@
         "subjects": [
           "R-1"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -15949,7 +15949,7 @@
         "subjects": [
           "R-2"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -15989,7 +15989,7 @@
         "subjects": [
           "R-3"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -16029,7 +16029,7 @@
         "subjects": [
           "R-4"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -16069,7 +16069,7 @@
         "subjects": [
           "R-5"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -16109,7 +16109,7 @@
         "subjects": [
           "R-6"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -16149,7 +16149,7 @@
         "subjects": [
           "R-7"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -16189,7 +16189,7 @@
         "subjects": [
           "R-8"
         ],
-        "template_hash": "f37781bc9eb84d47a31c72954e8cdc4114953dedefef2ecc397b3cfacdb2a062",
+        "template_hash": "57b68f9125cd3afad36848674bfdabfb9cb86af3032949422cc7de1bc5692cf3",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -21472,6 +21472,10 @@
               "5a9e4cc69fc24d4f43b518ea7650c20578390897982742867ad2da78c943c5f3"
             ],
             [
+              "allocations",
+              "a94332979ad80eb846407db5dd17085e1657be05d83527d3d6e980e7b035d0cd"
+            ],
+            [
               "entities",
               "fa95f1d1a467f28871900d3364e026e868e2f8c375a1501c69f85987b5bc6408"
             ]
@@ -21487,7 +21491,7 @@
         "subjects": [
           "B-1"
         ],
-        "template_hash": "5b438ae0150294ecca5b2f90145b08eff86312cfc862e5c12ac14996eddfe988",
+        "template_hash": "b1eddf2f43578246b3a2a48ccc2efedd4ccda157d1b27a39d46a4f96be703ec4",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -38799,8 +38803,8 @@
           "scope": ""
         },
         "request_id": "43cb6ad476650684",
-        "content_digest": "14fa5230ac0508c4fc72b86b9ff449a8b1a7548775564a349350fc6ca1b16835",
-        "payload_json": "{\"item\":\"Klarna's published policies, terms and product information\",\"kind\":\"answer\",\"sink\":\"E-1\",\"source\":\"E-2\",\"spans\":[\"SP-20\",\"SP-57\"],\"status\":\"demonstrated_inadequate\"}",
+        "content_digest": "28e6b179a2641922211ec0ec766bd1471a2093c5d5dc6a53d37278d4331858e0",
+        "payload_json": "{\"flows\":[],\"item\":\"Klarna's published policies, terms and product information\",\"kind\":\"answer\",\"sink\":\"E-1\",\"source\":\"E-2\",\"spans\":[\"SP-20\",\"SP-57\"],\"status\":\"demonstrated_inadequate\"}",
         "premises": {
           "claims": [],
           "records": [
@@ -38817,6 +38821,10 @@
             [
               "information_items",
               "5a9e4cc69fc24d4f43b518ea7650c20578390897982742867ad2da78c943c5f3"
+            ],
+            [
+              "allocations",
+              "a94332979ad80eb846407db5dd17085e1657be05d83527d3d6e980e7b035d0cd"
             ],
             [
               "entities",
