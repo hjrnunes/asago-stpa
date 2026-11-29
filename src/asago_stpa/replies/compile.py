@@ -178,6 +178,9 @@ def restore_branch(payload: dict[str, Any], answer: AnswerSchema) -> dict[str, A
       one of the other two of these three holds text, that text becomes the owned
       field. Text is a string with a non-blank character. `needs` never moves.
       With two sources, or with text already in the owned field, nothing moves.
+    - A `missing_context` whose `missing_input` is still absent, null or blank
+      records "not given" there. An `unknown` or `not_assessable` does so when
+      its owned field is absent or null.
     - A blank string (empty or only whitespace) in any other top-level field that
       the branch lacks goes.
     - Under a non-answer `kind`, any other top-level field that the branch lacks
@@ -309,8 +312,16 @@ def _not_given(payload: dict[str, Any], kind: str) -> dict[str, Any]:
     """`payload` with `NOT_GIVEN` in the field that `kind` owns when an `unknown`
     or a `not_assessable` leaves it absent or null and no other field has text
     to move there. The status is the model's own; only its explanation is
-    missing. A blank string stays as it is.
+    missing. A blank string stays as it is. A `missing_context` gets it for
+    `missing_input` when that is absent, null or blank: its `needs` is the
+    request, and the engine can widen the view without the explanation.
     """
+    if kind == "missing_context":
+        return (
+            {**payload, "missing_input": NOT_GIVEN}
+            if _lacks_text(payload.get("missing_input"))
+            else payload
+        )
     owned = _EXPLANATION_OF.get(kind)
     if kind not in _STATED_WITHOUT_TEXT or payload.get(owned) is not None:
         return payload

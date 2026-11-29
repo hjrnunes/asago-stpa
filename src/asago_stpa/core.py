@@ -833,8 +833,8 @@ def missing_context_outcome(
     The first ask reopens the question, which the next request answers with the
     context. Raises `ValueError` for context the action of the child does not
     offer (the kinds are those of its reply schema, whatever the request was
-    widened with), for an ask that names no missing input, and `RepeatedAsk`
-    for an ask from a child whose view was already widened.
+    widened with), and `RepeatedAsk` for an ask from a child whose view was
+    already widened. An ask that names no missing input is read as it stands.
     """
     key, needs = child.info.key, content.needs
     offered = offered_extensions(rnd.prepared.family, child.spec)
@@ -843,11 +843,6 @@ def missing_context_outcome(
         raise ValueError(f"needs {needs!r} is not offered; the options are: {options}")
     if child.info.widened:
         raise RepeatedAsk(child.info.widened[0])
-    if not content.missing_input.strip():
-        raise ValueError(
-            "name in missing_input what the view lacks. If you cannot, answer the "
-            "question or give not_assessable with missing_input"
-        )
     reason = f"{MISSING_CONTEXT}{needs}"
     update = QuestionUpdate(key=key, status="open", reason=reason)
     return ChildOutcome(key=key, update=update)
