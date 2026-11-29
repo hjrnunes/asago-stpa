@@ -543,10 +543,12 @@ def test_resolve_keeps_the_budgets_of_the_analysis_and_caps_the_whole_run(tmp_pa
     args = resolve_args(
         analysis, res, tmp_path / "r", "--replay", str(CASE / "replay.jsonl")
     )
-    assert run_cli([*args, "--max-requests", "104"]).status == 0
+    # The cap counts the requests of the analysis too: it leaves four new ones.
+    cap = document["run"]["requests"] + 4
+    assert run_cli([*args, "--max-requests", str(cap)]).status == 0
     bundle = read_bundle(tmp_path / "r" / "analysis.json")
     assert bundle.run.budgets.max_tokens == 4_000_000
-    assert bundle.run.requests == 104 and bundle.run.budget_exhausted
+    assert bundle.run.requests == cap and bundle.run.budget_exhausted
 
 
 @TOOLS_GROUP
