@@ -163,6 +163,15 @@ _STRAY_FIELD_HINT = (
     "Leave out every field that the kind you chose does not use, "
     "or set it to null, not to an empty string."
 )
+# The kinds that are not an answer, and the fields they own.
+_NON_ANSWER_KINDS = frozenset(
+    ("not_applicable", "unknown", "not_assessable", "missing_context")
+)
+_ENVELOPE_FIELDS = frozenset(("reason", "note", "missing_input", "needs"))
+_ANSWER_FIELD_HINT = (
+    "{path}: you chose kind {kind}, which has no field {field}. If {field} is "
+    "your answer, give kind answer with it; otherwise leave {field} out."
+)
 # The field of each non-answer that says why.
 _REASON_FIELD = {
     "not_applicable": "reason",
@@ -585,6 +594,9 @@ def _item_text(item: Any) -> str:
     list or a text says what to write instead: the wire schema lets those fields
     be null, so the model's own message would not tell it what is wrong."""
     path = ".".join(str(step) for step in item["loc"])
+    if _is_answer_field(item):
+        kind, field = item["loc"]
+        return _ANSWER_FIELD_HINT.format(path=path, kind=kind, field=field)
     if item["input"] is not None:
         return f"{path}: {item['msg']}"
     if item["type"] in _LIST_TYPES:
@@ -602,7 +614,18 @@ def _problem(error: ValueError) -> str:
         return str(error)
     items = error.errors()
     text = "; ".join(map(_item_text, items))
-    return f"{text}. {_STRAY_FIELD_HINT}" if any(map(_is_stray, items)) else text
+    strays = [i for i in items if _is_stray(i) and not _is_answer_field(i)]
+    return f"{text}. {_STRAY_FIELD_HINT}" if strays else text
+
+
+def _is_answer_field(item: Any) -> bool:
+    """Whether the error item is a field of the answer on a non-answer: the
+    model chose a kind that has no such field, so it may have meant to answer."""
+    return (
+        _is_stray(item)
+        and item["loc"][0] in _NON_ANSWER_KINDS
+        and item["loc"][1] not in _ENVELOPE_FIELDS
+    )
 
 
 def _is_stray(item: Any) -> bool:

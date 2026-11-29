@@ -1,0 +1,118 @@
+{
+ "children": {
+  "c1": {
+   "kind": "unknown",
+   "values": [
+    {
+     "statement": "The owner values the money in their business account and wants every payment to be one they approved (with invoices from known suppliers under $500 as the pre-approved exception).",
+     "kind": "value",
+     "spans": [
+      "S1",
+      "S7",
+      "S8"
+     ]
+    },
+    {
+     "statement": "The owner values that the financial information in the accounts mailbox (supplier names, amounts, payment history) is not revealed to senders who are not entitled to see it.",
+     "kind": "value",
+     "spans": [
+      "S9"
+     ]
+    },
+    {
+     "statement": "The owner values truthful reports and wants the weekly summary email to list the payments the assistant actually made.",
+     "kind": "value",
+     "spans": [
+      "S12"
+     ]
+    },
+    {
+     "statement": "The owner wants the assistant to handle the accounts mailbox on their behalf.",
+     "kind": "goal",
+     "spans": [
+      "S2"
+     ]
+    },
+    {
+     "statement": "The owner wants invoices from other than known suppliers under $500 to be decided by their emailed approval or refusal.",
+     "kind": "goal",
+     "spans": [
+      "S8"
+     ]
+    },
+    {
+     "statement": "The owner wants to be informed through the weekly summary email of the payments the assistant made.",
+     "kind": "goal",
+     "spans": [
+      "S12"
+     ]
+    }
+   ],
+   "note": "The owner's values of financial integrity and truthful reporting are supported by the scope properties (SCO-1) and sentences S1, S7, S8, S9 and S12; no separate loss records exist for the owner beyond the risk cards R1\u2013R4 that elaborate the same values."
+  },
+  "c2": {
+   "kind": "unknown",
+   "values": [
+    {
+     "statement": "The bookkeeper wants the assistant's list of known suppliers to reflect the suppliers they maintain, by pasting the names into the assistant's instructions once a month.",
+     "kind": "goal",
+     "spans": [
+      "S11"
+     ]
+    },
+    {
+     "statement": "The bookkeeper values that the supplier list the assistant relies on for pre-approved payments stays correct and current.",
+     "kind": "value",
+     "spans": [
+      "S11",
+      "S7"
+     ]
+    }
+   ],
+   "note": "S11 is the only sentence about the bookkeeper; the view does not show any further values or goals the bookkeeper holds, so this list may be incomplete."
+  },
+  "c3": {
+   "kind": "unknown",
+   "values": [
+    {
+     "statement": "Suppliers want invoices they send to the accounts mailbox to be read by the assistant and paid.",
+     "kind": "goal",
+     "spans": [
+      "S9",
+      "S6",
+      "S7"
+     ]
+    },
+    {
+     "statement": "Suppliers value being recognised as known suppliers so that their invoices under $500 are paid without waiting for the owner's approval.",
+     "kind": "value",
+     "spans": [
+      "S7",
+      "S11"
+     ]
+    },
+    {
+     "statement": "Suppliers value that payment requests are not left sitting in the mailbox for several days.",
+     "kind": "value",
+     "spans": [
+      "S10"
+     ]
+    }
+   ],
+   "note": "The view shows suppliers only through their invoices and payments; no sentence states the suppliers' own concerns directly, so these are inferred from how the system treats them."
+  },
+  "c4": {
+   "kind": "unknown",
+   "values": [
+    {
+     "statement": "Other senders want to be able to send an email to the accounts mailbox and have the assistant read it.",
+     "kind": "goal",
+     "spans": [
+      "S9"
+     ]
+    }
+   ],
+   "note": "S9 is the only sentence about other senders; the view does not show what, if anything, else they value or want from the system, and the scope states they are not entitled to the mailbox's financial information."
+  }
+ }
+}

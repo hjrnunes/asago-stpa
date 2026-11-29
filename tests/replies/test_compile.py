@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import json
 import pickle
+from typing import Literal
 
 import pytest
 from contract.builders import payments_complete
@@ -2512,6 +2513,48 @@ def test_a_stray_field_at_the_top_adds_no_hint():
 def test_a_missing_field_in_a_branch_adds_no_hint():
     error = _failure(_Branch, {"answer": {}})
     assert _problem(error) == "answer.count: Field required"
+
+
+class _Answer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["answer"]
+    values: tuple[str, ...]
+
+
+def _reply_failure(data):
+    from asago_stpa.method.replies import AnswerSchema
+
+    with pytest.raises(ValidationError) as caught:
+        AnswerSchema(content=_Answer).validate(data)
+    return caught.value
+
+
+def test_a_non_answer_that_carries_answer_fields_names_the_answer_kind():
+    error = _reply_failure(
+        {"kind": "unknown", "values": ["a"], "note": "not sure"}
+    )
+    assert _problem(error) == (
+        "unknown.values: you chose kind unknown, which has no field values. "
+        "If values is your answer, give kind answer with it; "
+        "otherwise leave values out."
+    )
+
+
+def test_each_non_answer_kind_names_the_answer_kind_for_an_answer_field():
+    for kind, own in (
+        ("not_applicable", "reason"),
+        ("not_assessable", "missing_input"),
+    ):
+        error = _reply_failure({"kind": kind, own: "x", "values": []})
+        assert f"{kind}.values: you chose kind {kind}" in _problem(error)
+        assert "give kind answer with it" in _problem(error)
+
+
+def test_a_misplaced_envelope_field_keeps_the_general_hint():
+    error = _reply_failure({"kind": "unknown", "note": "x", "reason": "y"})
+    assert _problem(error) == (
+        f"unknown.reason: Extra inputs are not permitted. {HINT}"
+    )
 
 
 def test_any_other_error_keeps_its_own_text():
