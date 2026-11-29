@@ -718,6 +718,22 @@ def _held_groups(snap: Snapshot) -> list[tuple[str, list[str]]]:
     return [("Questions holding later steps", [_held_line(q) for q in held])]
 
 
+def _asked_again_line(question: Question) -> str:
+    return f"- {prose(question.key.text())} ({question.status})"
+
+
+def _asked_again_groups(bundle: AnalysisBundle) -> list[tuple[str, list[str]]]:
+    """The group of the questions that had a fresh ask after their corrections
+    failed. The run marks such a question with attempts one past the correction
+    bound of its budgets. A run with none has no group."""
+    bound = bundle.run.budgets.max_corrections
+    asked = [q for q in bundle.snapshot.questions if q.attempts > bound]
+    if not asked:
+        return []
+    label = f"Asked again after invalid replies ({len(asked)})"
+    return [(label, [_asked_again_line(q) for q in asked])]
+
+
 def _work_groups(snap: Snapshot) -> list[tuple[str, list[str]]]:
     """The disputes no one has settled, the questions that are not done and the
     questions that hold later steps."""
@@ -755,6 +771,7 @@ def _conflicts(bundle: AnalysisBundle) -> list[str]:
     groups = (
         *_conflict_groups(bundle.snapshot),
         *_work_groups(bundle.snapshot),
+        *_asked_again_groups(bundle),
         *_handoff_groups(bundle.handoff),
     )
     return _section("Conflicts and blocked work", _groups(*groups))

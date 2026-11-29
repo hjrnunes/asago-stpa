@@ -110,8 +110,13 @@ stage any branch reached, how many questions ended `unknown` or
 A question ends `unknown` with a reason that starts with
 `invalid_after_corrections:`, or is `identical_failure`, when no reply to it was
 valid. If another action requires the action of that question, the actions that
-need it wait: the run asks none of their questions, runs none of their
-deterministic checks and ends `incomplete`. `report.md` lists the question under
+need it wait. When the run has nothing else to do, it asks each such question
+once more, with no correction and no earlier reply in the request, if the request
+budget has a request left; the question's attempts then stand one past
+`max_corrections`, and `report.md` lists it under "Asked again after invalid
+replies" with its final status. A question that fails that ask too stays held:
+the run asks none of the questions of the actions that need it, runs none of
+their deterministic checks and ends `incomplete`. `report.md` lists the question under
 "Questions holding later steps", and the note on standard error ends with
 `; held by` and its key. A model that answers `unknown` itself, and a question of
 an action that nothing requires, end the run `closed_with_unknowns` as before.
