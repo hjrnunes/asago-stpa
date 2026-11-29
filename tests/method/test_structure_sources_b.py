@@ -23,7 +23,7 @@ from asago_stpa.method.define_purpose import DEFINE_PURPOSE_SPECS
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.registry import ACTION_SPECS, by_name, spec_digest
 from asago_stpa.method.spec import ActionSpec, Subject
-from asago_stpa.method.structure_sources import STRUCTURE_SOURCE_SPECS
+from asago_stpa.method.structure_sources import STRUCTURE_SOURCE_SPECS, _into_holder
 from asago_stpa.model.base import (
     Duration,
     EvidenceRef,
@@ -1044,7 +1044,17 @@ def test_an_unassessable_update_records_a_claim_on_the_belief_only(
     delta = run(
         "identify_belief_updates", pay_snapshot_held_beliefs, UNASSESSED, subject
     )
-    assert delta.new == () and (delta.edits, delta.findings) == ((), ())
+    assert delta.new == () and delta.edits == ()
+    (gap,) = delta.findings
+    assert gap.id == "n2"
+    assert (gap.rule, gap.kind, gap.severity) == (
+        "structure.feedback_undocumented",
+        "coverage_gap",
+        "warning",
+    )
+    assert gap.subjects == ("B-2",) and gap.status == "open"
+    assert set(subject.deps.collections) <= set(gap.dependencies.collections)
+    assert [n for n, _ in gap.dependencies.collections][-1] == "flows_into_holder:B-2"
     (claim,) = delta.claims
     assert (claim.id, claim.subject, claim.attribute) == ("n1", "B-2", "implementation")
     assert isinstance(claim.value, NotAssessableValue)
@@ -1053,6 +1063,25 @@ def test_an_unassessable_update_records_a_claim_on_the_belief_only(
     assert (claim.basis, claim.evidence) == ("assumption", ())
     assert claim.rationale and claim.rationale.strip()
     assert claim.derived_from == (ANSWER_REF, read_of("B-2"))
+
+
+def test_a_flow_into_the_holder_leaves_an_unassessed_update_without_a_feedback_gap(
+    pay_snapshot_held_beliefs,
+):
+    snap = asked_for_update(pay_snapshot_held_beliefs, update_answer(), "B-2")
+    belief = next(b for b in snap.beliefs if b.id == "B-2")
+    assert _into_holder(snap, belief)
+    subject = pick("identify_belief_updates", snap, "B-2")
+    delta = run("identify_belief_updates", snap, UNASSESSED, subject)
+    assert delta.findings == () and len(delta.claims) == 1
+
+
+def test_a_flow_shown_or_stated_absent_raises_no_feedback_gap(
+    pay_snapshot_held_beliefs,
+):
+    for answer in (update_answer(), absent_answer(), inadequate_answer()):
+        delta = run("identify_belief_updates", pay_snapshot_held_beliefs, answer)
+        assert delta.findings == ()
 
 
 @pytest.mark.parametrize(

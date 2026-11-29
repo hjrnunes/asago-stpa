@@ -68,9 +68,9 @@ DURATION = DurationSpec(
 )
 
 
-def test_thirty_rules():
+def test_thirty_one_rules():
     names = {r.name for r in RULES}
-    assert len(names) == 30
+    assert len(names) == 31
     assert {
         "claims.conflicting",
         "structure.vulnerability_unlinked",
@@ -85,6 +85,7 @@ def test_thirty_rules():
         "structure.constraint_unenforced",
         "structure.enforcement_undocumented",
         "structure.review_note",
+        "structure.feedback_undocumented",
         "uca.vulnerability_uncited",
         "inputs.risk_incomplete",
     } <= names

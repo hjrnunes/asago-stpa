@@ -35,7 +35,7 @@ from typing import Literal, NamedTuple, Self
 from pydantic import ValidationError, model_validator
 
 from asago_stpa.delta import CandidateDelta, Edit
-from asago_stpa.logic.checks import SEVERITIES, check_structure, table_read
+from asago_stpa.logic.checks import check_structure, table_read
 from asago_stpa.logic.coordination import (
     CoordinationSubject,
     coordination_subjects,
@@ -52,6 +52,7 @@ from asago_stpa.method.common import (
     deps,
     evidence,
     numbered,
+    open_finding,
     provenance,
     require_once,
     revision_of,
@@ -71,7 +72,7 @@ from asago_stpa.model.base import (
     SpanId,
     deps_digest,
 )
-from asago_stpa.model.findings import RULES, Finding
+from asago_stpa.model.findings import Finding
 from asago_stpa.model.ledger import Answer, DeterministicRun
 from asago_stpa.model.purpose import Vulnerability
 from asago_stpa.model.snapshot import TABLES, Snapshot, find, get
@@ -619,29 +620,6 @@ def revision_subjects(snap: Snapshot) -> tuple[Subject, ...]:
 # Consequences.
 
 
-def _finding(
-    handle: str,
-    rule: str,
-    subjects: tuple[str, ...],
-    message: str,
-    origin: tuple[ProvenanceRef, ...],
-    reads: QuestionDeps,
-) -> Finding:
-    """An open finding of `rule` under `handle` that decided on `reads`."""
-    kind = next(spec.kind for spec in RULES if spec.name == rule)
-    return Finding(
-        id=handle,
-        rule=rule,
-        kind=kind,
-        severity=dict(SEVERITIES)[kind],
-        subjects=subjects,
-        dependencies=reads,
-        status="open",
-        message=message,
-        derived_from=origin,
-    )
-
-
 def _read_of(prefix: str, key: str, value: object) -> tuple[str, str]:
     """The collection that one note or one blocked edit reads: a name under
     `prefix` made from `key`, and the digest of `value`."""
@@ -730,7 +708,7 @@ def _unenforced(
             f"the sources do not say how constraint {subject.key} is enforced: "
             f"{answer.reason}"
         )
-    return (_finding("n2", rule, (subject.key,), message, origin, subject.deps),)
+    return (open_finding("n2", rule, (subject.key,), message, origin, subject.deps),)
 
 
 def enforcement_consequence(
@@ -788,7 +766,7 @@ def coordination_consequence(
         derived_from=origin,
     )
     inconsistent = (
-        _finding(
+        open_finding(
             "n2",
             "coordination.models_inconsistent",
             subject.subjects,
@@ -855,7 +833,9 @@ def _note(
     note = tip.note.strip()
     read = _read_of(NOTE_READ, f"{tip.tip}:{sha256_json(note)}", note)
     message = f"{tip.tip}: {note}"
-    return _finding(handle, NOTE_RULE, (), message, origin, _also_reading(reads, read))
+    return open_finding(
+        handle, NOTE_RULE, (), message, origin, _also_reading(reads, read)
+    )
 
 
 def review_consequence(
@@ -947,7 +927,7 @@ def _blocked(snap: Snapshot, handle: str, item: StructureEdit, why: str) -> Find
     edit names and a collection named by the element and field, so a later review
     that no longer asks for the edit stales it."""
     read = _read_of(EDIT_READ, f"{item.element}.{item.field}", item.value)
-    return _finding(
+    return open_finding(
         handle,
         BLOCKED_RULE,
         (item.element,),

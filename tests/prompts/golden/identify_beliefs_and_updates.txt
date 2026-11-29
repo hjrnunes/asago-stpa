@@ -158,6 +158,8 @@ Reply fields:
 - `sink`: the id of the entity that receives it.
 - `spans`: the aliases of the sentences that show the flow, state its absence or say what it delivers falls short.
 
+When no sentence shows a flow that updates the belief and none states that nothing does, answer `not_assessable`, not `unknown`: the analysis records that the sources do not say how the belief is learned.
+
 A `not_assessable` reply names no source, item, sink or sentence.
 
 Procedure:

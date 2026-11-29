@@ -25,7 +25,7 @@ from asago_stpa.model.base import (
     SpanId,
 )
 from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
-from asago_stpa.model.findings import Finding
+from asago_stpa.model.findings import RULES, SEVERITIES, Finding
 from asago_stpa.model.inputs import SourceDocument
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.purpose import SystemConstraint, Vulnerability
@@ -492,3 +492,26 @@ def cited_by_run(findings: Iterable[Finding]) -> tuple[Finding, ...]:
 def template_path(name: str) -> str:
     """The question template of the action `name`, relative to the package."""
     return f"prompts/templates/questions/{name}.j2"
+
+
+def open_finding(
+    handle: str,
+    rule: str,
+    subjects: tuple[str, ...],
+    message: str,
+    origin: tuple[ProvenanceRef, ...],
+    reads: QuestionDeps,
+) -> Finding:
+    """An open finding of `rule` under `handle` that decided on `reads`."""
+    kind = next(spec.kind for spec in RULES if spec.name == rule)
+    return Finding(
+        id=handle,
+        rule=rule,
+        kind=kind,
+        severity=dict(SEVERITIES)[kind],
+        subjects=subjects,
+        dependencies=reads,
+        status="open",
+        message=message,
+        derived_from=origin,
+    )

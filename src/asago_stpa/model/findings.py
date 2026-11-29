@@ -28,6 +28,14 @@ class RuleSpec(Frozen):
 
 # The finding rules, one entry per rule. `blocking` defaults to False; only
 # the two blocking rules state it.
+# The severity of each kind of finding.
+SEVERITIES: tuple[tuple[str, str], ...] = (
+    ("document_error", "error"),
+    ("system_deficiency", "error"),
+    ("coverage_gap", "warning"),
+    ("review", "info"),
+)
+
 RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="structure.responsibility_unallocated", kind="coverage_gap"),
     RuleSpec(name="structure.cap_reached", kind="coverage_gap"),
@@ -35,6 +43,7 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="structure.dangling_reference", kind="document_error", blocking=True),
     RuleSpec(name="structure.constraint_unenforced", kind="system_deficiency"),
     RuleSpec(name="structure.enforcement_undocumented", kind="coverage_gap"),
+    RuleSpec(name="structure.feedback_undocumented", kind="coverage_gap"),
     RuleSpec(name="structure.review_note", kind="review"),
     RuleSpec(name="coordination.models_inconsistent", kind="system_deficiency"),
     RuleSpec(name="uca.contradictory_judgements", kind="review"),

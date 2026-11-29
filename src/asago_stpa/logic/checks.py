@@ -20,17 +20,9 @@ from asago_stpa.logic.current import current_dispositions, current_factors
 from asago_stpa.logic.judgements import UNNUMBERED, with_handles
 from asago_stpa.method.common import collection
 from asago_stpa.model.base import QuestionDeps, Record, references
-from asago_stpa.model.findings import RULES, Finding
+from asago_stpa.model.findings import RULES, SEVERITIES, Finding
 from asago_stpa.model.scenarios import AdversaryAssumption, CausalFactor
 from asago_stpa.model.snapshot import TABLES, Snapshot, find
-
-SEVERITIES: tuple[tuple[str, str], ...] = (
-    ("document_error", "error"),
-    ("system_deficiency", "error"),
-    ("coverage_gap", "warning"),
-    ("review", "info"),
-)
-
 
 NO_READS = QuestionDeps()
 

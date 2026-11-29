@@ -42,6 +42,7 @@ from asago_stpa.method.common import (
     next_handles,
     not_made_by_action,
     numbered,
+    open_finding,
     provenance,
     recited,
     relevant_variables,
@@ -88,6 +89,7 @@ from asago_stpa.model.claims import (
     NotAssessableValue,
     UnknownValue,
 )
+from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import ToolCatalog, ToolElement
 from asago_stpa.model.ledger import Answer, QuestionKey
 from asago_stpa.model.snapshot import Snapshot
@@ -1738,6 +1740,49 @@ def _held_update(
     return None
 
 
+def _into_holder(snap: Snapshot, belief: Belief) -> tuple[InformationFlow, ...]:
+    """The information flows that carry information about a variable the belief
+    represents to an entity that holds the responsibility of the belief. A
+    responsibility no allocation places has no holder to tell, so any flow that
+    carries the information counts."""
+    holders = {a.holder for a in snap.allocations if a.responsibility == belief.holder}
+    carried = {item.id for item in candidate_items(snap, belief)}
+    return tuple(
+        flow
+        for flow in snap.information_flows
+        if flow.item in carried and (not holders or flow.sink in holders)
+    )
+
+
+def _feedback_gap(
+    snap: Snapshot,
+    belief: Belief,
+    origin: tuple[ProvenanceRef, ...],
+    reads: QuestionDeps,
+) -> tuple[Finding, ...]:
+    """A belief that no flow into its holder carries information about. The
+    sources are silent, so the finding is a gap in them and no deficiency of the
+    system: only a sentence that states the absence makes a deficiency. A belief
+    that a flow reaches its holder is left to the question and to an inferred
+    update."""
+    flows = _into_holder(snap, belief)
+    if flows:
+        return ()
+    watched = collection(f"flows_into_holder:{belief.id}", flows)
+    return (
+        open_finding(
+            "n2",
+            "structure.feedback_undocumented",
+            (belief.id,),
+            f"the sources show no information flow into the holder of belief "
+            f"{belief.id} that carries what it represents, so they do not say how "
+            f"it is learned",
+            origin,
+            reads.model_copy(update={"collections": (*reads.collections, watched)}),
+        ),
+    )
+
+
 def belief_updates_consequence(
     snap: Snapshot, subject: Subject, answer: IdentifyBeliefUpdatesAnswer
 ) -> CandidateDelta:
@@ -1752,7 +1797,10 @@ def belief_updates_consequence(
     origin = provenance(snap, subject)
     belief = next(b for b in snap.beliefs if b.id == subject.key)
     if answer.status == "not_assessable":
-        return CandidateDelta(claims=(_unassessed_claim(belief, origin),))
+        return CandidateDelta(
+            claims=(_unassessed_claim(belief, origin),),
+            findings=_feedback_gap(snap, belief, origin, subject.deps),
+        )
     records = _flow_records(belief, answer, origin)
     held = _held_update(snap, subject, records)
     if held is None:
@@ -2529,7 +2577,7 @@ IDENTIFY_BELIEF_UPDATES = ActionSpec(
     question=template_path("identify_belief_updates"),
     answer=AnswerSchema(content=IdentifyBeliefUpdatesAnswer),
     consequence=belief_updates_consequence,
-    creates=("InformationItem", "InformationFlow", "BeliefUpdate", "Claim"),
+    creates=("InformationItem", "InformationFlow", "BeliefUpdate", "Claim", "Finding"),
     revises=("InformationItem", "InformationFlow", "BeliefUpdate"),
     requires=("identify_beliefs",),
     gates=(),

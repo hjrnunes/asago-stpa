@@ -29,7 +29,7 @@ OWNERSHIP_CREATES: dict[str, frozenset[str]] = {
     "allocate_variables": frozenset(),
     "identify_beliefs": frozenset({"Belief"}),
     "identify_belief_updates": frozenset(
-        {"InformationItem", "InformationFlow", "BeliefUpdate", "Claim"}
+        {"InformationItem", "InformationFlow", "BeliefUpdate", "Claim", "Finding"}
     ),
     "trace_control_paths": frozenset(
         {"ControlFlow", "Claim", "InformationItem", "InformationFlow"}
