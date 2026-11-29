@@ -218,6 +218,18 @@ _REASON_FIELD = {
 }
 # The error types of a list or tuple field that got something else.
 _LIST_TYPES = ("tuple_type", "list_type", "set_type", "frozen_set_type")
+# A list field that got one value. The error names no item type, so the text
+# does not say which fields an item has; for an object it shows the keys the
+# reply wrote.
+_NOT_A_LIST = (
+    "{path}: the reply has {shown}, but this field takes a list; when there is "
+    "one item, write a one-item list, such as {example}"
+)
+_NOT_A_LIST_OBJECT = (
+    "{path}: the reply has {shown}, but this field takes a list of objects; when "
+    "there is one item, write a one-item list with the object inside it, "
+    "such as {example}"
+)
 # What to write in a text field that got null, by field name.
 _NULL_TEXT = {
     "missing_input": "write text that names what the view lacks, not null",
@@ -672,7 +684,7 @@ def _item_text(item: Any, spans_missing: frozenset[tuple] = frozenset()) -> str:
             f"{path}: {key} is a span id, not a field; write it inside a list of spans"
         )
     if item["input"] is not None:
-        return f"{path}: {item['msg']}"
+        return _given_text(path, item)
     if item["type"] in _LIST_TYPES:
         return (
             f"{path}: write a list, with [] when it has no items; null is not allowed"
@@ -680,6 +692,28 @@ def _item_text(item: Any, spans_missing: frozenset[tuple] = frozenset()) -> str:
     if item["type"] == "string_type":
         return f"{path}: {_NULL_TEXT.get(item['loc'][-1], _NULL_TEXT[''])}"
     return f"{path}: {item['msg']}"
+
+
+def _given_text(path: str, item: Any) -> str:
+    """A non-null value that failed: a list field that got a single value says
+    to write a one-item list, with the value inside it; any other error keeps the
+    message of the model."""
+    if item["type"] not in _LIST_TYPES:
+        return f"{path}: {item['msg']}"
+    value = item["input"]
+    if isinstance(value, dict):
+        return _NOT_A_LIST_OBJECT.format(
+            path=path, shown="an object", example=_object_example(value)
+        )
+    return _NOT_A_LIST.format(
+        path=path, shown=_quoted(value), example=f"[{json.dumps(value)}]"
+    )
+
+
+def _object_example(value: dict) -> str:
+    """A one-item list that holds an object with the keys of `value`."""
+    fields = ", ".join(f"{json.dumps(str(key))}: ..." for key in value)
+    return "[{" + fields + "}]"
 
 
 def _problem(error: ValueError) -> str:

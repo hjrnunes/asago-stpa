@@ -86,12 +86,14 @@ def test_an_ask_of_a_live_reply_without_missing_input_records_that_none_was_give
     assert (content.needs, content.missing_input) == ("tool_schema", "not given")
 
 
-def test_a_wrong_type_that_is_no_null_keeps_the_message_of_the_model():
+def test_a_single_value_in_a_list_field_gets_the_one_item_list_correction():
     error = failure(
         "identify_vulnerability_variables",
         {"kind": "answer", "existing": "V-1", "variables": []},
     )
-    assert "Input should be a valid tuple" in _problem(error)
+    problem = _problem(error)
+    assert 'such as ["V-1"]' in problem
+    assert "Input should be a valid tuple" not in problem
 
 
 def test_the_wire_schema_lets_the_list_be_null_that_the_model_rejects():
