@@ -111,6 +111,11 @@ def test_pass_outliving_its_bound_raises(pay_input):
         asyncio.run(run_pass(snap, ScriptedAcquirer(()), Budgets(), bound=0))
 
 
+# Every run here reads a root non-answer as final: the cached runs below are
+# made under whichever test asks first.
+pytestmark = pytest.mark.usefixtures("no_roots")
+
+
 # Runs that other tests compare against. A run is deterministic and a snapshot
 # is immutable, so each is made once.
 
@@ -322,7 +327,6 @@ def _dangling(delta):
     return delta.model_copy(update={"new": tuple(broken(n) for n in delta.new)})
 
 
-@pytest.mark.usefixtures("no_roots")
 def test_a_child_that_a_blocking_finding_names_is_reopened(pay_input, monkeypatch):
     compile_submission = runner.compile_submission
 
@@ -344,7 +348,6 @@ def test_a_child_that_a_blocking_finding_names_is_reopened(pay_input, monkeypatc
     assert len(snap.losses) == 3
 
 
-@pytest.mark.usefixtures("no_roots")
 def test_a_delta_that_no_finding_blocks_applies_whole(pay_input):
     res = asyncio.run(run(pay_input, RelatingAcquirer(), Budgets(max_requests=2)))
     snap = res.snapshot

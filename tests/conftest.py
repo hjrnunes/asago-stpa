@@ -45,6 +45,7 @@ from asago_stpa.core import PreparedRequest
 from asago_stpa.delta import CandidateDelta
 from asago_stpa.inputs.spans import segment
 from asago_stpa.inputs.tools import tool_elements
+from asago_stpa.ledger import generate
 from asago_stpa.ledger.generate import sync_ledger
 from asago_stpa.model.inputs import (
     AnalysisInput,
@@ -123,11 +124,13 @@ def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def no_roots(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make every non-answer final at its first reply. A root question gets a
-    second chance after a non-answer; a test that answers unknown to whatever it
-    does not script, or that reads one non-answer as the end of a question, would
-    otherwise see the extra round."""
+    """Make every non-answer final at its first reply and hold nothing back. A root
+    question gets a second chance after a non-answer, and a root action with no
+    answered question holds the actions that need it; a test that answers unknown
+    to whatever it does not script, or that reads one non-answer as the end of a
+    question, would otherwise see the extra round or the hold."""
     monkeypatch.setattr(core, "ROOT_ACTIONS", frozenset())
+    monkeypatch.setattr(generate, "ROOT_ACTIONS", frozenset())
 
 
 @pytest.fixture

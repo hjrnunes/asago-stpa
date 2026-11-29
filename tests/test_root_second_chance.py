@@ -14,6 +14,7 @@ from core_helpers import flat_of
 
 import asago_stpa.core as engine
 from asago_stpa.acquire.protocol import RenderedRequest, Submission, Usage
+from asago_stpa.ledger.generate import held_questions, run_status_of
 from asago_stpa.model.ledger import Budgets, QuestionKey
 from asago_stpa.runner import run
 
@@ -118,6 +119,15 @@ def test_the_second_non_answer_ends_the_question_as_the_model_gave_it(pay_input)
     assert question.reason == "missing use case and supporting sources"
     assert acquirer.asks == 2
     assert res.snapshot.scopes == ()
+
+
+def test_the_second_non_answer_holds_the_actions_that_need_the_scope(pay_input):
+    res = asyncio.run(run(pay_input, Scripted(real_reply()), Budgets()))
+    snap = res.snapshot
+    assert run_status_of(snap) == "incomplete"
+    assert [q.key.action for q in held_questions(snap)] == [SCOPE]
+    asked = {q.key.action for q in snap.questions}
+    assert "identify_stakeholders" not in asked
 
 
 def test_an_unknown_reply_gets_the_same_second_chance(pay_input):

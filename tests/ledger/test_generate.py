@@ -505,7 +505,7 @@ def test_deterministic_work_waits_for_its_requirements(pay_snap_all_traced):
 def test_a_judgement_action_is_complete_only_when_its_questions_are_terminal(
     status, settled_structure
 ):
-    spec = by_name("identify_stakeholders")
+    spec = by_name("derive_losses_from_values")
     assert action_complete(settled_structure, spec)
     (held,) = rows_of(settled_structure, spec.name)
     other = h.with_status(held, status)

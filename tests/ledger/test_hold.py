@@ -27,6 +27,7 @@ from asago_stpa.ledger.generate import (
 )
 from asago_stpa.logic.ledger_state import run_status
 from asago_stpa.method.registry import ACTION_SPECS, by_name
+from asago_stpa.method.roots import ROOT_ACTIONS
 from asago_stpa.model.ledger import TERMINAL, Budgets, Question, QuestionStatus
 from asago_stpa.model.snapshot import Snapshot, get, with_replaced
 from asago_stpa.runner import finish
@@ -34,9 +35,12 @@ from asago_stpa.runner import finish
 STATUSES = get_args(QuestionStatus)
 ALL = frozenset(spec.name for spec in ACTION_SPECS)
 JUDGEMENTS = frozenset(spec.name for spec in ACTION_SPECS if spec.kind == "judgement")
-STAKEHOLDERS = "identify_stakeholders"
-VALUES = "identify_stakeholder_values"
+# The upstream action of the tests: required by others, and no root, so a model's
+# own unknown to all its questions holds nothing (see `test_hold_unanswered`).
+STAKEHOLDERS = "derive_losses_from_values"
+VALUES = "relate_risks_to_losses"
 RELATE = "relate_risks_to_losses"
+CHECK = "check_risk_loss_tracing"
 # Actions that no other action requires, each with entries in the payments ledger.
 LEAVES = (
     "identify_responsibility_constraints",
@@ -129,10 +133,10 @@ def entry(snap: Snapshot, name: str, index: int = 0) -> Question:
 
 def test_the_fixtures_have_the_dependents_the_tests_rely_on():
     waiting = dependents(STAKEHOLDERS)
-    assert {VALUES, "derive_losses_from_values", "check_risk_loss_tracing"} <= waiting
-    assert STAKEHOLDERS in REQUIRED_ACTIONS and by_name(VALUES).requires == (
-        STAKEHOLDERS,
-    )
+    assert {VALUES, CHECK} <= waiting
+    assert STAKEHOLDERS in REQUIRED_ACTIONS
+    assert STAKEHOLDERS in by_name(VALUES).requires
+    assert STAKEHOLDERS not in ROOT_ACTIONS
     for name in LEAVES:
         assert all(name not in spec.requires for spec in ACTION_SPECS)
         assert name not in REQUIRED_ACTIONS
@@ -179,7 +183,7 @@ def test_an_invalid_reply_unknown_holds_its_action_and_every_dependent(settled, 
     assert {s.name for s in judgements_ready(done)} == JUDGEMENTS - waiting
     for spec in ACTION_SPECS:
         assert requirements_met(snap, spec) == (spec.name not in waiting)
-    for name in (VALUES, "derive_losses_from_values", "check_risk_loss_tracing"):
+    for name in (VALUES, CHECK):
         assert not action_complete(snap, by_name(name))
 
 
@@ -260,20 +264,22 @@ def test_a_dependent_runs_no_check_while_held(settled, reason, holds):
 
 @pytest.mark.parametrize(("reason", "holds"), REASONS)
 def test_a_pass_adds_no_question_for_a_dependent_while_held(settled, reason, holds):
-    snap = without_rows(ended(settled, STAKEHOLDERS, reason), VALUES)
+    base = ended(settled, STAKEHOLDERS, reason)
+    removed = len([q for q in base.questions if q.key.action == VALUES])
+    snap = without_rows(base, VALUES)
     opened = sync_ledger(snap, Budgets())
     added = [q for q in opened.questions if q.key.action == VALUES]
-    assert len(added) == (0 if holds else 1)
-    assert len(opened.questions) == len(snap.questions) + (0 if holds else 1)
+    assert len(added) == (0 if holds else removed)
+    assert len(opened.questions) == len(snap.questions) + (0 if holds else removed)
 
 
 def test_a_dependent_further_down_waits_too(settled):
     snap = without_rows(ended(settled, STAKEHOLDERS, "identical_failure"), VALUES)
-    opened = sync_ledger(without_rows(snap, "derive_losses_from_values"), Budgets())
+    opened = sync_ledger(without_rows(snap, "identify_vulnerabilities"), Budgets())
     assert {q.key.action for q in opened.questions} == {
         q.key.action
         for q in snap.questions
-        if q.key.action != "derive_losses_from_values"
+        if q.key.action != "identify_vulnerabilities"
     }
 
 
@@ -284,7 +290,7 @@ def test_the_held_questions_come_in_ledger_order(settled):
     both = ended(settled, RELATE, "identical_failure")
     both = ended(both, RELATE, "invalid_after_corrections: the loss is empty", only=1)
     both = ended(both, LEAVES[0], "identical_failure")
-    both = ended(both, "define_scope", "no basis")
+    both = ended(both, STAKEHOLDERS, "no basis")
     first, second = (entry(both, RELATE, 0), entry(both, RELATE, 1))
     assert first.reason != second.reason
     assert held_questions(both) == (first, second)
@@ -295,8 +301,8 @@ def test_the_held_questions_come_in_ledger_order(settled):
 
 def test_only_the_held_question_of_two_in_a_chain_is_named(settled):
     chain = ended(settled, STAKEHOLDERS, "identical_failure")
-    chain = ended(chain, "derive_losses_from_values", "identical_failure")
-    assert not requirements_met(chain, by_name("derive_losses_from_values"))
+    chain = ended(chain, "identify_vulnerabilities", "identical_failure")
+    assert not requirements_met(chain, by_name("identify_vulnerabilities"))
     assert held_questions(chain) == (entry(chain, STAKEHOLDERS),)
 
 

@@ -13,6 +13,7 @@ selection and its table come from the engine (`answered`, `resume`).
 
 import asyncio
 
+import pytest
 from answer_helpers import answered, reply_of
 from rerun_helpers import due
 from stale_helpers import Recording, judged
@@ -114,6 +115,7 @@ def test_the_selection_of_the_new_action_makes_only_its_own_table_due(
     assert _held(chosen) == _held(added)
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_run_after_a_new_action_builds_its_table_and_leaves_the_other_table_alone(
     pay_snapshot_tabled,
 ):

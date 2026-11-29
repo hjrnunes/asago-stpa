@@ -10,6 +10,8 @@ criteria, and the questions read a fixed digest from the last round on.
 import asyncio
 from collections import Counter
 
+import pytest
+
 from asago_stpa.method.define_purpose import (
     MAX_REVIEW_ROUNDS,
     SETTLED_READ,
@@ -39,6 +41,7 @@ def _answers_by_vulnerability(snap: Snapshot) -> Counter[str]:
     )
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_vulnerability_has_the_rounds_of_every_criterion_and_no_more(
     pay_snapshot_vulns,
 ):
@@ -50,6 +53,7 @@ def test_a_vulnerability_has_the_rounds_of_every_criterion_and_no_more(
     )
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_every_question_of_the_vulnerability_reads_a_fixed_digest_at_the_end(
     pay_snapshot_vulns,
 ):
@@ -60,6 +64,7 @@ def test_every_question_of_the_vulnerability_reads_a_fixed_digest_at_the_end(
     assert {q.deps.collections for q in held} == {(("vulnerabilities", SETTLED_READ),)}
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_the_cap_is_reported_once_for_each_vulnerability(pay_snapshot_vulns):
     snap = _never_adequate(pay_snapshot_vulns)
     found = [f for f in snap.findings if f.rule == RULE and "review round" in f.message]

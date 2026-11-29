@@ -46,9 +46,7 @@ def _only_maker(spec: ActionSpec, specs: Sequence[ActionSpec]) -> bool:
     return any(kind not in others for kind in spec.creates)
 
 
-def root_actions(
-    specs: Sequence[ActionSpec], handoff: str = HANDOFF
-) -> frozenset[str]:
+def root_actions(specs: Sequence[ActionSpec], handoff: str = HANDOFF) -> frozenset[str]:
     """The names of the root actions among `specs`: the judgement actions that
     the handoff cannot be reached without and that alone make a kind of record."""
     by = {spec.name: spec for spec in specs}

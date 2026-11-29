@@ -24,9 +24,15 @@ from itertools import accumulate
 from typing import NamedTuple
 
 from asago_stpa.logic.current import live_snapshot
-from asago_stpa.logic.ledger_state import ended_on_invalid_replies, run_status, staled
+from asago_stpa.logic.ledger_state import (
+    UNKNOWN_STATUSES,
+    ended_on_invalid_replies,
+    run_status,
+    staled,
+)
 from asago_stpa.method.common import documents
 from asago_stpa.method.registry import ACTION_SPECS
+from asago_stpa.method.roots import ROOT_ACTIONS
 from asago_stpa.method.spec import ActionSpec, Subject, spec_digest
 from asago_stpa.model.base import deps_changed, deps_digest
 from asago_stpa.model.ledger import TERMINAL, Budgets, Question, QuestionKey, RunStatus
@@ -144,6 +150,20 @@ def holds_later_steps(question: Question) -> bool:
     )
 
 
+def holds_without_an_answer(action: str, questions: Sequence[Question]) -> bool:
+    """Whether `action`, a root action, has questions and none of them is
+    answered: every one ended unknown or not assessable. The actions that need it
+    would build on nothing, so they wait. One answered question, or one that ended
+    not applicable, is a result the dependents can read, and the non-answers of
+    its other subjects hold nothing back; an action with no question holds
+    nothing."""
+    return (
+        action in ROOT_ACTIONS
+        and bool(questions)
+        and all(q.status in UNKNOWN_STATUSES for q in questions)
+    )
+
+
 def _handled(question: Question) -> bool:
     if holds_later_steps(question):
         return False
@@ -156,7 +176,12 @@ def _settled(snap: Snapshot, spec: ActionSpec, wanted: frozenset[QuestionKey]) -
     of those entries is handled. An entry of a subject the action no longer
     enumerates asks nothing and holds nothing back."""
     held = {q.key: q for q in snap.questions if q.key.action == spec.name}
-    return wanted <= held.keys() and all(_handled(held[key]) for key in wanted)
+    entries = [held[key] for key in wanted if key in held]
+    return (
+        wanted <= held.keys()
+        and all(map(_handled, entries))
+        and not holds_without_an_answer(spec.name, entries)
+    )
 
 
 class _Standing(NamedTuple):
@@ -212,8 +237,16 @@ def held_questions(snap: Snapshot) -> tuple[Question, ...]:
     an action enumerates now. A question of a subject nothing enumerates asks
     nothing and holds nothing back, as in `_settled`."""
     enumerated = progress(snap).enumerated
+    current = tuple(q for q in snap.questions if q.key in enumerated)
+    unanswered = frozenset(
+        spec.name
+        for spec in ACTION_SPECS
+        if holds_without_an_answer(
+            spec.name, [q for q in current if q.key.action == spec.name]
+        )
+    )
     return tuple(
-        q for q in snap.questions if q.key in enumerated and holds_later_steps(q)
+        q for q in current if holds_later_steps(q) or q.key.action in unanswered
     )
 
 

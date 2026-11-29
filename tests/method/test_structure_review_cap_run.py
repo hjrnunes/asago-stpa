@@ -53,6 +53,7 @@ def calm(pay_snapshot_controllers: Snapshot):
     return run(pay_snapshot_controllers, False)
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_model_that_edits_on_every_review_ends_the_run_by_itself(churned):
     model, snap = churned
     assert not snap.budget_exhausted
@@ -66,6 +67,7 @@ def test_a_model_that_edits_on_every_review_ends_the_run_by_itself(churned):
     }
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_the_edits_apply_once(churned):
     _, snap = churned
     assert get(snap, "CA-1").label == "pay_invoice 0"
@@ -87,6 +89,7 @@ def test_a_question_that_reads_the_renamed_record_is_asked_once_more_at_most(
     }
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_model_that_edits_nothing_leaves_the_questions_asked_once(calm):
     model, snap = calm
     assert model.reviews == 0

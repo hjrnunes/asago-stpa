@@ -56,6 +56,7 @@ def calm(pay_snapshot_controllers: Snapshot):
     )
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_the_run_ends_by_itself_inside_the_bound_of_the_reviews(repeated):
     model, snap = repeated
     assert not snap.budget_exhausted
@@ -66,6 +67,7 @@ def test_the_run_ends_by_itself_inside_the_bound_of_the_reviews(repeated):
     }
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_the_edit_that_repeats_the_one_before_changes_nothing(repeated, calm):
     _, snap = repeated
     base = calm

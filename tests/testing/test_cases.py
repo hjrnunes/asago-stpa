@@ -1306,6 +1306,7 @@ def recorded(tiny) -> Path:
     return tiny
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_recording_writes_the_replay_file_and_the_analysis(recorded):
     assert sorted(_files(recorded)) == [
         "analysis.json",
@@ -1352,6 +1353,7 @@ def test_a_recording_replaces_what_an_earlier_one_left(tiny):
     assert not (tiny / "analysis-resolved.json").exists()
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_replay_reproduces_the_recording_and_writes_nothing(recorded):
     before = _files(recorded)
     replayed = replay_case(recorded)

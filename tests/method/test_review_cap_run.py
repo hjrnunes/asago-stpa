@@ -56,6 +56,7 @@ def capped_findings(snap: Snapshot):
     return [f for f in snap.findings if f.rule == RULE and "review round" in f.message]
 
 
+@pytest.mark.usefixtures("no_roots")
 @pytest.mark.parametrize(
     "verdicts",
     [(False,), (False, True), (True, False), (False, False, True)],
@@ -78,6 +79,7 @@ def test_a_model_that_rewrites_on_every_review_ends_the_run_by_itself(
     }
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_model_that_is_never_adequate_leaves_one_finding_for_each_vulnerability(
     pay_snapshot_vulns,
 ):
@@ -91,6 +93,7 @@ def test_a_model_that_is_never_adequate_leaves_one_finding_for_each_vulnerabilit
     assert {f.dependencies.records for f in found} == {()}
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_the_finding_of_the_cap_reaches_the_analysis_and_the_report(pay_snapshot_vulns):
     _, snap = churned(pay_snapshot_vulns, (False,))
     bundle = build_bundle(RunResult(snapshot=snap), snap.input, Budgets())
@@ -110,6 +113,7 @@ def test_the_finding_of_the_cap_reaches_the_analysis_and_the_report(pay_snapshot
     assert report.count("**purpose.wording_review** (review)") == 1
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_request_that_holds_every_sibling_settles_each_question_in_one_round(
     pay_snapshot_vulns,
 ):
@@ -119,6 +123,7 @@ def test_a_request_that_holds_every_sibling_settles_each_question_in_one_round(
     assert capped_findings(snap) == []
 
 
+@pytest.mark.usefixtures("no_roots")
 def test_a_model_that_is_always_adequate_is_asked_once_and_changes_nothing(
     pay_snapshot_vulns,
 ):
