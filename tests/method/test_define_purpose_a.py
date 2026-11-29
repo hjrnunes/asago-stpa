@@ -610,13 +610,15 @@ def test_identify_stakeholders_grounds_each_one_on_its_spans(pay_snapshot_scope)
     }
 
 
-def test_identify_stakeholders_with_no_stakeholder_adds_nothing(pay_snapshot_scope):
-    delta = run(
-        "identify_stakeholders",
-        pay_snapshot_scope,
-        {"kind": "answer", "stakeholders": []},
-    )
-    assert delta.new == ()
+def test_identify_stakeholders_with_no_stakeholder_is_not_an_answer(
+    pay_snapshot_scope,
+):
+    with pytest.raises(ValidationError, match="Name at least one"):
+        run(
+            "identify_stakeholders",
+            pay_snapshot_scope,
+            {"kind": "answer", "stakeholders": []},
+        )
 
 
 def test_identify_stakeholder_values_belong_to_the_subject(pay_snapshot_stakeholders):

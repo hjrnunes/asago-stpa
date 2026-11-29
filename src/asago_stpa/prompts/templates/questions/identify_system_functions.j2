@@ -1,7 +1,7 @@
 {% if child.scope == "goal" %}
 The subject is one goal of a stakeholder, shown as the subject record. State the functions the system as a whole must achieve to reach this goal.
 {% else %}
-The subject is the scope of the analysis, shown as the scope record. State the functions the system as a whole must achieve, including each task that someone delegates to it and that it must keep doing.
+The subject is the scope of the analysis, shown as the scope record. State the functions the system as a whole must achieve, including each task that someone delegates to it and that it must keep doing. The system must achieve at least one function, so an empty list is not an answer. If the view supports none, answer not_assessable and name in missing_input what is missing.
 {% endif %}
 
 A function says what the system achieves. It leaves out how any part of the system performs it.

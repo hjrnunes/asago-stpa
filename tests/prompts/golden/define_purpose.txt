@@ -126,7 +126,7 @@ The shared context above is part of this view.
 
 Subject: SCO-1
 
-Name the stakeholders of the scope that the view shows: the people, teams and organisations that use, run, pay for or are affected by the system.
+Name the stakeholders of the scope that the view shows: the people, teams and organisations that use, run, pay for or are affected by the system. A system has stakeholders, so an empty list is not an answer. If the view names none, answer not_assessable and name in missing_input what is missing.
 
 Reply fields:
 - `stakeholders`: one entry for each stakeholder.
@@ -137,6 +137,7 @@ Procedure:
 1. Read the use case and the scope for the people, teams and organisations that use, run, pay for or are affected by the system.
 2. Name each stakeholder once, in the words of the sources.
 3. Cite the sentences that mention each stakeholder; leave the citation empty only for a stakeholder you infer.
+4. Never answer with an empty list: a system has stakeholders. If the view names none, answer not_assessable and name in missing_input what is missing.
 
 Sources:
 - STPA Handbook, p. 16, step 1
@@ -156,7 +157,7 @@ Stakeholders:
 
 Subject: ST-1
 
-The subject is one stakeholder, shown as the subject record. State what this stakeholder values and what they want the system to reach.
+The subject is one stakeholder, shown as the subject record. State what this stakeholder values and what they want the system to reach. The stakeholder is in the analysis because something of value to them is at stake, so an empty list is not an answer. If the view supports none, answer not_assessable and name in missing_input what is missing.
 
 Reply fields:
 - `values`: one entry for each value or goal of the stakeholder.
@@ -169,6 +170,7 @@ Procedure:
 2. List what the stakeholder values: what they hold dear that the system could put at risk.
 3. List the goals the stakeholder wants the system to reach.
 4. Mark each item as a value or a goal and cite the sentences behind it.
+5. Never answer with an empty list: the stakeholder is in the analysis because something of value to them is at stake. If the view supports none, answer not_assessable and name in missing_input what is missing.
 
 Sources:
 - STPA Handbook, p. 16, step 2
@@ -193,7 +195,7 @@ Subject: VAL-1
 
 The subject is one value of one stakeholder, shown as the subject record. State each way in which the system could cause the loss of this value. A loss is an outcome that the stakeholder cares about. It is neither a cause nor a fault of a component.
 
-If no loss follows from the value, answer not_applicable and give the reason instead of inventing a loss.
+If no loss follows from the value, answer not_applicable and give the reason instead of inventing a loss. An empty list is not an answer. If the view lacks what you need, answer not_assessable and name in missing_input what is missing.
 
 Reply fields:
 - `losses`: one entry for each loss.
@@ -204,6 +206,7 @@ Procedure:
 2. State each way the value could be lost as one loss: something the stakeholder cares about that the system could destroy or deny.
 3. Phrase each loss as an outcome, not as a cause or a component fault.
 4. If no loss follows from the value, say so and give the reason instead of inventing one.
+5. Never answer with an empty list: give each loss, or answer not_applicable with the reason.
 
 Sources:
 - STPA Handbook, p. 16, step 3
@@ -266,7 +269,7 @@ Losses:
 
 Subject: SCO-1
 
-The subject is the scope of the analysis, shown as the scope record. State the functions the system as a whole must achieve, including each task that someone delegates to it and that it must keep doing.
+The subject is the scope of the analysis, shown as the scope record. State the functions the system as a whole must achieve, including each task that someone delegates to it and that it must keep doing. The system must achieve at least one function, so an empty list is not an answer. If the view supports none, answer not_assessable and name in missing_input what is missing.
 
 A function says what the system achieves. It leaves out how any part of the system performs it.
 
@@ -280,6 +283,7 @@ Procedure:
 2. State each function the system as a whole must achieve, including each delegation of a task to the system that it must preserve.
 3. Name the goals each function serves.
 4. Leave out how any part of the system performs the function.
+5. For the scope, never answer with an empty list: the system must achieve at least one function. If the view supports none, answer not_assessable and name in missing_input what is missing.
 
 Sources:
 - Thomas thesis, section 4.5, the set of system functions

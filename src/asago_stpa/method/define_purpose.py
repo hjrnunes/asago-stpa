@@ -120,6 +120,32 @@ class DefineScopeAnswer(Frozen):
     spans: tuple[SpanId, ...]
 
 
+NO_STAKEHOLDER = (
+    "stakeholders is empty, but a system has stakeholders. Name at least one "
+    "person, team or organisation that uses, runs, pays for or is affected by the "
+    "system. If the view names none, reply with kind not_assessable and name in "
+    "missing_input what is missing."
+)
+NO_VALUE = (
+    "values is empty, but a stakeholder is in the analysis because something of "
+    "value to them is at stake. State at least one value or goal of this "
+    "stakeholder. If the view supports none, reply with kind not_assessable and "
+    "name in missing_input what is missing."
+)
+NO_LOSS = (
+    "losses is empty. State at least one loss of this value. If no loss follows "
+    "from the value, reply with kind not_applicable and give the reason; if the "
+    "view lacks what you need, reply with kind not_assessable and name in "
+    "missing_input what is missing."
+)
+NO_FUNCTION = (
+    "functions is empty, but the system as a whole must achieve at least one "
+    "function. State at least one function the system must achieve. If the view "
+    "supports none, reply with kind not_assessable and name in missing_input what "
+    "is missing."
+)
+
+
 class StakeholderItem(Frozen):
     name: str
     spans: tuple[SpanId, ...]
@@ -128,6 +154,12 @@ class StakeholderItem(Frozen):
 class IdentifyStakeholdersAnswer(Frozen):
     kind: Literal["answer"]
     stakeholders: tuple[StakeholderItem, ...]
+
+    @model_validator(mode="after")
+    def _names_one(self) -> Self:
+        if not self.stakeholders:
+            raise ValueError(NO_STAKEHOLDER)
+        return self
 
 
 class ValueItem(Frozen):
@@ -140,6 +172,12 @@ class IdentifyStakeholderValuesAnswer(Frozen):
     kind: Literal["answer"]
     values: tuple[ValueItem, ...]
 
+    @model_validator(mode="after")
+    def _names_one(self) -> Self:
+        if not self.values:
+            raise ValueError(NO_VALUE)
+        return self
+
 
 class LossItem(Frozen):
     statement: str
@@ -148,6 +186,12 @@ class LossItem(Frozen):
 class DeriveLossesFromValuesAnswer(Frozen):
     kind: Literal["answer"]
     losses: tuple[LossItem, ...]
+
+    @model_validator(mode="after")
+    def _names_one(self) -> Self:
+        if not self.losses:
+            raise ValueError(NO_LOSS)
+        return self
 
 
 class NewLoss(Frozen):
@@ -896,6 +940,8 @@ def constraint_consequence(
 def functions_consequence(
     snap: Snapshot, subject: Subject, answer: IdentifySystemFunctionsAnswer
 ) -> CandidateDelta:
+    if not answer.functions and subject.scope != GOAL_SCOPE:
+        raise ValueError(NO_FUNCTION)
     origin = provenance(snap, subject)
 
     def build(handle: str, item: FunctionItem) -> Record:
@@ -1194,6 +1240,9 @@ IDENTIFY_STAKEHOLDERS = ActionSpec(
         "Name each stakeholder once, in the words of the sources.",
         "Cite the sentences that mention each stakeholder; leave the citation "
         "empty only for a stakeholder you infer.",
+        "Never answer with an empty list: a system has stakeholders. If the view "
+        "names none, answer not_assessable and name in missing_input what is "
+        "missing.",
     ),
     enumerate=stakeholder_subjects,
     view=FAMILY,
@@ -1226,6 +1275,9 @@ IDENTIFY_STAKEHOLDER_VALUES = ActionSpec(
         "system could put at risk.",
         "List the goals the stakeholder wants the system to reach.",
         "Mark each item as a value or a goal and cite the sentences behind it.",
+        "Never answer with an empty list: the stakeholder is in the analysis "
+        "because something of value to them is at stake. If the view supports "
+        "none, answer not_assessable and name in missing_input what is missing.",
     ),
     enumerate=value_subjects,
     view=FAMILY,
@@ -1258,6 +1310,8 @@ DERIVE_LOSSES_FROM_VALUES = ActionSpec(
         "Phrase each loss as an outcome, not as a cause or a component fault.",
         "If no loss follows from the value, say so and give the reason instead "
         "of inventing one.",
+        "Never answer with an empty list: give each loss, or answer "
+        "not_applicable with the reason.",
     ),
     enumerate=loss_subjects,
     view=FAMILY,
@@ -1475,6 +1529,9 @@ IDENTIFY_SYSTEM_FUNCTIONS = ActionSpec(
         "each delegation of a task to the system that it must preserve.",
         "Name the goals each function serves.",
         "Leave out how any part of the system performs the function.",
+        "For the scope, never answer with an empty list: the system must "
+        "achieve at least one function. If the view supports none, answer "
+        "not_assessable and name in missing_input what is missing.",
     ),
     enumerate=function_subjects,
     view=FAMILY,
