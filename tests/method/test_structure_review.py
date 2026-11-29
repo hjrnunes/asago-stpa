@@ -65,7 +65,7 @@ SHAPE = {
     "assess_loop_conditions": ("assess_loop_conditions", ("spans",), (ENUMERATE,)),
     "assess_constraint_enforcement": (
         "assess_loop_conditions",
-        ("spans",),
+        (),
         (ENUMERATE,),
     ),
     "assess_coordination": (

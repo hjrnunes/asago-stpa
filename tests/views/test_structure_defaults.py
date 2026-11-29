@@ -277,7 +277,6 @@ KEYS = (
 # The answers whose sentences are an extension: they cite none by default.
 SENTENCES_OFFERED = {
     "assess_loop_conditions",
-    "assess_constraint_enforcement",
     "assess_coordination",
 }
 

@@ -1088,7 +1088,7 @@ ASSESS_CONSTRAINT_ENFORCEMENT = ActionSpec(
         "control_flow",
         "enforcement",
     ),
-    allowed_extensions=("spans",),
+    allowed_extensions=(),
     question=template_path("assess_constraint_enforcement"),
     answer=AnswerSchema(content=AssessConstraintEnforcementAnswer),
     consequence=enforcement_consequence,

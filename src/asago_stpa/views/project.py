@@ -595,6 +595,21 @@ EXTENSIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("derive_requirements", ("spans", "tool_schema")),
 )
 
+# The extension kinds that the view of an action holds without a request, by
+# action. The procedure of such an action reads or cites that context, so the
+# action does not offer the kind (its `allowed_extensions` omit it).
+SHOWN_BY_DEFAULT: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("assess_constraint_enforcement", ("spans",)),
+)
+
+
+def _with_defaults(key: QuestionKey, extensions: frozenset[str]) -> frozenset[str]:
+    """`extensions` with the kinds that the view of the action of `key` shows
+    by default."""
+    return extensions.union(
+        *(kinds for action, kinds in SHOWN_BY_DEFAULT if action == key.action)
+    )
+
 
 # The projection.
 
@@ -697,7 +712,7 @@ def _project(
     extra = extensions - set(dict(EXTENSIONS)[family])
     if extra:
         raise ValueError(f"{family} offers no extension {', '.join(sorted(extra))}")
-    return reader(_context(snap, alias), key, extensions)
+    return reader(_context(snap, alias), key, _with_defaults(key, extensions))
 
 
 def _identity(namespace: str, target: str) -> str:
