@@ -601,10 +601,22 @@ def _names(snap: Snapshot, uca: UCA, action: ControlAction) -> Names:
     )
 
 
-def _flows_of(snap: Snapshot, action: ControlAction) -> tuple[str, ...]:
-    """The information flows that update a belief of an issuer, in the order of
-    the updates and each once."""
-    held = {b.id for b in snap.beliefs if b.holder in action.issuers}
+def _turned_on(snap: Snapshot, uca: UCA, action: ControlAction) -> tuple[Belief, ...]:
+    """The beliefs of the issuers that the unsafe control action turns on. An
+    action with one issuer has all of that issuer's beliefs. An action that
+    several responsibilities issue has only those that represent a variable of
+    the context, so a seed does not take in the flows of every issuer."""
+    held = _beliefs_of(snap, action.issuers)
+    if len(action.issuers) < 2:
+        return held
+    context = {entry.var for entry in uca.context}
+    return tuple(b for b in held if context & set(b.represents))
+
+
+def _flows_of(snap: Snapshot, uca: UCA, action: ControlAction) -> tuple[str, ...]:
+    """The information flows that update a belief the unsafe control action turns
+    on, in the order of the updates and each once."""
+    held = {b.id for b in _turned_on(snap, uca, action)}
     return merged(u.flow for u in snap.belief_updates if u.belief in held)
 
 
@@ -682,7 +694,7 @@ def seed_consequence(snap: Snapshot, subject: Subject) -> CandidateDelta:
     seeds = seed_scenarios(
         uca,
         _names(snap, uca, action),
-        _flows_of(snap, action),
+        _flows_of(snap, uca, action),
         _path_of(snap, action),
         int(first.rsplit("-", 1)[1]),
     )
@@ -1019,9 +1031,18 @@ def _marked_questions(
     elements of `nearby`, asked for the seed. Each names the elements of the
     marked question after the seed, so the ledger ties it to the question it
     discharges."""
-    action = get(snap, _uca_of(snap, seed).action)
+    uca = _uca_of(snap, seed)
+    action = get(snap, uca.action)
     controller = _controller_of(snap, action)
-    related = {*action.issuers, None if controller is None else controller.id, *nearby}
+    # Of several issuers the first the context turns on stands for them, so a
+    # seed asks for one responsibility's marked questions as it did before the
+    # actions merged; the other seeds of the action reach the rest.
+    issuers = (
+        action.issuers
+        if len(action.issuers) < 2
+        else {h.holder for h in _turned_on(snap, uca, action)[:1]}
+    )
+    related = {*issuers, None if controller is None else controller.id, *nearby}
     return tuple(
         Subject(
             key=seed.id,
