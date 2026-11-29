@@ -317,8 +317,8 @@ reason = "The question about an attack on the information lists the actors the a
 # characters so the entry no longer applies.
 [[ceiling]]
 family = "define_purpose"
-chars = 70000
-reason = "The family asks one child per risk and every view lists the whole use case and every risk card: klarna-degraded has 66 sentences and 74 risk cards. The request states what the views have in common once, in its shared section, so the cost is the sentences and the cards plus the up to 25 subjects, not 25 copies of them. Before the shared section the same request ran to 648,597 characters."
+chars = 92500
+reason = "The probe opens every question of the family in one request, which no run does: the views of different questions leave out the tables that only later questions make, so the stakeholders, values and losses that they do show are not shared and each child lists them (87,810 characters against 62,207 when every view listed all three). The family asks one child per risk and every view lists the whole use case and every risk card: klarna-degraded has 66 sentences and 74 risk cards. The request states what the views have in common once, in its shared section, so the cost is the sentences and the cards plus the up to 25 subjects, not 25 copies of them. Before the shared section the same request ran to 648,597 characters."
 
 [[ceiling]]
 family = "assign_responsibilities"

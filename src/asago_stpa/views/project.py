@@ -100,6 +100,18 @@ Alias = Callable[[str, str], str]
 SCOPE_ACTION = "define_scope"
 FINDING_ACTION = "identify_vulnerabilities"
 
+# The tables a view leaves out of a question because only later questions make
+# them: the question would read an empty table as input that is missing. The
+# purpose questions run in the order of their tables (stakeholders, values,
+# losses); the question that lists the beliefs of a responsibility runs before
+# the questions that make the information flows.
+NOT_YET_MADE: tuple[tuple[str, str, frozenset[str]], ...] = (
+    ("define_scope", "define_purpose", frozenset({"stakeholders", "values", "losses"})),
+    ("identify_stakeholders", "define_purpose", frozenset({"values", "losses"})),
+    ("identify_stakeholder_values", "define_purpose", frozenset({"losses"})),
+    ("identify_beliefs", "identify_beliefs_and_updates", frozenset({"flows"})),
+)
+
 # The record tables of the control structure, in the order a reader takes them.
 _STRUCTURE = (
     "entities",
@@ -281,14 +293,15 @@ class DefinePurposeView(Frozen):
     `supporting_sources` adds the sentences of the supporting documents; the
     question that fixes the scope shows them without being asked. A loss shows its
     words and its values, not the risks it comes from: the risk questions write
-    those links.
+    those links. A table that only a later question makes (`NOT_YET_MADE`) stays
+    `None`, so an empty table never reads as input the view lacks.
     """
 
     subject: Item | None
     scope: Item | None
-    stakeholders: tuple[Item, ...]
-    values: tuple[Item, ...]
-    losses: tuple[Item, ...]
+    stakeholders: tuple[Item, ...] | None
+    values: tuple[Item, ...] | None
+    losses: tuple[Item, ...] | None
     spans: tuple[SpanLine, ...]
     risk_cards: tuple[RiskCard, ...]
     supporting_sources: tuple[SpanLine, ...] | None = None
@@ -357,7 +370,7 @@ class IdentifyBeliefsAndUpdatesView(Frozen):
     beliefs: tuple[Item, ...]
     variables: tuple[VariableLine, ...]
     entities: tuple[Item, ...]
-    flows: tuple[Item, ...]
+    flows: tuple[Item, ...] | None
     tools: tuple[ToolLine, ...]
     spans: tuple[SpanLine, ...] | None = None
     tool_schema: tuple[ToolSchema, ...] | None = None
@@ -793,6 +806,17 @@ def _when[T](extensions: frozenset[str], name: str, make: Callable[[], T]) -> T 
     return make() if name in extensions else None
 
 
+def _not_yet_made(key: QuestionKey) -> frozenset[str]:
+    """The view fields that the question of `key` leaves out (`NOT_YET_MADE`)."""
+    return frozenset().union(
+        *(fields for action, _, fields in NOT_YET_MADE if action == key.action)
+    )
+
+
+def _unless[T](omitted: Container[str], name: str, make: Callable[[], T]) -> T | None:
+    return None if name in omitted else make()
+
+
 def _opt[T, R](make: Callable[[_Ctx, T], R], ctx: _Ctx, value: T | None) -> R | None:
     return None if value is None else make(ctx, value)
 
@@ -1208,12 +1232,15 @@ def _uca_of(ctx: _Ctx, record: Record | None) -> UCA | None:
 
 def _define_purpose(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     snap = ctx.snap
+    later = _not_yet_made(key)
     return DefinePurposeView(
         subject=_subject(ctx, key),
         scope=_latest(ctx, snap.scopes),
-        stakeholders=_items(ctx, snap.stakeholders),
-        values=_items(ctx, snap.values),
-        losses=_listed_losses(ctx),
+        stakeholders=_unless(
+            later, "stakeholders", lambda: _items(ctx, snap.stakeholders)
+        ),
+        values=_unless(later, "values", lambda: _items(ctx, snap.values)),
+        losses=_unless(later, "losses", lambda: _listed_losses(ctx)),
         spans=_document_spans(ctx, "use_case"),
         risk_cards=_risk_cards(ctx),
         supporting_sources=_when(
@@ -1516,6 +1543,7 @@ def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
     holder = ctx.holders.get(_rid(responsibility))
     actions = _issued_by(ctx, _rid(responsibility))
     beliefs = _beliefs_of(ctx, _rid(responsibility))
+    later = _not_yet_made(key)
     flows = _belief_flows(ctx, key.action, record, holder)
     entities = ctx.snap.entities if key.action in _NAMES_ENTITIES else ()
     return IdentifyBeliefsAndUpdatesView(
@@ -1531,7 +1559,7 @@ def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> Ba
             else structure_variables(ctx.snap),
         ),
         entities=_items(ctx, entities),
-        flows=_items(ctx, flows),
+        flows=_unless(later, "flows", lambda: _items(ctx, flows)),
         tools=_tool_lines(ctx, ctx.tools),
         spans=_belief_spans(ctx, key, ext, (responsibility, *actions, *beliefs)),
         tool_schema=_when(ext, "tool_schema", lambda: _tool_schemas(ctx, ctx.tools)),

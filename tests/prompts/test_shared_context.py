@@ -39,7 +39,7 @@ def lines(text: str) -> list[str]:
 
 def test_the_purpose_questions_share_what_the_whole_view_holds(fixture_define_purpose):
     found = shared_fields("define_purpose", sections_of(fixture_define_purpose))
-    assert found == {"scope", "stakeholders", "values", "losses", "spans", "risk_cards"}
+    assert found == {"scope", "spans", "risk_cards"}
 
 
 def test_a_field_one_question_shows_alone_stays_with_it(fixture_define_purpose):
@@ -93,7 +93,6 @@ def test_each_shared_item_is_stated_once(fixture_define_purpose):
     _, user = render_request(*fixture_define_purpose)
     for label in (
         "Scope record:",
-        "Losses:",
         "Risk cards:",
         "Sentences of the use case:",
     ):

@@ -18,7 +18,7 @@ FAMILY = "define_purpose"
 RELATE = QuestionKey(
     action="relate_risks_to_losses", subject="credo-risk-026", scope="risks"
 )
-OTHER = QuestionKey(action="identify_stakeholders", subject="SCO-1")
+OTHER = QuestionKey(action="derive_losses_from_values", subject="VAL-1")
 
 
 def shown(snap, key, ext=frozenset()):

@@ -75,15 +75,6 @@ The views of all the questions below hold the records and sentences that follow.
 Scope record:
 ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
-Stakeholders:
-- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
-
-Values and goals:
-- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
-
-Losses:
-- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1
-
 Sentences of the use case:
 - span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
 - span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
@@ -158,6 +149,9 @@ The shared context above is part of this view.
 Subject record:
 ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
 
+Stakeholders:
+- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
+
 ## Question c3: State what one stakeholder values and wants from the system
 
 Subject: ST-1
@@ -186,6 +180,12 @@ The shared context above is part of this view.
 
 Subject record:
 ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
+
+Stakeholders:
+- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
+
+Values and goals:
+- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
 
 ## Question c4: Turn one value of a stakeholder into the losses that would break it
 
@@ -216,6 +216,15 @@ The shared context above is part of this view.
 Subject record:
 ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
 
+Stakeholders:
+- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
+
+Values and goals:
+- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
+
+Losses:
+- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1
+
 ## Question c5: Relate one risk card to the losses it expresses
 
 Subject: R2
@@ -243,6 +252,15 @@ Stop condition: The enumerator yields no new subject: every input risk has a dis
 
 View:
 The shared context above is part of this view.
+
+Stakeholders:
+- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
+
+Values and goals:
+- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
+
+Losses:
+- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1
 
 ## Question c6: State the functions the system must achieve
 
@@ -273,4 +291,13 @@ The shared context above is part of this view.
 
 Subject record:
 ref: SCO-1; kind: Scope; text: purpose: Pay invoices only with the owner's approval. | system: The assistant and the accounts mailbox | properties: Payments leave only with approval | inside: The assistant; The payment process | environment: The mail system | exclusions: Card payments
+
+Stakeholders:
+- ref: ST-1; kind: Stakeholder; text: owner; links: VAL-1
+
+Values and goals:
+- ref: VAL-1; kind: Value; detail: value; text: Money leaves the account only with the owner's approval.; links: ST-1
+
+Losses:
+- ref: L-1; kind: Loss; text: Money leaves the account without the owner's approval.; links: VAL-1
 

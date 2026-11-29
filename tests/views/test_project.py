@@ -53,7 +53,7 @@ OFFERED = {
 PROBES = {
     "define_purpose": (
         ("identify_stakeholder_values", "ST-1"),
-        ("subject", "scope", "stakeholders", "values", "losses", "spans", "risk_cards"),
+        ("subject", "scope", "stakeholders", "values", "spans", "risk_cards"),
     ),
     "identify_vulnerabilities": (
         ("identify_vulnerabilities", "L-1"),
@@ -87,7 +87,6 @@ PROBES = {
             "actions",
             "beliefs",
             "variables",
-            "flows",
             "tools",
         ),
     ),
@@ -549,7 +548,7 @@ def test_an_id_the_table_lacks_is_an_error(pay_snap_requirements):
     key = probe("define_purpose")
     with pytest.raises(ValueError) as error:
         project(pay_snap_requirements, "define_purpose", key, AliasTable(entries=()))
-    assert str(error.value) == "risk credo-risk-026 has no alias in this request"
+    assert str(error.value) == "span SP-1 has no alias in this request"
 
 
 def test_elements_need_no_entry_in_the_table(pay_snap_requirements):
@@ -859,7 +858,7 @@ def test_the_belief_view_holds_the_responsibility_of_any_record_it_is_asked_abou
     pay_snap_requirements, pay_aliases
 ):
     for subject in ("R-2", "B-1", "CA-1", "BU-1"):
-        key = QuestionKey(action="identify_beliefs", subject=subject)
+        key = QuestionKey(action="trace_control_paths", subject=subject)
         view = project(
             pay_snap_requirements, "identify_beliefs_and_updates", key, pay_aliases
         )
