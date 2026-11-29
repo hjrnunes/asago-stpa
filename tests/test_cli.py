@@ -1422,7 +1422,11 @@ def test_the_api_key_appears_nowhere(
         == []
     )
     for failed in ("b", "c"):
-        assert [p.name for p in (tmp_path / failed).iterdir()] == ["diagnostics.jsonl"]
+        assert sorted(p.name for p in (tmp_path / failed).iterdir()) == [
+            "analysis.json",
+            "diagnostics.jsonl",
+            "report.md",
+        ]
     assert not record.exists()
     assert "temprature" in seen[9] and "temperature" in seen[11]
 
@@ -1464,8 +1468,8 @@ def test_a_live_miss_goes_to_the_profile_and_a_failed_transport_aborts(
         str(empty_replay),
     )
     result = run_cli(args)
-    assert result.status == 1 and result.err.startswith("error:")
-    assert not (tmp_path / "o" / "analysis.json").exists()
+    assert result.status == 1 and "\nerror: model request failed" in result.err
+    assert "The run stopped early" in (tmp_path / "o" / "report.md").read_text()
     (line,) = (tmp_path / "o" / "diagnostics.jsonl").read_text().splitlines()
     assert json.loads(line)["outcome"] == "transport_error"
 

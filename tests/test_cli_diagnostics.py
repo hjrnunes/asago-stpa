@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import openai
 import pytest
 import yaml
+from acquire.acquire_helpers import status_error
 
 from asago_stpa.cli import main
 from asago_stpa.diagnostics import DIAGNOSTICS_FILE
@@ -152,8 +153,6 @@ def test_a_failed_request_leaves_the_lines_before_it(live):
     boom = openai.OpenAIError("boom " + KEY)
     run = live([EMPTY, EMPTY, boom])
     assert run.status == 1
-    assert not (run.out / "analysis.json").exists()
-    assert not (run.out / "report.md").exists()
     lines = lines_of(run.out)
     assert [line["outcome"] for line in lines] == [
         "partial",
@@ -166,6 +165,29 @@ def test_a_failed_request_leaves_the_lines_before_it(live):
         lines[1]["request_id"],
     }
     assert KEY not in (run.out / DIAGNOSTICS_FILE).read_text()
+
+
+def test_a_transport_failure_leaves_a_partial_analysis_and_the_stop_reason(live):
+    run = live([EMPTY, EMPTY, openai.OpenAIError("boom " + KEY)])
+    assert run.status == 1 and "error: model request failed" in run.err
+    bundle = json.loads((run.out / "analysis.json").read_text())
+    assert bundle["run"]["status"] == "incomplete" and bundle["run"]["requests"] == 2
+    report = (run.out / "report.md").read_text()
+    assert "**The run stopped early.** model request failed" in report.split("\n")[2]
+    assert KEY not in report and KEY not in run.err
+
+
+def test_a_context_length_400_names_the_window_in_the_error_and_the_report(live):
+    message = "maximum context length is 29696 tokens, request has 40000"
+    run = live([status_error(400, message)])
+    assert run.status == 1
+    assert "larger than the model's context window" in run.err
+    assert message not in run.err
+    bundle = json.loads((run.out / "analysis.json").read_text())
+    assert bundle["run"]["status"] == "incomplete" and bundle["run"]["requests"] == 0
+    assert (
+        "larger than the model's context window" in (run.out / "report.md").read_text()
+    )
 
 
 def test_a_run_that_fails_before_its_first_request_leaves_no_directory(live):
