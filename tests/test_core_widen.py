@@ -125,16 +125,20 @@ def test_a_question_corrected_twice_ends_unknown(snap):
     assert update.reason.startswith("invalid_after_corrections")
 
 
-def test_an_ask_that_names_no_missing_input_is_corrected(snap):
-    _, _, update = send(snap, recorded(0))
-    assert (update.status, update.reason) == ("open", None)
-    assert "missing_input" in update.correction
-
-
 @pytest.mark.parametrize("blank", ["", "  ", None])
-def test_a_blank_missing_input_is_corrected(snap, blank):
-    _, _, update = send(snap, recorded(0, missing_input=blank))
-    assert update.status == "open" and "missing_input" in update.correction
+def test_an_ask_without_missing_input_widens_the_view(snap, blank):
+    first, widened, update = send(snap, recorded(0, missing_input=blank))
+    assert (update.status, update.correction) == ("open", None)
+    assert update.reason == "missing_context:supporting_sources"
+    second = prepare(widened, item(widened))
+    assert first.child_info[0].widened == ()
+    assert second.child_info[0].widened == ("supporting_sources",)
+
+
+def test_a_repeated_ask_without_missing_input_is_still_corrected(snap):
+    _, widened, _ = send(snap, recorded(0, missing_input=None))
+    _, _, update = send(widened, recorded(1, missing_input=None))
+    assert update.status == "open" and "already holds" in update.correction
 
 
 def test_a_filled_missing_input_is_accepted(snap):

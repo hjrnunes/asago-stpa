@@ -62,6 +62,30 @@ def test_a_null_missing_input_of_a_live_reply_records_that_none_was_given():
     assert content.missing_input == "not given"
 
 
+@pytest.mark.parametrize(
+    ("action", "child"),
+    [
+        (
+            "trace_control_paths",
+            {"kind": "missing_context", "needs": "tool_schema", "missing_input": None},
+        ),
+        (
+            "identify_beliefs",
+            {"kind": "missing_context", "beliefs": [], "needs": "tool_schema"},
+        ),
+    ],
+)
+@pytest.mark.parametrize("blank", [None, "", " "])
+def test_an_ask_of_a_live_reply_without_missing_input_records_that_none_was_given(
+    action, child, blank
+):
+    answer = by_name(action).answer
+    payload = {**child, "missing_input": blank}
+    content = resolve_child(answer, restore_branch(payload, answer), spans())
+    assert content.kind == "missing_context"
+    assert (content.needs, content.missing_input) == ("tool_schema", "not given")
+
+
 def test_a_wrong_type_that_is_no_null_keeps_the_message_of_the_model():
     error = failure(
         "identify_vulnerability_variables",

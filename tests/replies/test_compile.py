@@ -274,6 +274,14 @@ def test_a_list_of_objects_inside_an_optional_object_is_restored():
     assert restored["rows"] == [{"tool": "T1", "inner": {"risk": "R1"}}]
 
 
+def _recorded(kind, kept):
+    """`kept` with the "not given" that a missing_context records when it names
+    no missing_input."""
+    if kind == "missing_context" and "missing_input" not in kept:
+        return {**kept, "missing_input": "not given"}
+    return kept
+
+
 @pytest.mark.parametrize(
     ("kind", "fields", "kept"),
     [
@@ -286,7 +294,7 @@ def test_a_list_of_objects_inside_an_optional_object_is_restored():
 def test_a_non_answer_keeps_only_its_own_field(kind, fields, kept):
     payload = flat(PLAIN, kind=kind, **fields)
     restored = restore_branch(payload, PLAIN)
-    assert restored == {"kind": kind, **kept}
+    assert restored == {"kind": kind, **_recorded(kind, kept)}
     assert PLAIN.validate(restored).kind == kind
 
 
@@ -430,7 +438,7 @@ def test_a_non_answer_keeps_its_field_and_loses_the_blanks_of_the_others(
     skipped = (own, "missing_input") if kind == "missing_context" else (own,)
     blanks = {name: "" for name in (*BOOKKEEPING, "score") if name not in skipped}
     restored = restore_branch(flat(PLAIN, kind=kind, **{own: value}, **blanks), PLAIN)
-    assert restored == {"kind": kind, own: value}
+    assert restored == {"kind": kind, **_recorded(kind, {own: value})}
     assert PLAIN.validate(restored).kind == kind
 
 
@@ -439,14 +447,14 @@ def test_a_non_answer_loses_the_whitespace_of_the_other_fields(kind, own):
     skipped = (own, "missing_input") if kind == "missing_context" else (own,)
     others = {name: " " for name in BOOKKEEPING if name not in skipped}
     restored = restore_branch(flat(PLAIN, kind=kind, **{own: "v"}, **others), PLAIN)
-    assert restored == {"kind": kind, own: "v"}
+    assert restored == {"kind": kind, **_recorded(kind, {own: "v"})}
 
 
 @pytest.mark.parametrize(("kind", "own"), OWN_FIELDS)
 @pytest.mark.parametrize("blank", ["", " "])
 def test_a_blank_in_a_field_of_the_branch_stays(kind, own, blank):
     restored = restore_branch(flat(PLAIN, kind=kind, **{own: blank}), PLAIN)
-    assert restored == {"kind": kind, own: blank}
+    assert restored == {"kind": kind, **_recorded(kind, {own: blank})}
 
 
 def test_a_blank_in_a_content_field_that_shares_a_wire_name_stays():
@@ -883,7 +891,9 @@ def test_a_judgement_child_that_needs_more_context_decodes_end_to_end(
     child = flat(spec.answer, kind="missing_context", needs=needs)
     restored = restore_branch(child, spec.answer)
     resolved = resolve_child(spec.answer, restored, pay_aliases)
-    assert resolved == MissingContext(kind="missing_context", needs=needs)
+    assert resolved == MissingContext(
+        kind="missing_context", needs=needs, missing_input="not given"
+    )
 
 
 # The request and submission types.
@@ -1384,6 +1394,47 @@ def test_missing_context_widens_once_then_is_corrected(prepared_judge_child, sna
     assert (update.status, update.reason) == ("open", "missing_context:tool_schema")
     assert "already holds" in update.correction and "tool_schema" in update.correction
     assert again.request.outcome == "partial"
+
+
+@pytest.mark.parametrize("missing_input", [None, "", "  "])
+def test_an_ask_with_no_missing_input_widens_the_view(
+    missing_input, prepared_judge_child, snap
+):
+    ask = _ask(prepared_judge_child, missing_input=missing_input)
+    first = compile_submission(
+        snap, prepared_judge_child, submission(prepared_judge_child, c1=ask)
+    )
+    (update,) = first.question_updates
+    assert (update.status, update.reason, update.correction) == (
+        "open",
+        "missing_context:tool_schema",
+        None,
+    )
+    assert first.request.outcome != "partial"
+
+
+def test_an_ask_that_names_a_kind_not_offered_keeps_its_correction(
+    prepared_judge_child, snap
+):
+    key = prepared_judge_child.children[0]
+    ask = flat_of(key, kind="missing_context", needs="risk_cards")
+    delta = compile_submission(
+        snap, prepared_judge_child, submission(prepared_judge_child, c1=ask)
+    )
+    (update,) = delta.question_updates
+    assert update.correction is not None
+    assert "needs 'risk_cards' is not offered; the options are: " in update.correction
+
+
+def test_a_second_ask_without_missing_input_after_widening_is_corrected(judge_child):
+    snap, prepared = judge_child
+    prepared = _widened(prepared)
+    ask = {"c1": _ask(prepared)}
+    before = asked(snap, prepared, reason="missing_context:tool_schema")
+    delta = compile_submission(before, prepared, submission(prepared, **ask))
+    (update,) = delta.question_updates
+    assert (update.status, update.reason) == ("open", "missing_context:tool_schema")
+    assert update.correction.startswith("The view already holds")
 
 
 def test_a_widened_child_that_asks_again_is_corrected(judge_child):
@@ -2225,19 +2276,19 @@ def test_missing_context_that_is_not_offered_raises(judge_child):
         )
 
 
-def test_an_ask_without_missing_input_shows_the_reply_to_write(judge_child):
+def test_an_ask_without_missing_input_reopens_the_question(judge_child):
     snap, prepared = judge_child
     rnd = Round(prepared=prepared, max_corrections=2, repeated=False)
-    with pytest.raises(ValueError) as caught:
-        missing_context_outcome(
-            rnd,
-            _children(snap, prepared)[0],
-            MissingContext(kind="missing_context", needs="tool_schema"),
-        )
-    assert str(caught.value) == (
-        "name in missing_input what the view lacks. If you cannot, answer the "
-        "question or give not_assessable with missing_input"
+    outcome = missing_context_outcome(
+        rnd,
+        _children(snap, prepared)[0],
+        MissingContext(kind="missing_context", needs="tool_schema"),
     )
+    assert (outcome.update.status, outcome.update.reason) == (
+        "open",
+        "missing_context:tool_schema",
+    )
+    assert outcome.update.correction is None
 
 
 @pytest.mark.usefixtures("no_roots")

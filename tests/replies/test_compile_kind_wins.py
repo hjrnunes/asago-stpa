@@ -55,6 +55,14 @@ def _kept(kind):
     return (OWN[kind], "missing_input") if kind == "missing_context" else (OWN[kind],)
 
 
+def _recorded(kind, kept):
+    """`kept` with the "not given" that a missing_context records when it names
+    no missing_input."""
+    if kind == "missing_context" and "missing_input" not in kept:
+        return {**kept, "missing_input": "not given"}
+    return kept
+
+
 def _ids(values):
     """Ids that mutmut can pass on a command line, whatever the values are."""
     return [f"v{n}" for n, _ in enumerate(values)]
@@ -78,7 +86,10 @@ def test_an_answer_drops_every_envelope_field_whatever_it_holds(field, value):
 def test_a_non_answer_drops_the_envelope_fields_it_does_not_own(kind, value):
     others = {name: value for name in BOOKKEEPING if name not in _kept(kind)}
     payload = flat(PLAIN, kind=kind, **{OWN[kind]: "own text"}, **others)
-    assert restore_branch(payload, PLAIN) == {"kind": kind, OWN[kind]: "own text"}
+    assert restore_branch(payload, PLAIN) == {
+        "kind": kind,
+        **_recorded(kind, {OWN[kind]: "own text"}),
+    }
 
 
 @pytest.mark.parametrize("kind", ["answer", *NON_ANSWERS])
@@ -103,7 +114,7 @@ def test_each_combination_of_envelope_fields_seen_live_is_read(kind, fields):
     own = {OWN[kind]: "own"} if kind in OWN else {"score": 2}
     payload = flat(PLAIN, kind=kind, **own, **{name: "stray" for name in fields})
     restored = restore_branch(payload, PLAIN)
-    assert restored == {"kind": kind, **own}
+    assert restored == {"kind": kind, **_recorded(kind, own)}
     assert PLAIN.validate(restored).kind == kind
 
 
@@ -171,13 +182,19 @@ IDLE = ["", " ", "\t", [], {}, False]
 @pytest.mark.parametrize("kind", NON_ANSWERS)
 def test_a_non_answer_drops_an_empty_field_that_it_lacks(kind, value):
     payload = {**flat(PLAIN, kind=kind, **{OWN[kind]: "own"}), "existing": value}
-    assert restore_branch(payload, PLAIN) == {"kind": kind, OWN[kind]: "own"}
+    assert restore_branch(payload, PLAIN) == {
+        "kind": kind,
+        **_recorded(kind, {OWN[kind]: "own"}),
+    }
 
 
 @pytest.mark.parametrize("kind", NON_ANSWERS)
 def test_a_non_answer_drops_a_field_that_repeats_its_kind(kind):
     payload = {**flat(PLAIN, kind=kind, **{OWN[kind]: "own"}), "status": kind}
-    assert restore_branch(payload, PLAIN) == {"kind": kind, OWN[kind]: "own"}
+    assert restore_branch(payload, PLAIN) == {
+        "kind": kind,
+        **_recorded(kind, {OWN[kind]: "own"}),
+    }
 
 
 SAYS = ["answer", "Unknown", "unknown ", "other", "x", ["x"], {"a": 1}, True, 0, 1, 0.0]
@@ -213,7 +230,10 @@ def test_a_non_answer_loses_an_empty_content_field_of_the_answer():
 @pytest.mark.parametrize("kind", NON_ANSWERS)
 def test_a_non_answer_keeps_an_empty_field_inside_the_branch_own_field(kind):
     payload = flat(PLAIN, kind=kind, **{OWN[kind]: ""})
-    assert restore_branch(payload, PLAIN) == {"kind": kind, OWN[kind]: ""}
+    assert restore_branch(payload, PLAIN) == {
+        "kind": kind,
+        **_recorded(kind, {OWN[kind]: ""}),
+    }
 
 
 # Rule A3: under an answer, an unknown field is judged by its value alone.

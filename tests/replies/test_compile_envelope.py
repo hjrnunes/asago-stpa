@@ -74,7 +74,9 @@ def _child(kind, **fields):
         ),
         (
             lean(PLAIN, kind="missing_context", needs="spans"),
-            MissingContext(kind="missing_context", needs="spans"),
+            MissingContext(
+                kind="missing_context", needs="spans", missing_input="not given"
+            ),
         ),
     ],
     ids=["answer", "not_applicable", "unknown", "not_assessable", "missing_context"],
@@ -100,7 +102,10 @@ def test_an_answer_that_leaves_out_every_envelope_key_restores_to_its_content():
 def test_a_non_answer_that_leaves_out_every_other_key_restores_to_its_field():
     for kind, own in (*OWN.items(), ("missing_context", "needs")):
         restored = restore_branch({"kind": kind, own: "v"}, PLAIN)
-        assert restored == {"kind": kind, own: "v"}
+        expected = {"kind": kind, own: "v"}
+        if kind == "missing_context":
+            expected["missing_input"] = "not given"
+        assert restored == expected
 
 
 def test_a_reply_that_omits_every_optional_key_decodes():
