@@ -163,6 +163,11 @@ _STRAY_FIELD_HINT = (
     "Leave out every field that the kind you chose does not use, "
     "or set it to null, not to an empty string."
 )
+_SPAN_ALIAS = re.compile(r"S[1-9][0-9]*")
+_SPAN_KEY_HINT = (
+    '{key} is a span id, not a field; write spans: ["{key}"] '
+    "in the item and leave the key {key} out."
+)
 # The kinds that are not an answer, and the fields they own.
 _NON_ANSWER_KINDS = frozenset(
     ("not_applicable", "unknown", "not_assessable", "missing_context")
@@ -589,7 +594,7 @@ def _attempts(snap: Snapshot, key: QuestionKey) -> int:
     return 0 if question is None else question.attempts
 
 
-def _item_text(item: Any) -> str:
+def _item_text(item: Any, spans_missing: frozenset[tuple] = frozenset()) -> str:
     """One validation error as `path: message`. A null where the answer needs a
     list or a text says what to write instead: the wire schema lets those fields
     be null, so the model's own message would not tell it what is wrong."""
@@ -597,6 +602,13 @@ def _item_text(item: Any) -> str:
     if _is_answer_field(item):
         kind, field = item["loc"]
         return _ANSWER_FIELD_HINT.format(path=path, kind=kind, field=field)
+    if _is_span_key(item):
+        key = item["loc"][-1]
+        if tuple(item["loc"][:-1]) in spans_missing:
+            return f"{path}: " + _SPAN_KEY_HINT.format(key=key)
+        return (
+            f"{path}: {key} is a span id, not a field; write it inside a list of spans"
+        )
     if item["input"] is not None:
         return f"{path}: {item['msg']}"
     if item["type"] in _LIST_TYPES:
@@ -613,9 +625,25 @@ def _problem(error: ValueError) -> str:
     if not isinstance(error, ValidationError):
         return str(error)
     items = error.errors()
-    text = "; ".join(map(_item_text, items))
+    missing = frozenset(
+        tuple(i["loc"][:-1])
+        for i in items
+        if i["type"] == "missing" and i["loc"][-1] == "spans"
+    )
+    text = "; ".join(_item_text(i, missing) for i in items)
     strays = [i for i in items if _is_stray(i) and not _is_answer_field(i)]
     return f"{text}. {_STRAY_FIELD_HINT}" if strays else text
+
+
+def _is_span_key(item: Any) -> bool:
+    """Whether the error item is a key that is a span alias, such as S11, where
+    the item has the field spans."""
+    key = item["loc"][-1]
+    return (
+        item["type"] == "extra_forbidden"
+        and isinstance(key, str)
+        and _SPAN_ALIAS.fullmatch(key) is not None
+    )
 
 
 def _is_answer_field(item: Any) -> bool:

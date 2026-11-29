@@ -13,7 +13,10 @@ import pytest
 from pydantic import ValidationError
 
 from asago_stpa.core import _problem
-from asago_stpa.method.define_purpose import IdentifyStakeholderValuesAnswer
+from asago_stpa.method.define_purpose import (
+    IdentifyStakeholdersAnswer,
+    IdentifyStakeholderValuesAnswer,
+)
 from asago_stpa.method.replies import AnswerSchema
 
 FIXTURE = (
@@ -36,4 +39,24 @@ def test_the_correction_names_the_kind_that_holds_the_values(child):
         "unknown.values: you chose kind unknown, which has no field values. "
         "If values is your answer, give kind answer with it; "
         "otherwise leave values out."
+    )
+
+
+def test_the_correction_for_a_span_id_key_of_local_run_2():
+    """Inkling-2-Mini wrote {"name": "The bookkeeper", "S11": []} three times."""
+    schema = AnswerSchema(content=IdentifyStakeholdersAnswer)
+    reply = {
+        "kind": "answer",
+        "stakeholders": [
+            {"name": "The owner", "spans": ["S1"]},
+            {"name": "The bookkeeper", "S11": []},
+        ],
+    }
+    with pytest.raises(ValidationError) as caught:
+        schema.validate(reply)
+    assert _problem(caught.value) == (
+        "answer.stakeholders.1.spans: Field required; "
+        "answer.stakeholders.1.S11: S11 is a span id, not a field; "
+        'write spans: ["S11"] '
+        "in the item and leave the key S11 out."
     )

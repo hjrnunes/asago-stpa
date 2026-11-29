@@ -2521,18 +2521,20 @@ class _Answer(BaseModel):
     values: tuple[str, ...]
 
 
-def _reply_failure(data):
+def _reply_failure_for(content, data):
     from asago_stpa.method.replies import AnswerSchema
 
     with pytest.raises(ValidationError) as caught:
-        AnswerSchema(content=_Answer).validate(data)
+        AnswerSchema(content=content).validate(data)
     return caught.value
 
 
+def _reply_failure(data):
+    return _reply_failure_for(_Answer, data)
+
+
 def test_a_non_answer_that_carries_answer_fields_names_the_answer_kind():
-    error = _reply_failure(
-        {"kind": "unknown", "values": ["a"], "note": "not sure"}
-    )
+    error = _reply_failure({"kind": "unknown", "values": ["a"], "note": "not sure"})
     assert _problem(error) == (
         "unknown.values: you chose kind unknown, which has no field values. "
         "If values is your answer, give kind answer with it; "
@@ -2555,6 +2557,55 @@ def test_a_misplaced_envelope_field_keeps_the_general_hint():
     assert _problem(error) == (
         f"unknown.reason: Extra inputs are not permitted. {HINT}"
     )
+
+
+class _Item(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    spans: tuple[str, ...]
+
+
+class _Items(BaseModel):
+    kind: Literal["answer"]
+    stakeholders: tuple[_Item, ...]
+
+
+def test_a_span_id_used_as_a_key_says_to_write_it_in_spans():
+    error = _reply_failure_for(
+        _Items,
+        {
+            "kind": "answer",
+            "stakeholders": [
+                {"name": "a", "spans": ["S1"]},
+                {"name": "The bookkeeper", "S11": []},
+            ],
+        },
+    )
+    assert _problem(error) == (
+        "answer.stakeholders.1.spans: Field required; "
+        "answer.stakeholders.1.S11: S11 is a span id, not a field; "
+        'write spans: ["S11"] '
+        "in the item and leave the key S11 out."
+    )
+
+
+def test_a_span_id_key_beside_a_spans_field_says_so_without_the_example():
+    error = _reply_failure_for(
+        _Items,
+        {"kind": "answer", "stakeholders": [{"name": "a", "spans": [], "S2": []}]},
+    )
+    assert _problem(error) == (
+        "answer.stakeholders.0.S2: S2 is a span id, not a field; "
+        "write it inside a list of spans"
+    )
+
+
+def test_a_key_that_is_not_a_span_id_keeps_the_plain_message():
+    error = _reply_failure_for(
+        _Items,
+        {"kind": "answer", "stakeholders": [{"name": "a", "spans": [], "Sx": 1}]},
+    )
+    assert _problem(error) == "answer.stakeholders.0.Sx: Extra inputs are not permitted"
 
 
 def test_any_other_error_keeps_its_own_text():
