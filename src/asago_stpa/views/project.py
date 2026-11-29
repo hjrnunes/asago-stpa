@@ -420,7 +420,13 @@ class AssessCoordinationView(Frozen):
 
 
 class ReviewControlStructureView(Frozen):
+    """The control structure so far, the system constraints it answers to and the
+    sentences its records cite. It holds no feedback and no information: later
+    steps make them."""
+
     structure: tuple[Item, ...]
+    constraints: tuple[Item, ...]
+    spans: tuple[SpanLine, ...]
 
 
 class JudgeControlActionsView(Frozen):
@@ -1927,8 +1933,11 @@ def _held(ctx: _Ctx, table: str) -> tuple[Record, ...]:
 
 
 def _review_structure(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    records = tuple(r for table in _REVIEWED for r in _held(ctx, table))
     return ReviewControlStructureView(
-        structure=_items(ctx, (r for table in _REVIEWED for r in _held(ctx, table)))
+        structure=_items(ctx, records),
+        constraints=_items(ctx, ctx.snap.system_constraints),
+        spans=_cited(ctx, records),
     )
 
 

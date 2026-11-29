@@ -154,7 +154,8 @@ def _review_reads(snap: Snapshot) -> QuestionDeps:
             )
             for name in REVIEWED
             if name not in STRUCTURE
-        ),
+        )
+        + (collection("system_constraints", snap.system_constraints),),
     )
 
 
@@ -293,7 +294,7 @@ def test_a_review_note_reads_the_structure_the_review_read(pay_snapshot_controll
     assert _apart_from(found.dependencies, NOTE_READ) == _review_reads(snap)
     assert [
         name for name, _ in _apart_from(found.dependencies, NOTE_READ).collections
-    ] == ["variables"]
+    ] == ["variables", "system_constraints"]
     assert len(_names(found.dependencies, NOTE_READ)) == 1
     assert [record for record, _ in found.dependencies.records] == [
         "E-1",
@@ -900,6 +901,7 @@ def test_editing_a_record_of_the_structure_stales_the_review_note(
     ("item_id", "fields"),
     [
         ("X-1", {"name": "the amount"}),
+        ("SC-1a", {"statement": "Pay only invoices the owner has approved."}),
     ],
 )
 def test_editing_a_record_the_reviewer_sees_stales_the_review_and_its_note(
@@ -912,7 +914,7 @@ def test_editing_a_record_the_reviewer_sees_stales_the_review_and_its_note(
     assert [q.status for q in after.questions] == ["stale"]
 
 
-@pytest.mark.parametrize("item_id", ["L-1", "V-1", "F-1", "SC-1a"])
+@pytest.mark.parametrize("item_id", ["L-1", "V-1", "F-1"])
 def test_a_record_the_reviewer_does_not_see_leaves_the_review_and_its_note_open(
     pay_snapshot_controllers, item_id
 ):

@@ -312,3 +312,10 @@ reason = "One child per belief or confirmed control action, and each child lists
 family = "explain_information_causes"
 chars = 68000
 reason = "One child per flow of each class 2 seed, and each child lists its seed, its unsafe control action, its flows with the entities at their ends, and for an attack the actors and the access claims on its flows; the request is the sum over 13 children, about 5,000 characters each."
+
+[[entry]]
+family = "review_control_structure"
+field = "constraints"
+table = "system_constraints"
+status = "benign"
+reason = "The review answers to the whole structure, so it reads every system constraint. The purpose steps make them before the structure and bound them (20 in live run 18, one line each), and no later step adds one, so nothing made after the review reopens it."

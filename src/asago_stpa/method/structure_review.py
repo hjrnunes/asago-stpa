@@ -291,7 +291,8 @@ def _structure_records(snap: Snapshot) -> tuple[Record, ...]:
 # sees them. The review reads the variables it may not revise, because a note
 # about them is wrong once any of them moves. It sees no belief and no
 # information: the beliefs come after the review, so a table that they make would
-# reopen it.
+# reopen it. It also reads the system constraints, which the purpose made before
+# the structure, and shows the sentences that its records cite.
 REVIEWED = (
     "entities",
     "responsibilities",
@@ -315,8 +316,9 @@ def _shown_reads(snap: Snapshot) -> tuple[tuple[str, str], ...]:
     """The tables the reviewer sees and may not revise, each as one collection.
     A clash of claims about one record of them does not hold the review back,
     because the review cannot mend what the claims are about."""
-    return tuple(
-        _shown_read(snap, table) for table in REVIEWED if table not in _REVISED
+    return (
+        *(_shown_read(snap, table) for table in REVIEWED if table not in _REVISED),
+        collection("system_constraints", snap.system_constraints),
     )
 
 
@@ -1285,7 +1287,8 @@ REVIEW_CONTROL_STRUCTURE = ActionSpec(
     ),
     procedure=(
         "Read the entities, responsibilities, allocations, responsibility "
-        "constraints, control actions and control flows.",
+        "constraints, control actions and control flows, the system constraints "
+        "and the sentences that the records cite.",
         "Take each tip in turn: functional labels, no vague labels, every "
         "controlled process controlled, responsibilities free of conflicts and "
         "gaps, and the control actions and feedback the responsibilities need.",

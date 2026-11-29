@@ -551,11 +551,12 @@ def test_an_id_the_table_lacks_is_an_error(pay_snap_requirements):
     assert str(error.value) == "span SP-1 has no alias in this request"
 
 
-def test_elements_need_no_entry_in_the_table(pay_snap_requirements):
+def test_elements_need_no_entry_in_the_table(pay_snap_requirements, pay_aliases):
     key = probe("review_control_structure")
-    view = project(
-        pay_snap_requirements, "review_control_structure", key, AliasTable(entries=())
+    spans = AliasTable(
+        entries=tuple(e for e in pay_aliases.entries if e.namespace == "span")
     )
+    view = project(pay_snap_requirements, "review_control_structure", key, spans)
     assert any(item.ref == "CA-1" for item in view.structure)
 
 
@@ -1392,6 +1393,21 @@ def test_the_structure_view_lists_every_structure_record_once(
     assert {"E-1", "R-2", "RAL-2", "X-5", "CA-3", "CF-2"} <= set(refs)
     assert not {"B-2", "II-2", "IF-2", "BU-2"} & set(refs)
     assert not {"UCA-1", "SD-1", "REQ-1", "CL-1"} & set(refs)
+
+
+def test_the_structure_view_holds_the_constraints_and_the_sentences_the_records_cite(
+    pay_snap_requirements, pay_aliases
+):
+    view = project(
+        pay_snap_requirements,
+        "review_control_structure",
+        probe("review_control_structure"),
+        pay_aliases,
+    )
+    assert [item.ref for item in view.constraints] == [
+        c.id for c in pay_snap_requirements.system_constraints
+    ]
+    assert view.spans and all(line.text for line in view.spans)
 
 
 def test_a_record_item_holds_its_kind_words_and_links(

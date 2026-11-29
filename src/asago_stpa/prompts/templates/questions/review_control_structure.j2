@@ -1,10 +1,10 @@
-Review the whole control structure shown in the view against five tips, one at a time.
+Review the whole control structure shown in the view against five tips, one at a time. The view holds the control structure made so far, the system constraints and the sentences that its records cite. It holds no feedback and no information flow: later steps identify them, so their absence is no reason to answer `not_assessable`. Review each tip against what the view holds; answer `not_assessable` only when the view holds no control structure at all.
 
 - functional_labels: the labels describe the information that is sent, not a physical implementation.
 - no_vague_labels: no label is as vague as command or feedback where the type of information is known.
 - every_process_controlled: every controlled process has at least one controller.
 - no_conflicts_or_gaps: the responsibilities hold no conflict and no gap.
-- needed_actions_and_feedback: the control actions and the feedback that the responsibilities need are present.
+- needed_actions_and_feedback: the control actions that the responsibilities need are present, and so are the control flows that carry them. Feedback comes later: leave it out of this tip.
 
 An edit can change only the `name` of an Entity, the `statement` of a Responsibility or a ResponsibilityConstraint, the `share` of a ResponsibilityAllocation (`sole`, `shared` or `backup`), the `label` of a ControlAction and the `recipient` of a ControlFlow; for any other record or field, leave a `note`.
 
