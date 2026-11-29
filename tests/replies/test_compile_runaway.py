@@ -9,7 +9,12 @@ import json
 
 import pytest
 
-from asago_stpa.replies.compile import RUNAWAY_WHITESPACE, DecodeFailure, decode
+from asago_stpa.replies.compile import (
+    RUNAWAY_PROBLEM,
+    RUNAWAY_WHITESPACE,
+    DecodeFailure,
+    decode,
+)
 
 NAMES = tuple(f"c{i}" for i in range(1, 26))
 
@@ -106,3 +111,28 @@ def test_a_runaway_after_a_wrong_shape_is_a_failure(head):
 def test_a_valid_reply_with_trailing_whitespace_decodes_as_before():
     reply = decode(_body(25) + "}}" + RUN, NAMES)
     assert tuple(reply["children"]) == NAMES
+
+
+# Run 12 requests 75 and 201: the reply opens with `{` and then holds only blanks.
+RUN12_START = "{" + "\n\n   \n \r\n\n  \t\n" * 40
+RUN12_CRLF = "{" + "\n\n\n\n\n\r\n\n\r\n   \r\n  \r\n \r\n" * 30
+
+
+@pytest.mark.parametrize("raw", [RUN12_START, RUN12_CRLF, RUN12_START + "\n" * 300])
+def test_a_reply_of_blanks_after_the_opening_brace_fails_with_a_plain_problem(raw):
+    assert len(raw.rstrip()) == 1
+    failure = decode(raw, NAMES, "r")
+    assert failure == DecodeFailure(request_id="r", problems=(RUNAWAY_PROBLEM,))
+    assert "column" not in failure.problems[0]
+
+
+def test_a_runaway_inside_the_first_child_fails_with_the_same_problem():
+    raw = '{"children": {"c1": {"kind": "answer", "note": null' + RUN
+    assert decode(raw, NAMES).problems == (RUNAWAY_PROBLEM,)
+
+
+def test_a_failure_without_a_runaway_keeps_the_parser_message():
+    failure = decode("{" + " " * 100, NAMES)
+    assert failure.problems == (
+        "Expecting property name enclosed in double quotes at line 1, column 102",
+    )

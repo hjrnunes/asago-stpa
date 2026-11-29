@@ -83,6 +83,14 @@ class RestrictionError(ValueError):
 # it is indented.
 RUNAWAY_WHITESPACE = 256
 
+# The problem of a runaway reply that finished no child. The parser's message
+# names a line number of blanks, which tells a model nothing.
+RUNAWAY_PROBLEM = (
+    "the reply ended in blank characters (spaces and line breaks) before it "
+    "finished a child. Write the JSON object at once, with no more than one "
+    "space or line break between its parts"
+)
+
 _ROOT = re.compile(r'\s*\{\s*"children"\s*:\s*\{')
 _SEPARATOR = re.compile(r"\s*(,)?\s*")
 _COLON = re.compile(r"\s*:\s*")
@@ -132,14 +140,17 @@ def decode(
     The reply must be a JSON object that holds a `children` object. `children`
     are the reply keys the request expects, which the failure names. A reply that
     is not valid JSON and ends in a whitespace runaway (`RUNAWAY_WHITESPACE`)
-    keeps the children written in full before it.
+    keeps the children written in full before it; with none, the failure says so
+    (`RUNAWAY_PROBLEM`).
     """
     try:
         reply = json.loads(raw)
     except json.JSONDecodeError as error:
-        finished = _finished_children(raw) if _is_runaway(raw) else None
-        if finished is not None:
-            return {"children": finished}
+        if _is_runaway(raw):
+            finished = _finished_children(raw)
+            if finished is not None:
+                return {"children": finished}
+            return DecodeFailure(request_id=request_id, problems=(RUNAWAY_PROBLEM,))
         problem = f"{error.msg} at line {error.lineno}, column {error.colno}"
         return DecodeFailure(request_id=request_id, problems=(problem,))
     except RecursionError:
