@@ -146,9 +146,6 @@ _ABSENT = object()
 _FAILED_OUTCOMES = ("partial", "decode_failed")
 # The reason a question carries after its model asked for more context.
 MISSING_CONTEXT = "missing_context:"
-# The reason an open root question carries after its first non-answer, so that a
-# second non-answer ends it.
-RECHECK = "recheck_non_answer"
 # The correction of a reply that ends a question not applicable when the question
 # always applies.
 _NOT_OFFERED = (
@@ -952,19 +949,21 @@ def _content_of(rnd: Round, child: PreparedChild, payload: Any) -> BaseModel:
 
 class SecondChance(ValueError):
     """A non-answer to a root question that has had no second chance. The message
-    says what the view holds, and `kept` is the reason that marks the chance as
-    given."""
+    says what the view holds, and `kept` is the reason the question already
+    carries, so that a view widened by an earlier ask stays widened."""
 
-    kept = RECHECK
+    def __init__(self, message: str, kept: str | None) -> None:
+        super().__init__(message)
+        self.kept = kept
 
 
-def _rechecked(snap: Snapshot, rnd: Round, key: QuestionKey) -> bool:
-    """Whether the root question has had its second chance, or has none left: it
-    carries the mark, or a correction would pass the `max_corrections` bound."""
+def _chance_left(snap: Snapshot, rnd: Round, key: QuestionKey) -> bool:
+    """Whether the root question still has its second chance: it is the
+    question's first correction, and the `max_corrections` bound allows one. It
+    counts corrections and not a mark in the reason, since a reply for more
+    context replaces the reason and would give the chance again."""
     held = _question_of(snap, key)
-    return (
-        held is None or held.reason == RECHECK or held.attempts >= rnd.max_corrections
-    )
+    return held is not None and held.attempts == 0 and rnd.max_corrections >= 1
 
 
 def _second_chance(
@@ -979,14 +978,15 @@ def _second_chance(
         or key.action not in ROOT_ACTIONS
     ):
         return
-    if _rechecked(snap, rnd, key):
+    if not _chance_left(snap, rnd, key):
         return
     refs = view_ids_live(
         live_snapshot(snap), rnd.prepared.family, key, frozenset(child.info.widened)
     )
     facts = view_facts(refs, rnd.prepared.aliases)
     if facts is not None:
-        raise SecondChance(_RECHECK_TEXT.format(facts=facts))
+        held = _question_of(snap, key)
+        raise SecondChance(_RECHECK_TEXT.format(facts=facts), held.reason)
 
 
 def _outcome_of(

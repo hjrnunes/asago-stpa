@@ -130,6 +130,19 @@ def test_the_second_non_answer_holds_the_actions_that_need_the_scope(pay_input):
     assert "identify_stakeholders" not in asked
 
 
+def test_a_question_that_had_a_correction_already_ends_at_its_next_non_answer(
+    pay_input,
+):
+    # A reply that is no valid answer is the question's first correction. The
+    # asks that follow add no second chance, which a reply for more context
+    # would otherwise re-arm for as long as the corrections last.
+    acquirer = Scripted("not an object", real_reply())
+    res = asyncio.run(run(pay_input, acquirer, Budgets(max_requests=2)))
+    question = scope_question(res.snapshot)
+    assert (question.status, question.attempts) == ("not_assessable", 1)
+    assert acquirer.asks == 2
+
+
 def test_an_unknown_reply_gets_the_same_second_chance(pay_input):
     reply = {
         **flat_of(
