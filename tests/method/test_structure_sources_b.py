@@ -1543,10 +1543,31 @@ def test_a_path_is_asked_once_per_confirmed_action(pay_snapshot_tool_actions):
     assert [(s.key, s.scope) for s in subjects] == [("CA-1", ""), ("CA-2", "")]
     assert [s.subjects for s in subjects] == [("CA-1",), ("CA-2",)]
     assert {s.scheduled_into for s in subjects} == {None}
-    assert [s.deps.records for s in subjects] == [(("CA-1", 0),), (("CA-2", 0),)]
-    assert {tuple(collection_names(s)) for s in subjects} == {
-        ("entities", "variables", "tool_catalog")
-    }
+    assert [s.deps.records for s in subjects] == [(), ()]
+    assert [tuple(collection_names(s)) for s in subjects] == [
+        ("control_action:CA-1", "entities", "variables", "tool_catalog"),
+        ("control_action:CA-2", "entities", "variables", "tool_catalog"),
+    ]
+
+
+def revised_action(snap: Snapshot, item_id: str, **changes) -> Snapshot:
+    record = get(snap, item_id)
+    return with_replaced(
+        snap, record.model_copy(update={"rev": record.rev + 1, **changes})
+    )
+
+
+def test_a_renamed_action_keeps_its_path_and_any_other_change_reopens_it(
+    pay_snapshot_tool_actions,
+):
+    snap = pay_snapshot_tool_actions
+    (before,) = (s for s in subjects_of(TRACE, snap) if s.key == "CA-1")
+    renamed = revised_action(snap, "CA-1", label="send the weekly summary")
+    (after,) = (s for s in subjects_of(TRACE, renamed) if s.key == "CA-1")
+    assert after.deps == before.deps
+    moved = revised_action(snap, "CA-1", is_stop_command=True)
+    (changed,) = (s for s in subjects_of(TRACE, moved) if s.key == "CA-1")
+    assert changed.deps != before.deps
 
 
 def test_a_candidate_action_is_not_traced(pay_snapshot_with_seeds):
@@ -1574,12 +1595,12 @@ def test_path_enumeration_is_pure(pay_snapshot_tool_actions):
 
 def test_a_revised_action_reopens_only_its_own_path(pay_snapshot_tool_actions):
     before = subjects_of(TRACE, pay_snapshot_tool_actions)
-    after = subjects_of(TRACE, bump(pay_snapshot_tool_actions, "CA-2"))
+    moved = revised_action(pay_snapshot_tool_actions, "CA-2", is_stop_command=True)
+    after = subjects_of(TRACE, moved)
     assert [n.deps == o.deps for o, n in zip(before, after, strict=True)] == [
         True,
         False,
     ]
-    assert after[1].deps.records == (("CA-2", 1),)
 
 
 def test_a_new_variable_or_entity_reopens_every_path(pay_snapshot_tool_actions):

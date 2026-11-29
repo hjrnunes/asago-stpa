@@ -202,17 +202,6 @@ cycle = true
 
 [[backedge]]
 writer = "apply_structure_revisions"
-reader = "trace_control_paths"
-mechanism = "record-rev"
-resource = "control_actions"
-via = "*"
-status = "benign"
-reason = "Bounded to one re-ask. The reader reads the records the review revises, so the edits of the review reopen it once. The review takes one answer that asks for edits and reads no record after it, and apply_structure_revisions applies the edits of an answer once (a later run of it does nothing), so no loop returns to the writer. The edits are the declared `*`; no recorded review makes one. `tests/method/test_structure_review_cap_run.py` shows each reader asked one more time than in a run without an edit."
-fix = ""
-cycle = true
-
-[[backedge]]
-writer = "apply_structure_revisions"
 reader = "check_structure"
 mechanism = "collection"
 resource = "allocations"

@@ -873,13 +873,32 @@ def _inventory(snap: Snapshot) -> tuple[ToolCatalog, ...]:
 def path_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     """One subject per confirmed control action; a seeded candidate waits for
     its confirmation. It reads the entities, the variables and the tool
-    inventory, so a new one reopens every path."""
-    return _asked(
-        snap,
-        (action for action in snap.control_actions if action.confirmed),
+    inventory, so a new one reopens every path.
+
+    It reads the action without its label, as a collection. The review of the
+    structure renames actions and the paths come before it: a renamed action does
+    what it did, so its traced path stays. Any other change of the action reopens
+    the path."""
+    shared = (
         collection("entities", snap.entities),
         collection("variables", structure_variables(snap)),
         collection("tool_catalog", _inventory(snap)),
+    )
+    return tuple(
+        Subject(
+            key=action.id,
+            subjects=(action.id,),
+            deps=deps(snap, (), (_unlabelled(action), *shared)),
+        )
+        for action in snap.control_actions
+        if action.confirmed
+    )
+
+
+def _unlabelled(action: ControlAction) -> tuple[str, str]:
+    """The action as a collection that leaves its label out."""
+    return collection(
+        f"control_action:{action.id}", (action.model_copy(update={"label": ""}),)
     )
 
 
