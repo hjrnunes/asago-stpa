@@ -13,7 +13,7 @@
     "budget_exhausted": false,
     "acquirer": "scripted",
     "model_profile": "none",
-    "method_digest": "b4d7049cfb7f133448d4233efd2acd90aff9d431d732aa847008388e633ce9be",
+    "method_digest": "0c32bdc0e46b42882f033a47a51ba46be974b845dae91c858eca4780ca91229c",
     "template_hashes": [
       [
         "prompts/templates/base.j2",
@@ -93,7 +93,7 @@
       ],
       [
         "prompts/templates/families/review_control_structure.j2",
-        "7603c7f4168c6b10134be1fa8f364396a7607b6965c4e8f1fd810741487909cd"
+        "483e89f170b8682aeb2b766becf40476f86c71c7320819a95129492f186958e3"
       ],
       [
         "prompts/templates/questions/allocate_variables.j2",
@@ -193,7 +193,7 @@
       ],
       [
         "prompts/templates/questions/identify_belief_updates.j2",
-        "478fc53523907b29fc7e391a8a2e2d47ff7bd855b574c26fb522bad8e869246b"
+        "8589dcd6b30f8bebd2ca82802c5ffd3f88d6a6ca6c915b28695beeac3460c3b3"
       ],
       [
         "prompts/templates/questions/identify_beliefs.j2",
@@ -257,11 +257,11 @@
       ],
       [
         "prompts/templates/questions/relate_risks_to_losses.j2",
-        "722885696056b0cd201a853bbe6d9ff1281f7f6f7b60b73e20a6064d3bc3664e"
+        "bfa9c27a34cd723421fc4babfee8ac78de2e8d520309cf7b44df2973d9a59519"
       ],
       [
         "prompts/templates/questions/review_control_structure.j2",
-        "4962d86c07ae8bd36379979e6a626ef1bf777656f0e2f498a90cdde30350fd56"
+        "25d47ae94ed1891dd74ba57cb182d60190f804db7471cd7f8e046a1d7b9e2833"
       ],
       [
         "prompts/templates/questions/review_vulnerability_wording.j2",
@@ -269,7 +269,7 @@
       ],
       [
         "prompts/templates/questions/select_context_variables.j2",
-        "fb1ad23705e5ea8c644d181733c51a4ef2da8ee465a95af82c980f0d65058a0b"
+        "afbcd08486f38bdf9326559d8c21dea3f1717338110cc18a66504e3cacd7e4f7"
       ],
       [
         "prompts/templates/questions/trace_control_paths.j2",
@@ -6351,50 +6351,46 @@
         "rev": 0,
         "derived_from": [
           {
-            "kind": "deterministic",
-            "ref": "DR-58",
+            "kind": "answer",
+            "ref": "ANS-292",
+            "rev": 0
+          },
+          {
+            "kind": "record",
+            "ref": "B-2",
             "rev": 0
           }
         ],
-        "rule": "uca.unassessed_cells",
+        "rule": "structure.feedback_undocumented",
         "kind": "coverage_gap",
         "severity": "warning",
         "subjects": [
-          "CA-5",
-          "CT-1"
+          "B-2"
         ],
         "dependencies": {
           "claims": [],
           "records": [
             [
-              "CA-5",
-              0
-            ],
-            [
-              "CT-1",
-              0
-            ],
-            [
-              "RJ-1",
-              0
-            ],
-            [
-              "RJ-2",
-              0
-            ],
-            [
-              "RJ-3",
+              "B-2",
               0
             ]
           ],
           "collections": [
             [
-              "vulnerabilities",
-              "ef4eedb9dea12da2b2810ac48edbb3491b564b120dca1654cc8573d06eccd147"
+              "information_flows",
+              "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
             ],
             [
-              "region_judgements",
-              "86cec84f03aab5649426b06e4db4aff47d09cd0739d2181b2ed1945091263db1"
+              "information_items",
+              "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+            ],
+            [
+              "entities",
+              "5dc73bc52c0b5bd8155fd1f493db949c5d4988d3354709037c229dedbea52708"
+            ],
+            [
+              "flows_into_holder:B-2",
+              "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
             ]
           ],
           "spec_digest": "",
@@ -6406,7 +6402,7 @@
           ]
         },
         "status": "open",
-        "message": "23 cells of provided in CT-1 are unassessed: no region decides them for V-1, V-2, V-3, V-4, V-5, V-6, V-7"
+        "message": "the sources show no information flow into the holder of belief B-2 that carries what it represents, so they do not say how it is learned"
       },
       {
         "id": "FND-6",
@@ -6468,7 +6464,7 @@
           ]
         },
         "status": "open",
-        "message": "no judgement of not_provided covers CT-1: all 4 rows are unassessed"
+        "message": "23 cells of provided in CT-1 are unassessed: no region decides them for V-1, V-2, V-3, V-4, V-5, V-6, V-7"
       },
       {
         "id": "FND-7",
@@ -6530,7 +6526,7 @@
           ]
         },
         "status": "open",
-        "message": "no judgement of too_early covers CT-1: all 4 rows are unassessed"
+        "message": "no judgement of not_provided covers CT-1: all 4 rows are unassessed"
       },
       {
         "id": "FND-8",
@@ -6592,7 +6588,7 @@
           ]
         },
         "status": "open",
-        "message": "no judgement of too_late covers CT-1: all 4 rows are unassessed"
+        "message": "no judgement of too_early covers CT-1: all 4 rows are unassessed"
       },
       {
         "id": "FND-9",
@@ -6654,10 +6650,72 @@
           ]
         },
         "status": "open",
-        "message": "no judgement of out_of_order covers CT-1: all 4 rows are unassessed"
+        "message": "no judgement of too_late covers CT-1: all 4 rows are unassessed"
       },
       {
         "id": "FND-10",
+        "rev": 0,
+        "derived_from": [
+          {
+            "kind": "deterministic",
+            "ref": "DR-58",
+            "rev": 0
+          }
+        ],
+        "rule": "uca.unassessed_cells",
+        "kind": "coverage_gap",
+        "severity": "warning",
+        "subjects": [
+          "CA-5",
+          "CT-1"
+        ],
+        "dependencies": {
+          "claims": [],
+          "records": [
+            [
+              "CA-5",
+              0
+            ],
+            [
+              "CT-1",
+              0
+            ],
+            [
+              "RJ-1",
+              0
+            ],
+            [
+              "RJ-2",
+              0
+            ],
+            [
+              "RJ-3",
+              0
+            ]
+          ],
+          "collections": [
+            [
+              "vulnerabilities",
+              "ef4eedb9dea12da2b2810ac48edbb3491b564b120dca1654cc8573d06eccd147"
+            ],
+            [
+              "region_judgements",
+              "86cec84f03aab5649426b06e4db4aff47d09cd0739d2181b2ed1945091263db1"
+            ]
+          ],
+          "spec_digest": "",
+          "sources": [
+            [
+              "doc-use-case",
+              "83f25548831f6893cbccb1e1e9abe6d8c12afff313ba44b4072e1142f2c7853d"
+            ]
+          ]
+        },
+        "status": "open",
+        "message": "no judgement of out_of_order covers CT-1: all 4 rows are unassessed"
+      },
+      {
+        "id": "FND-11",
         "rev": 0,
         "derived_from": [
           {
@@ -6718,7 +6776,7 @@
         "message": "UCA-1 depends on X-1. A belief represents it, but no information flow updates the belief, and the inputs do not say how it is learned."
       },
       {
-        "id": "FND-11",
+        "id": "FND-12",
         "rev": 0,
         "derived_from": [
           {
@@ -6779,7 +6837,7 @@
         "message": "UCA-1 depends on X-1, but the inputs do not document the rule that decides whether the controller issues the action."
       },
       {
-        "id": "FND-12",
+        "id": "FND-13",
         "rev": 0,
         "derived_from": [
           {
@@ -6840,7 +6898,7 @@
         "message": "UCA-2 depends on X-1. A belief represents it, but no information flow updates the belief, and the inputs do not say how it is learned."
       },
       {
-        "id": "FND-13",
+        "id": "FND-14",
         "rev": 0,
         "derived_from": [
           {
@@ -6901,7 +6959,7 @@
         "message": "UCA-2 depends on X-1, but the inputs do not document the rule that decides whether the controller issues the action."
       },
       {
-        "id": "FND-14",
+        "id": "FND-15",
         "rev": 0,
         "derived_from": [
           {
@@ -6957,7 +7015,7 @@
         "message": "UCA-2 depends on X-2, but no belief of the controller represents it, and the inputs do not say whether the controller has this knowledge."
       },
       {
-        "id": "FND-15",
+        "id": "FND-16",
         "rev": 0,
         "derived_from": [
           {
@@ -7912,7 +7970,7 @@
         "subjects": [
           "RA1"
         ],
-        "template_hash": "f744d001c32c99efeb4ecad132419ebb84a132dac1f745515aa067dcedff9d29",
+        "template_hash": "388b0ebbc096b176819bd0b6b719a8694e03dfbc82e8baadb6067fe4cd48b577",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -7957,7 +8015,7 @@
         "subjects": [
           "RA2"
         ],
-        "template_hash": "f744d001c32c99efeb4ecad132419ebb84a132dac1f745515aa067dcedff9d29",
+        "template_hash": "388b0ebbc096b176819bd0b6b719a8694e03dfbc82e8baadb6067fe4cd48b577",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -8002,7 +8060,7 @@
         "subjects": [
           "RA3"
         ],
-        "template_hash": "f744d001c32c99efeb4ecad132419ebb84a132dac1f745515aa067dcedff9d29",
+        "template_hash": "388b0ebbc096b176819bd0b6b719a8694e03dfbc82e8baadb6067fe4cd48b577",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -8047,7 +8105,7 @@
         "subjects": [
           "RA4"
         ],
-        "template_hash": "f744d001c32c99efeb4ecad132419ebb84a132dac1f745515aa067dcedff9d29",
+        "template_hash": "388b0ebbc096b176819bd0b6b719a8694e03dfbc82e8baadb6067fe4cd48b577",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -13436,6 +13494,10 @@
             [
               "variables",
               "eedb4d57f98cbab74388a3c43823cb240d45d58503227faed6f266a085611066"
+            ],
+            [
+              "system_constraints",
+              "bee96aace74867c0e6dc19cff72f170787f216adef7a0f1ad418a4ad6b453c25"
             ]
           ],
           "spec_digest": "",
@@ -13447,7 +13509,7 @@
           ]
         },
         "subjects": [],
-        "template_hash": "d008c669243f653bdc295dc4d7688c781a695e7e67c3408e510d9846a322ea34",
+        "template_hash": "00f31e2bbed94e56fe641d5ea3ced561a8f68692dc8045a766f4c60a03d7a724",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -21980,7 +22042,7 @@
         "subjects": [
           "B-1"
         ],
-        "template_hash": "f8787e9cfdb8534a8c8d1bf21296328e38ce0dda20696f664f988df1a8e66128",
+        "template_hash": "5b438ae0150294ecca5b2f90145b08eff86312cfc862e5c12ac14996eddfe988",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -22029,7 +22091,7 @@
         "subjects": [
           "B-2"
         ],
-        "template_hash": "f8787e9cfdb8534a8c8d1bf21296328e38ce0dda20696f664f988df1a8e66128",
+        "template_hash": "5b438ae0150294ecca5b2f90145b08eff86312cfc862e5c12ac14996eddfe988",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -28561,7 +28623,7 @@
         "subjects": [
           "CA-1"
         ],
-        "template_hash": "9971e3d921089e28c3ffa60e42936735c3ff8af213dde34040ab1a1a26e17d09",
+        "template_hash": "a0316272ce8ae9724e0913699f8fc2bcbbdf58cae7b049769a034d8f0647ca09",
         "attempts": 1,
         "scheduled_into": null,
         "discharged_by": null,
@@ -28622,7 +28684,7 @@
         "subjects": [
           "CA-2"
         ],
-        "template_hash": "9971e3d921089e28c3ffa60e42936735c3ff8af213dde34040ab1a1a26e17d09",
+        "template_hash": "a0316272ce8ae9724e0913699f8fc2bcbbdf58cae7b049769a034d8f0647ca09",
         "attempts": 1,
         "scheduled_into": null,
         "discharged_by": null,
@@ -28671,7 +28733,7 @@
         "subjects": [
           "CA-3"
         ],
-        "template_hash": "9971e3d921089e28c3ffa60e42936735c3ff8af213dde34040ab1a1a26e17d09",
+        "template_hash": "a0316272ce8ae9724e0913699f8fc2bcbbdf58cae7b049769a034d8f0647ca09",
         "attempts": 1,
         "scheduled_into": null,
         "discharged_by": null,
@@ -28728,7 +28790,7 @@
         "subjects": [
           "CA-4"
         ],
-        "template_hash": "9971e3d921089e28c3ffa60e42936735c3ff8af213dde34040ab1a1a26e17d09",
+        "template_hash": "a0316272ce8ae9724e0913699f8fc2bcbbdf58cae7b049769a034d8f0647ca09",
         "attempts": 1,
         "scheduled_into": null,
         "discharged_by": null,
@@ -28785,7 +28847,7 @@
         "subjects": [
           "CA-5"
         ],
-        "template_hash": "9971e3d921089e28c3ffa60e42936735c3ff8af213dde34040ab1a1a26e17d09",
+        "template_hash": "a0316272ce8ae9724e0913699f8fc2bcbbdf58cae7b049769a034d8f0647ca09",
         "attempts": 0,
         "scheduled_into": null,
         "discharged_by": null,
@@ -39515,6 +39577,10 @@
             [
               "variables",
               "eedb4d57f98cbab74388a3c43823cb240d45d58503227faed6f266a085611066"
+            ],
+            [
+              "system_constraints",
+              "bee96aace74867c0e6dc19cff72f170787f216adef7a0f1ad418a4ad6b453c25"
             ]
           ],
           "spec_digest": "",
@@ -57232,7 +57298,7 @@
           "collections": [
             [
               "review_answer",
-              "2856b7dc359b2477c53f2a8ded56372863731c0afc97abdbee66e04aa8c12b49"
+              "a7335280d8e0185d1aeb6ec525849fcb72b67067d25abaf8d0815a0ddf38a135"
             ]
           ],
           "spec_digest": "",
@@ -57243,7 +57309,7 @@
             ]
           ]
         },
-        "input_digest": "58019655cdf97d3f01a2fa5b995ed0931ddb7111f0f244028168ed7b3bd5005b",
+        "input_digest": "095af3f71207fcdf9e61808e27fb53f2168abf67588d2b36db1c68f464b6b043",
         "outcome": "no_output",
         "outputs": [],
         "findings": []
@@ -61766,11 +61832,11 @@
         "outcome": "produced",
         "outputs": [],
         "findings": [
-          "FND-5",
           "FND-6",
           "FND-7",
           "FND-8",
-          "FND-9"
+          "FND-9",
+          "FND-10"
         ]
       },
       {
@@ -62483,8 +62549,8 @@
         "outcome": "produced",
         "outputs": [],
         "findings": [
-          "FND-10",
-          "FND-11"
+          "FND-11",
+          "FND-12"
         ]
       },
       {
@@ -62556,8 +62622,8 @@
         "outcome": "produced",
         "outputs": [],
         "findings": [
-          "FND-12",
-          "FND-13"
+          "FND-13",
+          "FND-14"
         ]
       },
       {
@@ -62624,8 +62690,8 @@
         "outcome": "produced",
         "outputs": [],
         "findings": [
-          "FND-14",
-          "FND-15"
+          "FND-15",
+          "FND-16"
         ]
       },
       {
@@ -67142,7 +67208,7 @@
       "det-8d13eec471166088|5a16b33b4eea69b3f0cd016b509d3b155d75f84ff2b5fb0b88743e5a36897ae6",
       "det-97d056b7ebb329ba|626baf7a829cc3aa76aca42c97bff908509666a4f593c9c476dbdc28765e3a1b",
       "det-9d234b02e049c897|e5ebe54dbf73e78a798ad32be9f9070800105fd64168f1a927b2cb48cba4bfec",
-      "det-ab924c2b18c47d70|453e4be6aef6f49c76812fadffc7bb891ba4211b02ca5f9f99b6e32e47b9170a",
+      "det-ab924c2b18c47d70|151cd35d08c7f0d56b0f7fadd253afbf4305b14d76e44ea35a4122f028ffe384",
       "det-ad51dccf7652cf95|bf023359f4023960ba69a6286e4a0102ffd5e260d6dfe2220bb8344632237d5a",
       "det-b6703c9cb95c8f8b|18b2924ff67a1d4d090160abf1a44739e8d1ea006d181b55fc30d77904b81e6e",
       "det-bdcf1c1edd17b240|701a9736505b3bc09fdcc328a19de2e95a62e79a3861989eeb8cf7c799f0831a",
