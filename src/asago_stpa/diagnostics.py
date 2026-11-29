@@ -74,6 +74,7 @@ class RequestEvent(Frozen):
     output_tokens: int = 0
     reasoning_tokens: int | None = None
     finish_reason: str | None = None
+    max_completion_tokens: int | None = None
     transport_retries: int = 0
     reply_chars: int = 0
 
@@ -140,6 +141,7 @@ def _reply_facts(submission: Submission) -> dict[str, object]:
         "output_tokens": submission.usage.output_tokens,
         "reasoning_tokens": submission.detail.reasoning_tokens,
         "finish_reason": submission.detail.finish_reason,
+        "max_completion_tokens": submission.detail.max_completion_tokens,
         "transport_retries": submission.transport_retries,
         "reply_chars": len(submission.content),
     }

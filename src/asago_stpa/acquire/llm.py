@@ -310,7 +310,7 @@ class LlmAcquirer:
             model_profile=self._profile.name,
             usage=_usage(response),
             transport_retries=retries,
-            detail=_detail(response),
+            detail=_detail(response, kwargs),
         )
 
     async def _create(self, kwargs: dict[str, Any]) -> tuple[Any, int]:
@@ -351,13 +351,15 @@ def _content(response: Any) -> str:
     return (choices[0].message.content if choices else None) or ""
 
 
-def _detail(response: Any) -> TransportInfo:
+def _detail(response: Any, sent: dict[str, Any]) -> TransportInfo:
     """The finish reason and the reasoning tokens of a response, each None when
-    the response lacks it or holds a value of another type. A fake client may
-    return any object, so every read is defensive."""
+    the response lacks it or holds a value of another type, and the token cap in
+    the request `sent`, None when the request set none. A fake client may
+    return any object, so every read of the response is defensive."""
     return TransportInfo(
         finish_reason=_finish_reason(response),
         reasoning_tokens=_reasoning_tokens(response),
+        max_completion_tokens=sent.get("max_completion_tokens"),
     )
 
 

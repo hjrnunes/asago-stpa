@@ -219,6 +219,7 @@ Each line holds these fields, sorted by name:
 | `input_tokens`, `output_tokens` | integer | The tokens the transport reports; 0 when it reports none. |
 | `reasoning_tokens` | integer or null | `usage.completion_tokens_details.reasoning_tokens` when the transport reports it, else null. |
 | `finish_reason` | string or null | The `finish_reason` of the first choice, such as `stop` or `length`, else null. |
+| `max_completion_tokens` | integer or null | The output token cap the request sent, else null when the profile sets none. |
 | `transport_retries` | integer | The retries the transport made. |
 | `reply_chars` | integer | The characters of the reply text. |
 | `acquirer`, `model_profile` | string or null | Who answered: `llm` or the replay's recorded acquirer, and the profile name. Both are null when the request failed. |
@@ -240,7 +241,8 @@ Sample line (wrapped here; the file holds it on one line):
 {"acquirer":"llm","attempt":0,"children":["define_scope|doc-use-case|"],
 "corrections":["c1: the reply holds no child 'c1'"],"decoded":true,"error":null,
 "family":"define_purpose","finish_reason":"stop","input_tokens":2105,
-"model_profile":"fam-alpha","outcome":"partial","output_tokens":412,
+"max_completion_tokens":8192,"model_profile":"fam-alpha",
+"outcome":"partial","output_tokens":412,
 "pass_index":1,"reasoning_tokens":380,"reply_chars":16,
 "request_id":"945769b408c16e40","seconds":14.208,"system_chars":2794,
 "transport_retries":0,"user_chars":8316}
