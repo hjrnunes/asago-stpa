@@ -2377,7 +2377,7 @@ IDENTIFY_CONTROL_ACTIONS = ActionSpec(
     enumerate=action_subjects,
     view=FAMILY,
     concepts=("responsibility", "control_action", "tool_seed", "temporality"),
-    allowed_extensions=("spans",),
+    allowed_extensions=(),
     question=template_path("identify_control_actions"),
     answer=AnswerSchema(content=IdentifyControlActionsAnswer),
     consequence=actions_consequence,

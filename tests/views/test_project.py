@@ -1090,6 +1090,29 @@ def test_a_coordination_subject_of_three_parts_names_each_record(
     assert [s.ref for s in view.subjects] == ["CA-1", "F-1", "V-5"]
 
 
+def test_an_action_subject_shows_the_action_and_its_issuer_not_every_server(
+    pay_snap_requirements, pay_aliases
+):
+    """Each responsibility that serves the function names it, and none says more
+    about the action; in live run 13 they were 18 of 25 records of each question."""
+    base = pay_snap_requirements
+    action = next(a for a in base.control_actions if a.id == "CA-1")
+    issuer = next(r for r in base.responsibilities if r.id == action.issuer)
+    other = issuer.model_copy(
+        update={"id": "R-9", "statement": "Serve F-1 too.", "derived_from": ()}
+    )
+    snap = base.model_copy(update={"responsibilities": (*base.responsibilities, other)})
+    key = QuestionKey(
+        action="assess_coordination",
+        subject="CA-1+F-1+V-5",
+        scope="action_function_vulnerability",
+    )
+    view = project(snap, "assess_coordination", key, pay_aliases)
+    shown = {r.ref for r in view.records}
+    assert action.issuer in shown
+    assert "R-9" not in shown
+
+
 def test_the_profile_view_holds_what_the_controller_holds(
     pay_snap_requirements, pay_aliases
 ):
@@ -1458,25 +1481,7 @@ def test_the_actions_view_shows_the_holder_and_the_actions_the_responsibility_is
     assert [a.ref for a in other.actions] == ["CA-2"]
 
 
-def _cited_by(snap, *ids: str) -> set[str]:
-    records = (*snap.entities, *snap.responsibilities)
-    return {
-        e.ref for r in records if r.id in ids for e in r.evidence if e.kind == "span"
-    }
-
-
-def test_the_actions_view_shows_the_sentences_the_responsibility_and_its_holder_cite(
-    pay_snap_requirements, pay_aliases
-):
-    snap = pay_snap_requirements
-    view = _family_view(snap, pay_aliases, "identify_control_actions", "R-2")
-    own = _cited_by(snap, "R-2", "E-2")
-    assert own
-    assert {s.text for s in view.spans} == {s.text for s in snap.spans if s.id in own}
-    assert len(view.spans) < len(snap.spans)
-
-
-def test_the_actions_view_offers_every_cited_sentence_as_an_extension(
+def test_the_actions_view_does_not_change_when_spans_are_named(
     pay_snap_requirements, pay_aliases
 ):
     snap = pay_snap_requirements
@@ -1485,8 +1490,12 @@ def test_the_actions_view_offers_every_cited_sentence_as_an_extension(
     wide = project(
         snap, "assign_responsibilities", key, pay_aliases, frozenset({"spans"})
     )
-    assert {s.text for s in plain.spans} < {s.text for s in wide.spans}
-    assert by_name("identify_control_actions").allowed_extensions == ("spans",)
+    # The question asks for the sentences that mention an action, so its view
+    # holds them without a request: in live run 13, 11 of 18 questions asked for
+    # them, and each such round cost a request.
+    assert plain == wide
+    assert len(plain.spans) > 1
+    assert by_name("identify_control_actions").allowed_extensions == ()
 
 
 def test_the_actions_view_of_a_responsibility_without_actions_says_none(

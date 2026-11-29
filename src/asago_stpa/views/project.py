@@ -609,6 +609,7 @@ EXTENSIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # action does not offer the kind (its `allowed_extensions` omit it).
 SHOWN_BY_DEFAULT: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("assess_constraint_enforcement", ("spans",)),
+    ("identify_control_actions", ("spans",)),
 )
 
 
@@ -1879,15 +1880,29 @@ def _coordination_variables(
     return _among(structure_variables(ctx.snap), named)
 
 
+def _coordination_related(
+    ctx: _Ctx, kind: str, ids: list[str], action: ControlAction | None
+) -> tuple[Record, ...]:
+    """The records that name the subjects. For an action, a function and a
+    vulnerability the judgement turns on the action: its control flows and the
+    responsibility that issues it, which links the functions it serves. Every
+    responsibility that serves the function names it too, and none of them tells
+    more about the action."""
+    if kind != "action_function_vulnerability" or action is None:
+        return _referrers(ctx, ids)
+    issuer = _among(ctx.snap.responsibilities, (action.issuer,))
+    return _distinct((*issuer, *_referrers(ctx, (action.id,))))
+
+
 def _coordination(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
     ids = key.subject.split(KEY_JOINER)
     subjects = tuple(ctx.index[i] for i in ids if i in ctx.index)
-    related = _referrers(ctx, ids)
+    action = next((s for s in subjects if isinstance(s, ControlAction)), None)
+    related = _coordination_related(ctx, key.scope, ids, action)
     scope = tuple(
         r for r in _coordination_scope(ctx, key.scope, subjects) if r.id not in ids
     )
     records = _distinct((*related, *scope))
-    action = next((s for s in subjects if isinstance(s, ControlAction)), None)
     effects = _claims_on(ctx, _action_ids(ctx, action), {"effect"})
     return AssessCoordinationView(
         subjects=_items(ctx, subjects),

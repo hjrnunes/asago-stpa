@@ -160,7 +160,7 @@ Sentences that the entities and responsibilities cite:
 
 Subject: R-1
 
-The subject is one responsibility, shown as the subject record. Name the control actions that its holder must be able to issue to carry the responsibility out. The view shows the holder of the responsibility, the control actions that the responsibility already issues, the tools whose seeded candidates you can confirm and the sentences that the responsibility and its holder cite. When the holder still needs an action the view lists, name it again in the words the view gives it; add an action only when the view lacks it.
+The subject is one responsibility, shown as the subject record. Name the control actions that its holder must be able to issue to carry the responsibility out. The view shows the holder of the responsibility, the control actions that the responsibility already issues, the tools whose seeded candidates you can confirm and the sentences of the use case and the supporting documents. When the holder still needs an action the view lists, name it again in the words the view gives it; add an action only when the view lacks it.
 
 Reply fields:
 - `actions`: one entry for each control action.

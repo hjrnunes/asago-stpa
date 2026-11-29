@@ -78,7 +78,7 @@ SHAPE = {
     "classify_source_spans": ("read_sources", (), ()),
     "assign_responsibilities": (FAMILY, ("spans",), ()),
     "identify_responsibility_constraints": (FAMILY, ("spans",), ()),
-    "identify_control_actions": (FAMILY, ("spans",), ()),
+    "identify_control_actions": (FAMILY, (), ()),
     "allocate_variables": (FAMILY, ("spans",), ()),
 }
 CITED = {

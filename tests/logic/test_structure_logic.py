@@ -131,6 +131,29 @@ def test_one_holder_with_two_beliefs_shares_no_process_model(complete_snapshot):
     assert coordination_subjects(snap) == ()
 
 
+def test_two_responsibilities_of_one_entity_share_no_process_model(complete_snapshot):
+    """Their beliefs are that entity's one model, so they cannot disagree."""
+    snap = with_added(
+        complete_snapshot,
+        belief("B-2", "R-1", ["X-2"]),
+        allocation("RAL-1", "R-1", "E-2", "sole"),
+        allocation("RAL-2", "R-2", "E-2", "sole"),
+    )
+    assert coordination_subjects(snap) == ()
+
+
+def test_two_responsibilities_of_two_entities_share_a_process_model(
+    complete_snapshot,
+):
+    snap = with_added(
+        complete_snapshot,
+        belief("B-2", "R-1", ["X-2"]),
+        allocation("RAL-1", "R-1", "E-1", "sole"),
+        allocation("RAL-2", "R-2", "E-2", "sole"),
+    )
+    assert coordination_subjects(snap) == (subject("shared_process_model", "X-2"),)
+
+
 def test_function_and_vulnerability_make_an_action_subject(snap_action_function):
     assert coordination_subjects(snap_action_function) == (
         subject("action_function_vulnerability", "CA-1", "F-1", "V-1"),

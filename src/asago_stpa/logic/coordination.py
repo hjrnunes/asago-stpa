@@ -8,8 +8,8 @@ A subject names what a reviewer must judge, and the kind says how to read it:
   vulnerability).
 - `shared_responsibility`: more than one entity holds one responsibility. The
   subject is the responsibility.
-- `shared_process_model`: beliefs of more than one holder represent one
-  variable, so the holders' models can disagree. The subject is the variable.
+- `shared_process_model`: beliefs of more than one controller (entity) represent
+  one variable, so the controllers' models can disagree. The subject is the variable.
 - `multi_process`: the control flows of a controller's actions reach more than
   one process. A controller is an entity that holds the responsibility issuing
   an action, and a process is an entity that holds none of the controller's
@@ -113,12 +113,35 @@ def _shared_allocations(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
     return _subjects("shared_responsibility", ((r,) for r in held if len(held[r]) > 1))
 
 
+def _holding_entities(snap: Snapshot) -> dict[str, frozenset[str]]:
+    """The entities that hold each responsibility, by allocation."""
+    held: dict[str, set[str]] = {}
+    for a in snap.allocations:
+        held.setdefault(a.responsibility, set()).add(a.holder)
+    return {r: frozenset(entities) for r, entities in held.items()}
+
+
 def _shared_models(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
-    """Variables that beliefs of more than one holder represent. The holder of a
-    belief is a responsibility."""
+    """Variables that beliefs of more than one controller represent. The holder
+    of a belief is a responsibility, and the models of two responsibilities that
+    one entity holds are that entity's one model, so they cannot disagree. A
+    responsibility no allocation places counts as its own holder."""
+    holding = _holding_entities(snap)
     pairs = {(var, b.holder) for b in snap.beliefs for var in b.represents}
     holders = Counter(var for var, _ in pairs)
-    return _subjects("shared_process_model", ((v,) for v in holders if holders[v] > 1))
+    controllers = {
+        var: {
+            entity
+            for v, holder in pairs
+            if v == var
+            for entity in holding.get(holder, frozenset({holder}))
+        }
+        for var in holders
+    }
+    return _subjects(
+        "shared_process_model",
+        ((v,) for v in holders if holders[v] > 1 and len(controllers[v]) > 1),
+    )
 
 
 def _responsibilities_by_holder(snap: Snapshot) -> dict[str, frozenset[str]]:
