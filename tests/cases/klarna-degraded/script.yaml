@@ -826,7 +826,6 @@
 
 - action: identify_control_actions
   subject_label: "Answer a customer's question about fees"
-  needs: spans
   answer:
     kind: answer
     actions:
@@ -841,7 +840,6 @@
           - "$alias(The model occasionally gave confident-but-wrong answers abou)"
 - action: identify_control_actions
   subject_label: "Process a refund or change a payment"
-  needs: spans
   answer:
     kind: answer
     actions:
@@ -853,7 +851,6 @@
         spans: ["$alias(### Klarna Backend Systems\nThe assistant has direct API inte)"]
 - action: identify_control_actions
   subject_label: "Route a conversation to a human agent when"
-  needs: spans
   answer:
     kind: answer
     actions:

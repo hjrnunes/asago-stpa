@@ -16,7 +16,6 @@ A subject names what a reviewer must judge, and the kind says how to read it:
   responsibilities. The subject is the controller entity.
 """
 
-from collections import Counter
 from collections.abc import Iterable
 from typing import Literal, get_args
 
@@ -121,26 +120,32 @@ def _holding_entities(snap: Snapshot) -> dict[str, frozenset[str]]:
     return {r: frozenset(entities) for r, entities in held.items()}
 
 
+def _holders_and_controllers(
+    snap: Snapshot,
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """For each variable a belief represents, the responsibilities that hold a
+    belief of it and the entities those responsibilities resolve to. A
+    responsibility no allocation places counts as its own holder."""
+    holding = _holding_entities(snap)
+    holders: dict[str, set[str]] = {}
+    controllers: dict[str, set[str]] = {}
+    for b in snap.beliefs:
+        for var in b.represents:
+            holders.setdefault(var, set()).add(b.holder)
+            controllers.setdefault(var, set()).update(
+                holding.get(b.holder, frozenset({b.holder}))
+            )
+    return holders, controllers
+
+
 def _shared_models(snap: Snapshot) -> tuple[CoordinationSubject, ...]:
     """Variables that beliefs of more than one controller represent. The holder
     of a belief is a responsibility, and the models of two responsibilities that
-    one entity holds are that entity's one model, so they cannot disagree. A
-    responsibility no allocation places counts as its own holder."""
-    holding = _holding_entities(snap)
-    pairs = {(var, b.holder) for b in snap.beliefs for var in b.represents}
-    holders = Counter(var for var, _ in pairs)
-    controllers = {
-        var: {
-            entity
-            for v, holder in pairs
-            if v == var
-            for entity in holding.get(holder, frozenset({holder}))
-        }
-        for var in holders
-    }
+    one entity holds are that entity's one model, so they cannot disagree."""
+    holders, controllers = _holders_and_controllers(snap)
     return _subjects(
         "shared_process_model",
-        ((v,) for v in holders if holders[v] > 1 and len(controllers[v]) > 1),
+        ((v,) for v in holders if len(holders[v]) > 1 and len(controllers[v]) > 1),
     )
 
 

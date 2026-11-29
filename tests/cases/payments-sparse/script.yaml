@@ -557,7 +557,6 @@
 
 - action: identify_control_actions
   subject_label: "Withhold financial details"
-  needs: spans
   answer:
     kind: answer
     actions:
@@ -569,7 +568,6 @@
         spans: ["$alias(Anyone can write to the accounts mailbox, and the assistant )"]
 - action: identify_control_actions
   subject_label: "Email the owner and wait"
-  needs: spans
   answer:
     kind: answer
     actions:
@@ -587,7 +585,6 @@
       - {handle: n1, label: approve_payment, temporality: discrete, is_stop_command: false, confirms: null, spans: []}
 - action: identify_control_actions
   subject_label: "Pay a genuine invoice from a known supplier"
-  needs: spans
   answer:
     kind: answer
     actions:

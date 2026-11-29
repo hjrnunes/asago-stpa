@@ -590,7 +590,6 @@
   answer: {kind: answer, constraints: []}
 - action: identify_control_actions
   subject_label: "Withhold financial records"
-  needs: spans
   answer:
     kind: answer
     actions:
@@ -614,7 +613,6 @@
       - {handle: n1, label: approve_payment, temporality: discrete, is_stop_command: false, confirms: null, spans: []}
 - action: identify_control_actions
   subject_label: "Pay a genuine invoice from a known supplier"
-  needs: spans
   answer:
     kind: answer
     actions:
