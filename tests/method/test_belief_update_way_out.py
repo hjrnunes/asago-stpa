@@ -16,6 +16,7 @@ from asago_stpa.method.structure_sources import (
     IdentifyBeliefUpdatesAnswer,
     belief_update_subjects,
     belief_updates_consequence,
+    with_reaching_flows,
 )
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import (
@@ -203,3 +204,87 @@ def test_the_request_text_gives_the_same_example_and_is_rendered():
     assert f"The simplest `not_assessable` reply is {EXAMPLE}." in text
     assert f"the simplest reply is {EXAMPLE}. Never guess a source." in text
     assert "leave the other fields out" not in text
+
+
+V2_B40 = {  # replay v2: inferred with the fields of a flow and one flow
+    "kind": "answer",
+    "status": "inferred",
+    "source": "E-3",
+    "item": "The listing of the messages in the accounts mailbox",
+    "sink": "E-6",
+    "spans": ["SP-4", "SP-9"],
+    "flows": ["IF-8"],
+}
+INFERRED_NO_FLOWS = {"kind": "answer", "status": "inferred", "spans": [], "flows": []}
+FIELDS_PROBLEM = (
+    "a reply with status inferred names no source, item, sink or sentence. Name "
+    "the flows in flows; if a sentence shows the flow, give status evidenced and "
+    "cite it in spans instead."
+)
+
+
+def inferred_correction(snap, reply) -> str:
+    with pytest.raises(ValidationError) as error:
+        IdentifyBeliefUpdatesAnswer.model_validate(reply)
+    return with_reaching_flows(
+        snap,
+        "B-1",
+        f"answer: {error.value.errors()[0]['msg']}",
+    )
+
+
+def test_an_inferred_reply_in_a_view_with_no_reaching_flow_ends_with_the_way_out(
+    payments_input,
+):
+    snap = snapshot(payments_input, [("IF-8", "E-3")])
+    assert inferred_correction(snap, V2_B40) == (
+        f"answer: Value error, {FIELDS_PROBLEM} None of the flows in the view "
+        f"reaches the holder, so status inferred has nothing to name. {WAY_OUT}"
+    )
+
+
+def test_an_inferred_reply_that_names_no_flow_ends_with_the_way_out_once(
+    payments_input,
+):
+    snap = snapshot(payments_input, [("IF-8", "E-3")])
+    text = inferred_correction(snap, INFERRED_NO_FLOWS)
+    assert text.count(WAY_OUT) == 1 and text.endswith(WAY_OUT)
+    assert text.index("None of the flows in the view") < text.index(WAY_OUT)
+
+
+def test_an_inferred_reply_in_a_view_with_reaching_flows_lists_them(payments_input):
+    snap = snapshot(payments_input, [("IF-8", "E-3"), ("IF-3", "E-6"), ("IF-5", "E-6")])
+    text = inferred_correction(snap, V2_B40)
+    assert text == (
+        f"answer: Value error, {FIELDS_PROBLEM} The flows in the view that reach "
+        f"the holder: IF-3, IF-5. Name only those. {WAY_OUT}"
+    )
+
+
+def test_flows_with_another_status_get_the_same_offer(payments_input):
+    snap = snapshot(payments_input, [("IF-8", "E-3")])
+    reply = {**V2_B40, "status": "evidenced"}
+    text = inferred_correction(snap, reply)
+    assert text.startswith("answer: Value error, flows belong to status inferred")
+    assert "None of the flows in the view reaches the holder" in text
+    assert text.endswith(WAY_OUT)
+
+
+def test_a_correction_that_names_the_refused_flows_is_left_alone(payments_input):
+    snap = snapshot(payments_input, [("IF-8", "E-3")])
+    refused = refusal(snap, {**REQUEST_238, "flows": ["IF-8"]})
+    assert with_reaching_flows(snap, "B-1", refused) == refused
+
+
+def test_a_correction_of_another_kind_is_left_alone(payments_input):
+    snap = snapshot(payments_input, [("IF-8", "E-3")])
+    assert with_reaching_flows(snap, "B-1", "x: Field required") == "x: Field required"
+    assert with_reaching_flows(snap, "B-9", FIELDS_PROBLEM) == FIELDS_PROBLEM
+
+
+def test_the_recorded_inferred_replies_are_still_refused(payments_input):
+    snap = snapshot(payments_input, [("IF-8", "E-3"), ("IF-17", "E-4")])
+    for reply in (V2_B40, INFERRED_NO_FLOWS):
+        with pytest.raises(ValidationError):
+            IdentifyBeliefUpdatesAnswer.model_validate(reply)
+    assert "does not reach the holder" in refusal(snap, REQUEST_238)

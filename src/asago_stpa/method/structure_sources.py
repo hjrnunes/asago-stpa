@@ -387,7 +387,7 @@ class IdentifyBeliefUpdatesAnswer(Frozen):
 # adds the sentences on offer where it finds this text.
 CITE_SPANS = "write their aliases in spans"
 NOT_ASSESSABLE_REPLY = '{"kind": "answer", "status": "not_assessable"}'
-_NO_FLOW = (
+NO_FLOW = (
     "If no sentence shows it, give kind answer with status not_assessable; the "
     f"simplest reply is {NOT_ASSESSABLE_REPLY}, and a not_assessable reply may name "
     "what you looked at."
@@ -410,7 +410,7 @@ def _inferred_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
             "evidenced and cite it in spans instead."
         )
     if not answer.flows:
-        return f"a reply with status inferred must name the flows in flows. {_NO_FLOW}"
+        return f"a reply with status inferred must name the flows in flows. {NO_FLOW}"
     return None
 
 
@@ -424,11 +424,11 @@ def _flow_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
             f"otherwise {_INFER}"
         )
     if not (answer.item or "").strip():
-        return f"{lead} name the information item in item. {_NO_FLOW}"
+        return f"{lead} name the information item in item. {NO_FLOW}"
     if answer.sink is None:
-        return f"{lead} name the entity that receives it in sink. {_NO_FLOW}"
+        return f"{lead} name the entity that receives it in sink. {NO_FLOW}"
     if not answer.spans:
-        return f"{lead} cite the sentences that say so: {CITE_SPANS}. {_NO_FLOW}"
+        return f"{lead} cite the sentences that say so: {CITE_SPANS}. {NO_FLOW}"
     return None
 
 
@@ -2080,6 +2080,23 @@ def _reaching_offer(snap: Snapshot, belief: Belief) -> str:
     return "None of the flows in the view reaches the holder."
 
 
+INFERRED_FAULT = "status inferred"
+
+
+def with_reaching_flows(snap: Snapshot, belief_id: str, problem: str) -> str:
+    """`problem`, the correction of an inferred reply, with the flows of the view
+    that reach the holder (or that none does) placed before the way out. A
+    correction that names the flows it refused already holds them."""
+    belief = next((b for b in snap.beliefs if b.id == belief_id), None)
+    if belief is None or INFERRED_FAULT not in problem or "in the view" in problem:
+        return problem
+    offer = _reaching_offer(snap, belief)
+    if offer.startswith("None"):
+        offer = f"{offer[:-1]}, so status inferred has nothing to name."
+    head = problem.removesuffix(NO_FLOW).rstrip()
+    return f"{head} {offer} {NO_FLOW}"
+
+
 def _require_reaching(snap: Snapshot, belief: Belief, names: Iterable[str]) -> None:
     """Raise when a name is no flow of the analysis or a named flow does not
     update the belief. The error names every flow that falls short, so the reply
@@ -2088,13 +2105,13 @@ def _require_reaching(snap: Snapshot, belief: Belief, names: Iterable[str]) -> N
     problems = []
     for name in names:
         if name not in flows:
-            raise ValueError(f"{name} is not a flow the analysis holds. {_NO_FLOW}")
+            raise ValueError(f"{name} is not a flow the analysis holds. {NO_FLOW}")
         problem = _unreaching(snap, belief, flows[name])
         if problem:
             problems.append(problem)
     if problems:
         raise ValueError(
-            f"{'. '.join(problems)}. {_reaching_offer(snap, belief)} {_NO_FLOW}"
+            f"{'. '.join(problems)}. {_reaching_offer(snap, belief)} {NO_FLOW}"
         )
 
 

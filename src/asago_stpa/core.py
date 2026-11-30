@@ -90,6 +90,7 @@ from asago_stpa.method.structure_sources import (
     BELIEF_UPDATES_ACTION,
     CITE_SPANS,
     NOT_ASSESSABLE_REPLY,
+    with_reaching_flows,
 )
 from asago_stpa.model.base import (
     Frozen,
@@ -1245,6 +1246,8 @@ def child_outcome(
         action = child.info.key.action
         bare = _is_bare_clash(payload, action)
         problem = _with_offer(snap, rnd, child, _problem(error, bare))
+        if action == BELIEF_UPDATES_ACTION:
+            problem = with_reaching_flows(snap, child.info.key.subject, problem)
         problem = _with_clash(problem, payload, action)
         return invalid_outcome(snap, rnd, child.info.key, problem, kept)
 
