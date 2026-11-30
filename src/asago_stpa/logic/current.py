@@ -40,6 +40,7 @@ from collections.abc import Callable, Iterable, Iterator
 from typing import Protocol
 
 from asago_stpa.ids import id_prefix
+from asago_stpa.memo import per_object
 from asago_stpa.model.base import Record, reference_fields, references
 from asago_stpa.model.ledger import Answer, DeterministicRun, QuestionKey
 from asago_stpa.model.purpose import RiskDisposition
@@ -102,6 +103,7 @@ def _asked(answer: Answer) -> tuple[str, str, str]:
     return asked.action, asked.subject, asked.scope
 
 
+@per_object
 def history_answers(snap: Snapshot) -> frozenset[str]:
     """The ids of the answers that a later answer to their question replaced."""
     newest = {_asked(answer): answer.id for answer in snap.answers}

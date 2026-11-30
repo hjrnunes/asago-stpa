@@ -1,7 +1,9 @@
 """The immutable snapshot: one tuple per record type, plus pure accessors."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
+from types import MappingProxyType
 
+from asago_stpa.memo import per_object
 from asago_stpa.model.base import Frozen, Record, SortedSet
 from asago_stpa.model.claims import Claim, ClaimConflict, ClaimResolution
 from asago_stpa.model.findings import Finding
@@ -187,12 +189,17 @@ def _table_of(snap: Snapshot, record: Record) -> str:
     raise KeyError(f"{record_type.__name__} is not a record type of the snapshot")
 
 
-def _records_by_id(snap: Snapshot, item_id: str) -> Record | None:
-    """The record with `item_id`, searching every table, else None."""
+@per_object
+def _record_index(snap: Snapshot) -> Mapping[str, Record]:
+    index: dict[str, Record] = {}
     for record in all_records(snap):
-        if record.id == item_id:
-            return record
-    return None
+        index.setdefault(record.id, record)
+    return MappingProxyType(index)
+
+
+def _records_by_id(snap: Snapshot, item_id: str) -> Record | None:
+    """The record with `item_id`, the first of the tables that holds it, else None."""
+    return _record_index(snap).get(item_id)
 
 
 def get(snap: Snapshot, item_id: str) -> Record:

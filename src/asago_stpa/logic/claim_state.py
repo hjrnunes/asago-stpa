@@ -12,7 +12,8 @@ A conflict never picks a winner: its claims stay active, and the pair has the
 state `conflicting`, until a person resolves it.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Literal
 
 from pydantic import ValidationError
@@ -25,6 +26,7 @@ from asago_stpa.logic.compatibility import (
 )
 from asago_stpa.logic.current import history_claims
 from asago_stpa.logic.graph import connected_components
+from asago_stpa.memo import per_object
 from asago_stpa.model.base import ProvenanceRef
 from asago_stpa.model.claims import (
     Claim,
@@ -91,6 +93,7 @@ def _effects(res: ClaimResolution) -> tuple[tuple[str, Standing], ...]:
     return tuple((claim_id, "superseded") for claim_id in ids)
 
 
+@per_object
 def standings(snap: Snapshot) -> tuple[tuple[str, Standing], ...]:
     """Each claim id with its standing, in snapshot order.
 
@@ -106,6 +109,11 @@ def standings(snap: Snapshot) -> tuple[tuple[str, Standing], ...]:
     )
 
 
+@per_object
+def _standing_of(snap: Snapshot) -> Mapping[str, Standing]:
+    return MappingProxyType(dict(standings(snap)))
+
+
 def _on_pair(snap: Snapshot, subject: str, attribute: str) -> tuple[Claim, ...]:
     return tuple(
         c for c in snap.claims if c.subject == subject and c.attribute == attribute
@@ -114,7 +122,7 @@ def _on_pair(snap: Snapshot, subject: str, attribute: str) -> tuple[Claim, ...]:
 
 def active_claims(snap: Snapshot, subject: str, attribute: str) -> tuple[Claim, ...]:
     """The active claims on one subject and attribute, in snapshot order."""
-    standing = dict(standings(snap))
+    standing = _standing_of(snap)
     return tuple(
         c for c in _on_pair(snap, subject, attribute) if standing[c.id] == "active"
     )
