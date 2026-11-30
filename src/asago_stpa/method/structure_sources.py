@@ -383,9 +383,11 @@ class IdentifyBeliefUpdatesAnswer(Frozen):
 # The correction of a reply that names a flow and cites no sentence. The engine
 # adds the sentences on offer where it finds this text.
 CITE_SPANS = "write their aliases in spans"
+_NOT_ASSESSABLE = '{"kind": "answer", "status": "not_assessable"}'
 _NO_FLOW = (
-    "If no sentence shows it, give kind answer with status not_assessable and "
-    "leave source, item, sink and spans out."
+    "If no sentence shows it, write "
+    f"{_NOT_ASSESSABLE} (kind stays answer; not_assessable goes in status) and "
+    "leave source, item, sink, spans and flows out."
 )
 
 
@@ -430,7 +432,11 @@ def _flow_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
 def _unassessed_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
     """A reply that cannot assess the update names no flow."""
     if answer.source or answer.item or answer.sink or answer.spans or answer.flows:
-        return "a not_assessable reply names no source, item, sink, sentence or flow"
+        return (
+            "a not_assessable reply names none of source, item, sink, sentence "
+            f"(span) or flow. Write {_NOT_ASSESSABLE} and leave the other fields "
+            "out: kind stays answer; not_assessable goes in status."
+        )
     return None
 
 
@@ -2003,27 +2009,42 @@ def _unreaching(snap: Snapshot, belief: Belief, flow: InformationFlow) -> str | 
     if flow.sink != holder:
         return (
             f"{flow.id} does not reach the holder of the belief "
-            f"({holder or 'no entity'}). Name only flows whose sink is the "
-            f"holder. {_NO_FLOW}"
+            f"({holder or 'no entity'}): its sink is {flow.sink}"
         )
     if item is None or set(item.describes).isdisjoint(belief.represents):
-        return (
-            f"{flow.id} carries no variable the belief represents. Name only "
-            f"flows that carry one. {_NO_FLOW}"
-        )
+        return f"{flow.id} carries no variable the belief represents"
     return None
 
 
+def _reaching_offer(snap: Snapshot, belief: Belief) -> str:
+    """The flows of the view that update the belief, or the sentence that says
+    there are none."""
+    holder = controller_of(snap, belief.holder)
+    ids = [flow.id for flow in candidate_flows(snap, belief) if flow.sink == holder]
+    if ids:
+        return (
+            f"The flows in the view that reach the holder: {', '.join(ids)}. "
+            "Name only those."
+        )
+    return "None of the flows in the view reaches the holder."
+
+
 def _require_reaching(snap: Snapshot, belief: Belief, names: Iterable[str]) -> None:
-    """Raise when a name is no flow of the analysis or its flow does not update
-    the belief."""
+    """Raise when a name is no flow of the analysis or a named flow does not
+    update the belief. The error names every flow that falls short, so the reply
+    does not swap one for another."""
     flows = {flow.id: flow for flow in snap.information_flows}
+    problems = []
     for name in names:
         if name not in flows:
             raise ValueError(f"{name} is not a flow the analysis holds. {_NO_FLOW}")
         problem = _unreaching(snap, belief, flows[name])
         if problem:
-            raise ValueError(problem)
+            problems.append(problem)
+    if problems:
+        raise ValueError(
+            f"{'. '.join(problems)}. {_reaching_offer(snap, belief)} {_NO_FLOW}"
+        )
 
 
 def _updates_made(
@@ -2830,8 +2851,8 @@ IDENTIFY_BELIEF_UPDATES = ActionSpec(
         "When the sentences show a flow that updates the belief but say what "
         "it delivers is wrong or not enough, answer demonstrated_inadequate "
         "and cite them.",
-        "When the inputs do not let you decide, answer not_assessable and name "
-        "nothing: never guess a source.",
+        "When the inputs do not let you decide, answer "
+        f"{_NOT_ASSESSABLE} and name nothing: never guess a source.",
     ),
     enumerate=belief_update_subjects,
     view=BELIEF_FAMILY,

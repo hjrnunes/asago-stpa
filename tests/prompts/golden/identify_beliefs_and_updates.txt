@@ -152,7 +152,7 @@ Subject: B-1
 The subject is one belief, shown as the subject record. Find what updates it: feedback, an input or a message that the holder receives. The view lists the sentences of the sources, the entities and the information flows that the analysis already holds about the variables of the belief, with the item each flow carries.
 
 Reply fields:
-- `status`: `evidenced` when the sentences show a flow that updates the belief, `inferred` when no sentence shows the flow but one or more flows the view lists carry the variable to the holder of the belief, `stated_absent` when the sentences state that nothing updates it, `demonstrated_inadequate` when the sentences show a flow that updates the belief but say what it delivers is wrong or not enough, `not_assessable` when the inputs do not let you decide.
+- `status`: `evidenced` when the sentences show a flow that updates the belief, `inferred` when no sentence shows the flow but one or more flows the view lists carry the variable to the holder of the belief, `stated_absent` when the sentences state that nothing updates it, `demonstrated_inadequate` when the sentences show a flow that updates the belief but say what it delivers is wrong or not enough, `not_assessable` when the inputs do not let you decide: write {"kind": "answer", "status": "not_assessable"}.
 - `source`: the id of the entity that sends the information. Leave it empty when the sentences do not say where it comes from.
 - `item`: the information item, as the sentences describe it.
 - `sink`: the id of the entity that receives it.
@@ -161,7 +161,7 @@ Reply fields:
 
 When no sentence shows a flow that updates the belief and none states that nothing does, answer `not_assessable`, not `unknown`: the analysis records that the sources do not say how the belief is learned.
 
-A `not_assessable` reply names no source, item, sink, sentence or flow. If the view lists no flow that reaches the holder and no sentence shows one, give `not_assessable`.
+A `not_assessable` reply names none of source, item, sink, sentence or flow: write {"kind": "answer", "status": "not_assessable"} and leave the other fields out. `kind` stays `answer`; `not_assessable` goes in `status`. If the view lists no flow that reaches the holder and no sentence shows one, give `not_assessable`.
 
 Procedure:
 1. Read the belief, the variables it represents and the information flows the analysis already holds about them.
@@ -171,7 +171,7 @@ Procedure:
 5. Cite the sentences that show the flow.
 6. When the sentences state that nothing updates the belief, answer stated_absent and cite them.
 7. When the sentences show a flow that updates the belief but say what it delivers is wrong or not enough, answer demonstrated_inadequate and cite them.
-8. When the inputs do not let you decide, answer not_assessable and name nothing: never guess a source.
+8. When the inputs do not let you decide, answer {"kind": "answer", "status": "not_assessable"} and name nothing: never guess a source.
 
 Sources:
 - STPA Handbook, p. 29
