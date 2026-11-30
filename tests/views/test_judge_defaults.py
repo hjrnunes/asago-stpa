@@ -95,8 +95,8 @@ def test_a_table_with_no_columns_shows_the_way_out(action, pay_snap_structure):
     snap = tabled_without_columns(pay_snap_structure)
     view, _ = view_of(snap, action, "CA-1")
     assert view.table_note == NO_COLUMNS_NOTE
-    assert "context [] covers every context" in view.table_note
-    assert "non-answer that names the missing variables" in view.table_note
+    assert "a region whose context is []" in view.table_note
+    assert "kind not_assessable and name the missing variables" in view.table_note
     assert all(v.domain == () for v in view.selected_variables)
 
 

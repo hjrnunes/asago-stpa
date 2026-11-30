@@ -2004,10 +2004,10 @@ def _selection_lines(
 
 NO_COLUMNS_NOTE = (
     "The context table of this action has no columns. The selected variables "
-    "that show no values are left out because no source states their domain. A "
-    "region with context [] covers every context, so you may judge the action in "
-    "general with one; or reply with a non-answer that names the missing "
-    "variables."
+    "that show no values are left out because no source states their domain. To "
+    "judge the action in general, reply with kind answer and a region whose "
+    "context is []. Otherwise reply with kind not_assessable and name the "
+    "missing variables in missing_input."
 )
 
 

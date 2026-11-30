@@ -65,10 +65,9 @@ def test_the_correction_for_an_empty_table_names_the_non_answer():
         _check_context(EMPTY, region.context)
     assert str(caught.value) == (
         "X-37 is not a column of CT-21; CT-21 has no columns; X-37 was left out "
-        "because no source states its domain. A region with context [] covers "
-        "every context, so you may judge the action in general with one. The "
-        "other choice is to reply with kind not_assessable and name X-37 in "
-        "missing_input"
+        "because no source states its domain. To judge the action in general, "
+        "reply with kind answer and a region whose context is []. Otherwise reply "
+        "with kind not_assessable and name X-37 in missing_input"
     )
 
 

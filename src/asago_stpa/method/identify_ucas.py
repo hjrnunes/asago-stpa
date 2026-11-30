@@ -863,8 +863,8 @@ def _no_column(table: ContextTable, var: str) -> str:
             f"context [] covers every row. The other choice is to {way_out}"
         )
     return (
-        f"{head}A region with context [] covers every context, so you may judge "
-        f"the action in general with one. The other choice is to {way_out}"
+        f"{head}To judge the action in general, reply with kind answer and a "
+        f"region whose context is []. Otherwise {way_out}"
     )
 
 
