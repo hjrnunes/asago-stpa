@@ -4,7 +4,7 @@ by request family and fan-out key."""
 import pytest
 from ledger import ledger_helpers as h
 
-from asago_stpa.core import batches, fan_out_key
+from asago_stpa.core import batch_group, batches, fan_out_key
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.model.ledger import Question
 from asago_stpa.model.scenarios import CausalFactor
@@ -467,3 +467,39 @@ def test_batches_ignore_the_snapshot_for_a_family_without_an_entity(
     questions = tuple(h.question("classify_source_spans", f"SP-{n}") for n in range(5))
     items = batches(pay_snapshot_start, questions, 2)
     assert [len(i.children) for i in items] == [2, 2, 1]
+
+
+# The group of a question for admission.
+
+
+@pytest.mark.parametrize(("fixture", "action", "expected"), ACTION_CASES)
+def test_questions_share_a_group_exactly_when_one_request_can_carry_them(
+    request, fixture, action, expected
+):
+    snap = request.getfixturevalue(fixture)
+    questions = h.rows(snap, action, "open")
+    groups = {batch_group(snap, q) for q in questions}
+    assert len(groups) == len(set(expected.values()))
+    assert len(groups) == len(batches(snap, questions, 10**6))
+
+
+def test_a_family_without_an_entity_gives_each_question_a_group_of_its_own(
+    pay_snapshot_actors,
+):
+    first = h.question("classify_source_spans", "SP-1")
+    second = h.question("classify_source_spans", "SP-2")
+    snap = pay_snapshot_actors
+    assert batch_group(snap, first) != batch_group(snap, second)
+    assert batch_group(snap, first) == batch_group(snap, first)
+
+
+def test_actions_of_one_family_share_the_group_of_their_entity(pay_snapshot_actors):
+    snap = pay_snapshot_actors
+    grouped = {
+        batch_group(snap, h.question(action, "R-1"))
+        for action in FAMILIES_BY_NAME["identify_beliefs_and_updates"]
+    }
+    assert len(grouped) == 1
+
+
+FAMILIES_BY_NAME = {f.name: f.actions for f in FAMILIES}

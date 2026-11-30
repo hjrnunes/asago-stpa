@@ -21,8 +21,8 @@ for `action_complete` and `completed_steps`, though, only once something has
 discharged every entry of it.
 """
 
-from collections.abc import Sequence
-from itertools import accumulate
+from collections.abc import Callable, Hashable, Sequence
+from functools import partial
 from typing import NamedTuple
 
 from asago_stpa.logic.current import live_snapshot
@@ -39,6 +39,10 @@ from asago_stpa.method.spec import ActionSpec, Subject, spec_digest
 from asago_stpa.model.base import deps_changed, deps_digest
 from asago_stpa.model.ledger import TERMINAL, Budgets, Question, QuestionKey, RunStatus
 from asago_stpa.model.snapshot import Snapshot
+
+# What a request can share: the key that puts questions in one group, read on a
+# snapshot.
+GroupOf = Callable[[Snapshot, Question], Hashable]
 
 # The reason a question carries while the cap on new subjects per pass holds it.
 BUDGET_REASON = "budget: new subjects per pass"
@@ -330,15 +334,64 @@ def _deferred(question: Question) -> Question:
     return question.model_copy(update={"status": "deferred", "reason": BUDGET_REASON})
 
 
-def admit(new: Sequence[Question], cap: int) -> tuple[Question, ...]:
-    """The new questions with the first `cap` open ones left open and the rest
-    `deferred` with the budget reason. A scheduled question costs nothing, so
-    it neither counts against the cap nor waits for it."""
-    ranks = tuple(accumulate(question.status == "open" for question in new))
+def alone(_: Snapshot, question: Question) -> QuestionKey:
+    """The group of a question on a snapshot when it belongs to none: itself."""
+    return question.key
+
+
+def own_group(question: Question) -> QuestionKey:
+    """The group of a question that belongs to none: itself."""
+    return question.key
+
+
+def _groups(
+    questions: Sequence[Question],
+    at: Sequence[int],
+    group_of: Callable[[Question], Hashable],
+) -> tuple[tuple[int, ...], ...]:
+    """The positions `at` of `questions` by group, the groups in the order of
+    their first question and each group in ledger order."""
+    groups: dict[Hashable, list[int]] = {}
+    for place in at:
+        groups.setdefault(group_of(questions[place]), []).append(place)
+    return tuple(map(tuple, groups.values()))
+
+
+def _chosen(
+    groups: Sequence[tuple[int, ...]], room: int, split: bool
+) -> frozenset[int]:
+    """The positions that open within `room`: every group that fits whole in what
+    is left, taken in order, so a group that does not fit waits for a later pass
+    and a smaller group after it may go first. When no group fits and `split`
+    holds, the first `room` questions of the first group open, so that a group
+    larger than the cap, or any deferred question, still comes up."""
+    left = room
+    taken: list[int] = []
+    for group in groups:
+        if len(group) <= left:
+            taken.extend(group)
+            left -= len(group)
+    if not taken and split and groups:
+        taken.extend(groups[0][:room])
+    return frozenset(taken)
+
+
+def admit(
+    new: Sequence[Question],
+    room: int,
+    group_of: Callable[[Question], Hashable] = own_group,
+    split: bool = True,
+) -> tuple[Question, ...]:
+    """The new questions with the open ones that fit in `room` left open and the
+    rest `deferred` with the budget reason. Questions of one group (see
+    `sync_ledger`) open together or wait together; a group of one question is
+    its own. A scheduled question costs nothing, so it neither counts against
+    `room` nor waits for it. With `split` false, a group that does not fit whole
+    is deferred whole even when nothing else fits."""
+    wanted = tuple(at for at, question in enumerate(new) if question.status == "open")
+    taken = _chosen(_groups(new, wanted, group_of), room, split)
     return tuple(
-        _deferred(question)
-        if question.status == "open" and ranks[at] > cap
-        else question
+        _deferred(question) if at in wanted and at not in taken else question
         for at, question in enumerate(new)
     )
 
@@ -347,15 +400,23 @@ def _reopened(question: Question) -> Question:
     return question.model_copy(update={"status": "open", "reason": None})
 
 
-def reopen_deferred(snap: Snapshot, room: int) -> Snapshot:
-    """The snapshot with its first `room` deferred questions open again."""
-    ranks = tuple(
-        accumulate(question.status == "deferred" for question in snap.questions)
+def reopen_deferred(
+    snap: Snapshot,
+    room: int,
+    group_of: Callable[[Question], Hashable] = own_group,
+) -> Snapshot:
+    """The snapshot with up to `room` deferred questions open again: the
+    deferred questions of each group, in the order of the group's first one, open
+    together while they fit (see `admit`). Some group always opens when
+    `room` is above 0 and a question is deferred."""
+    waiting = tuple(
+        at
+        for at, question in enumerate(snap.questions)
+        if question.status == "deferred"
     )
+    taken = _chosen(_groups(snap.questions, waiting, group_of), room, True)
     questions = tuple(
-        _reopened(question)
-        if question.status == "deferred" and ranks[at] <= room
-        else question
+        _reopened(question) if at in taken else question
         for at, question in enumerate(snap.questions)
     )
     return snap.model_copy(update={"questions": questions})
@@ -400,18 +461,24 @@ def _generated(snap: Snapshot) -> tuple[Question, ...]:
     return tuple(q for spec in ready for q in _questions_on(live, spec))
 
 
-def sync_ledger(snap: Snapshot, budgets: Budgets) -> Snapshot:
+def sync_ledger(
+    snap: Snapshot, budgets: Budgets, group_of: GroupOf = alone
+) -> Snapshot:
     """The snapshot at the start of the next pass.
 
     The pass index moves up by one. Deferred questions open again while the cap
     on new subjects allows. Then every judgement action whose requirements are
-    complete adds a question for each subject the ledger lacks: the first ones
-    that fit in what is left of the cap open, the rest deferred. A question the
-    ledger holds is read against what its subject reads now. A snapshot with
-    nothing deferred comes back with the same questions.
+    complete adds a question for each subject the ledger lacks: the ones that
+    fit in what is left of the cap open, the rest deferred. `group_of` names
+    what a request can share (see `core.batch_group`): the questions of one
+    group open in the same pass whenever the cap holds them, so that one request
+    carries them, and the cap stays a hard bound on the questions a pass opens.
+    Without it each question is its own group and the first ones in ledger order
+    open. A question the ledger holds is read against what its subject reads now.
+    A snapshot with nothing deferred comes back with the same questions.
     """
     cap = budgets.max_new_subjects_per_pass
-    reopened = reopen_deferred(snap, cap)
+    reopened = reopen_deferred(snap, cap, partial(group_of, snap))
     room = max(cap - _deferred_count(snap), 0)
     generated = _generated(reopened)
     held = {question.key for question in reopened.questions}
@@ -422,7 +489,7 @@ def sync_ledger(snap: Snapshot, budgets: Budgets) -> Snapshot:
             "pass_index": snap.pass_index + 1,
             "questions": (
                 *(carried.get(q.key, q) for q in reopened.questions),
-                *admit(fresh, room),
+                *admit(fresh, room, partial(group_of, reopened), room == cap),
             ),
         }
     )

@@ -36,7 +36,7 @@ do next: deterministic work first, else the questions to ask, in batches.
 import hashlib
 import json
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from functools import partial
 from itertools import chain
 from typing import Any, Literal, NamedTuple
@@ -2143,6 +2143,16 @@ def fan_out_key(snap: Snapshot, question: Question) -> str | None:
     """
     entity_of = _ENTITY_OF.get(_FAN_OUT.get(by_name(question.key.action).family))
     return None if entity_of is None else entity_of(snap, _head(question))
+
+
+def batch_group(snap: Snapshot, question: Question) -> Hashable:
+    """What one request can share with the question: its family and fan-out
+    entity, the key `batches` groups by. A question whose family has no entity
+    fills batches in turn with its neighbours and forms a group of its own."""
+    entity = fan_out_key(snap, question)
+    if entity is None:
+        return question.key
+    return (by_name(question.key.action).family, entity)
 
 
 def batches(
