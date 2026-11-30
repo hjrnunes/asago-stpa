@@ -26,8 +26,9 @@ def test_the_question_stays_open_after_a_placeholder_and_a_good_reply_answers_it
     assert (row.status, row.attempts) == ("open", 1)
     assert row.correction.startswith(
         'answer.vulnerabilities.1.system: the reply has the string "...", which has '
-        "no words; write the text, or reply with kind not_assessable (or unknown) "
-        "when you cannot; answer.vulnerabilities.1.condition: "
+        'no words; answer.vulnerabilities.1.condition: the reply has the string "...", '
+        "which has no words; write the text, or reply with one of the non-answer "
+        "kinds that the request lists"
     )
     assert first.vulnerabilities == ()
     second = answered(first, ACTION, "L-1", vulnerabilities=REAL)
@@ -35,3 +36,24 @@ def test_the_question_stays_open_after_a_placeholder_and_a_good_reply_answers_it
     assert [v.condition for v in second.vulnerabilities] == [
         "The payee list is out of date."
     ]
+
+
+def test_a_belief_update_names_the_status_as_the_way_out(pay_snapshot_held_beliefs):
+    snap = pay_snapshot_held_beliefs
+    span = snap.spans[0].id
+    entity = snap.entities[0].id
+    first = answered(
+        snap,
+        "identify_belief_updates",
+        "B-1",
+        status="evidenced",
+        item="...",
+        sink=entity,
+        spans=[span],
+    )
+    row = question_of(first, "identify_belief_updates", "B-1")
+    assert (row.status, row.attempts) == ("open", 1)
+    assert row.correction == (
+        'answer.item: the reply has the string "...", which has no words; write '
+        "the text, or keep kind answer and write not_assessable in status"
+    )

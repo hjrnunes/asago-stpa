@@ -12,14 +12,22 @@ from reply_helpers import Reasoned
 
 from asago_stpa.aliasing import AliasEntry, AliasTable
 from asago_stpa.core import _problem
+from asago_stpa.method.define_purpose import RelateRisksToLossesAnswer
 from asago_stpa.method.registry import by_name
+from asago_stpa.method.structure_sources import IdentifyBeliefUpdatesAnswer
 from asago_stpa.model.base import EntityId, Frozen, SpanId
 from asago_stpa.replies.compile import (
     PlaceholderError,
     resolve_child,
     restore_branch,
 )
-from asago_stpa.replies.placeholders import is_placeholder, placeholder_fields
+from asago_stpa.replies.placeholders import (
+    WAY_OUT_KINDS,
+    WAY_OUT_STATUS,
+    is_placeholder,
+    non_answer_way_out,
+    placeholder_fields,
+)
 
 ACTION = "identify_vulnerabilities"
 
@@ -71,8 +79,8 @@ def test_a_placeholder_condition_is_refused_and_named_in_the_correction():
     assert caught.value.found == (("answer.vulnerabilities.0.condition", "..."),)
     assert _problem(caught.value) == (
         'answer.vulnerabilities.0.condition: the reply has the string "...", '
-        "which has no words; write the text, or reply with kind not_assessable "
-        "(or unknown) when you cannot"
+        "which has no words; write the text, or reply with one of the non-answer "
+        "kinds that the request lists"
     )
 
 
@@ -88,8 +96,12 @@ def test_every_bad_field_is_named_together():
         "answer.vulnerabilities.1.condition",
     ]
     text = _problem(caught.value)
-    assert text.count("which has no words") == 2
-    assert text.index("vulnerabilities.0.system") < text.index("; answer.")
+    assert text == (
+        'answer.vulnerabilities.0.system: the reply has the string ":...", which '
+        "has no words; answer.vulnerabilities.1.condition: the reply has the "
+        'string "{", which has no words; ' + WAY_OUT_KINDS
+    )
+    assert text.count("write the text") == 1
 
 
 def test_a_long_placeholder_is_cut_in_the_correction():
@@ -156,3 +168,45 @@ def test_the_recorded_shape_of_inkling_is_refused_as_a_whole_child():
         for n in (1, 2, 3)
         for field in ("system", "condition")
     ]
+
+
+def belief_update(item: str) -> dict:
+    return {
+        "kind": "answer",
+        "status": "evidenced",
+        "item": item,
+        "sink": "E1",
+        "spans": ["S1"],
+    }
+
+
+BELIEF_ALIASES = AliasTable(
+    entries=(
+        AliasEntry(alias="E1", namespace="element", target="E-1", label=""),
+        AliasEntry(alias="S1", namespace="span", target="SP-1", label=""),
+    )
+)
+
+
+def test_an_action_with_a_not_assessable_status_names_the_status_as_the_way_out():
+    answer = by_name("identify_belief_updates").answer
+    child = belief_update("...")
+    with pytest.raises(PlaceholderError) as caught:
+        resolve_child(answer, restore_branch(child, answer), BELIEF_ALIASES)
+    assert caught.value.found == (("answer.item", "..."),)
+    assert _problem(caught.value) == (
+        'answer.item: the reply has the string "...", which has no words; '
+        "write the text, or keep kind answer and write not_assessable in status"
+    )
+
+
+def test_a_status_without_not_assessable_gets_the_kinds_wording():
+    assert non_answer_way_out(RelateRisksToLossesAnswer) == WAY_OUT_KINDS
+
+
+def test_a_model_without_a_status_gets_the_kinds_wording():
+    assert non_answer_way_out(by_name(ACTION).answer.content) == WAY_OUT_KINDS
+
+
+def test_a_status_literal_with_not_assessable_gets_the_status_wording():
+    assert non_answer_way_out(IdentifyBeliefUpdatesAnswer) == WAY_OUT_STATUS
