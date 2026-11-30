@@ -497,9 +497,9 @@ def test_a_resumed_open_pass_is_not_synced_again(monkeypatch):
     synced: list[int] = []
     sync_ledger = runner.sync_ledger
 
-    def counting(snap, budgets):
+    def counting(snap, budgets, group_of):
         synced.append(snap.pass_index)
-        return sync_ledger(snap, budgets)
+        return sync_ledger(snap, budgets, group_of)
 
     monkeypatch.setattr(runner, "sync_ledger", counting)
     asyncio.run(resume(part, ScriptedAcquirer(()), Budgets()))

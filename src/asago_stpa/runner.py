@@ -23,6 +23,7 @@ from asago_stpa.core import (
     PreparedRequest,
     WorkItem,
     apply,
+    batch_group,
     check,
     compile_submission,
     deterministic_items,
@@ -289,7 +290,7 @@ def next_pass(snap: Snapshot, budgets: Budgets) -> Snapshot | None:
     """The snapshot that opens the next pass, or None when that pass would add
     no question and leave nothing pending and no held question is left to ask
     again (see `fresh_pass`)."""
-    opened = sync_ledger(snap, budgets)
+    opened = sync_ledger(snap, budgets, batch_group)
     if len(opened.questions) == len(snap.questions) and not pending_work(
         opened, budgets
     ):
