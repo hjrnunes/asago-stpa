@@ -261,13 +261,9 @@ def test_an_inferred_reply_in_a_view_with_reaching_flows_lists_them(payments_inp
     )
 
 
-def test_flows_with_another_status_get_the_same_offer(payments_input):
-    snap = snapshot(payments_input, [("IF-8", "E-3")])
+def test_flows_with_another_status_are_no_fault():
     reply = {**V2_B40, "status": "evidenced"}
-    text = inferred_correction(snap, reply)
-    assert text.startswith("answer: Value error, flows belong to status inferred")
-    assert "None of the flows in the view reaches the holder" in text
-    assert text.endswith(WAY_OUT)
+    assert IdentifyBeliefUpdatesAnswer.model_validate(reply).flows == ("IF-8",)
 
 
 def test_a_correction_that_names_the_refused_flows_is_left_alone(payments_input):

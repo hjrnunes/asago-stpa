@@ -417,12 +417,6 @@ def _inferred_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
 def _flow_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
     """What a reply that names a flow leaves out, or None."""
     lead = f"a reply with status {answer.status} must"
-    if answer.flows:
-        return (
-            f"flows belong to status inferred, not {answer.status}. "
-            "If sentences show the flow, leave flows out and cite them in spans; "
-            f"otherwise {_INFER}"
-        )
     if not (answer.item or "").strip():
         return f"{lead} name the information item in item. {NO_FLOW}"
     if answer.sink is None:
@@ -2043,11 +2037,43 @@ def belief_updates_consequence(
         return _inferred_delta(snap, subject, belief, answer, origin)
     records = _flow_records(belief, answer, origin)
     held = _held_update(snap, subject, records)
+    findings = _flows_ignored(belief, answer, origin, subject.deps)
     if held is None:
-        return CandidateDelta(new=added(records), claims=_flow_claims(answer, origin))
+        return CandidateDelta(
+            new=added(records),
+            claims=_flow_claims(answer, origin),
+            findings=findings,
+        )
     return CandidateDelta(
         edits=tuple(recited(record, origin) for record in held),
         claims=_flow_claims(answer, origin, held),
+        findings=findings,
+    )
+
+
+def _flows_ignored(
+    belief: Belief,
+    answer: IdentifyBeliefUpdatesAnswer,
+    origin: tuple[ProvenanceRef, ...],
+    reads: QuestionDeps,
+) -> tuple[Finding, ...]:
+    """A review finding when a reply that cites sentences also names flows. The
+    update rests on the item, the sink and the sentences; the named flows make no
+    update, so a person may check whether they are the flow the reply states."""
+    if not answer.flows:
+        return ()
+    return (
+        open_finding(
+            "n6",
+            "structure.update_flows_ignored",
+            (belief.id,),
+            f"the reply to belief {belief.id} has status {answer.status} and cites "
+            f"{', '.join(answer.spans)}, and it also names {', '.join(answer.flows)}; "
+            "the update rests on the item, the sink and the sentences, and the "
+            "named flows make no update",
+            origin,
+            reads,
+        ),
     )
 
 

@@ -63,9 +63,35 @@ def test_an_inferred_reply_names_only_flows():
             answer(status="inferred", flows=("IF1",) if stray else (), **stray)
 
 
-def test_flows_belong_to_status_inferred():
-    with pytest.raises(ValidationError, match="flows belong to status inferred"):
-        answer(status="evidenced", flows=("IF1",), item="x", sink="E1", spans=("S1",))
+CITED = {"item": "x", "sink": "E1", "spans": ("S1",), "source": "E2"}
+
+
+@pytest.mark.parametrize(
+    "status", ["evidenced", "demonstrated_inadequate", "stated_absent"]
+)
+def test_a_cited_reply_may_name_the_flow_it_states(payments_input, status):
+    """Final GLM run, B-99: evidenced with the item, the sink, two sentences and
+    IF-14, the flow that states the same. The reply is read as its sentences."""
+    snap = snapshot(payments_input)
+    plain = delta(snap, status=status, **CITED)
+    named = delta(snap, status=status, flows=("IF1",), **CITED)
+    assert (named.new, named.edits, named.claims) == (
+        plain.new,
+        plain.edits,
+        plain.claims,
+    )
+    assert plain.findings == ()
+    (found,) = named.findings
+    assert found.rule == "structure.update_flows_ignored"
+    assert found.subjects == ("B1",)
+    assert status in found.message and "IF1" in found.message and "S1" in found.message
+
+
+def test_the_flows_of_a_cited_reply_are_named_in_the_finding(payments_input):
+    got = delta(
+        snapshot(payments_input), status="evidenced", flows=("IF1", "IF2"), **CITED
+    )
+    assert "IF1, IF2" in got.findings[0].message
 
 
 def test_the_flows_make_updates_and_one_uncited_claim(payments_input):

@@ -68,11 +68,12 @@ DURATION = DurationSpec(
 )
 
 
-def test_thirty_three_rules():
+def test_thirty_four_rules():
     names = {r.name for r in RULES}
-    assert len(names) == 33
+    assert len(names) == 34
     assert {
         "structure.update_possibly_missed",
+        "structure.update_flows_ignored",
         "claims.conflicting",
         "structure.vulnerability_unlinked",
         "context.stale_window",

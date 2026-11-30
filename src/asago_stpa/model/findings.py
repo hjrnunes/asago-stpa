@@ -46,6 +46,7 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="structure.feedback_undocumented", kind="coverage_gap"),
     RuleSpec(name="structure.review_note", kind="review"),
     RuleSpec(name="structure.update_possibly_missed", kind="review"),
+    RuleSpec(name="structure.update_flows_ignored", kind="review"),
     RuleSpec(name="coordination.models_inconsistent", kind="system_deficiency"),
     RuleSpec(name="uca.contradictory_judgements", kind="review"),
     RuleSpec(name="uca.control_conflict", kind="system_deficiency"),
