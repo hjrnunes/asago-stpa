@@ -11,8 +11,10 @@ key and no header value, and a transport failure reports the error type and the
 HTTP status without the text the server or the SDK sent.
 """
 
+import asyncio
 import re
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, TypeVar
 
@@ -36,7 +38,12 @@ from asago_stpa.acquire.protocol import (
     TransportInfo,
     Usage,
 )
-from asago_stpa.acquire.stream import Streamed, read_stream
+from asago_stpa.acquire.stream import (
+    Streamed,
+    StreamInterrupted,
+    estimate_tokens,
+    read_stream,
+)
 from asago_stpa.model.base import Frozen
 
 _T = TypeVar("_T")
@@ -66,8 +73,13 @@ OPTIONAL_FIELDS = (
 )
 ALLOWED_FIELDS = frozenset((*REQUIRED_FIELDS, *OPTIONAL_FIELDS))
 
-# One call and one retry. The SDK's own retries are off, so this is every try.
-ATTEMPTS = 2
+# Up to four tries, with these pauses before the second, third and fourth. The
+# SDK's own retries are off, so this is every try.
+ATTEMPTS = 4
+PAUSES = (2.0, 8.0, 30.0)
+RETRY_STATUS = (408, 429)
+# What a note keeps of the message the gateway sent with an error.
+NOTE_LIMIT = 300
 
 IN_MEMORY = "<in-memory>"
 
@@ -297,10 +309,12 @@ class LlmAcquirer:
         profile: ModelProfile,
         families: tuple[str, ...],
         client: Any | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         require_approved(profile.name, families, IN_MEMORY)
         self._profile = profile
         self._client = make_client(profile) if client is None else client
+        self._sleep = sleep
 
     @property
     def input_room_tokens(self) -> int | None:
@@ -325,7 +339,7 @@ class LlmAcquirer:
         )
         if self._profile.stream:
             return await self._acquire_streamed(request, kwargs)
-        response, retries = await self._create(kwargs)
+        response, retries, tries = await self._create(kwargs)
         return Submission(
             request_id=request.request_id,
             content=_content(response),
@@ -333,22 +347,24 @@ class LlmAcquirer:
             model_profile=self._profile.name,
             usage=_usage(response),
             transport_retries=retries,
-            detail=_detail(response, kwargs),
+            detail=_detail(response, kwargs, tries.notes),
         )
 
     async def _acquire_streamed(
         self, request: RenderedRequest, kwargs: dict[str, Any]
     ) -> Submission:
         chars = len(request.system) + len(request.user)
-        streamed, retries = await self._attempts(lambda: self._read(kwargs, chars))
+        streamed, retries, tries = await self._attempts(
+            lambda tries: self._read(kwargs, chars, tries)
+        )
         return Submission(
             request_id=request.request_id,
             content=streamed.content,
             acquirer="llm",
             model_profile=self._profile.name,
             usage=Usage(
-                input_tokens=streamed.input_tokens,
-                output_tokens=streamed.output_tokens,
+                input_tokens=streamed.input_tokens + tries.wasted_input,
+                output_tokens=streamed.output_tokens + tries.wasted_output,
             ),
             transport_retries=retries,
             detail=TransportInfo(
@@ -356,38 +372,108 @@ class LlmAcquirer:
                 reasoning_tokens=streamed.reasoning_tokens,
                 max_completion_tokens=kwargs.get("max_completion_tokens"),
                 whitespace_cut=streamed.whitespace_cut,
+                chunks=streamed.chunks,
+                attempt_errors=tuple(tries.notes),
             ),
         )
 
-    async def _read(self, kwargs: dict[str, Any], chars: int) -> Streamed:
+    async def _read(
+        self, kwargs: dict[str, Any], chars: int, tries: "_Tries"
+    ) -> Streamed:
         stream = await self._client.chat.completions.create(
             **kwargs, stream=True, stream_options={"include_usage": True}
         )
-        return await read_stream(stream, chars)
+        try:
+            return await read_stream(stream, chars)
+        except StreamInterrupted as lost:
+            tries.charge(estimate_tokens(chars), estimate_tokens(lost.received))
+            raise lost.cause from None
 
-    async def _create(self, kwargs: dict[str, Any]) -> tuple[Any, int]:
+    async def _create(self, kwargs: dict[str, Any]) -> tuple[Any, int, "_Tries"]:
         return await self._attempts(
-            lambda: self._client.chat.completions.create(**kwargs)
+            lambda _: self._client.chat.completions.create(**kwargs)
         )
 
-    async def _attempts(self, fetch: Callable[[], Awaitable[_T]]) -> tuple[_T, int]:
-        failures: list[openai.OpenAIError] = []
+    async def _attempts(
+        self, fetch: Callable[["_Tries"], Awaitable[_T]]
+    ) -> tuple[_T, int, "_Tries"]:
+        tries = _Tries(secrets=_secrets(self._profile))
         for attempt in range(ATTEMPTS):
+            if attempt:
+                await self._sleep(PAUSES[attempt - 1])
             try:
-                return await fetch(), attempt
+                return await fetch(tries), attempt, tries
             except openai.OpenAIError as error:
-                failures.append(error)
+                tries.fail(error)
                 if not _retryable(error):
                     break
-        raise TransportError(_describe(failures))
+        raise TransportError(
+            _describe(tries.errors),
+            notes=tuple(tries.notes),
+            attempts=len(tries.errors),
+        )
+
+
+@dataclass
+class _Tries:
+    """What the failed tries of one request left: the errors, a note for each,
+    and the tokens that failed streams are charged, which no usage reports."""
+
+    secrets: tuple[str, ...] = ()
+    errors: list[openai.OpenAIError] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    wasted_input: int = 0
+    wasted_output: int = 0
+
+    def fail(self, error: openai.OpenAIError) -> None:
+        self.errors.append(error)
+        self.notes.append(_note(error, self.secrets))
+
+    def charge(self, input_tokens: int, output_tokens: int) -> None:
+        self.wasted_input += input_tokens
+        self.wasted_output += output_tokens
+
+
+def _secrets(profile: ModelProfile) -> tuple[str, ...]:
+    values = [profile.api_key.get_secret_value()]
+    values += [value.get_secret_value() for _, value in profile.headers or ()]
+    return tuple(value for value in values if value)
+
+
+def _gateway_error(error: openai.OpenAIError) -> tuple[Any, str]:
+    """The code and the message the gateway sent in the body of an error. A
+    stream error event and an HTTP error body both put them in a mapping,
+    sometimes under `error`."""
+    body = getattr(error, "body", None)
+    if isinstance(body, Mapping) and isinstance(body.get("error"), Mapping):
+        body = body["error"]
+    if isinstance(body, Mapping):
+        return body.get("code"), str(body.get("message") or "")
+    return None, str(getattr(error, "message", "") or "")
+
+
+def _note(error: openai.OpenAIError, secrets: Sequence[str]) -> str:
+    """One line for a failed try: the class, the HTTP status when there is one,
+    the code and the message of the gateway, cut to `NOTE_LIMIT`. A secret of the
+    profile never appears in it."""
+    code, message = _gateway_error(error)
+    status = getattr(error, "status_code", None)
+    text = " ".join(message.split())
+    for secret in secrets:
+        text = text.replace(secret, "<secret>")
+    head = f"{type(error).__name__} status={status} code={code}"
+    return f"{head}: {text[:NOTE_LIMIT]}"
 
 
 def _retryable(error: openai.OpenAIError) -> bool:
+    """A timeout is not retried: it waited the whole timeout already. A
+    connection error, a bare API error (a gateway error event inside a stream),
+    a status 408 or 429 and a status of 500 or more are."""
     if isinstance(error, openai.APITimeoutError):
         return False
-    if isinstance(error, openai.APIConnectionError):
-        return True
-    return isinstance(error, openai.APIStatusError) and error.status_code >= 500
+    if isinstance(error, openai.APIStatusError):
+        return error.status_code in RETRY_STATUS or error.status_code >= 500
+    return isinstance(error, openai.APIError)
 
 
 # What servers write in the 400 for a request that passes the context window.
@@ -430,7 +516,9 @@ def _content(response: Any) -> str:
     return (choices[0].message.content if choices else None) or ""
 
 
-def _detail(response: Any, sent: dict[str, Any]) -> TransportInfo:
+def _detail(
+    response: Any, sent: dict[str, Any], notes: Sequence[str] = ()
+) -> TransportInfo:
     """The finish reason and the reasoning tokens of a response, each None when
     the response lacks it or holds a value of another type, and the token cap in
     the request `sent`, None when the request set none. A fake client may
@@ -439,6 +527,7 @@ def _detail(response: Any, sent: dict[str, Any]) -> TransportInfo:
         finish_reason=_finish_reason(response),
         reasoning_tokens=_reasoning_tokens(response),
         max_completion_tokens=sent.get("max_completion_tokens"),
+        attempt_errors=tuple(notes),
     )
 
 

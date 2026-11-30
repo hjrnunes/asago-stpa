@@ -76,6 +76,8 @@ class RequestEvent(Frozen):
     finish_reason: str | None = None
     max_completion_tokens: int | None = None
     whitespace_cut: int | None = None
+    stream_chunks: int | None = None
+    attempt_errors: tuple[str, ...] = ()
     transport_retries: int = 0
     reply_chars: int = 0
 
@@ -144,6 +146,8 @@ def _reply_facts(submission: Submission) -> dict[str, object]:
         "finish_reason": submission.detail.finish_reason,
         "max_completion_tokens": submission.detail.max_completion_tokens,
         "whitespace_cut": submission.detail.whitespace_cut,
+        "stream_chunks": submission.detail.chunks,
+        "attempt_errors": submission.detail.attempt_errors,
         "transport_retries": submission.transport_retries,
         "reply_chars": len(submission.content),
     }
@@ -171,13 +175,18 @@ def settled_event(
 def failed_event(
     prepared: PreparedRequest, before: Snapshot, error: Exception
 ) -> RequestEvent:
-    """The event of a request whose acquirer failed: the class of the error and
-    no message, because the text of a transport error may echo a credential."""
+    """The event of a request whose acquirer failed: the class of the error and,
+    for a transport error, a note for each failed try. The acquirer cuts each
+    note and removes the secrets of the profile from it; the text of the error
+    itself is never used, because it may echo a credential."""
+    attempts = getattr(error, "attempts", 0)
     return RequestEvent(
         **_facts(prepared, before),
         outcome=TRANSPORT_ERROR,
         decoded=None,
         error=type(error).__name__,
+        attempt_errors=getattr(error, "notes", ()),
+        transport_retries=max(attempts - 1, 0),
     )
 
 

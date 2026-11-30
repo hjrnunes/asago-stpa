@@ -69,6 +69,8 @@ class TransportInfo(Frozen):
     reasoning_tokens: int | None = None
     max_completion_tokens: int | None = None
     whitespace_cut: int | None = None
+    chunks: int | None = None
+    attempt_errors: tuple[str, ...] = ()
 
 
 class Submission(Frozen):
@@ -84,7 +86,16 @@ class Submission(Frozen):
 
 
 class TransportError(RuntimeError):
-    """A transport failed after its own retries."""
+    """A transport failed after its own retries. 'notes' has one line for each
+    failed try (the class, status, code and gateway message) and 'attempts' is
+    the number of tries made."""
+
+    def __init__(
+        self, message: str, notes: tuple[str, ...] = (), attempts: int = 0
+    ) -> None:
+        super().__init__(message)
+        self.notes = notes
+        self.attempts = attempts
 
 
 @runtime_checkable

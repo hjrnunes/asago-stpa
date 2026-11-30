@@ -167,6 +167,18 @@ def test_a_failed_request_leaves_the_lines_before_it(live):
     assert KEY not in (run.out / DIAGNOSTICS_FILE).read_text()
 
 
+def test_a_failed_line_holds_a_note_for_each_try_and_the_count(live):
+    errors = [status_error(503, "gateway down " + KEY)] * 4
+    run = live([EMPTY, EMPTY, *errors])
+    assert run.status == 1
+    last = lines_of(run.out)[2]
+    assert last["transport_retries"] == 3 and len(last["attempt_errors"]) == 4
+    assert last["attempt_errors"][0] == (
+        "InternalServerError status=503 code=None: gateway down <secret>"
+    )
+    assert KEY not in (run.out / DIAGNOSTICS_FILE).read_text()
+
+
 def test_a_transport_failure_leaves_a_partial_analysis_and_the_stop_reason(live):
     run = live([EMPTY, EMPTY, openai.OpenAIError("boom " + KEY)])
     assert run.status == 1 and "error: model request failed" in run.err

@@ -113,6 +113,12 @@ def no_system_proxy_lookup():
 
 
 @pytest.fixture(autouse=True)
+def no_pause_between_tries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A retry waits no time in a test; a test of the pauses injects a sleep."""
+    monkeypatch.setattr("asago_stpa.acquire.llm.PAUSES", (0.0, 0.0, 0.0))
+
+
+@pytest.fixture(autouse=True)
 def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep the developer's own approved-profiles file out of every test: the
     configuration directories point at an empty temporary directory and the

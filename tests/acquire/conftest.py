@@ -64,6 +64,6 @@ def failing_client() -> Callable[[str], ScriptedClient]:
     holds the given text."""
 
     def build(message: str) -> ScriptedClient:
-        return ScriptedClient([connection_error(message), connection_error(message)])
+        return ScriptedClient([connection_error(message)] * 4)
 
     return build

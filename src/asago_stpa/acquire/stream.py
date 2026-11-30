@@ -38,6 +38,18 @@ class Streamed:
     output_tokens: int
     reasoning_tokens: int | None
     whitespace_cut: int | None
+    chunks: int = 0
+
+
+class StreamInterrupted(Exception):
+    """A stream that failed after it opened. 'received' is the number of
+    characters read before the failure, which is charged to the token cap;
+    'cause' is the error the stream raised."""
+
+    def __init__(self, received: int, cause: Exception) -> None:
+        super().__init__(received)
+        self.received = received
+        self.cause = cause
 
 
 def estimate_tokens(chars: int) -> int:
@@ -82,6 +94,7 @@ async def read_stream(
     trailing = 0
     reason: str | None = None
     usage: Any = None
+    chunks = 0
     try:
         async for chunk in stream:
             reason = _chunk_reason(chunk) or reason
@@ -89,15 +102,20 @@ async def read_stream(
             text = _delta_text(chunk)
             parts.append(text)
             received += len(text)
+            chunks += 1 if text else 0
             trailing = _trailing(text, trailing)
             if trailing > limit:
                 break
+    except Exception as error:
+        raise StreamInterrupted(received, error) from error
     finally:
         await stream.close()
     content = "".join(parts)
     reported_in, reported_out, reasoning = _reported(usage)
     if trailing <= limit:
-        return Streamed(content, reason, reported_in, reported_out, reasoning, None)
+        return Streamed(
+            content, reason, reported_in, reported_out, reasoning, None, chunks
+        )
     cut = trailing - limit
     return Streamed(
         content[:-cut],
@@ -106,6 +124,7 @@ async def read_stream(
         max(reported_out, estimate_tokens(received)),
         reasoning,
         cut,
+        chunks,
     )
 
 

@@ -32,6 +32,7 @@ from asago_stpa.model.ledger import (
 LINE_KEYS = [
     "acquirer",
     "attempt",
+    "attempt_errors",
     "children",
     "corrections",
     "decoded",
@@ -48,6 +49,7 @@ LINE_KEYS = [
     "reply_chars",
     "request_id",
     "seconds",
+    "stream_chunks",
     "system_chars",
     "transport_retries",
     "user_chars",
@@ -113,13 +115,13 @@ def record(request_id: str, outcome: str = "applied") -> RequestRecord:
 def test_a_line_is_one_compact_object_with_sorted_keys():
     line = event_line(event(), 1.23456)
     assert line == (
-        '{"acquirer":"llm","attempt":1,"children":["act|subj|scope","act|other|"],'
+        '{"acquirer":"llm","attempt":1,"attempt_errors":[],"children":["act|subj|scope","act|other|"],'
         '"corrections":["c2: bad"],"decoded":true,"error":null,"family":"fam-x",'
         '"finish_reason":"length","input_tokens":11,"max_completion_tokens":8192,'
         '"model_profile":"fam-alpha",'
         '"outcome":"partial","output_tokens":7,"pass_index":2,"reasoning_tokens":5,'
         '"reply_chars":42,"request_id":"0123456789abcdef","seconds":1.235,'
-        '"system_chars":100,"transport_retries":1,"user_chars":250,"whitespace_cut":null}'
+        '"stream_chunks":null,"system_chars":100,"transport_retries":1,"user_chars":250,"whitespace_cut":null}'
     )
 
 

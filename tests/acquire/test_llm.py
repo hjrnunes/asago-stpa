@@ -210,13 +210,19 @@ def test_one_server_error_then_success_retries_once(tmp_path, rendered):
     assert all("max_completion_tokens" in call for call in client.calls)
 
 
-def test_two_server_errors_stop_at_the_bound(tmp_path, rendered):
-    acq, client = acquirer(tmp_path, status_error(500), status_error(502))
+def test_server_errors_stop_at_the_bound(tmp_path, rendered):
+    errors = [
+        status_error(500),
+        status_error(502),
+        status_error(503),
+        status_error(504),
+    ]
+    acq, client = acquirer(tmp_path, *errors, completion())
     with pytest.raises(TransportError) as e:
         acquire(acq, rendered)
-    assert len(client.calls) == 2
+    assert len(client.calls) == 4
     assert str(e.value) == (
-        "model request failed after 2 attempt(s): InternalServerError (HTTP 502)"
+        "model request failed after 4 attempt(s): InternalServerError (HTTP 504)"
     )
 
 
@@ -226,12 +232,12 @@ def test_a_connection_error_then_success_retries_once(tmp_path, rendered):
     assert len(client.calls) == 2 and sub.transport_retries == 1
 
 
-def test_two_connection_errors_stop_at_the_bound(tmp_path, rendered):
-    acq, client = acquirer(tmp_path, connection_error(), connection_error())
+def test_connection_errors_stop_at_the_bound(tmp_path, rendered):
+    acq, client = acquirer(tmp_path, *[connection_error()] * 4, completion())
     with pytest.raises(TransportError) as e:
         acquire(acq, rendered)
-    assert len(client.calls) == 2
-    assert str(e.value) == "model request failed after 2 attempt(s): APIConnectionError"
+    assert len(client.calls) == 4
+    assert str(e.value) == "model request failed after 4 attempt(s): APIConnectionError"
 
 
 def test_a_timeout_is_not_retried(tmp_path, rendered):
@@ -242,7 +248,7 @@ def test_a_timeout_is_not_retried(tmp_path, rendered):
     assert str(e.value) == "model request failed after 1 attempt(s): APITimeoutError"
 
 
-@pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 422, 429, 499])
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 422, 499])
 def test_a_client_error_is_not_retried(tmp_path, rendered, status):
     acq, client = acquirer(tmp_path, status_error(status), completion())
     with pytest.raises(TransportError) as e:
@@ -251,7 +257,7 @@ def test_a_client_error_is_not_retried(tmp_path, rendered, status):
     assert f"(HTTP {status})" in str(e.value) and "after 1 attempt(s)" in str(e.value)
 
 
-@pytest.mark.parametrize("status", [500, 501, 503, 504, 599])
+@pytest.mark.parametrize("status", [408, 429, 500, 501, 503, 504, 599])
 def test_every_server_error_is_retried(tmp_path, rendered, status):
     acq, client = acquirer(tmp_path, status_error(status), completion())
     assert acquire(acq, rendered).transport_retries == 1
@@ -284,11 +290,11 @@ def test_a_failed_request_leaves_no_cause_to_print(tmp_path, rendered):
 
 
 SCENARIOS = {
-    "server error twice": lambda t: (status_error(500, t), status_error(500, t)),
-    "connection error twice": lambda t: (connection_error(t), connection_error(t)),
+    "server error four times": lambda t: (status_error(500, t),) * 4,
+    "connection error four times": lambda t: (connection_error(t),) * 4,
     "timeout": lambda t: (timeout_error(),),
     "bad request": lambda t: (status_error(400, t),),
-    "rate limit": lambda t: (status_error(429, t),),
+    "rate limit": lambda t: (status_error(429, t),) * 4,
     "server error then client error": lambda t: (
         status_error(500, t),
         status_error(401, t),
