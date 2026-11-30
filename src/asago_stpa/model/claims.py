@@ -20,8 +20,10 @@ from asago_stpa.model.base import (
     EvidenceRef,
     Frozen,
     Implementation,
+    InfoFlowId,
     Record,
     SortedSet,
+    SpanId,
     ToolId,
 )
 from asago_stpa.model.structure import DecisionCondition
@@ -153,11 +155,25 @@ class UnknownValue(Frozen):
     note: str
 
 
+class Examined(Frozen):
+    """What a reply that could not assess an attribute says it looked at: the
+    entities, the item (in the words of the reply), the sentences and the flows
+    it named. It records the reply; it asserts no flow."""
+
+    source: ElementRef | None = None
+    item: str | None = None
+    sink: ElementRef | None = None
+    spans: tuple[SpanId, ...] = ()
+    flows: tuple[InfoFlowId, ...] = ()
+
+
 class NotAssessableValue(Frozen):
-    """The attribute cannot be assessed without the named missing input."""
+    """The attribute cannot be assessed without the named missing input.
+    `examined` is left out of the serialised claim when the reply named nothing."""
 
     kind: Literal["not_assessable"]
     missing_input: str
+    examined: Examined | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 ClaimValue = Annotated[

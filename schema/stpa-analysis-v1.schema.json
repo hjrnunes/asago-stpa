@@ -2237,6 +2237,66 @@
       "title": "EvidenceRef",
       "type": "object"
     },
+    "Examined": {
+      "additionalProperties": false,
+      "description": "What a reply that could not assess an attribute says it looked at: the\nentities, the item (in the words of the reply), the sentences and the flows\nit named. It records the reply; it asserts no flow.",
+      "properties": {
+        "flows": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Flows",
+          "type": "array"
+        },
+        "item": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Item"
+        },
+        "sink": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sink"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        },
+        "spans": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Spans",
+          "type": "array"
+        }
+      },
+      "title": "Examined",
+      "type": "object"
+    },
     "Finding": {
       "additionalProperties": false,
       "description": "One recorded problem, named by a rule from the registry.\n\n`subjects` names the elements the problem is about. `dependencies` record\nwhat the finding read, so a change makes it stale like any answer.",
@@ -3111,8 +3171,19 @@
     },
     "NotAssessableValue": {
       "additionalProperties": false,
-      "description": "The attribute cannot be assessed without the named missing input.",
+      "description": "The attribute cannot be assessed without the named missing input.\n`examined` is left out of the serialised claim when the reply named nothing.",
       "properties": {
+        "examined": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Examined"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "kind": {
           "const": "not_assessable",
           "title": "Kind",

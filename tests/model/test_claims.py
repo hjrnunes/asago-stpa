@@ -36,6 +36,7 @@ from asago_stpa.model.claims import (
     DomainValue,
     EffectValue,
     EventRef,
+    Examined,
     FreshnessValue,
     ImplementationValue,
     NotAssessableValue,
@@ -499,6 +500,7 @@ def test_new_claims_are_validated_like_any_claim():
 
 MINIMAL: dict[type[BaseModel], dict] = {
     EventRef: {"kind": "action", "ref": "CA-1"},
+    Examined: {"sink": "E-6", "spans": ("SP-1",), "flows": ("IF-1",)},
     ClaimScope: {"items": frozenset({"X-1"})},
     **{type(value): value.model_dump() for value in ALL_VALUES.values()},
     Claim: make_claim().model_dump(),
@@ -622,7 +624,14 @@ def condition_refs(path):
 
 
 EVENT_REFS = {ref("ref", "element"), ref("condition[].var", "element", "X")}
+EXAMINED_REFS = {
+    ref("source", "element"),
+    ref("sink", "element"),
+    ref("spans[]", "span", "SP"),
+    ref("flows[]", "element", "IF"),
+}
 VALUE_REFS = {
+    *{ref(f"value.examined.{r.path}", r.namespace, *r.prefixes) for r in EXAMINED_REFS},
     ref("value.actor", "element", "A"),
     ref("value.tool_operation", "tool", "TL"),
     ref("value.invalidating_events[].ref", "element"),
@@ -634,6 +643,10 @@ CLAIM_REFS |= VALUE_REFS
 # Every position typed with an ID alias. A model that is absent here has none.
 EXPECTED_REFERENCES = {
     EventRef: EVENT_REFS,
+    Examined: EXAMINED_REFS,
+    NotAssessableValue: {
+        ref(f"examined.{r.path}", r.namespace, *r.prefixes) for r in EXAMINED_REFS
+    },
     ClaimScope: condition_refs("conditions"),
     AccessValue: {ref("actor", "element", "A")},
     BindingValue: {ref("tool_operation", "tool", "TL")},
