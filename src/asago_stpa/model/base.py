@@ -5,6 +5,7 @@ import hashlib
 import json
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from functools import cache
 from types import UnionType
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
@@ -186,11 +187,13 @@ def annotation_of(info: FieldInfo) -> Any:
     return Annotated[(info.annotation, *info.metadata)]
 
 
+@cache
 def reference_fields(model: type[BaseModel]) -> tuple[RefField, ...]:
     """Every position of `model` typed with an ID alias, in declaration order.
 
     The walk follows nested models, tuples, unions and `Placeholder`
-    alternatives.
+    alternatives. The answer depends on the type alone and is a tuple of frozen
+    fields, so each type is walked once.
     """
     return tuple(
         RefField(path=path, namespace=ref.namespace, prefixes=ref.prefixes)

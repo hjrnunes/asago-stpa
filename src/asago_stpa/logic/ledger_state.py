@@ -17,9 +17,9 @@ enumerated again, so it goes stale on the name alone.
 from collections.abc import Iterable, Mapping
 
 from asago_stpa.logic.availability import (
+    ConflictReach,
     Edges,
     blocking_conflicts,
-    dependency_edges,
 )
 from asago_stpa.logic.claim_state import open_conflicts
 from asago_stpa.model.base import Frozen, QuestionDeps, SortedSet, deps_changed
@@ -232,7 +232,11 @@ def reblocked(snap: Snapshot, q: Question, edges: Edges | None = None) -> Questi
     """
     if q.status in UNBLOCKABLE_STATUSES:
         return q
-    conflicts = blocking_conflicts(snap, q.key, edges)
+    return with_blocks(q, blocking_conflicts(snap, q.key, edges))
+
+
+def with_blocks(q: Question, conflicts: tuple[str, ...]) -> Question:
+    """`q` blocked by `conflicts`, or released from its block when there are none."""
     if conflicts:
         return q.model_copy(
             update={"status": "blocked_conflict", "blocked_by": conflicts}
@@ -245,11 +249,19 @@ def reblocked(snap: Snapshot, q: Question, edges: Edges | None = None) -> Questi
 def refresh_blocks(snap: Snapshot) -> Snapshot:
     """The snapshot with each question's blocked status brought up to date.
 
-    The dependency graph is built once and read for every question.
+    What reaches each open conflict is computed once and read for every
+    question.
     """
-    edges = dependency_edges(snap)
+    conflict_reach = ConflictReach(snap)
     return snap.model_copy(
-        update={"questions": tuple(reblocked(snap, q, edges) for q in snap.questions)}
+        update={
+            "questions": tuple(
+                q
+                if q.status in UNBLOCKABLE_STATUSES
+                else with_blocks(q, conflict_reach.blocking(q.deps))
+                for q in snap.questions
+            )
+        }
     )
 
 

@@ -313,3 +313,51 @@ def blocking_conflicts(
     start = question_nodes(snap, asked.deps)
     reached = reach(start, adjacency(held), node_count(held, start))
     return reached_conflicts(snap, reached)
+
+
+class ConflictReach:
+    """What reaches each open conflict, built once for many questions.
+
+    `blocking_conflicts` walks forward from one question. This reads the same
+    graph backwards from each open conflict, once, so asking about a question
+    costs its own dependencies and not a walk of the graph.
+    """
+
+    def __init__(self, snap: Snapshot, edges: Edges | None = None) -> None:
+        held = dependency_edges(snap) if edges is None else edges
+        backward = adjacency(held, reverse=True)
+        self._ancestors = tuple(
+            (
+                conflict.id,
+                reach((conflict.id,), backward, node_count(held, (conflict.id,))),
+            )
+            for conflict in open_conflicts(snap)
+        )
+        active = {claim_id for claim_id, state in standings(snap) if state == "active"}
+        pairs: dict[str, set[str]] = {}
+        for claim in snap.claims:
+            if claim.id in active:
+                pairs.setdefault(f"{claim.subject}|{claim.attribute}", set()).add(
+                    claim.id
+                )
+        self._claims_of_pair = pairs
+
+    def nodes(self, deps: QuestionDeps) -> frozenset[str]:
+        """The graph nodes `deps` stands for, as `question_nodes` reads them."""
+        claims = {
+            claim_id
+            for pair in deps.claims
+            for claim_id in self._claims_of_pair.get(pair, ())
+        }
+        return frozenset(claims | {item for item, _ in deps.records})
+
+    def blocking(self, deps: QuestionDeps) -> tuple[str, ...]:
+        """The open conflicts that `deps` reaches, sorted."""
+        start = self.nodes(deps)
+        return tuple(
+            sorted(
+                conflict_id
+                for conflict_id, ancestors in self._ancestors
+                if not start.isdisjoint(ancestors)
+            )
+        )
