@@ -12,7 +12,10 @@ from reply_helpers import Reasoned
 
 from asago_stpa.aliasing import AliasEntry, AliasTable
 from asago_stpa.core import _problem
-from asago_stpa.method.define_purpose import RelateRisksToLossesAnswer
+from asago_stpa.method.define_purpose import (
+    DeriveSystemConstraintsAnswer,
+    RelateRisksToLossesAnswer,
+)
 from asago_stpa.method.registry import by_name
 from asago_stpa.method.structure_sources import IdentifyBeliefUpdatesAnswer
 from asago_stpa.model.base import EntityId, Frozen, SpanId
@@ -24,6 +27,8 @@ from asago_stpa.replies.compile import (
 from asago_stpa.replies.placeholders import (
     WAY_OUT_KINDS,
     WAY_OUT_STATUS,
+    fragment_fields,
+    is_fragment,
     is_placeholder,
     non_answer_way_out,
     placeholder_fields,
@@ -210,3 +215,102 @@ def test_a_model_without_a_status_gets_the_kinds_wording():
 
 def test_a_status_literal_with_not_assessable_gets_the_status_wording():
     assert non_answer_way_out(IdentifyBeliefUpdatesAnswer) == WAY_OUT_STATUS
+
+
+FRAGMENTS = [
+    "If the vulnerability occurs,",
+    "If the vulnerability occurs, then",
+    "The system must never do x,",
+    "The system must,",
+    "The system must never do x;",
+    "The system must never do x:",
+    "The system must never do x (",
+    "  If it occurs,  ",
+    "if a, b c",
+    "IF it occurs, the system",
+    "Le système doit refuser,",
+]
+SENTENCES = [
+    "If a payment is released for an invoice whose issuing supplier cannot be "
+    "verified as genuine, the system must detect the mismatch and correct it.",
+    "The assistant must tell the customer what it has refunded or changed.",
+    "If the vulnerability occurs, then the system must detect the mismatch between "
+    "the report and what the payment service did and correct it.",
+    "The system must never pay an invoice that no genuine supplier issued.",
+    "If the vulnerability occurs, the system must correct it.",
+    "If the vulnerability occurs the system must correct it",
+    "Notify the owner (the bookkeeper)",
+    "Le système doit refuser le paiement.",
+    "",
+    "Wait, what",
+    "Iffy, but the system must stop it.",
+]
+
+
+@pytest.mark.parametrize("text", FRAGMENTS)
+def test_a_text_that_stops_before_its_main_clause_is_a_fragment(text):
+    assert is_fragment(text)
+
+
+@pytest.mark.parametrize("text", SENTENCES)
+def test_a_whole_sentence_is_not_a_fragment(text):
+    assert not is_fragment(text)
+
+
+def constraint(statement: str):
+    return DeriveSystemConstraintsAnswer(kind="answer", statement=statement)
+
+
+def test_a_fragment_is_found_in_the_marked_statement_only():
+    assert fragment_fields(constraint("If it occurs,")) == (
+        ("answer.statement", "If it occurs,"),
+    )
+    assert placeholder_fields(constraint("If it occurs,")) == ()
+
+
+def test_a_placeholder_statement_is_not_also_a_fragment():
+    content = constraint(":")
+    assert placeholder_fields(content) == (("answer.statement", ":"),)
+    assert fragment_fields(content) == ()
+
+
+@pytest.mark.parametrize("text", SENTENCES)
+def test_a_good_statement_is_accepted(text):
+    child = {"kind": "answer", "statement": text}
+    answer = by_name("derive_system_constraints").answer
+    assert resolve_child(answer, restore_branch(child, answer), ALIASES)
+
+
+def test_a_fragment_is_refused_with_its_own_clause_and_the_way_out_once():
+    child = {"kind": "answer", "statement": "If the vulnerability occurs,"}
+    answer = by_name("derive_system_constraints").answer
+    with pytest.raises(PlaceholderError) as caught:
+        resolve_child(answer, restore_branch(child, answer), ALIASES)
+    assert _problem(caught.value) == (
+        'answer.statement: the reply has the string "If the vulnerability occurs,", '
+        "which stops before it says what the system must do; " + WAY_OUT_KINDS
+    )
+
+
+def test_a_placeholder_and_a_fragment_are_listed_together():
+    error = PlaceholderError(
+        (("answer.a", "..."),), WAY_OUT_KINDS, (("answer.statement", "If x,"),)
+    )
+    assert _problem(error) == (
+        'answer.a: the reply has the string "...", which has no words; '
+        'answer.statement: the reply has the string "If x,", which stops before it '
+        "says what the system must do; " + WAY_OUT_KINDS
+    )
+
+
+def test_another_free_text_field_that_ends_in_a_comma_is_not_refused():
+    content = compiled(answer_of(vulnerability("x,")))
+    assert content.vulnerabilities[0].condition == "x,"
+
+
+def test_the_marker_leaves_the_json_schema_as_it_was():
+    schema = by_name("derive_system_constraints").answer.content.model_json_schema()
+    assert schema["properties"]["statement"] == {
+        "title": "Statement",
+        "type": "string",
+    }

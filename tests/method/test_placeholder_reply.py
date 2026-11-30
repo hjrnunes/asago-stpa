@@ -7,6 +7,8 @@ whole child, with a correction that names each bad field.
 
 from answer_helpers import answered, question_of
 
+from asago_stpa.model.ledger import QuestionKey
+
 ACTION = "identify_vulnerabilities"
 
 
@@ -57,3 +59,33 @@ def test_a_belief_update_names_the_status_as_the_way_out(pay_snapshot_held_belie
         'answer.item: the reply has the string "...", which has no words; write '
         "the text, or keep kind answer and write not_assessable in status"
     )
+
+
+def constraint_row(snap, form):
+    key = QuestionKey(action="derive_system_constraints", subject="V-1", scope=form)
+    (entry,) = (q for q in snap.questions if q.key == key)
+    return entry
+
+
+def test_a_fragment_constraint_reopens_the_question_and_a_good_reply_answers_it(
+    pay_snapshot_vulns,
+):
+    action = "derive_system_constraints"
+    first = answered(
+        pay_snapshot_vulns,
+        action,
+        "V-1",
+        "prevent",
+        statement="If the vulnerability occurs,",
+    )
+    row = constraint_row(first, "prevent")
+    assert (row.status, row.attempts) == ("open", 1)
+    assert row.correction == (
+        'answer.statement: the reply has the string "If the vulnerability occurs,", '
+        "which stops before it says what the system must do; write the text, or "
+        "reply with one of the non-answer kinds that the request lists"
+    )
+    good = "The system must never pay an invoice that no genuine supplier issued."
+    second = answered(first, action, "V-1", "prevent", statement=good)
+    assert constraint_row(second, "prevent").status == "answered"
+    assert [c.statement for c in second.system_constraints][-1] == good
