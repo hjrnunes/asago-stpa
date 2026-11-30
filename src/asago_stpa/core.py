@@ -173,10 +173,7 @@ _STRAY_FIELD_HINT = (
     "or set it to null, not to an empty string."
 )
 _VALUE_LIMIT = 40
-_PLACEHOLDER = (
-    "{path}: the reply has {shown}, which has no words; write the text, or "
-    "reply with kind not_assessable (or unknown) when you cannot"
-)
+_PLACEHOLDER = "{path}: the reply has {shown}, which has no words"
 _WRONG_ITEM = (
     "{path} is {value}, not an item. Every item of this list is an object with "
     "the fields that the schema gives; write each value inside an item, not "
@@ -763,11 +760,12 @@ def _problem(error: ValueError, bare: bool = False) -> str:
 
 
 def _placeholder_text(error: PlaceholderError) -> str:
-    """One sentence for each field that holds a placeholder."""
-    return "; ".join(
+    """One clause for each field that holds a placeholder, then the way out."""
+    clauses = (
         _PLACEHOLDER.format(path=path, shown=_quoted(text))
         for path, text in error.found
     )
+    return "; ".join((*clauses, error.way_out))
 
 
 def _hints(items: list[Any]) -> list[str]:

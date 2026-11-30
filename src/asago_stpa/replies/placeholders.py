@@ -11,7 +11,7 @@ content model, so none of them is read.
 import re
 from collections.abc import Iterator
 from types import UnionType
-from typing import Annotated, Any, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 from pydantic import BaseModel
 
@@ -39,6 +39,38 @@ def placeholder_fields(content: BaseModel) -> tuple[tuple[str, str], ...]:
         for path, text in _texts(type(content), content, "answer")
         if is_placeholder(text)
     )
+
+
+# The two ways out that a placeholder correction offers.
+WAY_OUT_STATUS = (
+    "write the text, or keep kind answer and write not_assessable in status"
+)
+WAY_OUT_KINDS = (
+    "write the text, or reply with one of the non-answer kinds that the request lists"
+)
+
+
+def non_answer_way_out(content: type[BaseModel]) -> str:
+    """The sentence that tells a reply how to decline: an action whose answer has
+    a `status` with the value `not_assessable` declines inside kind answer, any
+    other action with a non-answer kind."""
+    info = content.model_fields.get("status")
+    if info is not None and "not_assessable" in _literals(annotation_of(info)):
+        return WAY_OUT_STATUS
+    return WAY_OUT_KINDS
+
+
+def _literals(annotation: Any) -> tuple[Any, ...]:
+    """The values of every `Literal` that `annotation` holds, through
+    `Annotated` and unions."""
+    origin = get_origin(annotation)
+    if origin is Literal:
+        return get_args(annotation)
+    if origin is Annotated:
+        return _literals(get_args(annotation)[0])
+    if origin in (Union, UnionType):
+        return tuple(v for member in get_args(annotation) for v in _literals(member))
+    return ()
 
 
 def _texts(annotation: Any, value: Any, path: str) -> Iterator[tuple[str, str]]:

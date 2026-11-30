@@ -31,7 +31,7 @@ from asago_stpa.method.replies import (
     Unknown,
 )
 from asago_stpa.model.base import Frozen, RefField
-from asago_stpa.replies.placeholders import placeholder_fields
+from asago_stpa.replies.placeholders import non_answer_way_out, placeholder_fields
 from asago_stpa.replies.schema import admits_null, model_schema, path_steps
 
 # The wire fields that carry the non-answers, beside the content fields.
@@ -332,11 +332,13 @@ def resolve_child(
 class PlaceholderError(ValueError):
     """Free-text fields of an answer that hold a placeholder, such as `...`.
 
-    `found` pairs the path of each such field with its text."""
+    `found` pairs the path of each such field with its text, and `way_out` is the
+    sentence that says how the reply may decline instead."""
 
-    def __init__(self, found: tuple[tuple[str, str], ...]) -> None:
-        super().__init__(found)
+    def __init__(self, found: tuple[tuple[str, str], ...], way_out: str) -> None:
+        super().__init__(found, way_out)
         self.found = found
+        self.way_out = way_out
 
     def __str__(self) -> str:
         return "; ".join(f"{path}: holds {text!r}" for path, text in self.found)
@@ -348,7 +350,7 @@ def _refuse_placeholders(answer: AnswerSchema, content: BaseModel) -> BaseModel:
     if isinstance(content, answer.content):
         found = placeholder_fields(content)
         if found:
-            raise PlaceholderError(found)
+            raise PlaceholderError(found, non_answer_way_out(answer.content))
     return content
 
 
