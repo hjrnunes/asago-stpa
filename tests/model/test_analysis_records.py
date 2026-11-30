@@ -68,9 +68,9 @@ DURATION = DurationSpec(
 )
 
 
-def test_thirty_two_rules():
+def test_thirty_three_rules():
     names = {r.name for r in RULES}
-    assert len(names) == 32
+    assert len(names) == 33
     assert {
         "structure.update_possibly_missed",
         "claims.conflicting",
@@ -89,6 +89,7 @@ def test_thirty_two_rules():
         "structure.feedback_undocumented",
         "uca.vulnerability_uncited",
         "inputs.risk_incomplete",
+        "reply.kind_relabelled",
     } <= names
     assert all(r.name.count(".") == 1 for r in RULES)
     assert all(re.fullmatch(r"[a-z]+\.[a-z_]+", n) for n in names)

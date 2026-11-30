@@ -71,6 +71,7 @@ from asago_stpa.logic.ledger_state import (
     mark_stale,
     refresh_blocks,
 )
+from asago_stpa.method.common import ANSWER_REF
 from asago_stpa.method.families import FAMILIES
 from asago_stpa.method.identify_ucas import (
     CONTRADICTORY_ACTION,
@@ -142,6 +143,11 @@ from asago_stpa.replies.compile import (
     names_context,
     resolve_child,
     restore_branch,
+)
+from asago_stpa.replies.placeholders import (
+    WAY_OUT_KINDS,
+    WAY_OUT_STATUS,
+    non_answer_way_out,
 )
 from asago_stpa.replies.schema import reply_schema
 from asago_stpa.reuse import kept_answer, recites, reused, without_restated
@@ -222,6 +228,23 @@ _KIND_SHAPE = {
 _NEEDS_LOC = ("missing_context", "needs")
 _NEEDS_HINT = "write one of the kinds of context that the request lists"
 _ENVELOPE_FIELDS = frozenset(("reason", "note", "missing_input", "needs"))
+# The kinds a reply may carry a whole answer under by slip.
+_SLIP_KINDS = frozenset(("unknown", "not_assessable", "missing_context"))
+RELABELLED_RULE = "reply.kind_relabelled"
+_RELABELLED_TEXT = (
+    "the reply to {key} was labelled {kind}; its complete answer was accepted as "
+    "an answer"
+)
+_CONTENT_HINT = (
+    "You wrote kind {kind} and filled the answer fields; if this is your answer, "
+    "write kind answer; if not, {decline}."
+)
+# How a reply that is no answer declines, by the way out of its action.
+_DECLINE = {
+    WAY_OUT_STATUS: "keep kind answer and write not_assessable in status",
+    WAY_OUT_KINDS: "reply with one of the non-answer kinds that the request lists "
+    "and leave the answer fields out",
+}
 _ANSWER_FIELD_HINT = (
     "{path}: you chose kind {kind}, which has no field {field}. If {field} is "
     "your answer, give kind answer with it; otherwise leave {field} out"
@@ -1117,8 +1140,34 @@ def _kept_outcome(
     )
 
 
+def _relabel_finding(
+    key: QuestionKey, kind: str, raw: CandidateDelta, subjects: tuple[str, ...]
+) -> Finding:
+    """The review finding that records an answer which the reply labelled `kind`.
+    It reads nothing, so it stays open, and it has a handle past those of `raw`."""
+    handles = _handles_of(raw)
+    last = int(handles[-1][1:]) if handles else 0
+    spec = {rule.name: rule.kind for rule in RULES}
+    return Finding(
+        id=f"n{last + 1}",
+        rule=RELABELLED_RULE,
+        kind=spec[RELABELLED_RULE],  # type: ignore[arg-type]
+        severity=dict(SEVERITIES)[spec[RELABELLED_RULE]],  # type: ignore[arg-type]
+        subjects=subjects,
+        dependencies=QuestionDeps(),
+        status="open",
+        message=_RELABELLED_TEXT.format(key=key.action + " " + key.subject, kind=kind),
+        derived_from=(ANSWER_REF,),
+    )
+
+
 def answer_outcome(
-    snap: Snapshot, rnd: Round, child: PreparedChild, content: BaseModel, used: int
+    snap: Snapshot,
+    rnd: Round,
+    child: PreparedChild,
+    content: BaseModel,
+    used: int,
+    relabelled: str | None = None,
 ) -> ChildOutcome:
     """The outcome of a child that answers: the answer, and what the consequence
     of the action makes of it, on `snap` as the children before left it.
@@ -1129,11 +1178,20 @@ def answer_outcome(
     made (see `reused`). A question that its current answer already answers keeps
     it when the reply says the same and nothing else is new (see `kept_answer`).
     Raises `ValueError` when the consequence refuses the answer or its output does
-    not fit `snap`.
+    not fit `snap`. `relabelled` is the kind the reply gave, when this answer was
+    read from a reply of that kind: the outcome then holds a review finding.
     """
     key = child.info.key
     bound = _canonical_choices(content, child.info.restrictions, rnd.prepared.aliases)
     made = _unheld(snap, child.spec.consequence(snap, child.subject, bound))
+    if relabelled is not None:
+        held = tuple(
+            s
+            for s in child.subject.subjects
+            if find(snap, s) is not None  # type: ignore[union-attr]
+        )
+        found = (*made.findings, _relabel_finding(key, relabelled, made, held))
+        made = made.model_copy(update={"findings": found})
     raw = reused(snap, key, made) if child.spec.dedupes else made
     kept = (
         kept_answer(snap, key, _digest(_payload(bound)), raw)
@@ -1259,6 +1317,8 @@ def child_outcome(
     try:
         if child.subject is None:
             raise ValueError(_no_longer_asked(child.info.key))
+        if (read := _relabelled_outcome(snap, rnd, child, payload, used)) is not None:
+            return read
         content = _content_of(rnd, child, payload)
         return _outcome_of(snap, rnd, child, content, used)
     except ValueError as error:
@@ -1269,6 +1329,7 @@ def child_outcome(
         if action == BELIEF_UPDATES_ACTION:
             problem = with_reaching_flows(snap, child.info.key.subject, problem)
         problem = _with_clash(problem, payload, action)
+        problem = _with_content_hint(problem, payload, child)
         return invalid_outcome(snap, rnd, child.info.key, problem, kept)
 
 
@@ -1281,6 +1342,76 @@ def _is_bare_clash(payload: Any, action: str | None) -> bool:
         and payload.get("kind") in _NON_ANSWER_KINDS
         and payload.get("status") == "not_assessable"
     )
+
+
+def _kind_words(payload: Any) -> dict[str, str]:
+    """The fields of a reply of a non-answer kind that hold a word of a kind, or
+    are the status: the kind copied into a field of the answer."""
+    if not isinstance(payload, dict) or payload.get("kind") not in _NON_ANSWER_KINDS:
+        return {}
+    fields = {k: v for k, v in payload.items() if k != "kind"}
+    return {k: v for k, v in fields.items() if _holds_kind_word(k, v)}
+
+
+def _holds_kind_word(field: str, value: Any) -> bool:
+    """Whether a field of the answer holds a word of a kind, or is the status."""
+    if field in _ENVELOPE_FIELDS or not isinstance(value, str):
+        return False
+    return field == "status" or value in _NON_ANSWER_KINDS
+
+
+def _filled_content(payload: dict[str, Any]) -> bool:
+    """Whether a reply fills a field of the answer: a field that is neither the
+    kind nor of the envelope, and holds something."""
+    return any(
+        value not in (None, "", [], {})
+        for field, value in payload.items()
+        if field != "kind" and field not in _ENVELOPE_FIELDS
+    )
+
+
+def _slipped(payload: Any) -> bool:
+    """Whether the reply gives one of the kinds a slip can carry, and fills the
+    answer fields, and no text of the envelope and no kind word."""
+    return (
+        isinstance(payload, dict)
+        and payload.get("kind") in _SLIP_KINDS
+        and _filled_content(payload)
+        and not any(payload.get(field) for field in _ENVELOPE_FIELDS)
+        and not _kind_words(payload)
+    )
+
+
+def _relabelled_outcome(
+    snap: Snapshot, rnd: Round, child: PreparedChild, payload: Any, used: int
+) -> ChildOutcome | None:
+    """The outcome of a reply that holds a whole answer under a non-answer kind
+    and says nothing else, read as that answer; None when the reply is no such
+    slip or its answer fails (the content model, the restrictions of the child or
+    the consequence). The outcome holds a review finding."""
+    if not _slipped(payload):
+        return None
+    try:
+        content = _content_of(rnd, child, {**payload, "kind": "answer"})
+        return answer_outcome(snap, rnd, child, content, used, payload["kind"])
+    except ValueError:
+        return None
+
+
+def _with_content_hint(problem: str, payload: Any, child: PreparedChild) -> str:
+    """`problem` and, when the reply gives a non-answer kind and fills the answer
+    fields, the sentence that says to write kind answer, or to decline the way
+    the action of the child declines (see `non_answer_way_out`)."""
+    if (
+        isinstance(payload, dict)
+        and payload.get("kind") in _NON_ANSWER_KINDS
+        and _filled_content(payload)
+        and not _kind_words(payload)
+    ):
+        decline = _DECLINE[non_answer_way_out(child.spec.answer.content)]  # type: ignore[union-attr]
+        text = _CONTENT_HINT.format(kind=payload["kind"], decline=decline)
+        return f"{problem}. {text}" if problem else text
+    return problem
 
 
 def _with_clash(problem: str, payload: Any, action: str | None = None) -> str:
@@ -1306,14 +1437,7 @@ def _with_word_clash(problem: str, payload: Any) -> str:
     word of a kind or a status."""
     if not isinstance(payload, dict) or payload.get("kind") not in _NON_ANSWER_KINDS:
         return problem
-    words = {
-        field: value
-        for field, value in payload.items()
-        if field != "kind"
-        and field not in _ENVELOPE_FIELDS
-        and isinstance(value, str)
-        and (field == "status" or value in _NON_ANSWER_KINDS)
-    }
+    words = _kind_words(payload)
     if not words:
         return problem
     field, value = next(iter(words.items()))
