@@ -167,10 +167,10 @@ def _walk_model(
         return
     for name, info in model.model_fields.items():
         part = _ABSENT if value is _ABSENT else getattr(value, name)
-        yield from _walk(_annotation_of(info), part, f"{path}.{name}" if path else name)
+        yield from _walk(annotation_of(info), part, f"{path}.{name}" if path else name)
 
 
-def _annotation_of(info: FieldInfo) -> Any:
+def annotation_of(info: FieldInfo) -> Any:
     # Pydantic moves the metadata of a top-level `Annotated` field into
     # `info.metadata`; put it back so the walk sees one uniform shape.
     if not info.metadata:

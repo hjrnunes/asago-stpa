@@ -31,6 +31,7 @@ from asago_stpa.method.replies import (
     Unknown,
 )
 from asago_stpa.model.base import Frozen, RefField
+from asago_stpa.replies.placeholders import placeholder_fields
 from asago_stpa.replies.schema import admits_null, model_schema, path_steps
 
 # The wire fields that carry the non-answers, beside the content fields.
@@ -307,8 +308,10 @@ def resolve_child(
     resolution.
 
     Raises `RestrictionError` for a value outside its set, `AliasError` for an
-    alias that names nothing or belongs to another namespace, and a pydantic
-    `ValidationError` when the payload does not fit the model.
+    alias that names nothing or belongs to another namespace, a pydantic
+    `ValidationError` when the payload does not fit the model, and
+    `PlaceholderError` when an answer holds a free text with no letter and no
+    digit (see `replies.placeholders`).
     """
     _check_restrictions(payload, restrictions)
     references = answer.references()
@@ -323,7 +326,30 @@ def resolve_child(
         for rule in rules:
             resolve = _resolver(aliases, rule.ref.namespace, rule.literals)
             resolved = _resolve_at(resolved, rule.steps, resolve)
-    return answer.validate(resolved)
+    return _refuse_placeholders(answer, answer.validate(resolved))
+
+
+class PlaceholderError(ValueError):
+    """Free-text fields of an answer that hold a placeholder, such as `...`.
+
+    `found` pairs the path of each such field with its text."""
+
+    def __init__(self, found: tuple[tuple[str, str], ...]) -> None:
+        super().__init__(found)
+        self.found = found
+
+    def __str__(self) -> str:
+        return "; ".join(f"{path}: holds {text!r}" for path, text in self.found)
+
+
+def _refuse_placeholders(answer: AnswerSchema, content: BaseModel) -> BaseModel:
+    """`content`, or a `PlaceholderError` when it is an answer with a free-text
+    field that has no words. The envelope of a non-answer is never read."""
+    if isinstance(content, answer.content):
+        found = placeholder_fields(content)
+        if found:
+            raise PlaceholderError(found)
+    return content
 
 
 class ReplyAliasError(AliasError):

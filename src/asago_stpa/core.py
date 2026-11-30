@@ -136,6 +136,7 @@ from asago_stpa.prompts.render import (
 from asago_stpa.replies.compile import (
     CAUSE_PROBLEMS,
     DecodeFailure,
+    PlaceholderError,
     as_context_request,
     decode,
     names_context,
@@ -172,6 +173,10 @@ _STRAY_FIELD_HINT = (
     "or set it to null, not to an empty string."
 )
 _VALUE_LIMIT = 40
+_PLACEHOLDER = (
+    "{path}: the reply has {shown}, which has no words; write the text, or "
+    "reply with kind not_assessable (or unknown) when you cannot"
+)
 _WRONG_ITEM = (
     "{path} is {value}, not an item. Every item of this list is an object with "
     "the fields that the schema gives; write each value inside an item, not "
@@ -740,6 +745,8 @@ def _problem(error: ValueError, bare: bool = False) -> str:
     says in one sentence what to write instead (see `_with_clash`), so the
     field errors and the hints about its stray fields would pull the other way
     and are left out."""
+    if isinstance(error, PlaceholderError):
+        return _placeholder_text(error)
     if not isinstance(error, ValidationError):
         return str(error)
     if bare:
@@ -753,6 +760,14 @@ def _problem(error: ValueError, bare: bool = False) -> str:
     text = "; ".join(_item_text(i, missing) for i in items)
     hints = _hints(items)
     return f"{text}. {' '.join(hints)}" if hints else text
+
+
+def _placeholder_text(error: PlaceholderError) -> str:
+    """One sentence for each field that holds a placeholder."""
+    return "; ".join(
+        _PLACEHOLDER.format(path=path, shown=_quoted(text))
+        for path, text in error.found
+    )
 
 
 def _hints(items: list[Any]) -> list[str]:
@@ -1150,8 +1165,9 @@ def _as_asked(
 def _content_of(rnd: Round, child: PreparedChild, payload: Any) -> BaseModel:
     """The typed content of one child, with its aliases resolved.
 
-    Raises `ValueError` (an `AliasError`, a `RestrictionError` or a pydantic
-    `ValidationError` among them) when the child is no valid reply.
+    Raises `ValueError` (an `AliasError`, a `RestrictionError`, a
+    `PlaceholderError` or a pydantic `ValidationError` among them) when the child
+    is no valid reply.
     """
     if payload is _ABSENT:
         raise ValueError(f"the reply holds no child {child.info.child!r}")
