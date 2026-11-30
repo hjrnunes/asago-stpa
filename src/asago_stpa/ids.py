@@ -84,10 +84,15 @@ def _number(item: str, prefix: str) -> int | None:
     return None if match is None else int(match.group(1))
 
 
+def highest_number(existing: Iterable[str], prefix: str) -> int:
+    """The highest number of an id shaped `<prefix>-<digits>` held, else 0."""
+    numbers = (_number(item, prefix) for item in existing)
+    return max((number for number in numbers if number is not None), default=0)
+
+
 def next_ids(existing: Iterable[str], prefix: str, n: int) -> tuple[str, ...]:
     """The next `n` ids, numbered after the highest `<prefix>-<number>` held."""
-    numbers = (_number(item, prefix) for item in existing)
-    highest = max((number for number in numbers if number is not None), default=0)
+    highest = highest_number(existing, prefix)
     return tuple(f"{prefix}-{highest + step}" for step in range(1, n + 1))
 
 

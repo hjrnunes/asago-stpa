@@ -201,11 +201,27 @@ def reference_fields(model: type[BaseModel]) -> tuple[RefField, ...]:
     )
 
 
+_HELD_REFERENCES: dict[int, tuple[BaseModel, tuple[tuple[str, str], ...]]] = {}
+_HELD_LIMIT = 200_000
+
+
 def references(value: BaseModel) -> tuple[tuple[str, str], ...]:
-    """Every (path, id) that `value` actually holds, in declaration order."""
-    return tuple(
-        (path, found) for path, _, found in _walk_model(type(value), value, "")
-    )
+    """Every (path, id) that `value` actually holds, in declaration order.
+
+    A frozen model holds tuples and frozen sets only, so one object gives one
+    answer. The memory holds the object itself, so an identity match is never a
+    recycled address. A model that is not frozen is walked every time.
+    """
+    held = _HELD_REFERENCES.get(id(value))
+    if held is not None and held[0] is value:
+        return held[1]
+    found = tuple((path, ref) for path, _, ref in _walk_model(type(value), value, ""))
+    if not isinstance(value, Frozen):
+        return found
+    if len(_HELD_REFERENCES) >= _HELD_LIMIT:
+        _HELD_REFERENCES.clear()
+    _HELD_REFERENCES[id(value)] = (value, found)
+    return found
 
 
 Role = Literal["descriptive", "required", "proposed"]

@@ -54,7 +54,7 @@ from asago_stpa.aliasing import (
     table_digest,
 )
 from asago_stpa.delta import CandidateDelta, Edit, NewRecord, QuestionUpdate
-from asago_stpa.ids import id_prefix, next_ids, prefix_of
+from asago_stpa.ids import highest_number, id_prefix, next_ids, prefix_of
 from asago_stpa.ledger.generate import (
     due_deterministic,
     key_of,
@@ -432,14 +432,17 @@ def _canonical_ids(snap: Snapshot, delta: CandidateDelta) -> dict[str, str]:
     taken = [record.id for record in all_records(snap)]
     taken.extend(r.id for r in records if not is_handle(r.id))
     mapping: dict[str, str] = {}
+    highest: dict[str, int] = {}
     for record in records:
         if not is_handle(record.id):
             continue
         if record.id in mapping:
             raise ValueError(f"the handle {record.id} names two records")
-        (new_id,) = next_ids(taken, prefix_of(type(record).__name__), 1)
-        taken.append(new_id)
-        mapping[record.id] = new_id
+        prefix = prefix_of(type(record).__name__)
+        if prefix not in highest:
+            highest[prefix] = highest_number(taken, prefix)
+        highest[prefix] += 1
+        mapping[record.id] = f"{prefix}-{highest[prefix]}"
     return mapping
 
 
