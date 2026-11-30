@@ -795,7 +795,7 @@ def _problem(error: ValueError, bare: bool = False) -> str:
     missing = frozenset(
         tuple(i["loc"][:-1])
         for i in items
-        if i["type"] == "missing" and i["loc"][-1] == "spans"
+        if i["type"] == "missing" and i["loc"][-1:] == ("spans",)
     )
     text = "; ".join(_item_text(i, missing) for i in items)
     hints = _hints(items)
@@ -862,7 +862,7 @@ def _quoted(value: Any) -> str:
 def _is_span_key(item: Any) -> bool:
     """Whether the error item is a key that is a span alias, such as S11, where
     the item has the field spans."""
-    key = item["loc"][-1]
+    key = item["loc"][-1] if item["loc"] else None
     return (
         item["type"] == "extra_forbidden"
         and isinstance(key, str)
