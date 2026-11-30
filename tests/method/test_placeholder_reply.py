@@ -61,6 +61,31 @@ def test_a_belief_update_names_the_status_as_the_way_out(pay_snapshot_held_belie
     )
 
 
+def test_a_not_assessable_update_with_a_placeholder_item_is_refused(
+    pay_snapshot_held_beliefs,
+):
+    """The item that a not_assessable update says it examined goes into the
+    analysis, so a placeholder there is refused like any other text. The item is a
+    plain text field of the answer, found by position, not by name."""
+    snap = pay_snapshot_held_beliefs
+    first = answered(
+        snap,
+        "identify_belief_updates",
+        "B-1",
+        status="not_assessable",
+        item="...",
+        sink=snap.entities[0].id,
+    )
+    row = question_of(first, "identify_belief_updates", "B-1")
+    assert (row.status, row.attempts) == ("open", 1)
+    assert row.correction == (
+        'answer.item: the reply has the string "...", which has no words; write '
+        "the text, or keep kind answer and write not_assessable in status"
+    )
+    second = answered(first, "identify_belief_updates", "B-1", status="not_assessable")
+    assert question_of(second, "identify_belief_updates", "B-1").status == "answered"
+
+
 def constraint_row(snap, form):
     key = QuestionKey(action="derive_system_constraints", subject="V-1", scope=form)
     (entry,) = (q for q in snap.questions if q.key == key)
