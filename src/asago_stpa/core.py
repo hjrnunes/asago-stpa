@@ -147,6 +147,7 @@ from asago_stpa.replies.compile import (
 from asago_stpa.replies.placeholders import (
     WAY_OUT_KINDS,
     WAY_OUT_STATUS,
+    is_placeholder,
     non_answer_way_out,
 )
 from asago_stpa.replies.schema import reply_schema
@@ -235,6 +236,11 @@ _RELABELLED_TEXT = (
     "the reply to {key} was labelled {kind}; its complete answer was accepted as "
     "an answer"
 )
+_EXPLAINED_TEXT = (
+    "the reply to {key} was kind not_applicable with its reason in explanation; "
+    "the explanation was read as the reason, and these fields of the answer were "
+    "left out: {left}"
+)
 _CONTENT_HINT = (
     "You wrote kind {kind} and filled the answer fields; if this is your answer, "
     "write kind answer; if not, {decline}."
@@ -245,6 +251,10 @@ _DECLINE = {
     WAY_OUT_KINDS: "reply with one of the non-answer kinds that the request lists "
     "and leave the answer fields out",
 }
+_DECLINE_NOT_APPLICABLE = (
+    "keep kind not_applicable and write only the fields kind and reason, with the "
+    "reason in reason"
+)
 _ANSWER_FIELD_HINT = (
     "{path}: you chose kind {kind}, which has no field {field}. If {field} is "
     "your answer, give kind answer with it; otherwise leave {field} out"
@@ -1141,9 +1151,9 @@ def _kept_outcome(
 
 
 def _relabel_finding(
-    key: QuestionKey, kind: str, raw: CandidateDelta, subjects: tuple[str, ...]
+    key: QuestionKey, message: str, raw: CandidateDelta, subjects: tuple[str, ...]
 ) -> Finding:
-    """The review finding that records an answer which the reply labelled `kind`.
+    """The review finding of a reply that was read other than as it was labelled.
     It reads nothing, so it stays open, and it has a handle past those of `raw`."""
     handles = _handles_of(raw)
     last = int(handles[-1][1:]) if handles else 0
@@ -1156,9 +1166,16 @@ def _relabel_finding(
         subjects=subjects,
         dependencies=QuestionDeps(),
         status="open",
-        message=_RELABELLED_TEXT.format(key=key.action + " " + key.subject, kind=kind),
+        message=message,
         derived_from=(ANSWER_REF,),
     )
+
+
+def _held_subjects(snap: Snapshot, child: PreparedChild) -> tuple[str, ...]:
+    """The elements the question of `child` is about that `snap` holds."""
+    subject = child.subject
+    held = () if subject is None else subject.subjects
+    return tuple(s for s in held if find(snap, s) is not None)
 
 
 def answer_outcome(
@@ -1185,12 +1202,13 @@ def answer_outcome(
     bound = _canonical_choices(content, child.info.restrictions, rnd.prepared.aliases)
     made = _unheld(snap, child.spec.consequence(snap, child.subject, bound))
     if relabelled is not None:
-        held = tuple(
-            s
-            for s in child.subject.subjects
-            if find(snap, s) is not None  # type: ignore[union-attr]
+        text = _RELABELLED_TEXT.format(
+            key=f"{key.action} {key.subject}", kind=relabelled
         )
-        found = (*made.findings, _relabel_finding(key, relabelled, made, held))
+        found = (
+            *made.findings,
+            _relabel_finding(key, text, made, _held_subjects(snap, child)),
+        )
         made = made.model_copy(update={"findings": found})
     raw = reused(snap, key, made) if child.spec.dedupes else made
     kept = (
@@ -1319,6 +1337,8 @@ def child_outcome(
             raise ValueError(_no_longer_asked(child.info.key))
         if (read := _relabelled_outcome(snap, rnd, child, payload, used)) is not None:
             return read
+        if (read := _explained_outcome(snap, rnd, child, payload, used)) is not None:
+            return read
         content = _content_of(rnd, child, payload)
         return _outcome_of(snap, rnd, child, content, used)
     except ValueError as error:
@@ -1398,6 +1418,67 @@ def _relabelled_outcome(
         return None
 
 
+def _reason_of(payload: Any, child: PreparedChild) -> str | None:
+    """The explanation of a reply that declines as not applicable and writes its
+    reason in the `explanation` field of the answer, or None when the reply is
+    no such reply: it gives another kind, an action that does not offer
+    not_applicable or has no explanation field, a reason or another text of the
+    envelope, or an explanation that holds no words."""
+    answer = child.spec.answer
+    if (
+        not isinstance(payload, dict)
+        or payload.get("kind") != "not_applicable"
+        or not child.spec.not_applicable
+        or answer is None
+        or "explanation" not in answer.content.model_fields
+        or any(payload.get(field) for field in _ENVELOPE_FIELDS)
+    ):
+        return None
+    text = payload.get("explanation")
+    ok = isinstance(text, str) and text.strip() and not is_placeholder(text)
+    return text if ok else None
+
+
+def _left_out(payload: dict[str, Any]) -> tuple[str, ...]:
+    """The fields of the answer that the reply fills besides its explanation."""
+    return tuple(
+        field
+        for field, value in payload.items()
+        if field not in (*_ENVELOPE_FIELDS, "kind", "explanation")
+        and value not in (None, "", [], {})
+    )
+
+
+def _explained_outcome(
+    snap: Snapshot, rnd: Round, child: PreparedChild, payload: Any, used: int
+) -> ChildOutcome | None:
+    """The outcome of a not_applicable reply that writes its reason in the
+    explanation field: the question is not applicable with that text as the
+    reason, and a review finding names the fields of the answer left out. None
+    when the reply is no such reply or the reason is no valid reason."""
+    if (reason := _reason_of(payload, child)) is None:
+        return None
+    try:
+        read = {"kind": "not_applicable", "reason": reason}
+        content = _content_of(rnd, child, read)
+    except ValueError:
+        return None
+    key = child.info.key
+    left = ", ".join(_left_out(payload)) or "none"
+    text = _EXPLAINED_TEXT.format(key=f"{key.action} {key.subject}", left=left)
+    raw = CandidateDelta()
+    finding = _relabel_finding(key, text, raw, _held_subjects(snap, child))
+    shifted, handle = _shifted(
+        snap, raw.model_copy(update={"findings": (finding,)}), used
+    )
+    answer = _answer_record(rnd, key, content, handle)
+    delta = shifted.model_copy(update={"answers": (answer,)})
+    update = QuestionUpdate(
+        key=key, status="not_applicable", answer=handle, reason=reason
+    )
+    return ChildOutcome(key=key, update=update, delta=delta, handles=2)
+
+
 def _with_content_hint(problem: str, payload: Any, child: PreparedChild) -> str:
     """`problem` and, when the reply gives a non-answer kind and fills the answer
     fields, the sentence that says to write kind answer, or to decline the way
@@ -1408,7 +1489,10 @@ def _with_content_hint(problem: str, payload: Any, child: PreparedChild) -> str:
         and _filled_content(payload)
         and not _kind_words(payload)
     ):
-        decline = _DECLINE[non_answer_way_out(child.spec.answer.content)]  # type: ignore[union-attr]
+        way = non_answer_way_out(child.spec.answer.content)  # type: ignore[union-attr]
+        decline = _DECLINE[way]
+        if payload["kind"] == "not_applicable" and way == WAY_OUT_KINDS:
+            decline = _DECLINE_NOT_APPLICABLE
         text = _CONTENT_HINT.format(kind=payload["kind"], decline=decline)
         return f"{problem}. {text}" if problem else text
     return problem
