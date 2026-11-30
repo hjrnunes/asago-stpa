@@ -677,13 +677,8 @@ def _item_text(item: Any, spans_missing: frozenset[tuple] = frozenset()) -> str:
     list or a text says what to write instead: the wire schema lets those fields
     be null, so the model's own message would not tell it what is wrong."""
     path = ".".join(str(step) for step in item["loc"])
-    if _is_answer_field(item):
-        kind, field = item["loc"]
-        return _ANSWER_FIELD_HINT.format(path=path, kind=kind, field=field)
-    if item["type"] == "missing" and tuple(item["loc"]) == _NEEDS_LOC:
-        return f"{path}: Field required ({_NEEDS_HINT})"
-    if _is_wrong_item(item):
-        return _WRONG_ITEM.format(path=path, value=_quoted(item["input"]))
+    if (named := _named_text(path, item)) is not None:
+        return named
     if _is_span_key(item):
         key = item["loc"][-1]
         if tuple(item["loc"][:-1]) in spans_missing:
@@ -700,6 +695,18 @@ def _item_text(item: Any, spans_missing: frozenset[tuple] = frozenset()) -> str:
     if item["type"] == "string_type":
         return f"{path}: {_NULL_TEXT.get(item['loc'][-1], _NULL_TEXT[''])}"
     return f"{path}: {item['msg']}"
+
+
+def _named_text(path: str, item: Any) -> str | None:
+    """The text of an error that has its own wording, or None."""
+    if _is_answer_field(item):
+        kind, field = item["loc"]
+        return _ANSWER_FIELD_HINT.format(path=path, kind=kind, field=field)
+    if item["type"] == "missing" and tuple(item["loc"]) == _NEEDS_LOC:
+        return f"{path}: Field required ({_NEEDS_HINT})"
+    if _is_wrong_item(item):
+        return _WRONG_ITEM.format(path=path, value=_quoted(item["input"]))
+    return None
 
 
 def _given_text(path: str, item: Any) -> str:
