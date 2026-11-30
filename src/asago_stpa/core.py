@@ -237,10 +237,17 @@ _RELABELLED_TEXT = (
     "an answer"
 )
 _EXPLAINED_TEXT = (
-    "the reply to {key} was kind not_applicable with its reason in explanation; "
-    "the explanation was read as the reason, and these fields of the answer were "
-    "left out: {left}"
+    "the reply to {key} was kind {kind} with its text in explanation; the "
+    "explanation was read as the text of the kind, and these fields of the answer "
+    "were left out: {left}"
 )
+# The kind that a non-answer reply with its text in explanation is read as.
+_CARRIED_AS = {
+    "not_applicable": "not_applicable",
+    "unknown": "unknown",
+    "not_assessable": "not_assessable",
+    "missing_context": "not_assessable",
+}
 _CONTENT_HINT = (
     "You wrote kind {kind} and filled the answer fields; if this is your answer, "
     "write kind answer; if not, {decline}."
@@ -1335,9 +1342,9 @@ def child_outcome(
     try:
         if child.subject is None:
             raise ValueError(_no_longer_asked(child.info.key))
-        if (read := _relabelled_outcome(snap, rnd, child, payload, used)) is not None:
-            return read
         if (read := _explained_outcome(snap, rnd, child, payload, used)) is not None:
+            return read
+        if (read := _relabelled_outcome(snap, rnd, child, payload, used)) is not None:
             return read
         content = _content_of(rnd, child, payload)
         return _outcome_of(snap, rnd, child, content, used)
@@ -1409,7 +1416,7 @@ def _relabelled_outcome(
     and says nothing else, read as that answer; None when the reply is no such
     slip or its answer fails (the content model, the restrictions of the child or
     the consequence). The outcome holds a review finding."""
-    if not _slipped(payload):
+    if not _slipped(payload) or _explains(child):
         return None
     try:
         content = _content_of(rnd, child, {**payload, "kind": "answer"})
@@ -1418,25 +1425,37 @@ def _relabelled_outcome(
         return None
 
 
-def _reason_of(payload: Any, child: PreparedChild) -> str | None:
-    """The explanation of a reply that declines as not applicable and writes its
-    reason in the `explanation` field of the answer, or None when the reply is
-    no such reply: it gives another kind, an action that does not offer
-    not_applicable or has no explanation field, a reason or another text of the
-    envelope, or an explanation that holds no words."""
+def _explains(child: PreparedChild) -> bool:
+    """Whether the answer of the child has an `explanation` field. A reply to it
+    that declines writes its reason there, so a non-answer kind keeps its label
+    and its explanation is the text of that kind."""
     answer = child.spec.answer
-    if (
-        not isinstance(payload, dict)
-        or payload.get("kind") != "not_applicable"
-        or not child.spec.not_applicable
-        or answer is None
-        or "explanation" not in answer.content.model_fields
-        or any(payload.get(field) for field in _ENVELOPE_FIELDS)
-    ):
+    return answer is not None and "explanation" in answer.content.model_fields
+
+
+def _carries(payload: Any, child: PreparedChild) -> bool:
+    """Whether `payload` is a non-answer reply of a kind that its action offers,
+    to an action with an explanation field, with no text in the envelope."""
+    return (
+        isinstance(payload, dict)
+        and payload.get("kind") in _CARRIED_AS
+        and _explains(child)
+        and (payload["kind"] != "not_applicable" or bool(child.spec.not_applicable))
+        and not any(payload.get(field) for field in _ENVELOPE_FIELDS)
+    )
+
+
+def _carried(payload: Any, child: PreparedChild) -> tuple[str, str] | None:
+    """The kind that a non-answer reply with its text in `explanation` is read
+    as, and that text; None when the reply is no such reply: it gives another
+    kind, an action that does not offer not_applicable or has no explanation
+    field, a text of the envelope, or an explanation that holds no words. A reply
+    of kind missing_context names no context, so it is read as not_assessable."""
+    if not _carries(payload, child):
         return None
     text = payload.get("explanation")
     ok = isinstance(text, str) and text.strip() and not is_placeholder(text)
-    return text if ok else None
+    return (_CARRIED_AS[payload["kind"]], text) if ok else None
 
 
 def _left_out(payload: dict[str, Any]) -> tuple[str, ...]:
@@ -1452,20 +1471,23 @@ def _left_out(payload: dict[str, Any]) -> tuple[str, ...]:
 def _explained_outcome(
     snap: Snapshot, rnd: Round, child: PreparedChild, payload: Any, used: int
 ) -> ChildOutcome | None:
-    """The outcome of a not_applicable reply that writes its reason in the
-    explanation field: the question is not applicable with that text as the
-    reason, and a review finding names the fields of the answer left out. None
-    when the reply is no such reply or the reason is no valid reason."""
-    if (reason := _reason_of(payload, child)) is None:
+    """The outcome of a non-answer reply that writes its text in the explanation
+    field: the question takes the status of the kind with that text as its note,
+    reason or missing input, and a review finding names the fields of the answer
+    left out. None when the reply is no such reply or the text is not valid."""
+    if (carried := _carried(payload, child)) is None:
         return None
+    status, reason = carried
     try:
-        read = {"kind": "not_applicable", "reason": reason}
+        read = {"kind": status, _REASON_FIELD[status]: reason}
         content = _content_of(rnd, child, read)
     except ValueError:
         return None
     key = child.info.key
     left = ", ".join(_left_out(payload)) or "none"
-    text = _EXPLAINED_TEXT.format(key=f"{key.action} {key.subject}", left=left)
+    text = _EXPLAINED_TEXT.format(
+        key=f"{key.action} {key.subject}", kind=payload["kind"], left=left
+    )
     raw = CandidateDelta()
     finding = _relabel_finding(key, text, raw, _held_subjects(snap, child))
     shifted, handle = _shifted(
@@ -1473,9 +1495,7 @@ def _explained_outcome(
     )
     answer = _answer_record(rnd, key, content, handle)
     delta = shifted.model_copy(update={"answers": (answer,)})
-    update = QuestionUpdate(
-        key=key, status="not_applicable", answer=handle, reason=reason
-    )
+    update = QuestionUpdate(key=key, status=status, answer=handle, reason=reason)
     return ChildOutcome(key=key, update=update, delta=delta, handles=2)
 
 

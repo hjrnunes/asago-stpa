@@ -35,23 +35,26 @@ def explained(**more) -> dict:
     }
 
 
-def test_the_explanation_of_a_family_with_that_field_is_the_reason():
+def test_the_explanation_of_a_family_with_that_field_is_the_text_of_the_kind():
     child = _Child(ACTION)
-    assert engine._reason_of(explained(), child) == (
-        "E-10 is the controlled process, so this cannot happen."
+    assert engine._carried(explained(), child) == (
+        "not_applicable",
+        "E-10 is the controlled process, so this cannot happen.",
     )
+    kinds = {k: engine._carried(explained(kind=k), child) for k in engine._CARRIED_AS}
+    assert {k: v[0] for k, v in kinds.items()} == engine._CARRIED_AS
 
 
 def test_no_reason_is_read_when_the_reply_is_another_shape():
     child = _Child(ACTION)
-    assert engine._reason_of(explained(kind="unknown"), child) is None
-    assert engine._reason_of(explained(reason="x"), child) is None
-    assert engine._reason_of(explained(note="x"), child) is None
-    assert engine._reason_of(explained(explanation="..."), child) is None
-    assert engine._reason_of(explained(explanation="  "), child) is None
-    assert engine._reason_of(explained(explanation=None), child) is None
-    assert engine._reason_of("text", child) is None
-    assert engine._reason_of(explained(), _Child(SCOPE)) is None
+    assert engine._carried(explained(kind="answer"), child) is None
+    assert engine._carried(explained(reason="x"), child) is None
+    assert engine._carried(explained(note="x"), child) is None
+    assert engine._carried(explained(explanation="..."), child) is None
+    assert engine._carried(explained(explanation="  "), child) is None
+    assert engine._carried(explained(explanation=None), child) is None
+    assert engine._carried("text", child) is None
+    assert engine._carried(explained(), _Child(SCOPE)) is None
 
 
 def test_the_fields_left_out_are_the_filled_ones_besides_the_explanation():
@@ -118,3 +121,24 @@ def test_a_reply_with_its_own_reason_is_read_as_it_is():
     for made in outcomes:
         assert made.update.status == "not_applicable"
         assert not made.delta.findings
+
+
+def test_a_decline_in_the_explanation_keeps_its_kind_and_is_no_answer():
+    cases = {
+        "unknown": ("unknown", "note"),
+        "not_assessable": ("not_assessable", "missing_input"),
+        "missing_context": ("not_assessable", "missing_input"),
+    }
+    for kind, (status, _) in cases.items():
+        _, outcomes = _outcomes(lambda c, k=kind: _reply(c, kind=k))
+        for made in outcomes:
+            assert made.update.status == status, kind
+            assert made.update.reason == explained()["explanation"]
+            assert [f.rule for f in made.delta.findings] == [engine.RELABELLED_RULE]
+            assert f"was kind {kind} with its text" in made.delta.findings[0].message
+
+
+def test_a_placeholder_decline_in_an_explaining_family_is_not_read_as_an_answer():
+    _, outcomes = _outcomes(lambda c: _reply(c, kind="unknown", explanation="..."))
+    for made in outcomes:
+        assert made.update.status == "open"
