@@ -334,14 +334,14 @@ def _deferred(question: Question) -> Question:
     return question.model_copy(update={"status": "deferred", "reason": BUDGET_REASON})
 
 
-def alone(_: Snapshot, question: Question) -> QuestionKey:
-    """The group of a question on a snapshot when it belongs to none: itself."""
-    return question.key
-
-
 def own_group(question: Question) -> QuestionKey:
     """The group of a question that belongs to none: itself."""
     return question.key
+
+
+def alone(_: Snapshot, question: Question) -> QuestionKey:
+    """`own_group` as a `GroupOf`, which reads a question on a snapshot."""
+    return own_group(question)
 
 
 def _groups(
@@ -469,12 +469,13 @@ def sync_ledger(
     The pass index moves up by one. Deferred questions open again while the cap
     on new subjects allows. Then every judgement action whose requirements are
     complete adds a question for each subject the ledger lacks: the ones that
-    fit in what is left of the cap open, the rest deferred. `group_of` names
-    what a request can share (see `core.batch_group`): the questions of one
-    group open in the same pass whenever the cap holds them, so that one request
-    carries them, and the cap stays a hard bound on the questions a pass opens.
-    Without it each question is its own group and the first ones in ledger order
-    open. A question the ledger holds is read against what its subject reads now.
+    fit in what is left of the cap open, the rest deferred. A pass opens at most
+    the cap, and fewer when a group does not fit whole; with each question its
+    own group it opens exactly the cap. `group_of` names what a request can share
+    (see `core.batch_group`): the questions of one group open in the same pass
+    whenever the cap holds them, so that one request carries them. Without it
+    each question is its own group and the first ones in ledger order open. A
+    question the ledger holds is read against what its subject reads now.
     A snapshot with nothing deferred comes back with the same questions.
     """
     cap = budgets.max_new_subjects_per_pass
