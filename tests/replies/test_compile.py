@@ -1255,6 +1255,9 @@ def test_children_that_blank_the_fields_of_the_other_branches_are_answered(
     replies = {
         k: _blanked(v, blank) for k, v in three_replies(three_children.prepared).items()
     }
+    # The risk questions own a content field named reason; a blank there is
+    # content, which an answer may not leave blank, so only the envelope blanks.
+    replies["c1"]["reason"] = replies["c2"]["reason"] = None
     delta = _compile(three_children, replies)
     assert [u.status for u in delta.question_updates] == ["answered"] * 3
     assert [u.correction for u in delta.question_updates] == [None] * 3
