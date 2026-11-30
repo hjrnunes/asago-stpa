@@ -5,7 +5,7 @@ vulnerabilities. The engine took them as records, and later questions ended
 unknown because the records had no text. The reply is now refused as a whole.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
 import pytest
 from reply_helpers import Reasoned
@@ -215,6 +215,44 @@ def test_a_model_without_a_status_gets_the_kinds_wording():
 
 def test_a_status_literal_with_not_assessable_gets_the_status_wording():
     assert non_answer_way_out(IdentifyBeliefUpdatesAnswer) == WAY_OUT_STATUS
+
+
+class AnnotatedStatus(Frozen):
+    status: Annotated[Literal["evidenced", "not_assessable"], "metadata"]
+
+
+class OptionalStatus(Frozen):
+    status: Literal["evidenced", "not_assessable"] | None = None
+
+
+class OtherStatus(Frozen):
+    status: Literal["evidenced"] | None = None
+
+
+class TextStatus(Frozen):
+    status: str
+
+
+@pytest.mark.parametrize(
+    ("model", "way_out"),
+    [
+        (AnnotatedStatus, WAY_OUT_STATUS),
+        (OptionalStatus, WAY_OUT_STATUS),
+        (OtherStatus, WAY_OUT_KINDS),
+        (TextStatus, WAY_OUT_KINDS),
+    ],
+)
+def test_the_way_out_reads_a_status_through_annotations_and_unions(model, way_out):
+    assert non_answer_way_out(model) == way_out
+
+
+def test_a_value_of_the_wrong_shape_holds_no_placeholder():
+    class Holder(Frozen):
+        items: tuple[str, ...]
+        inner: Frozen | None = None
+
+    content = Holder.model_construct(items="...", inner="...")
+    assert placeholder_fields(content) == ()
 
 
 FRAGMENTS = [
