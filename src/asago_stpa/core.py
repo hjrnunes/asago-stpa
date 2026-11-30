@@ -1278,6 +1278,12 @@ def _with_clash(problem: str, payload: Any, action: str | None = None) -> str:
             "word not_assessable goes in status: write kind answer, with "
             f"not_assessable in status; the simplest reply is {NOT_ASSESSABLE_REPLY}"
         )
+    return _with_word_clash(problem, payload)
+
+
+def _with_word_clash(problem: str, payload: Any) -> str:
+    """`problem` and the sentence for a field of a non-answer reply that holds a
+    word of a kind or a status."""
     if not isinstance(payload, dict) or payload.get("kind") not in _NON_ANSWER_KINDS:
         return problem
     words = {
