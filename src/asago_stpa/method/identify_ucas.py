@@ -1191,14 +1191,40 @@ def _chain_subjects(snap: Snapshot, reads_assessments: bool) -> tuple[Subject, .
     """One subject per unsafe control action and variable of its context. A
     variable the table left out is no part of the context, so it is not asked."""
     return tuple(
-        Subject(
-            key=KEY_JOINER.join((uca.id, entry.var)),
-            subjects=(uca.id, entry.var),
-            deps=_chain_deps(snap, uca.id, entry.var, reads_assessments),
-        )
+        _chain_subject(snap, uca.id, entry.var, reads_assessments)
         for uca in current_ucas(snap)
         for entry in uca.context
     )
+
+
+def _chain_subject(
+    snap: Snapshot, uca_id: str, variable: str, reads_assessments: bool
+) -> Subject:
+    return Subject(
+        key=KEY_JOINER.join((uca_id, variable)),
+        subjects=(uca_id, variable),
+        deps=_chain_deps(snap, uca_id, variable, reads_assessments),
+    )
+
+
+def _locate_chain_subject(
+    snap: Snapshot, key: str, reads_assessments: bool
+) -> Subject | None:
+    """The first subject `_chain_subjects` gives under `key`, built alone."""
+    return next(
+        (
+            _chain_subject(snap, uca.id, entry.var, reads_assessments)
+            for uca in current_ucas(snap)
+            for entry in uca.context
+            if KEY_JOINER.join((uca.id, entry.var)) == key
+        ),
+        None,
+    )
+
+
+def locate_knowledge_check_subject(snap: Snapshot, key: str) -> Subject | None:
+    """The subject of `knowledge_check_subjects` under `key`, built alone."""
+    return _locate_chain_subject(snap, key, True)
 
 
 def knowledge_check_subjects(snap: Snapshot) -> tuple[Subject, ...]:
@@ -2409,6 +2435,7 @@ CHECK_CONTEXT_KNOWLEDGE = ActionSpec(
         "Add a finding when a recorded assessment judges the knowledge inadequate.",
     ),
     enumerate=knowledge_check_subjects,
+    locate=locate_knowledge_check_subject,
     view=None,
     concepts=(),
     allowed_extensions=(),

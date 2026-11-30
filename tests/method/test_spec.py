@@ -593,6 +593,7 @@ def test_spec_fields_are_the_documented_set():
         "stop_when",
         "choices",
         "dedupes",
+        "locate",
         "not_applicable",
     }
 
@@ -833,7 +834,7 @@ def test_digest_follows_every_data_field(field, package_root):
 def test_digest_fields_and_the_other_fields_cover_the_spec():
     # The callables never enter the digest; the answer enters as its schema; the
     # flag says how the engine treats a repeated reply, not what is asked.
-    other = {"enumerate", "consequence", "choices", "answer", "dedupes"}
+    other = {"enumerate", "locate", "consequence", "choices", "answer", "dedupes"}
     assert set(ActionSpec.model_fields) == set(DIGEST_FIELDS) | other
     assert not set(DIGEST_FIELDS) & other
 

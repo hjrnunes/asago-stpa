@@ -84,6 +84,8 @@ class Subject(Frozen):
 
 
 Enumerator = Callable[[Snapshot], tuple[Subject, ...]]
+# The subject an enumerator would give for one key, built without the others.
+Locator = Callable[[Snapshot, str], Subject | None]
 JudgementConsequence = Callable[[Snapshot, Subject, BaseModel], CandidateDelta]
 DeterministicConsequence = Callable[[Snapshot, Subject], CandidateDelta]
 # Pairs of (field name, allowed values) that narrow one child's reply schema.
@@ -138,6 +140,7 @@ class ActionSpec(Frozen):
     stop_when: str
     choices: Choices | None = None
     dedupes: bool = True
+    locate: Locator | None = None
 
     @model_validator(mode="after")
     def _is_well_formed(self) -> Self:

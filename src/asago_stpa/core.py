@@ -2211,10 +2211,13 @@ def _with_run(
 
 
 def _subject_of(snap: Snapshot, spec: ActionSpec, key: QuestionKey) -> Subject:
+    live = live_snapshot(snap)
+    if spec.locate is not None:
+        subject = spec.locate(live, key.subject)
+        if subject is not None and subject.scope == key.scope:
+            return subject
     found = (
-        s
-        for s in spec.enumerate(live_snapshot(snap))
-        if (s.key, s.scope) == (key.subject, key.scope)
+        s for s in spec.enumerate(live) if (s.key, s.scope) == (key.subject, key.scope)
     )
     subject = next(found, None)
     if subject is None:
