@@ -734,10 +734,15 @@ def _object_example(value: dict) -> str:
     return "[{" + fields + "}]"
 
 
-def _problem(error: ValueError) -> str:
-    """The text of an error, as one line the model can act on."""
+def _problem(error: ValueError, bare: bool = False) -> str:
+    """The text of an error, as one line the model can act on. A `bare` reply
+    says in one sentence what to write instead (see `_with_clash`), so the
+    field errors and the hints about its stray fields would pull the other way
+    and are left out."""
     if not isinstance(error, ValidationError):
         return str(error)
+    if bare:
+        return ""
     items = error.errors()
     missing = frozenset(
         tuple(i["loc"][:-1])
@@ -1237,9 +1242,22 @@ def child_outcome(
         return _outcome_of(snap, rnd, child, content, used)
     except ValueError as error:
         kept = error.kept if isinstance(error, RepeatedAsk | SecondChance) else None
-        problem = _with_offer(snap, rnd, child, _problem(error))
-        problem = _with_clash(problem, payload, child.info.key.action)
+        action = child.info.key.action
+        bare = _is_bare_clash(payload, action)
+        problem = _with_offer(snap, rnd, child, _problem(error, bare))
+        problem = _with_clash(problem, payload, action)
         return invalid_outcome(snap, rnd, child.info.key, problem, kept)
+
+
+def _is_bare_clash(payload: Any, action: str | None) -> bool:
+    """Whether the reply to a belief update writes a non-answer kind with status
+    not_assessable, a reply that should be the bare answer."""
+    return (
+        action == BELIEF_UPDATES_ACTION
+        and isinstance(payload, dict)
+        and payload.get("kind") in _NON_ANSWER_KINDS
+        and payload.get("status") == "not_assessable"
+    )
 
 
 def _with_clash(problem: str, payload: Any, action: str | None = None) -> str:
@@ -1249,6 +1267,14 @@ def _with_clash(problem: str, payload: Any, action: str | None = None) -> str:
     ends each of these questions unknown, since the kind and the status share
     their words (not_assessable). A belief update that is not assessable names
     nothing else, so its sentence says to leave the other fields out."""
+    if _is_bare_clash(payload, action):
+        lead = f"{problem}. " if problem else ""
+        return (
+            f"{lead}You wrote kind {payload['kind']}; kind is answer here, and the "
+            f"word not_assessable goes in status: write {NOT_ASSESSABLE_REPLY} "
+            "(kind stays answer; not_assessable goes in status) and leave the other "
+            "fields out"
+        )
     if not isinstance(payload, dict) or payload.get("kind") not in _NON_ANSWER_KINDS:
         return problem
     words = {
@@ -1262,12 +1288,6 @@ def _with_clash(problem: str, payload: Any, action: str | None = None) -> str:
     if not words:
         return problem
     field, value = next(iter(words.items()))
-    if (field, value, action) == ("status", "not_assessable", BELIEF_UPDATES_ACTION):
-        return (
-            f"{problem}. You wrote kind {payload['kind']}; kind is answer here, and "
-            f"the word {value} goes in {field}: write {NOT_ASSESSABLE_REPLY} (kind "
-            f"stays answer; {value} goes in {field}) and leave the other fields out"
-        )
     return (
         f"{problem}. You wrote kind {payload['kind']}; kind is answer here, and the "
         f"word {value} goes in {field}: write kind answer with {field} {value}"
