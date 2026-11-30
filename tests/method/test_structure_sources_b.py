@@ -1570,6 +1570,20 @@ def test_a_renamed_action_keeps_its_path_and_any_other_change_reopens_it(
     assert changed.deps != before.deps
 
 
+def test_a_renamed_entity_keeps_every_path_and_any_other_change_reopens_them(
+    pay_snapshot_tool_actions,
+):
+    snap = pay_snapshot_tool_actions
+    before = subjects_of(TRACE, snap)
+    entity = snap.entities[0]
+    renamed = revised_action(snap, entity.id, name="the renamed controller")
+    assert [s.deps for s in subjects_of(TRACE, renamed)] == [s.deps for s in before]
+    moved = revised_action(snap, entity.id, in_boundary=not entity.in_boundary)
+    assert all(
+        n.deps != o.deps for o, n in zip(before, subjects_of(TRACE, moved), strict=True)
+    )
+
+
 def test_a_candidate_action_is_not_traced(pay_snapshot_with_seeds):
     assert subjects_of(TRACE, pay_snapshot_with_seeds) == ()
 

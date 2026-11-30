@@ -954,12 +954,12 @@ def path_subjects(snap: Snapshot) -> tuple[Subject, ...]:
     its confirmation. It reads the entities, the variables and the tool
     inventory, so a new one reopens every path.
 
-    It reads the action without its label, as a collection. The review of the
-    structure renames actions and the paths come before it: a renamed action does
-    what it did, so its traced path stays. Any other change of the action reopens
-    the path."""
+    It reads the action and the entities without their names or labels, as
+    collections. The review of the structure renames actions and entities and the
+    paths come before it: a renamed record is what it was, so its traced path
+    stays. Any other change of either reopens the path."""
     shared = (
-        collection("entities", snap.entities),
+        _unnamed(snap.entities),
         collection("variables", structure_variables(snap)),
         collection("tool_catalog", _inventory(snap)),
     )
@@ -971,6 +971,13 @@ def path_subjects(snap: Snapshot) -> tuple[Subject, ...]:
         )
         for action in snap.control_actions
         if action.confirmed
+    )
+
+
+def _unnamed(entities: Iterable[Entity]) -> tuple[str, str]:
+    """The entities as a collection that leaves their names out."""
+    return collection(
+        "entities", tuple(e.model_copy(update={"name": ""}) for e in entities)
     )
 
 
