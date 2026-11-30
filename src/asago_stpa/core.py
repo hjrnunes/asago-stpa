@@ -174,6 +174,9 @@ _STRAY_FIELD_HINT = (
 )
 _VALUE_LIMIT = 40
 _PLACEHOLDER = "{path}: the reply has {shown}, which has no words"
+_FRAGMENT = (
+    "{path}: the reply has {shown}, which stops before it says what the system must do"
+)
 _WRONG_ITEM = (
     "{path} is {value}, not an item. Every item of this list is an object with "
     "the fields that the schema gives; write each value inside an item, not "
@@ -761,10 +764,13 @@ def _problem(error: ValueError, bare: bool = False) -> str:
 
 def _placeholder_text(error: PlaceholderError) -> str:
     """One clause for each field that holds a placeholder, then the way out."""
-    clauses = (
+    clauses = [
         _PLACEHOLDER.format(path=path, shown=_quoted(text))
         for path, text in error.found
-    )
+    ] + [
+        _FRAGMENT.format(path=path, shown=_quoted(text))
+        for path, text in error.fragments
+    ]
     return "; ".join((*clauses, error.way_out))
 
 

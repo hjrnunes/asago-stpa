@@ -11,7 +11,7 @@ canonical ids and swaps them in.
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -58,6 +58,7 @@ from asago_stpa.model.base import (
     SpanId,
     ValueId,
     VarId,
+    WholeSentence,
 )
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.inputs import RiskInput
@@ -294,7 +295,7 @@ class ReviewVulnerabilityWordingAnswer(Frozen):
 
 class DeriveSystemConstraintsAnswer(Frozen):
     kind: Literal["answer"]
-    statement: str
+    statement: Annotated[str, WholeSentence()]
 
 
 class FunctionItem(Frozen):

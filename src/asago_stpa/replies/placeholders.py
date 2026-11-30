@@ -1,4 +1,4 @@
-"""Find the texts of an answer that hold no words.
+"""Find the texts of an answer that hold no words or stop before they say it.
 
 A model that copies the `...` of the reply format into a free-text field writes a
 placeholder, not a statement. `is_placeholder` decides, and `placeholder_fields`
@@ -15,7 +15,7 @@ from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 from pydantic import BaseModel
 
-from asago_stpa.model.base import Ref, annotation_of
+from asago_stpa.model.base import Ref, WholeSentence, annotation_of
 
 # A literal angle placeholder, such as `<text>` or `<the condition>`.
 _ANGLE = re.compile(r"\s*<[^<>]{0,40}>\s*")
@@ -30,14 +30,48 @@ def is_placeholder(text: str) -> bool:
     return not any(char.isalnum() for char in text) or bool(_ANGLE.fullmatch(text))
 
 
+# A mark that ends a text before it says what it means.
+_OPEN_MARKS = ",;:("
+_IF_WORD = re.compile(r"if\b", re.IGNORECASE)
+# The words a clause after the comma of an "if" needs to be a main clause.
+_MAIN_CLAUSE_WORDS = 3
+
+
+def is_fragment(text: str) -> bool:
+    """Whether `text` stops before its main clause: it ends in an open mark
+    (comma, semicolon, colon or opening parenthesis), or it starts with the word
+    "if" and fewer than three words follow its first comma. The empty string is
+    not a fragment, and a text that starts with "if" and has no comma is not one
+    either."""
+    body = text.strip()
+    if not body:
+        return False
+    if body[-1] in _OPEN_MARKS:
+        return True
+    head, comma, rest = body.partition(",")
+    return bool(
+        comma and _IF_WORD.match(head) and len(rest.split()) < _MAIN_CLAUSE_WORDS
+    )
+
+
 def placeholder_fields(content: BaseModel) -> tuple[tuple[str, str], ...]:
     """The (path, text) of every free-text field of `content` that holds a
     placeholder, in declaration order. A path starts with `answer` and counts the
     indexes of lists, as a validation error does."""
     return tuple(
         (path, text)
-        for path, text in _texts(type(content), content, "answer")
+        for path, text, _ in _texts(type(content), content, "answer")
         if is_placeholder(text)
+    )
+
+
+def fragment_fields(content: BaseModel) -> tuple[tuple[str, str], ...]:
+    """The (path, text) of every field marked `WholeSentence` that holds a
+    fragment and no placeholder, in declaration order."""
+    return tuple(
+        (path, text)
+        for path, text, whole in _texts(type(content), content, "answer")
+        if whole and is_fragment(text) and not is_placeholder(text)
     )
 
 
@@ -73,7 +107,7 @@ def _literals(annotation: Any) -> tuple[Any, ...]:
     return ()
 
 
-def _texts(annotation: Any, value: Any, path: str) -> Iterator[tuple[str, str]]:
+def _texts(annotation: Any, value: Any, path: str) -> Iterator[tuple[str, str, bool]]:
     origin = get_origin(annotation)
     if origin is Annotated:
         yield from _texts_annotated(annotation, value, path)
@@ -84,22 +118,26 @@ def _texts(annotation: Any, value: Any, path: str) -> Iterator[tuple[str, str]]:
         yield from _texts_tuple(get_args(annotation), value, path)
     elif annotation is str:
         if isinstance(value, str):
-            yield path, value
+            yield path, value, False
     elif isinstance(annotation, type) and issubclass(annotation, BaseModel):
         yield from _texts_model(annotation, value, path)
 
 
 def _texts_annotated(
     annotation: Any, value: Any, path: str
-) -> Iterator[tuple[str, str]]:
+) -> Iterator[tuple[str, str, bool]]:
     inner, *metadata = get_args(annotation)
-    if not any(isinstance(item, Ref) for item in metadata):
+    if any(isinstance(item, Ref) for item in metadata):
+        return
+    if inner is str and isinstance(value, str):
+        yield path, value, any(isinstance(item, WholeSentence) for item in metadata)
+    else:
         yield from _texts(inner, value, path)
 
 
 def _texts_tuple(
     members: tuple[Any, ...], value: Any, path: str
-) -> Iterator[tuple[str, str]]:
+) -> Iterator[tuple[str, str, bool]]:
     if not isinstance(value, tuple):
         return
     fixed = not (len(members) == 2 and members[1] is Ellipsis)
@@ -110,7 +148,7 @@ def _texts_tuple(
 
 def _texts_model(
     model: type[BaseModel], value: Any, path: str
-) -> Iterator[tuple[str, str]]:
+) -> Iterator[tuple[str, str, bool]]:
     if not isinstance(value, model):
         return
     for name, info in model.model_fields.items():

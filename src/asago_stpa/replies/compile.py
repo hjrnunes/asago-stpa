@@ -31,7 +31,11 @@ from asago_stpa.method.replies import (
     Unknown,
 )
 from asago_stpa.model.base import Frozen, RefField
-from asago_stpa.replies.placeholders import non_answer_way_out, placeholder_fields
+from asago_stpa.replies.placeholders import (
+    fragment_fields,
+    non_answer_way_out,
+    placeholder_fields,
+)
 from asago_stpa.replies.schema import admits_null, model_schema, path_steps
 
 # The wire fields that carry the non-answers, beside the content fields.
@@ -332,25 +336,34 @@ def resolve_child(
 class PlaceholderError(ValueError):
     """Free-text fields of an answer that hold a placeholder, such as `...`.
 
-    `found` pairs the path of each such field with its text, and `way_out` is the
-    sentence that says how the reply may decline instead."""
+    `found` pairs the path of each such field with its text. `fragments` pairs
+    the path of each sentence field that stops before its main clause with its
+    text. `way_out` is the sentence that says how the reply may decline instead."""
 
-    def __init__(self, found: tuple[tuple[str, str], ...], way_out: str) -> None:
-        super().__init__(found, way_out)
+    def __init__(
+        self,
+        found: tuple[tuple[str, str], ...],
+        way_out: str,
+        fragments: tuple[tuple[str, str], ...] = (),
+    ) -> None:
+        super().__init__(found, way_out, fragments)
         self.found = found
         self.way_out = way_out
+        self.fragments = fragments
 
     def __str__(self) -> str:
-        return "; ".join(f"{path}: holds {text!r}" for path, text in self.found)
+        held = (*self.found, *self.fragments)
+        return "; ".join(f"{path}: holds {text!r}" for path, text in held)
 
 
 def _refuse_placeholders(answer: AnswerSchema, content: BaseModel) -> BaseModel:
     """`content`, or a `PlaceholderError` when it is an answer with a free-text
     field that has no words. The envelope of a non-answer is never read."""
     if isinstance(content, answer.content):
-        found = placeholder_fields(content)
-        if found:
-            raise PlaceholderError(found, non_answer_way_out(answer.content))
+        found, fragments = placeholder_fields(content), fragment_fields(content)
+        if found or fragments:
+            way_out = non_answer_way_out(answer.content)
+            raise PlaceholderError(found, way_out, fragments)
     return content
 
 

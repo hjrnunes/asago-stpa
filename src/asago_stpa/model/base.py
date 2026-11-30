@@ -4,6 +4,7 @@ and durations."""
 import hashlib
 import json
 from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from types import UnionType
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
@@ -45,6 +46,13 @@ class Ref(Frozen):
         # Pydantic asks every Annotated metadata object for a schema. Without
         # this hook it would validate the field as a `Ref` instead of a `str`.
         return handler(source)
+
+
+@dataclass(frozen=True)
+class WholeSentence:
+    """Metadata on a text field that must say what it means in one sentence: a
+    reply that stops before its main clause is refused (see
+    `replies.placeholders.is_fragment`). It adds nothing to the JSON Schema."""
 
 
 StakeholderId = Annotated[str, Ref(namespace="element", prefixes=("ST",))]
