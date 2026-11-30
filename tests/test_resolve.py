@@ -6,9 +6,17 @@ from pathlib import Path
 import pytest
 import yaml
 from logic.logic_helpers import freshness_claim, status_of
-from resolve_helpers import EFFECT_PAIR, PAIR, with_effect_conflict
+from resolve_helpers import (
+    EFFECT_PAIR,
+    PAIR,
+    PRODUCER_ANSWER,
+    producer_snapshot,
+    with_effect_conflict,
+)
 
 from asago_stpa.logic.claim_state import active_claims, open_conflicts
+from asago_stpa.logic.ledger_state import refresh_blocks
+from asago_stpa.model.base import QuestionDeps
 from asago_stpa.model.claims import ClaimResolution
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.resolve import (
@@ -258,6 +266,110 @@ def test_replace_entry_from_a_file_adds_its_new_claim(blocked_snap, tmp_path):
     assert open_conflicts(snap) == ()
     assert [c.id for c in active_claims(snap, "IF-1", "freshness")] == ["CL-3"]
     assert snap.claim_resolutions[0].new_claims[0].derived_from[0].ref == "RES-1"
+
+
+# The question whose answer made the claims of a resolved conflict.
+
+
+def producer(snap: Snapshot):
+    """The ledger row of the question that waited on `CCF-1` with its own answer."""
+    return next(q for q in snap.questions if q.key.text() == BLOCKED_ROW)
+
+
+def replace_entry(tmp_path: Path, outcome: str) -> list[ResolutionEntry]:
+    new = freshness_claim("CL-9", 1, "day", subject="IF-1")
+    data = KEEP | {
+        "outcome": outcome,
+        "keep": [],
+        "new_claims": [new.model_dump(mode="json")],
+    }
+    return list(load_resolutions(write_yaml(tmp_path, [data])))
+
+
+def test_a_keep_leaves_the_producer_answered(tmp_path):
+    before = producer_snapshot(attempts=2)
+    snap = resolve(before, [keep_entry()], person="maria", bundle_sha256=SHA)
+
+    row = producer(snap)
+    assert (row.status, row.answer, row.attempts) == ("answered", PRODUCER_ANSWER, 2)
+    assert row.blocked_by == ()
+    assert [c.id for c in active_claims(snap, "IF-1", "freshness")] == ["CL-1"]
+    assert open_conflicts(snap) == ()
+
+
+def test_a_keep_still_stales_the_readers_of_the_pair(blocked_snap):
+    snap = resolve(
+        producer_snapshot(), [keep_entry()], person="maria", bundle_sha256=SHA
+    )
+    assert statuses(snap)[ANSWERED_ROW] == "stale"
+    assert finding_statuses(snap) == {"FND-1": "stale"}
+
+
+@pytest.mark.parametrize("outcome", ["replace", "narrow_scopes"])
+def test_a_replacement_leaves_the_producer_answered(tmp_path, outcome):
+    entries = replace_entry(tmp_path, outcome)
+    snap = resolve(producer_snapshot(), entries, person="maria", bundle_sha256=SHA)
+
+    assert producer(snap).status == "answered"
+    assert producer(snap).blocked_by == ()
+    assert open_conflicts(snap) == ()
+
+
+def test_a_withdrawal_asks_the_producer_again():
+    entry = keep_entry(outcome="withdraw", keep=())
+    snap = resolve(
+        producer_snapshot(attempts=2), [entry], person="maria", bundle_sha256=SHA
+    )
+
+    row = producer(snap)
+    assert (row.status, row.attempts, row.blocked_by) == ("stale", 0, ())
+
+
+def test_a_producer_held_by_another_conflict_stays_blocked():
+    snap = with_effect_conflict(producer_snapshot())
+    held = tuple(
+        q.model_copy(
+            update={
+                "blocked_by": ("CCF-1", "CCF-2"),
+                "deps": QuestionDeps(claims=frozenset({PAIR, EFFECT_PAIR})),
+            }
+        )
+        if q.key.text() == BLOCKED_ROW
+        else q
+        for q in snap.questions
+    )
+    snap = snap.model_copy(update={"questions": held})
+    after = resolve(snap, [keep_entry()], person="maria", bundle_sha256=SHA)
+
+    row = producer(after)
+    assert row.status == "blocked_conflict"
+    assert row.blocked_by == ("CCF-2",)
+
+
+def test_an_answer_that_made_no_claim_of_the_conflict_does_not_settle_the_question(
+    blocked_snap,
+):
+    answered = blocked_snap.model_copy(
+        update={
+            "questions": tuple(
+                q.model_copy(update={"answer": "ANS-7"})
+                if q.status == "blocked_conflict"
+                else q
+                for q in blocked_snap.questions
+            )
+        }
+    )
+    snap = resolve(answered, [keep_entry()], person="maria", bundle_sha256=SHA)
+    assert producer(snap).status == "stale"
+
+
+def test_the_resolved_snapshot_is_a_fixed_point_of_the_block_refresh():
+    snap = resolve(
+        producer_snapshot(), [keep_entry()], person="maria", bundle_sha256=SHA
+    )
+
+    assert refresh_blocks(snap) == snap
+    assert Snapshot.model_validate_json(snap.model_dump_json()) == snap
 
 
 # Compiling one entry.
