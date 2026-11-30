@@ -1654,6 +1654,19 @@ def _settled(
     return tuple(edits)
 
 
+def _covered(
+    answer: IdentifyControlActionsAnswer,
+    confirmed: dict[str, ControlAction],
+    held: dict[str, ControlAction],
+) -> set[str]:
+    """The tools that an item of the answer confirms or restates."""
+    return {
+        item.confirms
+        for item in answer.actions
+        if item.confirms and (item.handle in confirmed or item.handle in held)
+    }
+
+
 def actions_consequence(
     snap: Snapshot, subject: Subject, answer: IdentifyControlActionsAnswer
 ) -> CandidateDelta:
@@ -1675,18 +1688,13 @@ def actions_consequence(
     confirmed = _confirmed_by(answer.actions, _candidates(snap))
     unconfirmed = [item for item in answer.actions if item.handle not in confirmed]
     held = _held_for(snap, subject, unconfirmed)
-    claimed = {
-        item.confirms
-        for item in answer.actions
-        if item.confirms and (item.handle in confirmed or item.handle in held)
-    }
     rest = [item for item in unconfirmed if item.handle not in held]
-    joins, dropped = _merged(snap, subject, rest, claimed)
+    joins, dropped = _merged(snap, subject, rest, _covered(answer, confirmed, held))
     edits = _settled(snap, subject, origin, answer.actions, confirmed, held, joins)
     created = (
         _new_action(item, subject.key, origin)
         for item in rest
-        if item.handle not in joins and item.handle not in dropped
+        if item.handle not in {*joins, *dropped}
     )
     return CandidateDelta(new=added(created), edits=edits)
 

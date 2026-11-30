@@ -1608,14 +1608,22 @@ def _belief_spans(
     return _when(ext, "spans", lambda: _cited(ctx, cited))
 
 
-def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
-    record = ctx.index.get(_part(key, 0))
-    owners = _owners(ctx, record)
+def _held_by(
+    ctx: _Ctx, owners: Iterable[str]
+) -> tuple[tuple[Responsibility, ...], str | None]:
+    """The responsibilities among the owners, and the holder they share; none
+    when no responsibility has one."""
     responsibilities = tuple(
         r for r in (_typed(ctx, o, Responsibility) for o in owners) if r is not None
     )
     held = (ctx.holders.get(r.id) for r in responsibilities)
-    holder = next((h for h in held if h is not None), None)
+    return responsibilities, next((h for h in held if h is not None), None)
+
+
+def _beliefs_and_updates(ctx: _Ctx, key: QuestionKey, ext: frozenset[str]) -> BaseModel:
+    record = ctx.index.get(_part(key, 0))
+    owners = _owners(ctx, record)
+    responsibilities, holder = _held_by(ctx, owners)
     own = key.action == "identify_belief_updates" and isinstance(record, Belief)
     actions = _issued_by_any(ctx, owners)
     beliefs = _beliefs_of_all(ctx, owners)
