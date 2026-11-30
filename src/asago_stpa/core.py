@@ -241,6 +241,11 @@ _EXPLAINED_TEXT = (
     "explanation was read as the text of the kind, and these fields of the answer "
     "were left out: {left}"
 )
+_LAST_CHANCE_TEXT = (
+    "the reply to {key} was kind {kind} and no correction was left, so the question "
+    "was closed as {status} with the text of that kind; these fields of the reply "
+    "were left out: {left}"
+)
 # The kind that a non-answer reply with its text in explanation is read as.
 _CARRIED_AS = {
     "not_applicable": "not_applicable",
@@ -1357,7 +1362,28 @@ def child_outcome(
             problem = with_reaching_flows(snap, child.info.key.subject, problem)
         problem = _with_clash(problem, payload, action)
         problem = _with_content_hint(problem, payload, child)
-        return invalid_outcome(snap, rnd, child.info.key, problem, kept)
+        return _closed_outcome(snap, rnd, child, payload, used, (problem, kept))
+
+
+def _closed_outcome(
+    snap: Snapshot,
+    rnd: Round,
+    child: PreparedChild,
+    payload: Any,
+    used: int,
+    invalid: tuple[str, str | None],
+) -> ChildOutcome:
+    """The outcome of a child whose reply is no valid answer (see
+    `invalid_outcome`; `invalid` is its problem and kept reason). When that
+    reply would end the question unknown, because no correction is left or the
+    reply repeats a failed one, and the reply is a non-answer with valid text of
+    its own kind, the question ends with that non-answer instead."""
+    key = child.info.key
+    attempts = _attempts(snap, key)
+    last = rnd.repeated or attempts >= correction_limit(attempts, rnd.max_corrections)
+    if last and (read := _declined_outcome(snap, rnd, child, payload, used)):
+        return read
+    return invalid_outcome(snap, rnd, key, *invalid)
 
 
 def _is_bare_clash(payload: Any, action: str | None) -> bool:
@@ -1458,13 +1484,13 @@ def _carried(payload: Any, child: PreparedChild) -> tuple[str, str] | None:
     return (_CARRIED_AS[payload["kind"]], text) if ok else None
 
 
-def _left_out(payload: dict[str, Any]) -> tuple[str, ...]:
-    """The fields of the answer that the reply fills besides its explanation."""
+def _left_out(payload: dict[str, Any], used: str = "explanation") -> tuple[str, ...]:
+    """The fields that the reply fills besides its kind and the field `used`, the
+    one whose text the question takes."""
     return tuple(
         field
         for field, value in payload.items()
-        if field not in (*_ENVELOPE_FIELDS, "kind", "explanation")
-        and value not in (None, "", [], {})
+        if field not in ("kind", used) and value not in (None, "", [], {})
     )
 
 
@@ -1478,15 +1504,67 @@ def _explained_outcome(
     if (carried := _carried(payload, child)) is None:
         return None
     status, reason = carried
+    how = (_EXPLAINED_TEXT, "explanation")
+    return _read_as(snap, rnd, child, payload, used, (status, reason), how)
+
+
+def _declined_outcome(
+    snap: Snapshot, rnd: Round, child: PreparedChild, payload: Any, used: int
+) -> ChildOutcome | None:
+    """The outcome of a reply that ends its question on invalid replies, when the
+    reply is a non-answer with the text of its own kind and also fills fields of
+    the answer: the question ends with that kind and text, and a review finding
+    names the fields left out. None when the reply is no such reply."""
+    if (declined := _declined(payload)) is None:
+        return None
+    how = (_LAST_CHANCE_TEXT, _REASON_FIELD[declined[0]])
+    return _read_as(snap, rnd, child, payload, used, declined, how)
+
+
+def _declined(payload: Any) -> tuple[str, str] | None:
+    """The kind and text of a non-answer reply that gives the text of its kind
+    (a note for unknown, a missing input for not_assessable and for
+    missing_context, which names no context, and a reason for not_applicable)
+    with words in it, and also fills a field of the answer; None for any other
+    reply."""
+    if (
+        not isinstance(payload, dict)
+        or payload.get("kind") not in _CARRIED_AS
+        or not _filled_content(payload)
+    ):
+        return None
+    status = _CARRIED_AS[payload["kind"]]
+    text = payload.get(_REASON_FIELD[status])
+    ok = isinstance(text, str) and text.strip() and not is_placeholder(text)
+    return (status, text) if ok else None
+
+
+def _read_as(
+    snap: Snapshot,
+    rnd: Round,
+    child: PreparedChild,
+    payload: dict[str, Any],
+    used: int,
+    carried: tuple[str, str],
+    how: tuple[str, str],
+) -> ChildOutcome | None:
+    """The outcome of the non-answer of kind `status` with the text `reason`
+    that the reply holds, and the finding of the fields left out; None when that
+    non-answer is not valid for the child."""
+    status, reason = carried
+    template, field = how
     try:
         read = {"kind": status, _REASON_FIELD[status]: reason}
         content = _content_of(rnd, child, read)
     except ValueError:
         return None
     key = child.info.key
-    left = ", ".join(_left_out(payload)) or "none"
-    text = _EXPLAINED_TEXT.format(
-        key=f"{key.action} {key.subject}", kind=payload["kind"], left=left
+    left = ", ".join(_left_out(payload, field)) or "none"
+    text = template.format(
+        key=f"{key.action} {key.subject}",
+        kind=payload["kind"],
+        status=status,
+        left=left,
     )
     raw = CandidateDelta()
     finding = _relabel_finding(key, text, raw, _held_subjects(snap, child))
