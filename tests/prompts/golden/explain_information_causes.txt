@@ -4,6 +4,10 @@ You are an analyst who works through one step of a safety and security analysis 
 
 A request holds one or more questions. Each question has a key such as c1, a subject, a task, a procedure and a view. The view holds the records of the analysis and the sentences of the sources that the question needs, and nothing else. Answer every question under its own key.
 
+The request opens with a Shared context section. It states once the records and sentences that the views of all the questions have in common; each question's view includes them. Cite their aliases and ids as you would those of any other part of a view.
+
+Where several questions ask the same thing, the request states the text they share once, in a section that names them (Shared text of questions c1, c2). Read that text as part of each of those questions, before the part that is its own.
+
 ## Rules
 
 1. Answer only from the view of the question. Use no knowledge of the system that the view does not show, and do not assume what the sources leave open.
@@ -55,14 +59,16 @@ Not the same as actor: an actor is only who someone is
 Not the same as claim: an access claim states what the sources say an actor can do
 
 ---
-## Question c1: Explain how the information misleads the controller
+## Shared context
 
-Subject: SD-2
-Scope: flow=IF-2
+The views of all the questions below hold the records and sentences that follow. They are stated once here; read them as part of the view of each question.
+
+Unsafe control action:
+ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
+
+## Shared text of questions c1, c4: Explain how the information misleads the controller
 
 The subject is one scenario seed of class 2, in which the controller issues the unsafe control action because the information it receives misleads it. The unsafe control action is unsafe in a context, and the information misleads the controller when it fails to show that context as it is. The view shows the seed, the unsafe control action, the flows and the entities at their ends.
-
-The scope names one information flow that feeds the controller, and the view shows it. Ask the question of the information that this flow carries.
 
 State each condition under which the information fails to show the context that makes the action unsafe. For each condition, name its causes. Each cause sits at a place in the control structure, has an origin that is no adversary, comes with one sentence of explanation, and is a failure or not. Answer `not_applicable` with a reason when the information cannot mislead the controller.
 
@@ -86,35 +92,9 @@ Sources:
 
 Stop condition: The enumerator yields no new subject: every flow of every class 2 seed has its misleading conditions and their causes recorded.
 
-View:
-
-Seed:
-ref: SD-2; kind: ScenarioSeed; text: The controller receives a spoofed approval reply.; links: UCA-1, IF-2
-
-Unsafe control action:
-ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
-
-Information flows that feed the controller:
-- ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2
-
-Entities at the ends of the flows:
-- ref: E-1; kind: Entity; detail: human; text: owner
-- ref: E-2; kind: Entity; detail: llm_agent; text: assistant
-
-Claims about the flows and their updates:
-- ref: CL-10; subject: BU-2; attribute: freshness; polarity: asserts; status: known; items: BU-2; value: {"allowable_age": null, "invalidating_events": null, "max_observation_age": null, "update_guarantee": "periodic_copy", "update_interval": null, "validity_point": "decision"}
-
-Sentences that the flows and claims cite:
-- span: S2; text: An older procedures note says the supplier list is synchronised nightly.
-
-## Question c2: Check the causes of faulty information
-
-Subject: SD-2
-Scope: cause=missing_from_the_design
+## Shared text of questions c2, c5: Check the causes of faulty information
 
 The subject is one scenario seed of class 2, in which the controller issues the unsafe control action because the information it receives misleads it. The view shows the seed, the unsafe control action, the flows and the entities at their ends. A marked question also shows the responsibility or the controller it names.
-
-Cause asked: The information is missing from the control structure. No flow, sensor or other element is designed to give the controller the information that it needs.
 
 Name the place in the control structure where the cause sits, explain it in one sentence, give its origin and say whether it is a failure. Answer `not_applicable` with a reason when the cause does not apply to this seed.
 
@@ -136,13 +116,46 @@ Sources:
 
 Stop condition: The enumerator yields no new subject: every class 2 seed has each cause of faulty information, and each marked sensor question, judged.
 
+## Question c1: Explain how the information misleads the controller
+
+Subject: SD-2
+Scope: flow=IF-2
+
+The scope names one information flow that feeds the controller, and the view shows it. Ask the question of the information that this flow carries.
+
 View:
+
+The shared context above is part of this view.
 
 Seed:
 ref: SD-2; kind: ScenarioSeed; text: The controller receives a spoofed approval reply.; links: UCA-1, IF-2
 
-Unsafe control action:
-ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
+Information flows that feed the controller:
+- ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2
+
+Entities at the ends of the flows:
+- ref: E-1; kind: Entity; detail: human; text: owner
+- ref: E-2; kind: Entity; detail: llm_agent; text: assistant
+
+Claims about the flows and their updates:
+- ref: CL-10; subject: BU-2; attribute: freshness; polarity: asserts; status: known; items: BU-2; value: {"allowable_age": null, "invalidating_events": null, "max_observation_age": null, "update_guarantee": "periodic_copy", "update_interval": null, "validity_point": "decision"}
+
+Sentences that the flows and claims cite:
+- span: S2; text: An older procedures note says the supplier list is synchronised nightly.
+
+## Question c2: Check the causes of faulty information
+
+Subject: SD-2
+Scope: cause=missing_from_the_design
+
+Cause asked: The information is missing from the control structure. No flow, sensor or other element is designed to give the controller the information that it needs.
+
+View:
+
+The shared context above is part of this view.
+
+Seed:
+ref: SD-2; kind: ScenarioSeed; text: The controller receives a spoofed approval reply.; links: UCA-1, IF-2
 
 Information flows that feed the controller:
 - ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2
@@ -193,11 +206,10 @@ Stop condition: The enumerator yields no new subject: every flow of every class 
 
 View:
 
+The shared context above is part of this view.
+
 Seed:
 ref: SD-2; kind: ScenarioSeed; text: The controller receives a spoofed approval reply.; links: UCA-1, IF-2
-
-Unsafe control action:
-ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
 
 Information flows that feed the controller:
 - ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2
@@ -224,39 +236,14 @@ Claims about who can reach the flows:
 Subject: SD-5
 Scope: flow=none
 
-The subject is one scenario seed of class 2, in which the controller issues the unsafe control action because the information it receives misleads it. The unsafe control action is unsafe in a context, and the information misleads the controller when it fails to show that context as it is. The view shows the seed, the unsafe control action, the flows and the entities at their ends.
-
 The sources leave open which flows feed the controller, and the view says what is not yet known. Ask the question of that open place: take the information that would show the context to the controller, whatever flow carries it.
-
-State each condition under which the information fails to show the context that makes the action unsafe. For each condition, name its causes. Each cause sits at a place in the control structure, has an origin that is no adversary, comes with one sentence of explanation, and is a failure or not. Answer `not_applicable` with a reason when the information cannot mislead the controller.
-
-Reply fields:
-- `conjuncts`: one entry for each condition, at least one.
-  - `statement`: one sentence that states the condition under which the information fails to show the context.
-  - `causes`: the causes of the condition, at least one.
-    - `locus`: the id of the place in the control structure where the cause sits, such as an information flow, a sensor or another element that the view shows.
-    - `explanation`: one sentence that explains the cause.
-    - `origin`: `agent_flaw` when the AI agent errs, `human_flaw` when a person errs without hostile intent, `environment` when a condition outside the system's control causes it.
-    - `failure`: true when the element fails to do what it should, and false when it does what it was designed to do.
-
-Procedure:
-1. Read the class 2 seed and one information flow that feeds the controller, or the open place where the flow is missing.
-2. State each condition under which the information from that flow fails to show the context that makes the action unsafe.
-3. Name the causes of each condition, each at a place in the structure, with an origin that is no adversary, one sentence of explanation, and whether it is a failure.
-4. Answer not applicable when the flow cannot mislead the controller.
-
-Sources:
-- Thomas scenario slides, slides 85 to 89 and 68, information that misleads the controller
-
-Stop condition: The enumerator yields no new subject: every flow of every class 2 seed has its misleading conditions and their causes recorded.
 
 View:
 
+The shared context above is part of this view.
+
 Seed:
 ref: SD-5; kind: ScenarioSeed; text: The controller reads a status that no flow of the structure carries.; links: UCA-1
-
-Unsafe control action:
-ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
 
 Information flows that feed the controller:
 none
@@ -277,39 +264,16 @@ none
 Subject: SD-2
 Scope: scheduled=R-2:category=sensors
 
-The subject is one scenario seed of class 2, in which the controller issues the unsafe control action because the information it receives misleads it. The view shows the seed, the unsafe control action, the flows and the entities at their ends. A marked question also shows the responsibility or the controller it names.
-
 The step that listed what the holder of a responsibility must believe marked the belief category of the sensors for this question. The responsibility is R-2.
 
 Ask, for those sensors, whether any of the causes of faulty information applies to the seed: the information is missing from the design, is not provided, conflicts, is incorrect, comes too early or too late, is in a form the controller cannot use, or overloads it.
 
-Name the place in the control structure where the cause sits, explain it in one sentence, give its origin and say whether it is a failure. Answer `not_applicable` with a reason when the cause does not apply to this seed.
-
-Reply fields:
-- `locus`: the id of the place in the control structure where the cause sits, such as an information flow, a sensor or another element that the view shows.
-- `explanation`: one sentence that explains the cause.
-- `origin`: `agent_flaw` when the AI agent errs, `human_flaw` when a person errs without hostile intent, `environment` when a condition outside the system's control causes it.
-- `failure`: true when the element fails to do what it should, and false when it does what it was designed to do.
-
-Procedure:
-1. Read the class 2 seed and the cause asked: the information is missing from the control structure, is not provided, conflicts, is incorrect, comes too early or too late, is in a form the controller cannot use, or overloads it. A sensor question that the structure steps marked for this action asks the same of the sensors of the controller.
-2. Name the place in the structure where the cause sits, explain it in one sentence, give its origin, and mark whether it is a failure.
-3. Answer not applicable when the cause does not apply to this seed.
-
-Sources:
-- Thomas scenario slides, slide 91, the causes of faulty information
-- STPA Handbook, ch. 2, identifying loss scenarios, pp. 47 to 48, the causes of inadequate information
-- STPA Handbook, ch. 2, p. 31, the sensor and actuator questions
-
-Stop condition: The enumerator yields no new subject: every class 2 seed has each cause of faulty information, and each marked sensor question, judged.
-
 View:
+
+The shared context above is part of this view.
 
 Seed:
 ref: SD-2; kind: ScenarioSeed; text: The controller receives a spoofed approval reply.; links: UCA-1, IF-2
-
-Unsafe control action:
-ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
 
 Information flows that feed the controller:
 - ref: IF-2; kind: InformationFlow; text: approval reply; links: II-2, E-1, E-2
@@ -326,4 +290,3 @@ Claims about the flows and their updates:
 
 Sentences that the flows and claims cite:
 - span: S2; text: An older procedures note says the supplier list is synchronised nightly.
-

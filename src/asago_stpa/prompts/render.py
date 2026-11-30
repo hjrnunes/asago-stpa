@@ -27,6 +27,8 @@ from asago_stpa.aliasing import AliasTable
 from asago_stpa.method.families import Family
 from asago_stpa.method.spec import ActionSpec
 from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.prompts.shared_text import Layout, lay_out
+from asago_stpa.prompts.shared_text import render as render_layout
 from asago_stpa.views.project import EXTENSIONS
 from asago_stpa.vocabulary.load import Term, term
 
@@ -281,6 +283,37 @@ def shared_fields(family_name: str, sections: Sequence[Section]) -> frozenset[st
     return frozenset(name for name in listed if _common(sections, name))
 
 
+# The families whose request states the text its questions share once. Each of
+# its questions repeats the question text, procedure and view fields of its
+# siblings, and a request holds the questions of one seed or one unsafe control
+# action.
+DEDUPED = frozenset(
+    (
+        "explain_controller_causes",
+        "explain_information_causes",
+        "explain_path_and_process_causes",
+        "assemble_scenarios",
+    )
+)
+
+
+def _layout(
+    env: jinja2.Environment, family: Family, sections: Sequence[Section]
+) -> Layout | None:
+    """The request with the text its questions share taken out, or None for a
+    request of one question."""
+    if len(sections) < 2:
+        return None
+    template = env.get_template(f"families/{family.name}.j2")
+    texts = [
+        template.render(family=family, children=[s], shared=frozenset())
+        for s in sections
+    ]
+    return lay_out(
+        texts, [s.spec.name for s in sections], [s.spec.title for s in sections]
+    )
+
+
 def render_request(
     family: Family,
     children: Sequence[tuple[QuestionKey, ActionSpec, BaseModel]],
@@ -309,13 +342,18 @@ def render_request(
     sections = [_section(n, c, targets, fixes) for n, c in enumerate(children, 1)]
     specs = [spec for _, spec, _ in children]
     shared = shared_fields(family.name, sections)
-    user = env.get_template(f"families/{family.name}.j2").render(
-        family=family, children=sections, shared=shared
-    )
+    layout = _layout(env, family, sections) if family.name in DEDUPED else None
+    if layout is None:
+        user = env.get_template(f"families/{family.name}.j2").render(
+            family=family, children=sections, shared=shared
+        )
+    else:
+        user = render_layout(layout)
     system = env.get_template("base.j2").render(
         entries=_entries(specs),
         extensions=_extensions(family.name, children, widened or {}),
-        shared=bool(shared),
+        shared=bool(layout.shared_view) if layout else bool(shared),
+        shared_text=bool(layout and layout.shared_frame),
         not_applicable=any(spec.not_applicable for spec in specs),
     )
     return system, user

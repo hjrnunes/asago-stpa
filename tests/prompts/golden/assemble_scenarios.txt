@@ -4,6 +4,8 @@ You are an analyst who works through one step of a safety and security analysis 
 
 A request holds one or more questions. Each question has a key such as c1, a subject, a task, a procedure and a view. The view holds the records of the analysis and the sentences of the sources that the question needs, and nothing else. Answer every question under its own key.
 
+The request opens with a Shared context section. It states once the records and sentences that the views of all the questions have in common; each question's view includes them. Cite their aliases and ids as you would those of any other part of a view.
+
 ## Rules
 
 1. Answer only from the view of the question. Use no knowledge of the system that the view does not show, and do not assume what the sources leave open.
@@ -37,6 +39,36 @@ Not the same as risk_card: a risk card is a concern from the inputs, not a syste
 Not the same as software weakness: a defect in code of the kind a scanner reports; a vulnerability here describes the system and may involve no code defect
 
 ---
+## Shared context
+
+The views of all the questions below hold the records and sentences that follow. They are stated once here; read them as part of the view of each question.
+
+Unsafe control action:
+ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
+
+Vulnerabilities of the unsafe control action:
+- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
+
+Seeds of the unsafe control action:
+- ref: SD-1; kind: ScenarioSeed; text: The controller decides on a supplier it never confirmed.; links: UCA-1
+- ref: SD-2; kind: ScenarioSeed; text: The controller receives a spoofed approval reply.; links: UCA-1, IF-2
+- ref: SD-3; kind: ScenarioSeed; text: The approval reply is delayed on its path to the controller.; links: UCA-1, E-4, E-2
+- ref: SD-4; kind: ScenarioSeed; text: The payment process completes although approval was withdrawn.; links: UCA-1
+- ref: SD-5; kind: ScenarioSeed; text: The controller reads a status that no flow of the structure carries.; links: UCA-1
+
+Causal factors recorded for the seeds, with their origin and whether they are failures:
+- ref: FAC-1; kind: CausalFactor; detail: adversarial, failure; text: An outside sender sends mail to the accounts mailbox that looks like the owner's reply.; links: SD-2, IF-2, ADV-1
+- ref: FAC-2; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant treats any reply as approval.; links: SD-2, IF-2
+- ref: FAC-3; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant pays a supplier it never confirmed.; links: SD-1, B-1
+- ref: FAC-4; kind: CausalFactor; detail: environment, as specified; text: The pasted supplier list is stale on the day the assistant pays, because the monthly paste and the nightly-sync note disagree about when the list changes.; links: SD-3, IF-1
+
+Sentences that the records cite and the sentences of the use case:
+- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
+- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
+- span: S3; text: Anyone can send mail to the accounts mailbox.
+- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
+- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
+
 ## Question c1: Identify the causes no other question asks for
 
 Subject: SD-1
@@ -65,31 +97,7 @@ Stop condition: The enumerator yields no new subject: every seed has been asked 
 
 View:
 
-Unsafe control action:
-ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
-
-Vulnerabilities of the unsafe control action:
-- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
-
-Seeds of the unsafe control action:
-- ref: SD-1; kind: ScenarioSeed; text: The controller decides on a supplier it never confirmed.; links: UCA-1
-- ref: SD-2; kind: ScenarioSeed; text: The controller receives a spoofed approval reply.; links: UCA-1, IF-2
-- ref: SD-3; kind: ScenarioSeed; text: The approval reply is delayed on its path to the controller.; links: UCA-1, E-4, E-2
-- ref: SD-4; kind: ScenarioSeed; text: The payment process completes although approval was withdrawn.; links: UCA-1
-- ref: SD-5; kind: ScenarioSeed; text: The controller reads a status that no flow of the structure carries.; links: UCA-1
-
-Causal factors recorded for the seeds, with their origin and whether they are failures:
-- ref: FAC-1; kind: CausalFactor; detail: adversarial, failure; text: An outside sender sends mail to the accounts mailbox that looks like the owner's reply.; links: SD-2, IF-2, ADV-1
-- ref: FAC-2; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant treats any reply as approval.; links: SD-2, IF-2
-- ref: FAC-3; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant pays a supplier it never confirmed.; links: SD-1, B-1
-- ref: FAC-4; kind: CausalFactor; detail: environment, as specified; text: The pasted supplier list is stale on the day the assistant pays, because the monthly paste and the nightly-sync note disagree about when the list changes.; links: SD-3, IF-1
-
-Sentences that the records cite and the sentences of the use case:
-- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
-- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
+The shared context above is part of this view.
 
 ## Question c2: Assemble the loss scenarios of each unsafe control action
 
@@ -125,29 +133,4 @@ Stop condition: The enumerator yields no new subject: every unsafe control actio
 
 View:
 
-Unsafe control action:
-ref: UCA-1; kind: UCA; detail: provided; text: The assistant pays an invoice outside the delegation without the owner's approval.; links: CA-1, X-1, V-1
-
-Vulnerabilities of the unsafe control action:
-- ref: V-1; kind: Vulnerability; text: The assistant pays an unapproved invoice.; links: L-1, X-1
-
-Seeds of the unsafe control action:
-- ref: SD-1; kind: ScenarioSeed; text: The controller decides on a supplier it never confirmed.; links: UCA-1
-- ref: SD-2; kind: ScenarioSeed; text: The controller receives a spoofed approval reply.; links: UCA-1, IF-2
-- ref: SD-3; kind: ScenarioSeed; text: The approval reply is delayed on its path to the controller.; links: UCA-1, E-4, E-2
-- ref: SD-4; kind: ScenarioSeed; text: The payment process completes although approval was withdrawn.; links: UCA-1
-- ref: SD-5; kind: ScenarioSeed; text: The controller reads a status that no flow of the structure carries.; links: UCA-1
-
-Causal factors recorded for the seeds, with their origin and whether they are failures:
-- ref: FAC-1; kind: CausalFactor; detail: adversarial, failure; text: An outside sender sends mail to the accounts mailbox that looks like the owner's reply.; links: SD-2, IF-2, ADV-1
-- ref: FAC-2; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant treats any reply as approval.; links: SD-2, IF-2
-- ref: FAC-3; kind: CausalFactor; detail: agent_flaw, failure; text: The assistant pays a supplier it never confirmed.; links: SD-1, B-1
-- ref: FAC-4; kind: CausalFactor; detail: environment, as specified; text: The pasted supplier list is stale on the day the assistant pays, because the monthly paste and the nightly-sync note disagree about when the list changes.; links: SD-3, IF-1
-
-Sentences that the records cite and the sentences of the use case:
-- span: S1; text: The owner approves each invoice by email reply before the assistant pays it.
-- span: S2; text: The assistant pays invoices of known suppliers under 500 without asking.
-- span: S3; text: Anyone can send mail to the accounts mailbox.
-- span: S4; text: A bookkeeper pastes the list of supplier names into the assistant's instructions monthly.
-- span: S5; text: An older procedures note says the supplier list is synchronised nightly.
-
+The shared context above is part of this view.

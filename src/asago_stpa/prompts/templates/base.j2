@@ -7,6 +7,10 @@ A request holds one or more questions. Each question has a key such as c1, a sub
 
 The request opens with a Shared context section. It states once the records and sentences that the views of all the questions have in common; each question's view includes them. Cite their aliases and ids as you would those of any other part of a view.
 {% endif %}
+{% if shared_text %}
+
+Where several questions ask the same thing, the request states the text they share once, in a section that names them (Shared text of questions c1, c2). Read that text as part of each of those questions, before the part that is its own.
+{% endif %}
 
 ## Rules
 

@@ -294,11 +294,6 @@ chars = 195000
 reason = "Up to 25 children share one request, and each child lists every constraint, function, entity and responsibility; the live run 5 requests reached 137,000 to 149,000 tokens this way."
 
 [[ceiling]]
-family = "explain_path_and_process_causes"
-chars = 75000
-reason = "One child per class 3 or 4 seed, and each child lists its UCA, the seeds that invert it, the path records and the effect claims; the request is the sum over 14 children."
-
-[[ceiling]]
 family = "read_sources"
 chars = 86500
 reason = "One child per sentence of the sources, up to 25 in one request, and each child shows its sentence with the newest scope (the system and its boundary) that the reading depends on, about 3,300 characters each."
@@ -307,11 +302,6 @@ reason = "One child per sentence of the sources, up to 25 in one request, and ea
 family = "identify_beliefs_and_updates"
 chars = 75000
 reason = "One child per belief or confirmed control action, and each child lists every sentence of the sources, every entity and every variable, because the flows and paths it finds come from any of them; the request is the sum over 14 children, about 5,100 characters each."
-
-[[ceiling]]
-family = "explain_information_causes"
-chars = 68000
-reason = "One child per flow of each class 2 seed, and each child lists its seed, its unsafe control action, its flows with the entities at their ends, and for an attack the actors and the access claims on its flows; the request is the sum over 13 children, about 5,000 characters each."
 
 [[entry]]
 family = "review_control_structure"
