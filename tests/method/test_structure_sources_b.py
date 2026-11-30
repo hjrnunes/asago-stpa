@@ -519,7 +519,7 @@ def test_a_flow_may_leave_its_source_unnamed(status):
     assert answer.validate(update_answer(status=status)).source == "E-1"
 
 
-def test_an_unassessable_update_names_nothing_else():
+def test_an_unassessable_update_may_name_what_it_looked_at():
     answer = named("identify_belief_updates").answer
     assert answer.validate(UNASSESSED).status == "not_assessable"
     for stray in (
@@ -528,8 +528,7 @@ def test_an_unassessable_update_names_nothing_else():
         {"sink": "E-2"},
         {"spans": ["SP-1"]},
     ):
-        with pytest.raises(ValidationError):
-            answer.validate({**UNASSESSED, **stray})
+        assert answer.validate({**UNASSESSED, **stray}).status == "not_assessable"
 
 
 def test_the_status_is_one_of_three_outcomes():

@@ -1265,15 +1265,15 @@ def _with_clash(problem: str, payload: Any, action: str | None = None) -> str:
     a field that holds a word of a kind, the sentence that says the word goes in
     that field and the kind is answer. A model that copies the status into kind
     ends each of these questions unknown, since the kind and the status share
-    their words (not_assessable). A belief update that is not assessable names
-    nothing else, so its sentence says to leave the other fields out."""
+    their words (not_assessable). A belief update that is not assessable gets
+    one sentence with the simplest valid reply, in place of the hints about its
+    stray fields."""
     if _is_bare_clash(payload, action):
         lead = f"{problem}. " if problem else ""
         return (
             f"{lead}You wrote kind {payload['kind']}; kind is answer here, and the "
-            f"word not_assessable goes in status: write {NOT_ASSESSABLE_REPLY} "
-            "(kind stays answer; not_assessable goes in status) and leave the other "
-            "fields out"
+            "word not_assessable goes in status: write kind answer, with "
+            f"not_assessable in status; the simplest reply is {NOT_ASSESSABLE_REPLY}"
         )
     if not isinstance(payload, dict) or payload.get("kind") not in _NON_ANSWER_KINDS:
         return problem

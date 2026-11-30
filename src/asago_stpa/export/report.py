@@ -38,6 +38,7 @@ from asago_stpa.model.claims import (
     ClaimConflict,
     ClaimResolution,
     ImplementationValue,
+    NotAssessableValue,
 )
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.ledger import Question
@@ -418,6 +419,22 @@ def _empty_handoff_lines(bundle: AnalysisBundle) -> list[str]:
     ]
 
 
+def _missed_line(snap: Snapshot) -> list[str]:
+    """How many not_assessable updates name a flow that reaches the holder and
+    cite a sentence, so a person should look at them. No line when there are none."""
+    missed = sum(
+        1
+        for f in snap.findings
+        if f.rule == "structure.update_possibly_missed" and f.status == "open"
+    )
+    if not missed:
+        return []
+    return [
+        f"- Belief updates that may have been missed: {missed} "
+        "(listed under Findings by rule)."
+    ]
+
+
 def _status(bundle: AnalysisBundle) -> list[str]:
     run = bundle.run
     lines = [
@@ -429,6 +446,7 @@ def _status(bundle: AnalysisBundle) -> list[str]:
     ]
     if _offers_nothing(bundle.handoff):
         lines.extend(_empty_handoff_lines(bundle))
+    lines.extend(_missed_line(bundle.snapshot))
     return _section("Status", lines)
 
 
@@ -825,9 +843,29 @@ def _assumed_records(snap: Snapshot) -> tuple[Record, ...]:
     return tuple(r for r in held if r.basis == "assumption")
 
 
+def _examined_text(claim: Claim) -> str | None:
+    """What the reply to a belief update that was not assessable says it looked
+    at, or None when the claim says nothing of the kind."""
+    value = claim.value
+    if not isinstance(value, NotAssessableValue) or value.examined is None:
+        return None
+    seen = value.examined
+    parts = (
+        f"source {seen.source}" if seen.source else "",
+        f'item "{seen.item}"' if seen.item else "",
+        f"sink {seen.sink}" if seen.sink else "",
+        f"spans {', '.join(seen.spans)}" if seen.spans else "",
+        f"flows {', '.join(seen.flows)}" if seen.flows else "",
+    )
+    return (
+        f"not assessed for {claim.subject}; examined {'; '.join(filter(None, parts))}"
+    )
+
+
 def _assumed_line(record: Record) -> str:
     fields = (getattr(record, name, None) for name in DESCRIPTIONS)
-    described = next((v for v in fields if v), "recorded on assumption")
+    examined = _examined_text(record) if isinstance(record, Claim) else None
+    described = examined or next((v for v in fields if v), "recorded on assumption")
     return f"- {prose(record.id)} ({type(record).__name__}): {prose(described)}"
 
 

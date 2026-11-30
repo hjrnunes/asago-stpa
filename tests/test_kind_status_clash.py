@@ -42,13 +42,12 @@ def test_a_plain_non_answer_is_left_alone():
     assert _with_clash("p", "text") == "p"
 
 
-def test_a_belief_update_that_is_not_assessable_is_told_to_name_nothing_else():
+def test_a_belief_update_that_is_not_assessable_is_told_the_simplest_reply():
     reply = {"kind": "unknown", "status": "not_assessable", "item": "x"}
     assert _with_clash("problem", reply, BELIEF_UPDATES) == (
         "problem. You wrote kind unknown; kind is answer here, and the word "
-        "not_assessable goes in status: write "
-        '{"kind": "answer", "status": "not_assessable"} (kind stays answer; '
-        "not_assessable goes in status) and leave the other fields out"
+        "not_assessable goes in status: write kind answer, with not_assessable in "
+        'status; the simplest reply is {"kind": "answer", "status": "not_assessable"}'
     )
 
 
@@ -85,10 +84,10 @@ def test_a_bare_clash_states_one_instruction_and_no_per_field_hint():
     text = correction(STRAY, "identify_belief_updates")
     assert text == (
         "You wrote kind unknown; kind is answer here, and the word not_assessable "
-        'goes in status: write {"kind": "answer", "status": "not_assessable"} '
-        "(kind stays answer; not_assessable goes in status) and leave the other "
-        "fields out"
+        "goes in status: write kind answer, with not_assessable in status; the "
+        'simplest reply is {"kind": "answer", "status": "not_assessable"}'
     )
+    assert "leave the other fields out" not in text
     assert "give kind answer with it" not in text
 
 

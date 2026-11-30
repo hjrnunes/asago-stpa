@@ -27,8 +27,9 @@ from asago_stpa.model.structure import (
 
 EXAMPLE = '{"kind": "answer", "status": "not_assessable"}'
 WAY_OUT = (
-    f"If no sentence shows it, write {EXAMPLE} (kind stays answer; "
-    "not_assessable goes in status) and leave source, item, sink, spans and flows out."
+    "If no sentence shows it, give kind answer with status not_assessable; the "
+    f"simplest reply is {EXAMPLE}, and a not_assessable reply may name what you "
+    "looked at."
 )
 
 REQUEST_238 = {  # B-40 and B-43: two flows, none into the holder
@@ -99,31 +100,14 @@ def refusal(snap, reply) -> str:
 
 
 @pytest.mark.parametrize("reply", [REQUEST_295, REQUEST_296, REQUEST_297])
-def test_a_not_assessable_reply_that_names_something_is_told_what_to_write(reply):
-    with pytest.raises(ValidationError) as error:
-        IdentifyBeliefUpdatesAnswer.model_validate(reply)
-    assert (
-        "a not_assessable reply names none of source, item, sink, sentence (span) or "
-        f"flow. Write {EXAMPLE} and leave the other fields out: kind stays answer; "
-        "not_assessable goes in status." in str(error.value)
-    )
+def test_a_not_assessable_reply_may_name_what_it_looked_at(reply):
+    answer = IdentifyBeliefUpdatesAnswer.model_validate(reply)
+    assert answer.status == "not_assessable"
+    assert answer.sink == reply["sink"]
 
 
-@pytest.mark.parametrize(
-    "reply",
-    [
-        {"kind": "answer", "status": "not_assessable"},
-        {
-            **REQUEST_295,
-            "item": None,
-            "source": None,
-            "sink": None,
-            "spans": [],
-            "flows": [],
-        },
-    ],
-)
-def test_the_bare_not_assessable_reply_is_still_accepted(reply):
+def test_the_bare_not_assessable_reply_is_accepted():
+    reply = {"kind": "answer", "status": "not_assessable"}
     assert IdentifyBeliefUpdatesAnswer.model_validate(reply).status == "not_assessable"
 
 
@@ -206,12 +190,16 @@ def test_every_flow_error_offers_the_same_way_out(payments_input):
 def test_the_request_text_gives_the_same_example_and_is_rendered():
     from asago_stpa.method.structure_sources import IDENTIFY_BELIEF_UPDATES
 
-    assert any(EXAMPLE in line for line in IDENTIFY_BELIEF_UPDATES.procedure)
+    assert any(
+        f"the simplest reply is {EXAMPLE}" in line
+        for line in IDENTIFY_BELIEF_UPDATES.procedure
+    )
     from pathlib import Path
 
     golden = (
         Path(__file__).parents[1] / "prompts/golden/identify_beliefs_and_updates.txt"
     )
     text = golden.read_text()
-    assert f"write {EXAMPLE} and leave the other fields out." in text
-    assert f"answer {EXAMPLE} and name nothing" in text
+    assert f"The simplest `not_assessable` reply is {EXAMPLE}." in text
+    assert f"the simplest reply is {EXAMPLE}. Never guess a source." in text
+    assert "leave the other fields out" not in text

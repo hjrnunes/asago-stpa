@@ -86,6 +86,7 @@ from asago_stpa.model.claims import (
     DecisionRuleValue,
     EffectValue,
     EventRef,
+    Examined,
     FreshnessValue,
     ImplementationValue,
     NotAssessableValue,
@@ -351,6 +352,8 @@ class IdentifyBeliefUpdatesAnswer(Frozen):
 
     A reply that names a flow gives its item and sink and cites the sentences. It
     leaves `source` empty when they do not say where the information comes from.
+    A `not_assessable` reply may name what it looked at in the same fields; the
+    analysis records them and makes no flow or update from them.
     """
 
     kind: Literal["answer"]
@@ -370,7 +373,7 @@ class IdentifyBeliefUpdatesAnswer(Frozen):
     @model_validator(mode="after")
     def _is_consistent(self) -> Self:
         if self.status == "not_assessable":
-            problem = _unassessed_problem(self)
+            problem = None
         elif self.status == "inferred":
             problem = _inferred_problem(self)
         else:
@@ -385,9 +388,9 @@ class IdentifyBeliefUpdatesAnswer(Frozen):
 CITE_SPANS = "write their aliases in spans"
 NOT_ASSESSABLE_REPLY = '{"kind": "answer", "status": "not_assessable"}'
 _NO_FLOW = (
-    "If no sentence shows it, write "
-    f"{NOT_ASSESSABLE_REPLY} (kind stays answer; not_assessable goes in status) and "
-    "leave source, item, sink, spans and flows out."
+    "If no sentence shows it, give kind answer with status not_assessable; the "
+    f"simplest reply is {NOT_ASSESSABLE_REPLY}, and a not_assessable reply may name "
+    "what you looked at."
 )
 
 
@@ -426,17 +429,6 @@ def _flow_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
         return f"{lead} name the entity that receives it in sink. {_NO_FLOW}"
     if not answer.spans:
         return f"{lead} cite the sentences that say so: {CITE_SPANS}. {_NO_FLOW}"
-    return None
-
-
-def _unassessed_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
-    """A reply that cannot assess the update names no flow."""
-    if answer.source or answer.item or answer.sink or answer.spans or answer.flows:
-        return (
-            "a not_assessable reply names none of source, item, sink, sentence "
-            f"(span) or flow. Write {NOT_ASSESSABLE_REPLY} and leave the other fields "
-            "out: kind stays answer; not_assessable goes in status."
-        )
     return None
 
 
@@ -1877,9 +1869,29 @@ def _flow_claims(
     return (implementation, readable)
 
 
-def _unassessed_claim(belief: Belief, origin: tuple[ProvenanceRef, ...]) -> Claim:
+def _examined(answer: IdentifyBeliefUpdatesAnswer) -> Examined | None:
+    """What the reply says it looked at, or None when it names nothing."""
+    item = (answer.item or "").strip() or None
+    if not (answer.source or item or answer.sink or answer.spans or answer.flows):
+        return None
+    return Examined(
+        source=answer.source,
+        item=item,
+        sink=answer.sink,
+        spans=answer.spans,
+        flows=answer.flows,
+    )
+
+
+def _unassessed_claim(
+    belief: Belief,
+    origin: tuple[ProvenanceRef, ...],
+    answer: IdentifyBeliefUpdatesAnswer,
+) -> Claim:
     """No flow exists to carry the claim, so the belief itself does. The claim
-    cites nothing: the inputs say nothing about what updates the belief."""
+    cites nothing: the inputs say nothing about what updates the belief. It
+    records what the reply says it looked at, and makes no item, flow or update
+    from it."""
     (handle,) = next_handles((), 1)
     return _stated(
         handle,
@@ -1888,7 +1900,11 @@ def _unassessed_claim(belief: Belief, origin: tuple[ProvenanceRef, ...]) -> Clai
         subject=belief.id,
         attribute="implementation",
         scope=_scoped(belief.id),
-        value=NotAssessableValue(kind="not_assessable", missing_input=UNASSESSED_INPUT),
+        value=NotAssessableValue(
+            kind="not_assessable",
+            missing_input=UNASSESSED_INPUT,
+            examined=_examined(answer),
+        ),
     )
 
 
@@ -1970,6 +1986,38 @@ def _feedback_gap(
     )
 
 
+def _possibly_missed(
+    snap: Snapshot,
+    belief: Belief,
+    answer: IdentifyBeliefUpdatesAnswer,
+    origin: tuple[ProvenanceRef, ...],
+    reads: QuestionDeps,
+) -> tuple[Finding, ...]:
+    """A review finding when a not_assessable reply names a flow that reaches the
+    holder by the rule an inferred reply meets and cites a sentence: the reply
+    may have missed an update. A person reviews it; it holds nothing back."""
+    flows = {flow.id: flow for flow in snap.information_flows}
+    reaching = tuple(
+        name
+        for name in answer.flows
+        if name in flows and _unreaching(snap, belief, flows[name]) is None
+    )
+    if not (reaching and answer.spans):
+        return ()
+    return (
+        open_finding(
+            "n3",
+            "structure.update_possibly_missed",
+            (belief.id,),
+            f"the reply to belief {belief.id} is not_assessable, yet it names "
+            f"{', '.join(reaching)}, which reach the holder, and cites "
+            f"{', '.join(answer.spans)}; it may have missed an update",
+            origin,
+            reads,
+        ),
+    )
+
+
 def belief_updates_consequence(
     snap: Snapshot, subject: Subject, answer: IdentifyBeliefUpdatesAnswer
 ) -> CandidateDelta:
@@ -1985,8 +2033,11 @@ def belief_updates_consequence(
     belief = next(b for b in snap.beliefs if b.id == subject.key)
     if answer.status == "not_assessable":
         return CandidateDelta(
-            claims=(_unassessed_claim(belief, origin),),
-            findings=_feedback_gap(snap, belief, origin, subject.deps),
+            claims=(_unassessed_claim(belief, origin, answer),),
+            findings=(
+                *_feedback_gap(snap, belief, origin, subject.deps),
+                *_possibly_missed(snap, belief, answer, origin, subject.deps),
+            ),
         )
     if answer.status == "inferred":
         return _inferred_delta(snap, subject, belief, answer, origin)
@@ -2851,8 +2902,8 @@ IDENTIFY_BELIEF_UPDATES = ActionSpec(
         "When the sentences show a flow that updates the belief but say what "
         "it delivers is wrong or not enough, answer demonstrated_inadequate "
         "and cite them.",
-        "When the inputs do not let you decide, answer "
-        f"{NOT_ASSESSABLE_REPLY} and name nothing: never guess a source.",
+        "When the inputs do not let you decide, answer not_assessable; the "
+        f"simplest reply is {NOT_ASSESSABLE_REPLY}. Never guess a source.",
     ),
     enumerate=belief_update_subjects,
     view=BELIEF_FAMILY,
