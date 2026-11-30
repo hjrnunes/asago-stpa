@@ -383,10 +383,10 @@ class IdentifyBeliefUpdatesAnswer(Frozen):
 # The correction of a reply that names a flow and cites no sentence. The engine
 # adds the sentences on offer where it finds this text.
 CITE_SPANS = "write their aliases in spans"
-_NOT_ASSESSABLE = '{"kind": "answer", "status": "not_assessable"}'
+NOT_ASSESSABLE_REPLY = '{"kind": "answer", "status": "not_assessable"}'
 _NO_FLOW = (
     "If no sentence shows it, write "
-    f"{_NOT_ASSESSABLE} (kind stays answer; not_assessable goes in status) and "
+    f"{NOT_ASSESSABLE_REPLY} (kind stays answer; not_assessable goes in status) and "
     "leave source, item, sink, spans and flows out."
 )
 
@@ -434,7 +434,7 @@ def _unassessed_problem(answer: IdentifyBeliefUpdatesAnswer) -> str | None:
     if answer.source or answer.item or answer.sink or answer.spans or answer.flows:
         return (
             "a not_assessable reply names none of source, item, sink, sentence "
-            f"(span) or flow. Write {_NOT_ASSESSABLE} and leave the other fields "
+            f"(span) or flow. Write {NOT_ASSESSABLE_REPLY} and leave the other fields "
             "out: kind stays answer; not_assessable goes in status."
         )
     return None
@@ -2852,7 +2852,7 @@ IDENTIFY_BELIEF_UPDATES = ActionSpec(
         "it delivers is wrong or not enough, answer demonstrated_inadequate "
         "and cite them.",
         "When the inputs do not let you decide, answer "
-        f"{_NOT_ASSESSABLE} and name nothing: never guess a source.",
+        f"{NOT_ASSESSABLE_REPLY} and name nothing: never guess a source.",
     ),
     enumerate=belief_update_subjects,
     view=BELIEF_FAMILY,

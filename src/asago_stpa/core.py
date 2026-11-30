@@ -86,7 +86,11 @@ from asago_stpa.method.replies import (
 )
 from asago_stpa.method.roots import ROOT_ACTIONS
 from asago_stpa.method.spec import ActionSpec, Subject
-from asago_stpa.method.structure_sources import CITE_SPANS
+from asago_stpa.method.structure_sources import (
+    BELIEF_UPDATES_ACTION,
+    CITE_SPANS,
+    NOT_ASSESSABLE_REPLY,
+)
 from asago_stpa.model.base import (
     Frozen,
     Placeholder,
@@ -1234,16 +1238,17 @@ def child_outcome(
     except ValueError as error:
         kept = error.kept if isinstance(error, RepeatedAsk | SecondChance) else None
         problem = _with_offer(snap, rnd, child, _problem(error))
-        problem = _with_clash(problem, payload)
+        problem = _with_clash(problem, payload, child.info.key.action)
         return invalid_outcome(snap, rnd, child.info.key, problem, kept)
 
 
-def _with_clash(problem: str, payload: Any) -> str:
+def _with_clash(problem: str, payload: Any, action: str | None = None) -> str:
     """`problem` and, when the reply gives a non-answer kind and also a status or
     a field that holds a word of a kind, the sentence that says the word goes in
     that field and the kind is answer. A model that copies the status into kind
     ends each of these questions unknown, since the kind and the status share
-    their words (not_assessable)."""
+    their words (not_assessable). A belief update that is not assessable names
+    nothing else, so its sentence says to leave the other fields out."""
     if not isinstance(payload, dict) or payload.get("kind") not in _NON_ANSWER_KINDS:
         return problem
     words = {
@@ -1257,6 +1262,12 @@ def _with_clash(problem: str, payload: Any) -> str:
     if not words:
         return problem
     field, value = next(iter(words.items()))
+    if (field, value, action) == ("status", "not_assessable", BELIEF_UPDATES_ACTION):
+        return (
+            f"{problem}. You wrote kind {payload['kind']}; kind is answer here, and "
+            f"the word {value} goes in {field}: write {NOT_ASSESSABLE_REPLY} (kind "
+            f"stays answer; {value} goes in {field}) and leave the other fields out"
+        )
     return (
         f"{problem}. You wrote kind {payload['kind']}; kind is answer here, and the "
         f"word {value} goes in {field}: write kind answer with {field} {value}"

@@ -7,6 +7,8 @@ share the word not_assessable, and three corrections left the reply unchanged.
 
 from asago_stpa.core import _with_clash
 
+BELIEF_UPDATES = "identify_belief_updates"
+
 
 def test_the_word_of_the_status_goes_in_status_and_the_kind_is_answer():
     reply = {"kind": "not_assessable", "status": "not_assessable", "item": "x"}
@@ -33,3 +35,24 @@ def test_a_plain_non_answer_is_left_alone():
     assert _with_clash("p", reply) == "p"
     assert _with_clash("p", {"kind": "answer", "status": "evidenced"}) == "p"
     assert _with_clash("p", "text") == "p"
+
+
+def test_a_belief_update_that_is_not_assessable_is_told_to_name_nothing_else():
+    reply = {"kind": "unknown", "status": "not_assessable", "item": "x"}
+    assert _with_clash("problem", reply, BELIEF_UPDATES) == (
+        "problem. You wrote kind unknown; kind is answer here, and the word "
+        "not_assessable goes in status: write "
+        '{"kind": "answer", "status": "not_assessable"} (kind stays answer; '
+        "not_assessable goes in status) and leave the other fields out"
+    )
+
+
+def test_other_questions_and_other_statuses_keep_the_general_sentence():
+    reply = {"kind": "unknown", "status": "not_assessable", "item": "x"}
+    other = _with_clash("p", reply, "assess_constraint_enforcement")
+    assert other == _with_clash("p", reply)
+    assert other.endswith("write kind answer with status not_assessable")
+    evidenced = {"kind": "unknown", "status": "evidenced", "item": "x"}
+    assert _with_clash("p", evidenced, BELIEF_UPDATES).endswith(
+        "write kind answer with status evidenced"
+    )
