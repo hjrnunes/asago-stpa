@@ -68,10 +68,11 @@ DURATION = DurationSpec(
 )
 
 
-def test_thirty_one_rules():
+def test_thirty_two_rules():
     names = {r.name for r in RULES}
-    assert len(names) == 31
+    assert len(names) == 32
     assert {
+        "structure.update_possibly_missed",
         "claims.conflicting",
         "structure.vulnerability_unlinked",
         "context.stale_window",
@@ -93,6 +94,8 @@ def test_thirty_one_rules():
     assert all(re.fullmatch(r"[a-z]+\.[a-z_]+", n) for n in names)
     rule = {r.name: r for r in RULES}
     assert rule["context.stale_window"].kind == "review"
+    assert rule["structure.update_possibly_missed"].kind == "review"
+    assert not rule["structure.update_possibly_missed"].blocking
     assert (
         rule["claims.conflicting"].blocking
         and rule["structure.dangling_reference"].blocking
