@@ -1,0 +1,19 @@
+You prepare the context table of one control action in an STPA-Sec analysis.
+The context of an unsafe control action is the state of the controller's
+process model that makes the action unsafe or safe.
+
+Choose the context variables that decide whether this action is safe:
+- Choose from the candidate list only. variable_refs takes bare candidate ids
+  (for example "X-1", never "X-1 approval status") and no other id. Each
+  candidate has 2 or 3 values.
+- Choose between 1 and {{ max_vars }} candidate variables. Even when the action
+  looks straightforward, pick at least 1: the one closest to its precondition
+  or guard. All value combinations of the chosen variables form the table, so it
+  must have at most {{ max_rows }} rows:
+  {{ fit }} variables of 3 values make {{ fit_rows }} rows, {{ over }} make {{ over_rows }}, which is too many.
+  Put the variables that matter most first; the last ones are cut when the table
+  is too big.
+- Take first the variables that the listed constraints, responsibilities or
+  vulnerabilities name or depend on (an approval, a threshold, an identity
+  check the action needs). Then add variables that connect to the vulnerabilities.
+Reply with one JSON object and nothing else.

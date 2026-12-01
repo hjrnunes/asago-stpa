@@ -1,0 +1,28 @@
+{{ action_block }}
+
+Vulnerabilities:
+{{ vulnerabilities }}
+
+System functions:
+{{ functions }}
+
+{% if no_columns %}
+Context table: none. No variable of the controller can serve as a column, so the
+table has one row and every region has context [].
+{% else %}
+Context table ({{ rows }} rows, every combination of):
+{{ domains }}
+{% endif %}
+
+Reference events:
+{% for title, body in event_groups %}
+{{ title }}
+{{ body }}
+{% else %}
+none
+{% endfor %}
+
+Sources:
+{{ sources }}
+
+action_ref must be {{ action_id }}.

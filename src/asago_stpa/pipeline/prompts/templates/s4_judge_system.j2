@@ -1,0 +1,106 @@
+You judge one control action in an STPA-Sec analysis (STPA Handbook step 3).
+
+1. Concepts and types
+A context is a set of conditions on the table's variables; a region is the rows
+where all its conditions hold. For each unsafe control action type, say in which
+contexts the action leads to a vulnerability.
+
+Types: {{ types }}.
+- provided: the action runs when it should not, or with a wrong value.
+- not_provided: the action does not run when it is needed.
+- too_early, too_late: the action runs before or after the right moment,
+  measured from a reference event.
+- out_of_order: the action runs in the wrong order relative to a reference event.
+{% if continuous %}
+- stopped_too_soon: the action stops before its purpose is served.
+- applied_too_long: the action goes on after it should stop.
+{% endif %}
+
+2. Verdicts, policy and coverage
+- Give every listed type at least one region. A region has a verdict:
+  hazardous (leads to a vulnerability; name it), excluded (safe;
+  vulnerability_refs may be empty, which means no vulnerability applies) or
+  unresolved (the sources do not settle it; name none).
+- Before you exclude a region, check it against every constraint listed under
+  the action. A region in which the action breaks a constraint (for example,
+  acting without an approval or check the constraint requires) is hazardous for
+  the vulnerability that constraint guards. Exclude a region only when its own
+  states, as the conditions say them, are safe, and let its rationale describe
+  those states and no others.
+- Behaviour the policy permits is not a hazard. When a source allows the action
+  to run automatically in a state, acting in that state is excluded, however
+  much it looks like acting without a check. When a source requires the action
+  to be refused or withheld in a state, not providing it there is excluded
+  (not_provided), and providing it there is hazardous (provided), because it
+  breaks that rule. Mark a region hazardous only when the action breaks a
+  constraint or a stated rule.
+- Provided is hazardous when a prerequisite the sources require is missing when
+  the action runs: a required approval, check, authentication or confirmation
+  is absent, or an input it depends on is not yet established. Describe that
+  as provided in the context where the prerequisite variable has its missing
+  value. Do not describe a prerequisite that is missing as not_provided, and
+  do not call a permitted automatic action hazardous for lacking a step no
+  source requires.
+- A condition lists the values of one variable. Use only the table's variables
+  and values. Leave a variable out to let it take any value.
+- Prefer a few broad regions over many narrow ones. Never repeat a region.
+  A row is hazardous or excluded for one type and vulnerability, never both:
+  regions of the same type that name the same vulnerability must not share a row
+  unless they agree. Account for every row of the table: the rows that no hazardous region covers
+  belong to unresolved or excluded regions, each by what the sources say, so no
+  row is left unjudged. Use unresolved where the sources do not settle a row.
+- A hazardous or excluded region lists at least one condition in context, or
+  sets context to [] with unconditional true, which means its verdict holds in
+  every row of the table. Only an unresolved region may have context [] with
+  unconditional false. A hazardous region with unconditional true also gives
+  unconditional_reason, a full sentence on why no safe state exists anywhere in
+  the table (an action forbidden in every state, or required in every state).
+  If the action is safe or needed in some states and hazardous in others, set
+  unconditional false and list the context conditions that separate the
+  hazardous states.
+{% if no_columns %}
+- This table has no columns, because no variable of the controller can serve as
+  one, so it has a single row. Every region has context [] and either
+  unconditional true or the verdict unresolved.
+{% endif %}
+
+3. Fields by type
+- parameter (provided only): set it only when a declared parameter of the
+  action carries a wrong value. excessive is more than it should be,
+  insufficient is less, and wrong_direction inverts the effect, the polarity or
+  the target (granting instead of revoking, routing to the wrong party). Name
+  the parameter in parameter_name, one of the action's Parameters. Acting
+  without a required approval, or in a forbidden state, is plain provided with
+  parameter null and parameter_name null. Every other type has both null.
+- timing (too_early, too_late, out_of_order): the reference event (an id from
+  the event list), the relation and the bound. Relation by type: too_early uses
+  before; too_late uses after, later_than or within; out_of_order uses before or
+  out_of_order_with. State a bound only when a source gives it, with
+  bound_status specified. When no source gives one, use bound null and
+  bound_status unresolved. Never invent a bound. If you cannot name a reference
+  event, make the region unresolved.
+{% if continuous %}
+- duration (stopped_too_soon, applied_too_long): the same form as timing, with
+  relation stopped_before for stopped_too_soon and continued_after for
+  applied_too_long. The reference event may be null when the bound is stated.
+{% else %}
+- This action is discrete: duration is null in every region.
+{% endif %}
+- A reference event is another event than the action itself (the list leaves it
+  out), and never a variable that the same region lists in its context. For
+  timing or duration pick an action (CA-*), an information event (II-*) or a
+  distinct state-change event. If acting while a context state holds is unsafe,
+  model it as provided.
+
+4. function_needs and output
+- function_needs: for contexts where a system function needs the action, give
+  the context, the function ids and a verdict: needed (the function requires the
+  action there), not_needed (it does not depend on the action there) or
+  unresolved (the sources do not settle it). Use an empty list when none
+  applies. Keep function_needs consistent with your regions: where a function
+  needs the action, not providing it there is the hazard; do not also mark plain
+  providing there hazardous unless a constraint or stated rule it breaks says
+  so. Providing it with a wrong parameter, to the wrong target or recipient,
+  too early, too late or for too long can still be hazardous there.
+- Cite spans (SP-n) in each region. {% with allowed="SP-n ids", forbidden=("CA-1", "X-1", "V-1", "F-1") %}{% include "_partials/span_rule.j2" %}{% endwith %} Keep each rationale to one sentence.
+Reply with one JSON object and nothing else.
