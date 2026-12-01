@@ -100,6 +100,17 @@ def positive_int(text: str) -> int:
     return value
 
 
+MAX_PASSES_LIMIT = 4096
+
+
+def pass_count(text: str) -> int:
+    """The number of passes that `text` spells, from 1 to `MAX_PASSES_LIMIT`."""
+    value = positive_int(text)
+    if value > MAX_PASSES_LIMIT:
+        raise argparse.ArgumentTypeError(f"must be at most {MAX_PASSES_LIMIT}")
+    return value
+
+
 def acquisition_options() -> argparse.ArgumentParser:
     """The options that say where answers come from, shared by `analyse` and
     `resolve`."""
@@ -134,6 +145,11 @@ def acquisition_options() -> argparse.ArgumentParser:
         "--max-tokens",
         type=positive_int,
         help="most input and output tokens the whole run may use",
+    )
+    parent.add_argument(
+        "--max-passes",
+        type=pass_count,
+        help=f"most passes the whole run may make, at most {MAX_PASSES_LIMIT}",
     )
     return parent
 
@@ -396,11 +412,18 @@ def observed(
 
 
 def capped(
-    budgets: Budgets, max_requests: int | None, max_tokens: int | None = None
+    budgets: Budgets,
+    max_requests: int | None,
+    max_tokens: int | None = None,
+    max_passes: int | None = None,
 ) -> Budgets:
     """The budgets with the caps that the options set; an option left out keeps
     the budget as it was."""
-    caps = {"max_requests": max_requests, "max_tokens": max_tokens}
+    caps = {
+        "max_requests": max_requests,
+        "max_tokens": max_tokens,
+        "max_passes": max_passes,
+    }
     set_caps = {name: cap for name, cap in caps.items() if cap is not None}
     return budgets.model_copy(update=set_caps)
 
@@ -504,7 +527,10 @@ def cmd_analyse(args: argparse.Namespace) -> int:
     require_valid(tools_problem(args), acquisition_problem(args), out_problem(args))
     inp = load_analysis_input(args)
     budgets = capped(
-        Budgets(batch_child_cap=args.batch_cap), args.max_requests, args.max_tokens
+        Budgets(batch_child_cap=args.batch_cap),
+        args.max_requests,
+        args.max_tokens,
+        args.max_passes,
     )
     acquirer = make_acquirer(args, os.environ)
     timed, observer = observed(args, acquirer, replace=True)
@@ -523,7 +549,9 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     entries = load_resolutions(args.resolutions)
     digest = hashlib.sha256(data).hexdigest()
     snap = resolve(bundle.snapshot, entries, args.person, digest)
-    budgets = capped(bundle.run.budgets, args.max_requests, args.max_tokens)
+    budgets = capped(
+        bundle.run.budgets, args.max_requests, args.max_tokens, args.max_passes
+    )
     acquirer = make_acquirer(args, os.environ)
     timed, observer = observed(args, acquirer, replace=False)
     try:

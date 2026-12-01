@@ -364,6 +364,78 @@ def test_the_caps_are_set_one_by_one_or_together():
     assert both.batch_child_cap == held.batch_child_cap
 
 
+@pytest.mark.parametrize("value", ["0", "-5", "many", "1.5", "4097"])
+def test_max_passes_wants_an_integer_from_one_to_the_limit(tmp_path, value):
+    result = run_cli(analyse_args(tmp_path / "o", "--max-passes", value))
+    assert result.status == 2 and "--max-passes" in result.err
+    assert not (tmp_path / "o").exists()
+
+
+@pytest.mark.parametrize("value", ["1", "4096"])
+def test_max_passes_takes_the_ends_of_its_range(value):
+    parsed = build_parser().parse_args(
+        ["analyse", "--use-case", "u", "--risks", "r", "--out", "o"]
+        + ["--max-passes", value]
+    )
+    assert parsed.max_passes == int(value)
+
+
+def test_max_passes_sets_the_pass_cap_and_keeps_the_others():
+    held = cli.Budgets(max_passes=10)
+    assert cli.capped(held, None, None, None) == held
+    raised = cli.capped(held, None, None, 500)
+    assert raised == held.model_copy(update={"max_passes": 500})
+    assert cli.Budgets().max_passes == 64
+
+
+def test_resolve_takes_max_passes_like_analyse():
+    parsed = build_parser().parse_args(
+        ["resolve", "--analysis", "a.json", "--resolutions", "r.yaml"]
+        + ["--person", "someone", "--out", "o", "--max-passes", "300"]
+    )
+    assert parsed.max_passes == 300
+
+
+def test_a_run_without_max_passes_keeps_the_default_pass_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        cli, "make_acquirer", lambda args, env: CountingAcquirer(tokens_per_call=600)
+    )
+    args = analyse_args(tmp_path, "--replay", str(CASE / "replay.jsonl"))
+    assert main([*args, "--max-requests", "3"]) == 0
+    assert read_bundle(tmp_path / "analysis.json").run.budgets.max_passes == 64
+
+
+def test_max_passes_is_recorded_in_the_budgets_of_the_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        cli, "make_acquirer", lambda args, env: CountingAcquirer(tokens_per_call=600)
+    )
+    args = analyse_args(tmp_path, "--replay", str(CASE / "replay.jsonl"))
+    assert main([*args, "--max-requests", "3", "--max-passes", "300"]) == 0
+    assert read_bundle(tmp_path / "analysis.json").run.budgets.max_passes == 300
+
+
+@REPLAY_HEAVY
+def test_resolve_overrides_the_pass_cap_of_the_analysis_and_keeps_it_otherwise(
+    tmp_path,
+):
+    document = json.loads((CASE / "analysis.json").read_text())
+    document["run"]["budgets"]["max_passes"] = 7
+    analysis = tmp_path / "analysis.json"
+    analysis.write_text(json.dumps(document))
+    res = stamped_resolutions(CASE, tmp_path, analysis)
+    cap = ["--max-requests", str(document["run"]["requests"] + 2)]
+    for name, extra, expected in (
+        ("kept", [], 7),
+        ("raised", ["--max-passes", "99"], 99),
+    ):
+        args = resolve_args(
+            analysis, res, tmp_path / name, "--replay", str(CASE / "replay.jsonl")
+        )
+        assert run_cli([*args, *cap, *extra]).status == 0
+        bundle = read_bundle(tmp_path / name / "analysis.json")
+        assert bundle.run.budgets.max_passes == expected
+
+
 def test_resolve_takes_max_tokens_like_analyse():
     parsed = build_parser().parse_args(
         [

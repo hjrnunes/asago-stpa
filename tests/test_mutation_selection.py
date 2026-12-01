@@ -41,6 +41,7 @@ REPLAY_HEAVY = (
     "tests/test_cli.py::test_replay_pins_the_replay_file_it_used",
     "tests/test_cli.py::test_resolve_keeps_the_budgets_of_the_analysis_and_caps_the_whole_run",
     "tests/test_cli.py::test_resolve_needs_a_person",
+    "tests/test_cli.py::test_resolve_overrides_the_pass_cap_of_the_analysis_and_keeps_it_otherwise",
     "tests/test_cli.py::test_resolve_replay_miss_exits_1_and_writes_nothing",
     "tests/test_cli.py::test_resolve_reproduces_the_resolved_recording",
     "tests/test_cli.py::test_the_api_key_appears_nowhere",
