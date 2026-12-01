@@ -13,40 +13,33 @@ collection, so one run always gives the same bytes.
 import hashlib
 import json
 import os
-from collections import Counter
 from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import get_args
 
 from asago_stpa.contract import ContractError, validate_bundle
-from asago_stpa.ledger.generate import run_status_of
 from asago_stpa.logic.availability import unavailable_ids
 from asago_stpa.logic.eligibility import build_handoff
 from asago_stpa.logic.trace import risk_branches
-from asago_stpa.method.registry import ACTION_SPECS, method_digest
-from asago_stpa.method.spec import ActionSpec
 from asago_stpa.model.bundle import (
     OUT_OF_SCOPE,
     SCHEMA_VERSION,
     AnalysisBundle,
-    CoverageRow,
     InputPins,
     ReplayInfo,
     RunInfo,
 )
 from asago_stpa.model.inputs import AnalysisInput, RiskInput
-from asago_stpa.model.ledger import Budgets, QuestionStatus, RequestRecord
+from asago_stpa.model.ledger import Budgets, RequestRecord
 from asago_stpa.model.snapshot import Snapshot
-from asago_stpa.prompts.render import template_hashes
-from asago_stpa.runner import RunResult
+from asago_stpa.pipeline.obligations import method_digest
+from asago_stpa.pipeline.prompts import template_hashes
+from asago_stpa.pipeline.status import coverage_rows, run_status_of
 
 ANALYSIS_FILE = "analysis.json"
 REPORT_FILE = "report.md"
 FAILED_FILE = "failed-snapshot.json"
 # What a run reports when no request named an acquirer or a profile.
 NONE = "none"
-# The question statuses, in the order the contract declares them.
-QUESTION_STATUSES: tuple[str, ...] = get_args(QuestionStatus)
 
 
 # Who answered and what it cost.
@@ -106,47 +99,6 @@ def input_pins(inp: AnalysisInput) -> InputPins:
     )
 
 
-# Coverage.
-
-
-def judgement_row(snap: Snapshot, spec: ActionSpec) -> CoverageRow:
-    """The questions of one judgement action by status, in the declared order of
-    the statuses. A status no question has is left out."""
-    held = Counter(q.status for q in snap.questions if q.key.action == spec.name)
-    return CoverageRow(
-        action=spec.name,
-        kind="judgement",
-        counts=tuple(
-            (status, held[status]) for status in QUESTION_STATUSES if held[status]
-        ),
-    )
-
-
-def deterministic_row(snap: Snapshot, spec: ActionSpec) -> CoverageRow:
-    """The runs of one deterministic action: all of them, and how many produced
-    output or found nothing."""
-    held = Counter(r.outcome for r in snap.deterministic_runs if r.action == spec.name)
-    return CoverageRow(
-        action=spec.name,
-        kind="deterministic",
-        counts=(
-            ("runs", held.total()),
-            ("produced", held["produced"]),
-            ("no_output", held["no_output"]),
-        ),
-    )
-
-
-def coverage_rows(snap: Snapshot) -> tuple[CoverageRow, ...]:
-    """One row for each registered action, in method order."""
-    return tuple(
-        judgement_row(snap, spec)
-        if spec.kind == "judgement"
-        else deterministic_row(snap, spec)
-        for spec in ACTION_SPECS
-    )
-
-
 # The bundle.
 
 
@@ -172,19 +124,18 @@ def run_info(snap: Snapshot, budgets: Budgets, replay: ReplayInfo | None) -> Run
 
 
 def build_bundle(
-    result: RunResult,
+    snap: Snapshot,
     inp: AnalysisInput,
     budgets: Budgets,
     replay: ReplayInfo | None = None,
 ) -> AnalysisBundle:
-    """The published bundle of a finished run.
+    """The published bundle of a run that ended in `snap`.
 
     `inp` supplies the pins. A caller that resolves conflicts in a loaded bundle
     passes that bundle's own input. The run status, the unavailable ids and the
     handoff are the ones the snapshot gives, never a recomputation of someone
     else's.
     """
-    snap = result.snapshot
     run = run_info(snap, budgets, replay)
     return AnalysisBundle(
         schema_version=SCHEMA_VERSION,

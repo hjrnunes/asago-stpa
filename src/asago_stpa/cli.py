@@ -27,40 +27,44 @@ import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import get_args
 
 from asago_stpa.acquire.approval import (
     approved_profiles_path,
-    load_families,
+    load_approvals,
     require_approved,
 )
-from asago_stpa.acquire.llm import LlmAcquirer, load_profile
-from asago_stpa.acquire.protocol import Acquirer, TransportError
-from asago_stpa.acquire.replay import Recorder, ReplayAcquirer
-from asago_stpa.contract import ContractError, check_document, validate_bundle
-from asago_stpa.diagnostics import (
-    DIAGNOSTICS_FILE,
-    DiagnosticsLog,
-    Observer,
-    TimedAcquirer,
+from asago_stpa.acquire.llm import (
+    LlmAcquirer,
+    ModelProfile,
+    apply_mode,
+    load_profile,
 )
+from asago_stpa.acquire.protocol import Acquirer
+from asago_stpa.acquire.replay import Recorder, ReplayAcquirer
+from asago_stpa.acquire.twostep import TwoStepAcquirer
+from asago_stpa.contract import ContractError, check_document, validate_bundle
+from asago_stpa.diagnostics import DIAGNOSTICS_FILE, DiagnosticsLog, TimedAcquirer
 from asago_stpa.export.bundle import build_bundle, write_failed, write_outputs
 from asago_stpa.export.report import render_report
 from asago_stpa.export.schema import schema_bytes
 from asago_stpa.inputs.risks import load_risks
 from asago_stpa.inputs.tools import load_catalog
 from asago_stpa.invariants import InvariantError
-from asago_stpa.ledger.generate import held_questions
 from asago_stpa.logic.claim_state import open_conflicts
-from asago_stpa.logic.ledger_state import question_unfinished
-from asago_stpa.method.registry import ACTION_SPECS
-from asago_stpa.method.spec import ActionSpec, StepName
 from asago_stpa.model.bundle import AnalysisBundle, ReplayInfo
 from asago_stpa.model.inputs import AnalysisInput, SourceDocument, ToolCatalog
 from asago_stpa.model.ledger import Budgets
 from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.pipeline.dag import PipelineAborted, PipelineResult, run_pipeline
+from asago_stpa.pipeline.obligations import OBLIGATIONS, Obligation
+from asago_stpa.pipeline.seed import initial_snapshot
+from asago_stpa.pipeline.stage import Limits, Observer
+from asago_stpa.pipeline.status import (
+    completed_stages,
+    question_unfinished,
+    spent_cap,
+)
 from asago_stpa.resolve import load_resolutions, resolve
-from asago_stpa.runner import RunAborted, RunResult, resume, run, spent_cap
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -69,23 +73,19 @@ EXIT_USAGE = 2
 # The id of the use case. A recording keys its requests by the input it ran on,
 # so the command and the recording command must name documents alike.
 USE_CASE_ID = "doc-use-case"
-BATCH_CAP_MIN = 20
-BATCH_CAP_MAX = 30
 
 
 # Flags.
 
 
-def batch_cap(text: str) -> int:
-    """The batch cap that `text` spells, within the range a run may use."""
+def concurrency(text: str) -> int:
+    """The number of requests in flight that `text` spells, from 1 to 8."""
     try:
         value = int(text)
     except ValueError:
         value = None
-    if value is None or not BATCH_CAP_MIN <= value <= BATCH_CAP_MAX:
-        raise argparse.ArgumentTypeError(
-            f"must be an integer from {BATCH_CAP_MIN} to {BATCH_CAP_MAX}"
-        )
+    if value is None or not 1 <= value <= 8:
+        raise argparse.ArgumentTypeError("must be an integer from 1 to 8")
     return value
 
 
@@ -97,17 +97,6 @@ def positive_int(text: str) -> int:
         value = 0
     if value < 1:
         raise argparse.ArgumentTypeError("must be a positive integer")
-    return value
-
-
-MAX_PASSES_LIMIT = 4096
-
-
-def pass_count(text: str) -> int:
-    """The number of passes that `text` spells, from 1 to `MAX_PASSES_LIMIT`."""
-    value = positive_int(text)
-    if value > MAX_PASSES_LIMIT:
-        raise argparse.ArgumentTypeError(f"must be at most {MAX_PASSES_LIMIT}")
     return value
 
 
@@ -147,9 +136,10 @@ def acquisition_options() -> argparse.ArgumentParser:
         help="most input and output tokens the whole run may use",
     )
     parent.add_argument(
-        "--max-passes",
-        type=pass_count,
-        help=f"most passes the whole run may make, at most {MAX_PASSES_LIMIT}",
+        "--concurrency",
+        type=concurrency,
+        default=4,
+        help="requests in flight at once, 1 to 8",
     )
     return parent
 
@@ -177,9 +167,9 @@ def add_analyse(commands: argparse._SubParsersAction) -> None:
     )
     parser.add_argument(
         "--batch-cap",
-        type=batch_cap,
-        default=Budgets().batch_child_cap,
-        help=f"most questions in one request, {BATCH_CAP_MIN} to {BATCH_CAP_MAX}",
+        type=positive_int,
+        default=None,
+        help="deprecated; the pipeline ignores it",
     )
 
 
@@ -223,10 +213,10 @@ def add_schema(commands: argparse._SubParsersAction) -> None:
 def add_method(commands: argparse._SubParsersAction) -> None:
     parser = commands.add_parser(
         "method",
-        help="list the actions of the method",
-        description="List each action of the method with its kind, label and sources.",
+        help="list the Handbook obligations and the stage of each",
+        description="List each obligation with its stage, label and sources.",
     )
-    parser.add_argument("--step", choices=get_args(StepName), help="only this step")
+    parser.add_argument("--stage", type=int, choices=range(1, 6), help="one stage")
     parser.add_argument("--format", choices=("md", "json"), default="md")
 
 
@@ -360,21 +350,26 @@ def parse_analysis(path: Path, data: bytes) -> AnalysisBundle:
 # Acquirers.
 
 
-def live_acquirer(args: argparse.Namespace, env: Mapping[str, str]) -> Acquirer:
-    """The acquirer of the profile, once the approved-profiles file lists it.
+def live_acquirer(
+    args: argparse.Namespace, env: Mapping[str, str]
+) -> tuple[Acquirer, ModelProfile]:
+    """The one-call acquirer of the profile and the profile, once the
+    approved-profiles file lists it (and lists its two-step mode, when it sets
+    one).
 
     The approval check comes first and reads no profile, so the secret of an
     unapproved profile is never read.
     """
     path = approved_profiles_path(args.approved_profiles, env)
-    families = load_families(path)
-    require_approved(args.profile, families, str(path))
-    acquirer = LlmAcquirer(load_profile(args.profiles, args.profile), families)
+    approvals = load_approvals(path)
+    require_approved(args.profile, approvals.families, str(path))
+    profile = load_profile(args.profiles, args.profile)
+    acquirer = LlmAcquirer(profile, approvals.families, two_step=approvals.two_step)
     if args.record is None:
-        return acquirer
+        return acquirer, profile
     if not args.record.parent.is_dir():
         raise FileNotFoundError(f"no directory for --record: {args.record.parent}")
-    return Recorder(acquirer, args.record)
+    return Recorder(acquirer, args.record), profile
 
 
 def make_acquirer(args: argparse.Namespace, env: Mapping[str, str]) -> Acquirer:
@@ -383,13 +378,16 @@ def make_acquirer(args: argparse.Namespace, env: Mapping[str, str]) -> Acquirer:
     A replay answers what it recorded and sends a miss to the live profile when
     there is one; without a replay every request goes to the profile.
     """
-    live = live_acquirer(args, env) if args.profile is not None else None
-    if args.replay is None:
-        return live
-    return ReplayAcquirer(args.replay, fallback=live)
+    live, profile = (None, None)
+    if args.profile is not None:
+        live, profile = live_acquirer(args, env)
+    core = live if args.replay is None else ReplayAcquirer(args.replay, fallback=live)
+    return core if profile is None else apply_mode(profile, core)
 
 
 def replay_info(acquirer: Acquirer) -> ReplayInfo | None:
+    if isinstance(acquirer, TwoStepAcquirer):
+        return replay_info(acquirer.inner)
     return acquirer.info() if isinstance(acquirer, ReplayAcquirer) else None
 
 
@@ -412,18 +410,11 @@ def observed(
 
 
 def capped(
-    budgets: Budgets,
-    max_requests: int | None,
-    max_tokens: int | None = None,
-    max_passes: int | None = None,
+    budgets: Budgets, max_requests: int | None, max_tokens: int | None = None
 ) -> Budgets:
     """The budgets with the caps that the options set; an option left out keeps
     the budget as it was."""
-    caps = {
-        "max_requests": max_requests,
-        "max_tokens": max_tokens,
-        "max_passes": max_passes,
-    }
+    caps = {"max_requests": max_requests, "max_tokens": max_tokens}
     set_caps = {name: cap for name, cap in caps.items() if cap is not None}
     return budgets.model_copy(update=set_caps)
 
@@ -431,17 +422,10 @@ def capped(
 # Reporting.
 
 
-HELD_NOTE_KEYS = 5
-
-
-def held_note(snap: Snapshot) -> str:
-    """`; held by ` and the keys of the first questions that hold later steps,
-    with the number of the others, or an empty string when none does."""
-    held = held_questions(snap)
-    shown = ", ".join(q.key.text() for q in held[:HELD_NOTE_KEYS])
-    more = len(held) - HELD_NOTE_KEYS
-    rest = f" and {more} more" if more > 0 else ""
-    return f"; held by {shown}{rest}" if held else ""
+def stages_done(snap: Snapshot) -> str:
+    """The stages the run completed, as `1-3`, or `none`."""
+    done = sorted(completed_stages(snap))
+    return "none" if not done else f"{done[0]}-{done[-1]}"
 
 
 def incomplete_note(bundle: AnalysisBundle) -> str | None:
@@ -455,9 +439,10 @@ def incomplete_note(bundle: AnalysisBundle) -> str | None:
         spent = spent_cap(snap, bundle.run.budgets)
         cause = f"a budget stopped it: {spent}; " if spent else "a budget stopped it; "
     return (
-        f"note: the run is incomplete: {cause}{unfinished} unfinished questions, "
+        f"note: the run is incomplete: {cause}stages done: {stages_done(snap)}; "
+        f"{unfinished} unfinished questions, "
         f"{len(open_conflicts(snap))} open conflicts; "
-        f"the handoff is {bundle.handoff.status}{held_note(snap)}"
+        f"the handoff is {bundle.handoff.status}"
     )
 
 
@@ -478,7 +463,7 @@ def stopped_report(report: str, reason: str) -> str:
 
 
 def publish_aborted(
-    aborted: RunAborted,
+    aborted: PipelineAborted,
     inp: AnalysisInput,
     budgets: Budgets,
     acquirer: Acquirer,
@@ -488,11 +473,9 @@ def publish_aborted(
     before the failing request, as an incomplete run, and a report that opens
     with the stop reason. A replay miss writes nothing. A bundle that breaks the
     contract leaves only `failed-snapshot.json`; the abort still propagates."""
-    if not isinstance(aborted.__cause__, TransportError):
+    if not aborted.transport:
         return
-    bundle = build_bundle(
-        RunResult(snapshot=aborted.snapshot), inp, budgets, replay_info(acquirer)
-    )
+    bundle = build_bundle(aborted.snapshot, inp, budgets, replay_info(acquirer))
     report = stopped_report(render_report(bundle), str(aborted))
     try:
         write_outputs(bundle, report, out)
@@ -503,14 +486,14 @@ def publish_aborted(
 
 
 def publish_run(
-    result: RunResult,
+    result: PipelineResult,
     inp: AnalysisInput,
     budgets: Budgets,
     acquirer: Acquirer,
     out: Path,
 ) -> int:
     """Write the outputs of a finished run and print its summary."""
-    bundle = build_bundle(result, inp, budgets, replay_info(acquirer))
+    bundle = build_bundle(result.snapshot, inp, budgets, replay_info(acquirer))
     try:
         write_outputs(bundle, render_report(bundle), out)
     except ContractError as error:
@@ -523,20 +506,24 @@ def publish_run(
 # Commands.
 
 
+def note_deprecated(args: argparse.Namespace) -> None:
+    if getattr(args, "batch_cap", None) is not None:
+        print("note: --batch-cap is deprecated and has no effect", file=sys.stderr)
+
+
 def cmd_analyse(args: argparse.Namespace) -> int:
     require_valid(tools_problem(args), acquisition_problem(args), out_problem(args))
     inp = load_analysis_input(args)
-    budgets = capped(
-        Budgets(batch_child_cap=args.batch_cap),
-        args.max_requests,
-        args.max_tokens,
-        args.max_passes,
-    )
+    note_deprecated(args)
+    budgets = capped(Budgets(), args.max_requests, args.max_tokens)
     acquirer = make_acquirer(args, os.environ)
     timed, observer = observed(args, acquirer, replace=True)
+    limits = Limits(concurrency=args.concurrency)
     try:
-        result = asyncio.run(run(inp, timed, budgets, observer))
-    except RunAborted as aborted:
+        result = asyncio.run(
+            run_pipeline(initial_snapshot(inp), timed, budgets, limits, observer)
+        )
+    except PipelineAborted as aborted:
         publish_aborted(aborted, inp, budgets, acquirer, args.out)
         raise
     return publish_run(result, inp, budgets, acquirer, args.out)
@@ -549,14 +536,13 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     entries = load_resolutions(args.resolutions)
     digest = hashlib.sha256(data).hexdigest()
     snap = resolve(bundle.snapshot, entries, args.person, digest)
-    budgets = capped(
-        bundle.run.budgets, args.max_requests, args.max_tokens, args.max_passes
-    )
+    budgets = capped(bundle.run.budgets, args.max_requests, args.max_tokens)
     acquirer = make_acquirer(args, os.environ)
     timed, observer = observed(args, acquirer, replace=False)
+    limits = Limits(concurrency=args.concurrency)
     try:
-        result = asyncio.run(resume(snap, timed, budgets, observer))
-    except RunAborted as aborted:
+        result = asyncio.run(run_pipeline(snap, timed, budgets, limits, observer))
+    except PipelineAborted as aborted:
         publish_aborted(aborted, snap.input, budgets, acquirer, args.out)
         raise
     return publish_run(result, snap.input, budgets, acquirer, args.out)
@@ -574,13 +560,13 @@ def cmd_schema(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def method_row(spec: ActionSpec) -> dict[str, object]:
+def method_row(item: Obligation) -> dict[str, object]:
     return {
-        "name": spec.name,
-        "title": spec.title,
-        "kind": spec.kind,
-        "label": spec.label,
-        "sources": [c.model_dump(mode="json") for c in spec.sources],
+        "name": item.name,
+        "stage": item.stage,
+        "title": item.title,
+        "label": item.label,
+        "sources": [{"source": c.source, "locator": c.locator} for c in item.sources],
     }
 
 
@@ -590,13 +576,13 @@ def cell(text: str) -> str:
 
 def method_markdown(rows: Sequence[dict[str, object]]) -> str:
     lines = [
-        "| Name | Kind | Label | Title | Sources |",
+        "| Stage | Obligation | Label | Title | Sources |",
         "| --- | --- | --- | --- | --- |",
     ]
     for row in rows:
         sources = "; ".join(f"{s['source']} {s['locator']}" for s in row["sources"])
         lines.append(
-            f"| {row['name']} | {row['kind']} | {row['label']} "
+            f"| {row['stage']} | {row['name']} | {row['label']} "
             f"| {cell(str(row['title']))} | {cell(sources)} |"
         )
     return "\n".join(lines)
@@ -604,9 +590,9 @@ def method_markdown(rows: Sequence[dict[str, object]]) -> str:
 
 def cmd_method(args: argparse.Namespace) -> int:
     rows = [
-        method_row(spec)
-        for spec in ACTION_SPECS
-        if args.step is None or spec.step == args.step
+        method_row(item)
+        for item in OBLIGATIONS
+        if args.stage is None or item.stage == args.stage
     ]
     print(
         json.dumps(rows, indent=2) if args.format == "json" else method_markdown(rows)
@@ -646,7 +632,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return exit_status(stop)
     try:
         return dict(COMMANDS)[args.command](args)
-    except (RunAborted, InvariantError, ContractError) as error:
+    except (PipelineAborted, InvariantError, ContractError) as error:
         return fail(error, EXIT_FAILED)
     except (ValueError, OSError) as error:
         return fail(error, EXIT_USAGE)

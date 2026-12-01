@@ -5,18 +5,14 @@ from pathlib import Path
 
 import pytest
 import yaml
-from logic.logic_helpers import freshness_claim, status_of
+from logic.logic_helpers import freshness_claim
 from resolve_helpers import (
     EFFECT_PAIR,
     PAIR,
-    PRODUCER_ANSWER,
-    producer_snapshot,
     with_effect_conflict,
 )
 
 from asago_stpa.logic.claim_state import active_claims, open_conflicts
-from asago_stpa.logic.ledger_state import refresh_blocks
-from asago_stpa.model.base import QuestionDeps
 from asago_stpa.model.claims import ClaimResolution
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.resolve import (
@@ -97,13 +93,6 @@ def assert_rejected(
 # The tests the task names.
 
 
-def test_resolution_unblocks_and_marks_stale(blocked_snap, tmp_path):
-    entries = load_resolutions(write_yaml(tmp_path, [KEEP]))
-    snap = resolve(blocked_snap, entries, person="maria", bundle_sha256=SHA)
-    assert not open_conflicts(snap)
-    assert status_of(snap, "assess_context_knowledge", "UCA-1|X-1") == "stale"
-
-
 def test_decision_on_another_analysis_is_rejected(blocked_snap):
     with pytest.raises(ValueError, match="another analysis"):
         resolve(
@@ -140,7 +129,6 @@ def test_a_decision_binds_to_the_analysis_and_claim_revisions_it_saw(
 
     resolved = resolve(blocked_snap, entries, person="maria", bundle_sha256=SHA)
     assert len(open_conflicts(resolved)) == 0
-    assert status_of(resolved, "assess_context_knowledge", "UCA-1|X-1") == "stale"
 
     rejections = (
         (resolved, entries, "maria", SHA, NOT_OPEN),
@@ -169,23 +157,6 @@ def test_a_decision_binds_to_the_analysis_and_claim_revisions_it_saw(
 # What a resolution changes.
 
 
-def test_resolution_marks_only_the_questions_that_read_the_pair(blocked_snap):
-    snap = resolve(blocked_snap, [keep_entry()], person="maria", bundle_sha256=SHA)
-    before, after = statuses(blocked_snap), statuses(snap)
-
-    assert before[BLOCKED_ROW] == "blocked_conflict"
-    assert before[ANSWERED_ROW] == "answered"
-    reading = {BLOCKED_ROW, ANSWERED_ROW}
-    assert {key for key, status in after.items() if status == "stale"} == reading
-    assert {k: v for k, v in after.items() if k not in reading} == {
-        k: v for k, v in before.items() if k not in reading
-    }
-    waiting = next(q for q in snap.questions if q.key.text() == BLOCKED_ROW)
-    assert waiting.blocked_by == ()
-    assert finding_statuses(blocked_snap) == {"FND-1": "open"}
-    assert finding_statuses(snap) == {"FND-1": "stale"}
-
-
 def test_resolution_keeps_the_claim_it_names(blocked_snap):
     snap = resolve(blocked_snap, [keep_entry()], person="maria", bundle_sha256=SHA)
     assert [c.id for c in active_claims(snap, "IF-1", "freshness")] == ["CL-1"]
@@ -203,37 +174,6 @@ def test_no_entries_resolve_nothing(blocked_snap):
     assert open_conflicts(snap) == open_conflicts(blocked_snap)
     assert "stale" not in statuses(snap).values()
     assert finding_statuses(snap) == {"FND-1": "open"}
-
-
-def test_another_open_conflict_keeps_blocking_its_questions(blocked_snap):
-    snap = with_effect_conflict(blocked_snap)
-    after = resolve(snap, [keep_entry()], person="maria", bundle_sha256=SHA)
-
-    assert [c.id for c in open_conflicts(after)] == ["CCF-2"]
-    rows = {q.key.action: q for q in after.questions}
-    assert rows["assess_both"].status == "blocked_conflict"
-    assert rows["assess_both"].blocked_by == ("CCF-2",)
-    assert rows["assess_effect"].status == "blocked_conflict"
-    assert rows["assess_effect"].blocked_by == ("CCF-2",)
-    assert rows["assess_authority"].status == "stale"
-    assert finding_statuses(after) == {"FND-1": "stale", "FND-2": "open"}
-
-
-def test_entries_apply_in_order_and_each_marks_its_pair(blocked_snap):
-    snap = with_effect_conflict(blocked_snap)
-    entries = [keep_entry(), ResolutionEntry.model_validate(KEEP_EFFECT)]
-    after = resolve(snap, entries, person="maria", bundle_sha256=SHA)
-
-    assert open_conflicts(after) == ()
-    assert [(r.id, r.conflict) for r in after.claim_resolutions] == [
-        ("RES-1", "CCF-1"),
-        ("RES-2", "CCF-2"),
-    ]
-    rows = {q.key.action: q.status for q in after.questions}
-    assert rows["assess_both"] == "stale"
-    assert rows["assess_effect"] == "stale"
-    assert rows["assess_authority"] == "stale"
-    assert finding_statuses(after) == {"FND-1": "stale", "FND-2": "stale"}
 
 
 def test_a_second_entry_for_one_conflict_is_not_open(blocked_snap):
@@ -284,92 +224,6 @@ def replace_entry(tmp_path: Path, outcome: str) -> list[ResolutionEntry]:
         "new_claims": [new.model_dump(mode="json")],
     }
     return list(load_resolutions(write_yaml(tmp_path, [data])))
-
-
-def test_a_keep_leaves_the_producer_answered(tmp_path):
-    before = producer_snapshot(attempts=2)
-    snap = resolve(before, [keep_entry()], person="maria", bundle_sha256=SHA)
-
-    row = producer(snap)
-    assert (row.status, row.answer, row.attempts) == ("answered", PRODUCER_ANSWER, 2)
-    assert row.blocked_by == ()
-    assert [c.id for c in active_claims(snap, "IF-1", "freshness")] == ["CL-1"]
-    assert open_conflicts(snap) == ()
-
-
-def test_a_keep_still_stales_the_readers_of_the_pair(blocked_snap):
-    snap = resolve(
-        producer_snapshot(), [keep_entry()], person="maria", bundle_sha256=SHA
-    )
-    assert statuses(snap)[ANSWERED_ROW] == "stale"
-    assert finding_statuses(snap) == {"FND-1": "stale"}
-
-
-@pytest.mark.parametrize("outcome", ["replace", "narrow_scopes"])
-def test_a_replacement_leaves_the_producer_answered(tmp_path, outcome):
-    entries = replace_entry(tmp_path, outcome)
-    snap = resolve(producer_snapshot(), entries, person="maria", bundle_sha256=SHA)
-
-    assert producer(snap).status == "answered"
-    assert producer(snap).blocked_by == ()
-    assert open_conflicts(snap) == ()
-
-
-def test_a_withdrawal_asks_the_producer_again():
-    entry = keep_entry(outcome="withdraw", keep=())
-    snap = resolve(
-        producer_snapshot(attempts=2), [entry], person="maria", bundle_sha256=SHA
-    )
-
-    row = producer(snap)
-    assert (row.status, row.attempts, row.blocked_by) == ("stale", 0, ())
-
-
-def test_a_producer_held_by_another_conflict_stays_blocked():
-    snap = with_effect_conflict(producer_snapshot())
-    held = tuple(
-        q.model_copy(
-            update={
-                "blocked_by": ("CCF-1", "CCF-2"),
-                "deps": QuestionDeps(claims=frozenset({PAIR, EFFECT_PAIR})),
-            }
-        )
-        if q.key.text() == BLOCKED_ROW
-        else q
-        for q in snap.questions
-    )
-    snap = snap.model_copy(update={"questions": held})
-    after = resolve(snap, [keep_entry()], person="maria", bundle_sha256=SHA)
-
-    row = producer(after)
-    assert row.status == "blocked_conflict"
-    assert row.blocked_by == ("CCF-2",)
-
-
-def test_an_answer_that_made_no_claim_of_the_conflict_does_not_settle_the_question(
-    blocked_snap,
-):
-    answered = blocked_snap.model_copy(
-        update={
-            "questions": tuple(
-                q.model_copy(update={"answer": "ANS-7"})
-                if q.status == "blocked_conflict"
-                else q
-                for q in blocked_snap.questions
-            )
-        }
-    )
-    snap = resolve(answered, [keep_entry()], person="maria", bundle_sha256=SHA)
-    assert producer(snap).status == "stale"
-
-
-def test_the_resolved_snapshot_is_a_fixed_point_of_the_block_refresh():
-    snap = resolve(
-        producer_snapshot(), [keep_entry()], person="maria", bundle_sha256=SHA
-    )
-
-    assert refresh_blocks(snap) == snap
-    assert Snapshot.model_validate_json(snap.model_dump_json()) == snap
 
 
 # Compiling one entry.

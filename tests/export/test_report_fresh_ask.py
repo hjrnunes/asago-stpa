@@ -7,19 +7,24 @@ a run with none has no such group.
 
 import pytest
 from contract.builders import payments_complete
-from ledger import ledger_helpers as h
 
 from asago_stpa.export.report import render_report
+from asago_stpa.model.base import QuestionDeps
 from asago_stpa.model.bundle import AnalysisBundle
-from asago_stpa.model.ledger import Budgets, Question, QuestionStatus
+from asago_stpa.model.ledger import Budgets, Question, QuestionKey, QuestionStatus
 
 LABEL = "Asked again after invalid replies"
 
 
 def _entry(subject: str, status: QuestionStatus, attempts: int) -> Question:
-    return h.with_status(
-        h.question("assess_context_knowledge", subject, status), status
-    ).model_copy(update={"attempts": attempts})
+    return Question(
+        key=QuestionKey(action="assess_context_knowledge", subject=subject),
+        status=status,
+        deps=QuestionDeps(),
+        subjects=(subject,),
+        template_hash="h",
+        attempts=attempts,
+    )
 
 
 def _with(*questions: Question, bound: int = 2) -> AnalysisBundle:

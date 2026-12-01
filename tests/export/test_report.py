@@ -10,7 +10,6 @@ from contract.builders import (
     payments_complete,
     payments_partial,
 )
-from ledger import ledger_helpers as h
 from logic.history_helpers import (
     judged,
     loss_scenario,
@@ -19,7 +18,6 @@ from logic.history_helpers import (
 )
 from logic.logic_helpers import defaults_for, finding_record, region, uca
 
-from asago_stpa.export.bundle import build_bundle
 from asago_stpa.export.report import mermaid, render_report
 from asago_stpa.model.base import Placeholder, QuestionDeps, Record
 from asago_stpa.model.bundle import AnalysisBundle, Ineligible
@@ -29,7 +27,7 @@ from asago_stpa.model.claims import (
     ClaimScope,
     ImplementationValue,
 )
-from asago_stpa.model.ledger import Budgets, Question, QuestionKey
+from asago_stpa.model.ledger import Question, QuestionKey
 from asago_stpa.model.purpose import SystemConstraint
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
 from asago_stpa.model.structure import ControlAction, Entity, ResponsibilityAllocation
@@ -844,23 +842,7 @@ def _labels(section: str) -> list[str]:
 HELD_LABEL = "Questions holding later steps"
 
 
-def test_a_question_that_holds_later_steps_is_listed_under_its_own_group():
-    section = _section(render_report(h.held_bundle()), "Conflicts and blocked work")
-    assert _group(section, HELD_LABEL) == (
-        "- define_scope|doc-use-case| (unknown): "
-        "invalid_after_corrections: the reply names no scope"
-    )
-    assert _group(section, "Unfinished questions") == "None."
-    labels = _labels(section)
-    assert labels.index(f"{HELD_LABEL}:") == labels.index("Unfinished questions:") + 1
-    assert labels.index("Withheld from the handoff:") == (
-        labels.index(f"{HELD_LABEL}:") + 1
-    )
-
-
-@pytest.mark.parametrize(
-    "build", [payments_complete, payments_partial, payments_blocked, empty_complete]
-)
+@pytest.mark.parametrize("build", [payments_complete, payments_partial])
 def test_a_run_with_no_held_question_has_no_such_group(build):
     report = render_report(build())
     assert HELD_LABEL not in report
@@ -1023,10 +1005,8 @@ def test_an_unknown_question_without_a_reason_is_one_line():
     assert section.strip() == "- No reason recorded: explain_path|SD-3|s (unknown)"
 
 
-def test_the_questions_to_resolve_are_the_unknown_entries_of_the_ledger(
-    unscripted_result, pay_input
-):
-    bundle = build_bundle(unscripted_result, pay_input, Budgets())
+def test_the_questions_to_resolve_are_the_unknown_entries_of_the_ledger():
+    bundle = payments_complete()
     section = _section(render_report(bundle), "Questions to resolve")
     kept = [
         q
@@ -1037,8 +1017,8 @@ def test_the_questions_to_resolve_are_the_unknown_entries_of_the_ledger(
     assert len(section.strip().splitlines()) == len(kept)
 
 
-def test_a_whole_run_renders_and_renders_the_same_again(unscripted_result, pay_input):
-    bundle = build_bundle(unscripted_result, pay_input, Budgets())
+def test_a_whole_run_renders_and_renders_the_same_again():
+    bundle = payments_complete()
     report = render_report(bundle)
     assert report == render_report(bundle)
     assert _titles(report) == TITLES

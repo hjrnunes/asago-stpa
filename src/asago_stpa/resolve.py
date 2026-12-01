@@ -4,10 +4,7 @@ A person reviews `analysis.json`, decides each open conflict and writes the
 decisions in `resolutions.yaml`. Each entry names the digest of the bundle the
 person reviewed and the claim revisions they saw, so a decision made on another
 analysis, or before a claim changed, never applies. `resolve` turns the entries
-into resolutions, marks stale the questions that read the resolved claims and
-refreshes the blocked questions. A question that waited on a conflict with the
-answer that made its claims keeps that answer once a decision other than a
-withdrawal settles them. Continuing the run is the caller's job.
+into resolutions. Continuing the run, from Stage 4, is the caller's job.
 """
 
 from collections.abc import Sequence
@@ -19,10 +16,8 @@ from pydantic import ValidationError
 
 from asago_stpa.ids import next_ids, prefix_of
 from asago_stpa.logic.claim_state import apply_resolution, open_conflicts
-from asago_stpa.logic.ledger_state import Change, mark_stale, refresh_blocks
 from asago_stpa.model.base import ClaimId, ConflictId, Frozen
 from asago_stpa.model.claims import Claim, ClaimResolution
-from asago_stpa.model.ledger import Question
 from asago_stpa.model.snapshot import Snapshot, get
 
 # The names the acquirers record themselves under; none of them is a person.
@@ -163,65 +158,6 @@ def compile_resolution(
 # Applying the entries.
 
 
-def _pairs(snap: Snapshot, entries: Sequence[ResolutionEntry]) -> frozenset[str]:
-    """The `<subject>|<attribute>` of each conflict the entries resolve."""
-    pairs = {c.id: f"{c.subject}|{c.attribute}" for c in snap.claim_conflicts}
-    return frozenset(pairs[entry.conflict] for entry in entries)
-
-
-def _settling_answers(
-    snap: Snapshot, resolutions: Sequence[ClaimResolution]
-) -> frozenset[str]:
-    """The ids of the answers that made a claim a decision settled.
-
-    A withdrawal settles nothing: it leaves the pair with no claim.
-    """
-    settled = {
-        claim_id
-        for res in resolutions
-        if res.outcome != "withdraw"
-        for claim_id, _ in res.against
-    }
-    return frozenset(
-        ref.ref
-        for claim in snap.claims
-        if claim.id in settled
-        for ref in claim.derived_from
-        if ref.kind == "answer"
-    )
-
-
-def _kept(q: Question) -> Question:
-    return q.model_copy(update={"status": "answered", "blocked_by": ()})
-
-
-def _settled(
-    held: Snapshot, released: Snapshot, resolutions: Sequence[ClaimResolution]
-) -> Snapshot:
-    """`released` with each question that settled claims back as it was.
-
-    `held` is the snapshot before the blocks were refreshed. A question that
-    waited on a conflict with the answer that made its claims was released as
-    stale; the decision settles those claims, so the question keeps its answer
-    and its corrections. One that another open conflict still holds stays
-    blocked, and one that was not waiting stays as `released` has it.
-    """
-    answers = _settling_answers(held, resolutions)
-    waiting = {
-        q.key: q
-        for q in held.questions
-        if q.status == "blocked_conflict" and q.answer in answers
-    }
-    return released.model_copy(
-        update={
-            "questions": tuple(
-                _kept(waiting[q.key]) if q.status == "stale" and q.key in waiting else q
-                for q in released.questions
-            )
-        }
-    )
-
-
 def resolve(
     snap: Snapshot,
     entries: Sequence[ResolutionEntry],
@@ -231,18 +167,14 @@ def resolve(
     """The snapshot with every entry applied, in order.
 
     Each entry is checked against the snapshot the entries before it left, so a
-    second entry for one conflict is rejected as not open. The questions and
-    findings that read a resolved pair of claims become stale, and the blocked
-    questions are brought up to date. Nothing changes unless every entry
-    applies: a rejected entry raises `ValueError` and `snap` stays as it was.
+    second entry for one conflict is rejected as not open. Nothing changes unless
+    every entry applies: a rejected entry raises `ValueError` and `snap` stays as
+    it was. No later question reads a resolved claim stale, because the pipeline
+    freezes each stage before the next one reads it.
     """
     require_person(person)
     resolved = snap
-    made: list[ClaimResolution] = []
     for entry in entries:
         resolution = compile_resolution(resolved, entry, person, bundle_sha256)
         resolved = apply_resolution(resolved, resolution)
-        made.append(resolution)
-    change = Change(claim_pairs=_pairs(snap, entries))
-    released = refresh_blocks(mark_stale(resolved, change))
-    return _settled(resolved, released, made)
+    return resolved

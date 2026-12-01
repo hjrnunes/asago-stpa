@@ -13,7 +13,6 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import NamedTuple
 
-from asago_stpa.ledger.generate import held_questions
 from asago_stpa.logic.claim_state import active_claims, open_conflicts, standings
 from asago_stpa.logic.current import (
     current_conflicts,
@@ -24,7 +23,6 @@ from asago_stpa.logic.current import (
     current_seeds,
     current_ucas,
 )
-from asago_stpa.logic.ledger_state import UNKNOWN_STATUSES, question_unfinished
 from asago_stpa.model.base import Placeholder, Record
 from asago_stpa.model.bundle import (
     AnalysisBundle,
@@ -37,6 +35,7 @@ from asago_stpa.model.claims import (
     Claim,
     ClaimConflict,
     ClaimResolution,
+    Examined,
     ImplementationValue,
     NotAssessableValue,
 )
@@ -53,6 +52,8 @@ from asago_stpa.model.structure import (
     InformationFlow,
 )
 from asago_stpa.model.ucas import UCA, ControlConflict
+from asago_stpa.pipeline.status import UNKNOWN as UNKNOWN_STATUSES
+from asago_stpa.pipeline.status import question_unfinished
 
 NONE = "None."
 TITLE = "# STPA analysis report"
@@ -724,20 +725,6 @@ def _conflict_groups(snap: Snapshot) -> list[tuple[str, list[str]]]:
     ]
 
 
-def _held_line(question: Question) -> str:
-    reason = prose(question.reason or "No reason recorded")
-    return f"- {prose(question.key.text())} ({question.status}): {reason}"
-
-
-def _held_groups(snap: Snapshot) -> list[tuple[str, list[str]]]:
-    """The group of the questions that hold later steps. A run with none has no
-    group, so its report reads as it always did."""
-    held = held_questions(snap)
-    if not held:
-        return []
-    return [("Questions holding later steps", [_held_line(q) for q in held])]
-
-
 def _asked_again_line(question: Question) -> str:
     return f"- {prose(question.key.text())} ({question.status})"
 
@@ -755,8 +742,7 @@ def _asked_again_groups(bundle: AnalysisBundle) -> list[tuple[str, list[str]]]:
 
 
 def _work_groups(snap: Snapshot) -> list[tuple[str, list[str]]]:
-    """The disputes no one has settled, the questions that are not done and the
-    questions that hold later steps."""
+    """The disputes no one has settled and the questions that are not done."""
     disputes = [
         f for f in snap.findings if f.rule == DISPUTE_RULE and f.status == "open"
     ]
@@ -769,7 +755,6 @@ def _work_groups(snap: Snapshot) -> list[tuple[str, list[str]]]:
             "Unfinished questions",
             [_question_line(q) for q in snap.questions if question_unfinished(q)],
         ),
-        *_held_groups(snap),
     ]
 
 
@@ -843,20 +828,23 @@ def _assumed_records(snap: Snapshot) -> tuple[Record, ...]:
     return tuple(r for r in held if r.basis == "assumption")
 
 
-def _examined_text(claim: Claim) -> str | None:
-    """What the reply to a belief update that was not assessable says it looked
-    at, or None when the claim says nothing of the kind."""
-    value = claim.value
-    if not isinstance(value, NotAssessableValue) or value.examined is None:
-        return None
-    seen = value.examined
-    parts = (
+def _examined_parts(seen: Examined) -> tuple[str, ...]:
+    return (
         f"source {seen.source}" if seen.source else "",
         f'item "{seen.item}"' if seen.item else "",
         f"sink {seen.sink}" if seen.sink else "",
         f"spans {', '.join(seen.spans)}" if seen.spans else "",
         f"flows {', '.join(seen.flows)}" if seen.flows else "",
     )
+
+
+def _examined_text(claim: Claim) -> str | None:
+    """What the reply to a belief update that was not assessable says it looked
+    at, or None when the claim says nothing of the kind."""
+    value = claim.value
+    if not isinstance(value, NotAssessableValue) or value.examined is None:
+        return None
+    parts = _examined_parts(value.examined)
     return (
         f"not assessed for {claim.subject}; examined {'; '.join(filter(None, parts))}"
     )
