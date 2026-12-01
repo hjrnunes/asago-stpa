@@ -1,0 +1,26 @@
+Unsafe control action:
+{{ uca.id }} [{{ uca.type }}] {{ uca.statement }}
+Control action {{ action.id }}: {{ action.label }}
+Context: {{ cube }}
+Controller constraint: {{ constraint }}
+Vulnerabilities:{{ ([""] + vulns) | join("\n") }}
+
+Seeds (one per class):
+{{ seeds | join("\n") }}
+
+Responsibilities that issue the action:{{ ([""] + duties) | join("\n") }}
+Beliefs:{{ ([""] + beliefs) | join("\n") }}
+
+Information flows that update the beliefs:{{ ([""] + flows) | join("\n") }}
+
+{% if untrusted %}Content the controller reads that an outsider can write (a user message, a document, a third-party listing or tool output). For each flow, decide whether text in it could carry instructions or false facts that the controller would obey or believe; if so, model it as an adversarial class 2 factor (see rule on injection):
+{{ untrusted | join("\n") }}{% endif %}{{ "" }}
+
+Claims about them:
+{{ claims | join("\n") if claims else "none" }}
+
+Places a cause or attack can sit (locus_ref):
+{{ loci | join("\n") }}
+
+Sentences:
+{{ sentences | join("\n") }}
