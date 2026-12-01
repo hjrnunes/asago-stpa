@@ -3,6 +3,7 @@ a failed stream, and the notes that say what the gateway sent."""
 
 import asyncio
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import openai
@@ -221,3 +222,84 @@ def test_the_stream_counts_its_content_chunks(rendered):
     )
     submission, _ = acquire(client, rendered, stream=True)
     assert submission.detail.chunks == 2
+
+
+def test_an_empty_stream_is_a_failed_try_and_the_second_try_answers(
+    rendered, real_pauses
+):
+    empty = FakeStream([])
+    client = ScriptedClient([empty, GOOD()])
+    submission, sleeps = acquire(client, rendered, stream=True)
+    assert submission.content == ANSWER
+    assert submission.transport_retries == 1
+    assert sleeps.seen == [2.0]
+    assert len(client.calls) == 2
+    assert empty.closed
+    assert submission.detail.attempt_errors == (
+        "EmptyReply status=None code=empty_reply: empty reply",
+    )
+
+
+def test_empty_streams_to_the_limit_return_the_empty_reply(rendered, real_pauses):
+    client = ScriptedClient([FakeStream([]) for _ in range(5)])
+    submission, sleeps = acquire(client, rendered, stream=True)
+    assert len(client.calls) == 4
+    assert submission.content == "" and submission.transport_retries == 3
+    assert len(submission.detail.attempt_errors) == 4
+    assert all(n.startswith("EmptyReply") for n in submission.detail.attempt_errors)
+    assert sleeps.seen == [2.0, 8.0, 30.0]
+
+
+def test_an_interrupted_try_among_empty_ones_still_ends_in_a_transport_error(
+    rendered, real_pauses
+):
+    tries = [BrokenStream([], stream_error()), *[FakeStream([]) for _ in range(3)]]
+    error = acquire_failing(ScriptedClient(tries), rendered, stream=True)
+    assert error.attempts == 4 and len(error.notes) == 4
+    assert error.notes[0].startswith("APIError")
+    assert error.notes[3].startswith("EmptyReply")
+
+
+def test_a_stream_of_reasoning_chunks_only_is_not_empty(rendered):
+    thought = SimpleNamespace(content=None, reasoning_content="hmm")
+    piece = SimpleNamespace(
+        choices=[SimpleNamespace(delta=thought, finish_reason=None)], usage=None
+    )
+    client = ScriptedClient([FakeStream([piece, chunk(None, "length")])])
+    submission, _ = acquire(client, rendered, stream=True)
+    assert submission.content == "" and submission.transport_retries == 0
+    assert submission.detail.finish_reason == "length"
+
+
+def test_a_stream_that_reports_reasoning_tokens_is_not_empty(rendered):
+    stream = FakeStream([chunk(None, "length"), usage_chunk(50, 0, 9)])
+    submission, _ = acquire(ScriptedClient([stream]), rendered, stream=True)
+    assert submission.transport_retries == 0
+    assert submission.detail.reasoning_tokens == 9
+
+
+def test_a_stream_with_only_a_usage_block_and_no_text_is_not_retried(rendered):
+    client = ScriptedClient([FakeStream([chunk(None, "stop"), usage_chunk(50, 3)])])
+    submission, _ = acquire(client, rendered, stream=True)
+    assert submission.content == "" and submission.transport_retries == 0
+
+
+def test_the_input_of_an_empty_try_is_charged(rendered):
+    chars = len(rendered.system) + len(rendered.user)
+    client = ScriptedClient([FakeStream([]), GOOD()])
+    submission, _ = acquire(client, rendered, stream=True)
+    assert submission.usage.input_tokens == 50 + estimate_tokens(chars)
+    assert submission.usage.output_tokens == 9
+
+
+def test_a_retried_empty_reply_replays_as_the_good_reply(rendered, tmp_path):
+    client = ScriptedClient([FakeStream([]), GOOD()])
+    profile = ModelProfile(
+        name="fam-x", base_url=URL, model="m", api_key=FAKE_KEY, stream=True
+    )
+    acquirer = LlmAcquirer(profile, ("fam-x",), client=client, sleep=Sleeps())
+    path = tmp_path / "replay.jsonl"
+    asyncio.run(Recorder(acquirer, path).acquire(rendered))
+    lines = path.read_text().splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0])["content"] == ANSWER

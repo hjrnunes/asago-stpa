@@ -113,12 +113,11 @@ def test_a_cut_stream_charges_the_reported_usage_when_it_is_larger():
     assert (streamed.input_tokens, streamed.output_tokens) == (9000, 9000)
 
 
-def test_a_cut_reply_still_decodes_with_its_finished_children():
-    from asago_stpa.replies.compile import decode
-
+def test_a_cut_reply_keeps_the_text_before_the_blanks():
     stream = FakeStream([chunk(ANSWER), chunk(" \r\n" * 5000)])
     streamed = run(stream)
-    assert decode(streamed.content, ("c1",)) == {"children": {"c1": {"a": 1}}}
+    assert streamed.content.startswith(ANSWER)
+    assert streamed.whitespace_cut > 0
 
 
 def test_a_reply_of_blanks_only_is_cut():

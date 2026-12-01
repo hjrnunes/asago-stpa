@@ -1,10 +1,14 @@
 """Recording replies and replaying them.
 
 A replay file holds one JSON object per line: `key`, `content`, `acquirer`,
-`model_profile` and `usage`. The key digests what makes two requests the same
-question: the child keys, the prompt, the reply schema, the alias table and the
-revision of the snapshot they were built on. A line holds the profile name and
-nothing else about the profile, so it carries no endpoint and no key.
+`model_profile` and `usage`, and `finish_reason` and `transport_retries` when
+the transport reported a finish reason or retried. A replayed cut-off reply must
+look cut off, or the retry that follows it asks a different question and finds
+no recording, and a replayed retry count keeps the record of the run.
+The key digests what makes two requests the same question: the child keys, the
+prompt, the reply schema, the alias table and the revision of the snapshot they
+were built on. A line holds the profile name and nothing else about the profile,
+so it carries no endpoint and no key.
 """
 
 import hashlib
@@ -13,7 +17,14 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from asago_stpa.acquire.protocol import Acquirer, RenderedRequest, Submission, Usage
+from asago_stpa.acquire.protocol import (
+    Acquirer,
+    RenderedRequest,
+    Submission,
+    TransportInfo,
+    Usage,
+)
+from asago_stpa.acquire.twostep import TwoStepAcquirer, reason_request
 from asago_stpa.model.base import Frozen
 from asago_stpa.model.bundle import ReplayInfo
 
@@ -34,6 +45,15 @@ class ReplayLine(Frozen):
     acquirer: str
     model_profile: str | None
     usage: Usage
+    finish_reason: str | None = None
+    transport_retries: int = 0
+
+
+def _unset_fields(line: ReplayLine) -> set[str]:
+    """The optional fields a line leaves out, so a line that needs neither is
+    byte-identical to one written before they existed."""
+    unset = {"finish_reason"} if line.finish_reason is None else set()
+    return unset | ({"transport_retries"} if not line.transport_retries else set())
 
 
 def replay_key(request: RenderedRequest) -> str:
@@ -69,18 +89,22 @@ class Recorder:
             acquirer=submission.acquirer,
             model_profile=submission.model_profile,
             usage=submission.usage,
+            finish_reason=submission.detail.finish_reason,
+            transport_retries=submission.transport_retries,
         )
+        text = line.model_dump_json(exclude=_unset_fields(line))
         with self._path.open("a", encoding="utf-8") as handle:
-            handle.write(line.model_dump_json() + "\n")
+            handle.write(text + "\n")
         return submission
 
 
 class ReplayAcquirer:
     """Answers requests from a replay file.
 
-    A request with no recorded line goes to `fallback` when there is one and
-    raises `ReplayMiss` otherwise. When a key was recorded more than once, the
-    last line answers.
+    A request whose reason call was recorded is answered by replaying both calls
+    of the two-step mode. A request with no recorded line goes to `fallback` when
+    there is one and raises `ReplayMiss` otherwise. When a key was recorded more
+    than once, the last line answers.
     """
 
     def __init__(self, path: Path, fallback: Acquirer | None = None) -> None:
@@ -101,7 +125,12 @@ class ReplayAcquirer:
                 acquirer=line.acquirer,
                 model_profile=line.model_profile,
                 usage=line.usage,
+                transport_retries=line.transport_retries,
+                detail=TransportInfo(finish_reason=line.finish_reason),
             )
+        if replay_key(reason_request(request)) in self._lines:
+            # A two-step recording holds the two calls and no line of the request.
+            return await TwoStepAcquirer(self).acquire(request)
         if self._fallback is None:
             raise ReplayMiss(f"no recorded reply for a {request.family} request")
         self._fallbacks += 1

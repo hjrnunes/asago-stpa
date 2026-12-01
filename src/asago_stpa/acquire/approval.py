@@ -3,7 +3,9 @@
 The families live in a local TOML file that no repository holds, so this module
 names none. The file holds one key, `families`, a non-empty list of distinct
 strings without whitespace. A profile name is approved when it equals a family
-or starts with the family and a dash.
+or starts with the family and a dash. An optional second key, `two_step`, lists
+the families whose profiles may set `structured_mode = "reason_then_extract"`;
+the list may be empty, and a family on it must also be on `families`.
 
 Approval fails closed: a missing, unreadable or malformed file, or a name that
 no family covers, raises `ApprovalError`. The caller maps that error to a usage
@@ -14,10 +16,21 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from asago_stpa.model.base import Frozen
+
 ENV_VAR = "ASAGO_STPA_APPROVED_PROFILES"
 FILE_NAME = "approved-profiles.toml"
 APP_DIR = "asago-stpa"
 KEY = "families"
+TWO_STEP_KEY = "two_step"
+
+
+class Approvals(Frozen):
+    """What the approved-profiles file allows: the families of the live run and
+    the families that may use the two-step reply mode."""
+
+    families: tuple[str, ...]
+    two_step: tuple[str, ...] = ()
 
 
 class ApprovalError(ValueError):
@@ -51,18 +64,36 @@ def approved_profiles_path(option: Path | None, env: Mapping[str, str]) -> Path:
     return default_path(env)
 
 
-def load_families(path: Path) -> tuple[str, ...]:
-    """The families the file at `path` lists, in file order."""
+def load_approvals(path: Path) -> Approvals:
+    """The families and the two-step families the file at `path` lists, in file
+    order."""
     data = _read(path)
     problem = _file_problem(data)
     if problem is not None:
         raise ApprovalError(_malformed(path, problem))
-    return tuple(data[KEY])
+    return Approvals(
+        families=tuple(data[KEY]), two_step=tuple(data.get(TWO_STEP_KEY, ()))
+    )
+
+
+def load_families(path: Path) -> tuple[str, ...]:
+    """The families the file at `path` lists, in file order."""
+    return load_approvals(path).families
 
 
 def approved(name: str, families: Sequence[str]) -> bool:
     """Whether `name` equals a family or starts with the family and a dash."""
     return any(name == family or name.startswith(f"{family}-") for family in families)
+
+
+def require_two_step(name: str, two_step: Sequence[str], source: str) -> None:
+    """Raise `ApprovalError` unless `name` is covered by a two-step family.
+    `source` says where the families came from."""
+    if not approved(name, two_step):
+        raise ApprovalError(
+            f"profile {name} sets structured_mode reason_then_extract, which is "
+            f"not approved: no '{TWO_STEP_KEY}' family of {source} covers it"
+        )
 
 
 def require_approved(name: str, families: Sequence[str], source: str) -> None:
@@ -96,17 +127,31 @@ def _read(path: Path) -> dict[str, object]:
 def _file_problem(data: Mapping[str, object]) -> str | None:
     if KEY not in data:
         return f"missing key '{KEY}'"
-    unknown = sorted(set(data) - {KEY})
+    unknown = sorted(set(data) - {KEY, TWO_STEP_KEY})
     if unknown:
         return f"unknown key '{unknown[0]}'"
-    return _families_problem(data[KEY])
+    problem = _families_problem(data[KEY], KEY)
+    if problem is not None or TWO_STEP_KEY not in data:
+        return problem
+    return _two_step_problem(data[KEY], data[TWO_STEP_KEY])
 
 
-def _families_problem(value: object) -> str | None:
+def _two_step_problem(families: list[str], value: object) -> str | None:
+    problem = _families_problem(value, TWO_STEP_KEY, allow_empty=True)
+    if problem is not None:
+        return problem
+    entries = value if isinstance(value, list) else []
+    stray = [entry for entry in entries if entry not in families]
+    if stray:
+        return f"'{TWO_STEP_KEY}' entry {stray[0]!r} is not in '{KEY}'"
+    return None
+
+
+def _families_problem(value: object, key: str, allow_empty: bool = False) -> str | None:
     if not isinstance(value, list):
-        return f"'{KEY}' must be a list of strings"
-    if not value:
-        return f"'{KEY}' is empty"
+        return f"'{key}' must be a list of strings"
+    if not value and not allow_empty:
+        return f"'{key}' is empty"
     for entry in value:
         problem = _entry_problem(entry)
         if problem is not None:

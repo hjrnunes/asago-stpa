@@ -136,6 +136,7 @@ def test_the_field_lists_follow_the_contract():
         "json_schema_strict",
         "stop",
         "stream",
+        "structured_mode",
     )
 
 
@@ -155,9 +156,11 @@ def test_a_profile_with_only_the_required_fields_has_the_defaults(tmp_path):
         "sampling_controls",
         "json_schema_strict",
         "stream",
+        "structured_mode",
     }
     assert all(getattr(p, field) is None for field in unset)
     assert p.stream is False
+    assert p.structured_mode == "single"
 
 
 def test_every_optional_field_loads(tmp_path):

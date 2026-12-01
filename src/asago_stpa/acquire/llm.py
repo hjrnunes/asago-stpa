@@ -5,6 +5,10 @@ The optional `stop` field is a list of one to four non-empty strings, sent as th
 request's `stop`; an empty list leaves it unset. The optional `stream` field, true
 or false (the default), makes the acquirer read the reply as a stream and close
 it when blanks run on after the answer (`acquire.stream`).
+The optional `structured_mode` is `single` (the default: one call with the strict
+schema) or `reason_then_extract` (a plain-text reason call, then an extract call
+that holds the strict schema; see `acquire.twostep`). The approved-profiles file
+must list the profile's family under `two_step` for the second mode.
 A profile secret never reaches a message, a representation or a log line:
 validation errors name the field and never the value, `ModelProfile` prints no
 key and no header value, and a transport failure reports the error type and the
@@ -16,7 +20,7 @@ import re
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Any, TypeVar
+from typing import Annotated, Any, Literal, TypeVar, cast
 
 import openai
 import yaml
@@ -30,8 +34,9 @@ from pydantic import (
     field_validator,
 )
 
-from asago_stpa.acquire.approval import require_approved
+from asago_stpa.acquire.approval import require_approved, require_two_step
 from asago_stpa.acquire.protocol import (
+    Acquirer,
     RenderedRequest,
     Submission,
     TransportError,
@@ -44,6 +49,7 @@ from asago_stpa.acquire.stream import (
     estimate_tokens,
     read_stream,
 )
+from asago_stpa.acquire.twostep import TwoStepAcquirer
 from asago_stpa.model.base import Frozen
 
 _T = TypeVar("_T")
@@ -70,6 +76,7 @@ OPTIONAL_FIELDS = (
     "json_schema_strict",
     "stop",
     "stream",
+    "structured_mode",
 )
 ALLOWED_FIELDS = frozenset((*REQUIRED_FIELDS, *OPTIONAL_FIELDS))
 
@@ -142,6 +149,7 @@ class ModelProfile(Frozen):
     json_schema_strict: StrictBool = True
     stop: Annotated[tuple[_StopSequence, ...], Field(max_length=4)] | None = None
     stream: StrictBool = False
+    structured_mode: Literal["single", "reason_then_extract"] = "single"
 
     @field_validator("api_key")
     @classmethod
@@ -233,12 +241,26 @@ def _extra_body(profile: ModelProfile) -> dict[str, Any]:
     return extra
 
 
+def _response_format(
+    profile: ModelProfile, schema: dict[str, Any], schema_name: str
+) -> dict[str, Any]:
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": schema_name,
+            "strict": profile.json_schema_strict,
+            "schema": schema,
+        },
+    }
+
+
 def request_kwargs(
     profile: ModelProfile,
     system: str,
     user: str,
     schema: dict[str, Any],
     schema_name: str,
+    plain: bool = False,
 ) -> dict[str, Any]:
     """The keyword arguments of one chat-completion call.
 
@@ -246,6 +268,7 @@ def request_kwargs(
     and `enable_thinking` go in `extra_body`. A profile whose
     `sampling_controls` is false sends no `temperature`, `top_p` or `seed`.
     `stop` goes as a list, and only when the profile sets at least one sequence.
+    A `plain` call sends no `response_format`.
     """
     sampling = (
         _present(
@@ -260,14 +283,11 @@ def request_kwargs(
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {
-                "name": schema_name,
-                "strict": profile.json_schema_strict,
-                "schema": schema,
-            },
-        },
+        **(
+            {}
+            if plain
+            else {"response_format": _response_format(profile, schema, schema_name)}
+        ),
         "timeout": profile.timeout,
         **_present(
             max_completion_tokens=profile.max_completion_tokens,
@@ -278,6 +298,15 @@ def request_kwargs(
         ),
         **sampling,
     }
+
+
+def apply_mode(profile: ModelProfile, acquirer: Acquirer) -> Acquirer:
+    """`acquirer` itself for the `single` mode, and a two-step acquirer over it
+    for `reason_then_extract`. Put a recorder or a replay inside `acquirer`, so
+    each call of the pair has its own line."""
+    if profile.structured_mode == "reason_then_extract":
+        return TwoStepAcquirer(acquirer)
+    return acquirer
 
 
 def _header_values(profile: ModelProfile) -> dict[str, str] | None:
@@ -301,7 +330,10 @@ class LlmAcquirer:
     """Carries a rendered request to a chat model.
 
     The constructor checks approval first and builds no client for a profile
-    that no family covers. `client` replaces the real client, for tests.
+    that no family covers, and for a profile in `reason_then_extract` mode that
+    no `two_step` family covers. It carries one call: a request with
+    `reply_format` `text` goes without a schema. `apply_mode` makes the two calls
+    of the second mode. `client` replaces the real client, for tests.
     """
 
     def __init__(
@@ -310,8 +342,11 @@ class LlmAcquirer:
         families: tuple[str, ...],
         client: Any | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        two_step: tuple[str, ...] = (),
     ) -> None:
         require_approved(profile.name, families, IN_MEMORY)
+        if profile.structured_mode == "reason_then_extract":
+            require_two_step(profile.name, two_step, IN_MEMORY)
         self._profile = profile
         self._client = make_client(profile) if client is None else client
         self._sleep = sleep
@@ -336,6 +371,7 @@ class LlmAcquirer:
             request.user,
             request.reply_schema,
             request.request_id,
+            plain=request.reply_format == "text",
         )
         if self._profile.stream:
             return await self._acquire_streamed(request, kwargs)
@@ -384,10 +420,14 @@ class LlmAcquirer:
             **kwargs, stream=True, stream_options={"include_usage": True}
         )
         try:
-            return await read_stream(stream, chars)
+            streamed = await read_stream(stream, chars)
         except StreamInterrupted as lost:
             tries.charge(estimate_tokens(chars), estimate_tokens(lost.received))
             raise lost.cause from None
+        if _is_empty(streamed):
+            tries.charge(max(streamed.input_tokens, estimate_tokens(chars)), 0)
+            raise EmptyReply("empty reply", streamed)
+        return streamed
 
     async def _create(self, kwargs: dict[str, Any]) -> tuple[Any, int, "_Tries"]:
         return await self._attempts(
@@ -407,11 +447,45 @@ class LlmAcquirer:
                 tries.fail(error)
                 if not _retryable(error):
                     break
+        empty = _last_empty(tries)
+        if empty is not None:
+            # Every try got an empty reply: the ask path takes the last one as
+            # a bad reply; the notes keep what the tries were.
+            return cast(_T, empty), len(tries.errors) - 1, tries
         raise TransportError(
             _describe(tries.errors),
             notes=tuple(tries.notes),
             attempts=len(tries.errors),
         )
+
+
+class EmptyReply(openai.OpenAIError):
+    """A stream that opened and closed with no chunk, no text and no output
+    tokens. The gateway gave no answer, so it counts as a failed try."""
+
+    body = {"message": "empty reply", "code": "empty_reply"}
+
+    def __init__(self, message: str, reply: Streamed) -> None:
+        super().__init__(message)
+        self.reply = reply
+
+
+def _is_empty(streamed: Streamed) -> bool:
+    return (
+        streamed.chunks == 0
+        and streamed.reasoning_chunks == 0
+        and not streamed.content
+        and streamed.output_tokens == 0
+        and not streamed.reasoning_tokens
+    )
+
+
+def _last_empty(tries: "_Tries") -> Streamed | None:
+    """The last reply when every failed try was an empty one, else None."""
+    empties = [e for e in tries.errors if isinstance(e, EmptyReply)]
+    if not empties or len(empties) != len(tries.errors):
+        return None
+    return empties[-1].reply
 
 
 @dataclass
@@ -473,7 +547,7 @@ def _retryable(error: openai.OpenAIError) -> bool:
         return False
     if isinstance(error, openai.APIStatusError):
         return error.status_code in RETRY_STATUS or error.status_code >= 500
-    return isinstance(error, openai.APIError)
+    return isinstance(error, openai.APIError | EmptyReply)
 
 
 # What servers write in the 400 for a request that passes the context window.

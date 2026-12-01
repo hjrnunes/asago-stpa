@@ -8,7 +8,7 @@ import re
 import pytest
 from acquire_helpers import FakeAcquirer
 
-from asago_stpa.acquire.protocol import Acquirer, Usage
+from asago_stpa.acquire.protocol import Acquirer, TransportInfo, Usage
 from asago_stpa.acquire.replay import (
     Recorder,
     ReplayAcquirer,
@@ -325,3 +325,52 @@ def test_the_replay_acquirer_is_an_acquirer(tmp_path):
     path = tmp_path / "r.jsonl"
     path.write_text("")
     assert isinstance(ReplayAcquirer(path), Acquirer)
+
+
+def test_a_finish_reason_is_recorded_and_replayed(tmp_path, rendered):
+    path = tmp_path / "r.jsonl"
+    live = FakeAcquirer("{")
+    inner = live.acquire
+
+    async def finishing(request):
+        sub = await inner(request)
+        return sub.model_copy(update={"detail": TransportInfo(finish_reason="length")})
+
+    live.acquire = finishing
+    asyncio.run(Recorder(live, path).acquire(rendered))
+    assert lines(path)[0]["finish_reason"] == "length"
+    again = asyncio.run(ReplayAcquirer(path).acquire(rendered))
+    assert again.detail.finish_reason == "length"
+
+
+def test_a_line_without_a_finish_reason_is_written_and_read_as_before(
+    tmp_path, rendered
+):
+    path = tmp_path / "r.jsonl"
+    record(path, rendered, "{}")
+    assert list(lines(path)[0]) == LINE_KEYS
+    again = asyncio.run(ReplayAcquirer(path).acquire(rendered))
+    assert again.detail.finish_reason is None
+
+
+def test_transport_retries_are_recorded_only_when_positive_and_replayed(
+    tmp_path, rendered, other_rendered
+):
+    path = tmp_path / "r.jsonl"
+    live = FakeAcquirer("{}")
+    inner = live.acquire
+
+    async def retried(request):
+        sub = await inner(request)
+        n = 2 if request is rendered else 0
+        return sub.model_copy(update={"transport_retries": n})
+
+    live.acquire = retried
+    asyncio.run(Recorder(live, path).acquire(rendered))
+    asyncio.run(Recorder(live, path).acquire(other_rendered))
+    first, second = lines(path)
+    assert first["transport_retries"] == 2
+    assert "transport_retries" not in second
+    replay = ReplayAcquirer(path)
+    assert asyncio.run(replay.acquire(rendered)).transport_retries == 2
+    assert asyncio.run(replay.acquire(other_rendered)).transport_retries == 0

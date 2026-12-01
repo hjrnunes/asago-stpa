@@ -149,7 +149,9 @@ def test_a_choice_without_a_finish_reason_gives_none(tmp_path, rendered):
     assert detail_of(tmp_path, rendered, reply(choices=choices)).finish_reason is None
 
 
-def test_the_detail_is_not_part_of_a_replay_line(tmp_path, rendered):
+def test_only_the_finish_reason_of_the_detail_is_part_of_a_replay_line(
+    tmp_path, rendered
+):
     inner = FakeAcquirer("{}", usage=Usage(input_tokens=3, output_tokens=2))
 
     async def with_detail(request):
@@ -163,9 +165,17 @@ def test_the_detail_is_not_part_of_a_replay_line(tmp_path, rendered):
     asyncio.run(Recorder(wrapped, path).acquire(rendered))
     (line,) = path.read_text().splitlines()
     data = json.loads(line)
-    assert sorted(data) == ["acquirer", "content", "key", "model_profile", "usage"]
+    assert sorted(data) == [
+        "acquirer",
+        "content",
+        "finish_reason",
+        "key",
+        "model_profile",
+        "usage",
+    ]
+    assert data["finish_reason"] == "length"
     assert data["usage"] == {"input_tokens": 3, "output_tokens": 2}
-    assert "length" not in line
+    assert "reasoning" not in line
 
 
 def test_the_detail_holds_the_token_cap_the_request_sent(tmp_path, rendered):
