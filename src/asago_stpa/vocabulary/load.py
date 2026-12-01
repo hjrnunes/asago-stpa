@@ -18,7 +18,6 @@ import yaml
 from pydantic import BaseModel
 
 import asago_stpa.model as model_package
-from asago_stpa.method.registry import ACTION_SPECS
 from asago_stpa.model.base import Basis, Frozen, Implementation, Role
 from asago_stpa.model.bundle import HandoffStatus
 from asago_stpa.model.claims import CLAIM_ATTRIBUTES
@@ -100,11 +99,6 @@ def status_name(label: str, value: str) -> str:
     return f"{label}: {value}"
 
 
-def concept_names() -> tuple[str, ...]:
-    """Every concept that some registered action names, sorted."""
-    return tuple(sorted({c for spec in ACTION_SPECS for c in spec.concepts}))
-
-
 def module_models(module: ModuleType) -> tuple[str, ...]:
     """The record and value classes that `module` defines."""
     return tuple(
@@ -149,15 +143,6 @@ def missing_record_warnings(held: Iterable[Term]) -> tuple[str, ...]:
     )
 
 
-def missing_concept_warnings(names: frozenset[str]) -> tuple[str, ...]:
-    """One warning for each concept of an action that has no entry."""
-    return tuple(
-        f"no term for the concept {concept!r}, which an action names"
-        for concept in concept_names()
-        if concept not in names
-    )
-
-
 def coverage_warnings(terms: Iterable[Term] | None = None) -> tuple[str, ...]:
     """What the vocabulary lacks, as warnings; an empty tuple means nothing.
 
@@ -168,7 +153,6 @@ def coverage_warnings(terms: Iterable[Term] | None = None) -> tuple[str, ...]:
     return (
         *missing_value_warnings(names),
         *missing_record_warnings(held),
-        *missing_concept_warnings(names),
     )
 
 

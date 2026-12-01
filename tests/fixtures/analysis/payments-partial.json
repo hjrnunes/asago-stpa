@@ -969,7 +969,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1000,7 +1001,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1031,7 +1033,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1062,7 +1065,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1093,7 +1097,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1124,7 +1129,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1155,7 +1161,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1186,7 +1193,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1217,7 +1225,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1248,7 +1257,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1274,7 +1284,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       }
     ],
     "answers": [],

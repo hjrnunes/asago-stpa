@@ -36,7 +36,7 @@ from asago_stpa.model.bundle import (
 )
 from asago_stpa.model.claims import Claim, ClaimConflict, ClaimScope, FreshnessValue
 from asago_stpa.model.inputs import AnalysisInput, RiskInput, SourceDocument
-from asago_stpa.model.ledger import Budgets, Question, QuestionKey
+from asago_stpa.model.ledger import Budgets, DeterministicRun, Question, QuestionKey
 from asago_stpa.model.purpose import (
     Loss,
     Scope,
@@ -580,6 +580,25 @@ def _snapshot(records: tuple[Record, ...], questions: tuple[Question, ...]) -> S
     return snap
 
 
+def _frozen(snap: Snapshot) -> Snapshot:
+    """`snap` with the freeze marker of each of the five stages."""
+    for stage in range(1, 6):
+        snap = with_added(
+            snap,
+            DeterministicRun(
+                id=f"DR-9{stage}",
+                action=f"stage{stage}_freeze",
+                subject="",
+                deps=QuestionDeps(),
+                input_digest="digest",
+                outcome="no_output",
+                outputs=(),
+                findings=(),
+            ),
+        )
+    return snap
+
+
 def _run_info(status: str, questions: int) -> RunInfo:
     return RunInfo(
         status=status,
@@ -697,7 +716,7 @@ def _facts() -> tuple[ScenarioFacts, ...]:
 def payments_complete() -> AnalysisBundle:
     """A finished payments run: every scenario eligible, one answer unknown."""
     questions = _questions({"ls-3": "unknown"})
-    snapshot = _snapshot(_structure() + _scenario_records(), questions)
+    snapshot = _frozen(_snapshot(_structure() + _scenario_records(), questions))
     return AnalysisBundle(
         schema_version=SCHEMA_VERSION,
         run=_run_info("closed_with_unknowns", len(questions)),
@@ -1055,7 +1074,7 @@ def empty_complete() -> AnalysisBundle:
     control action whose judged regions are all excluded, no UCA and no loss
     scenario, every question terminal and known."""
     questions = _empty_questions()
-    snapshot = _snapshot((*_empty_structure(), *_region_records()), questions)
+    snapshot = _frozen(_snapshot((*_empty_structure(), *_region_records()), questions))
     return AnalysisBundle(
         schema_version=SCHEMA_VERSION,
         run=_run_info("closed", len(questions)),

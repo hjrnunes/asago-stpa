@@ -1,13 +1,16 @@
 """The diagnostics log of a live run: one JSON line for each model request.
 
-The runner hands an observer one `RequestEvent` as each request ends. This
+The pipeline hands an observer one `RequestNote` as each request ends. This
 module holds the event, the pure function that turns it into a line, and the
 appender that writes the line to a file. The log sits next to `analysis.json`
 and belongs to no contract: no replay key, schema, fixture or bundle byte
 depends on it.
 
 A line holds sizes, counts, codes and the correction reasons that the engine
-produced. It never holds the prompt, the reply, a key or a header.
+produced. A reply of the two-step mode adds `calls`: one entry for the reason call
+and one for the extract call, whose `request_id` is the line's id and a suffix.
+The line's own token counts are the sums of the two.
+It never holds the prompt, the reply, a key or a header.
 """
 
 import json
@@ -16,21 +19,20 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
-from asago_stpa.acquire.protocol import Acquirer, RenderedRequest, Submission
-from asago_stpa.core import PreparedRequest
-from asago_stpa.model.base import Frozen
-from asago_stpa.model.ledger import (
-    IDENTICAL_FAILURE,
-    INVALID_AFTER_CORRECTIONS,
-    Question,
-    RequestRecord,
+from asago_stpa.acquire.protocol import (
+    Acquirer,
+    CallInfo,
+    RenderedRequest,
+    Submission,
 )
-from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.model.base import Frozen
+from asago_stpa.pipeline.stage import RequestNote
 
 DIAGNOSTICS_FILE = "diagnostics.jsonl"
 
 # The longest a correction reason may be in a line, in characters.
 REASON_LIMIT = 300
+CORRECTION_LIMIT = 10
 
 # The outcomes of a request that no request record holds.
 TRANSPORT_ERROR = "transport_error"
@@ -53,7 +55,8 @@ class RequestEvent(Frozen):
 
     `children` holds the question keys as `action|subject|scope`. `decoded` is
     None when no reply came back. `corrections` holds one reason for each child
-    the reply left rejected, as `c<n>: <reason>`. `error` holds the class name
+    the reply left rejected, as `c<n>: <reason>`; a reply with more than
+    `CORRECTION_LIMIT` problems ends with `and <n> more`. `error` holds the class name
     of a failed transport and nothing else about the failure.
     """
 
@@ -80,9 +83,7 @@ class RequestEvent(Frozen):
     attempt_errors: tuple[str, ...] = ()
     transport_retries: int = 0
     reply_chars: int = 0
-
-
-Observer = Callable[[RequestEvent], None]
+    calls: tuple[CallInfo, ...] = ()
 
 
 def clip(text: str, limit: int = REASON_LIMIT) -> str:
@@ -92,47 +93,16 @@ def clip(text: str, limit: int = REASON_LIMIT) -> str:
     return text[: limit - 3] + "..."
 
 
-def rejection(question: Question | None) -> str | None:
-    """The reason a question holds because a reply to it was no valid answer: its
-    open correction, or the reason it ended unknown after its corrections or on a
-    repeated failure. None for any other question."""
-    if question is None:
-        return None
-    if question.correction:
-        return question.correction
-    reason = question.reason or ""
-    if reason == IDENTICAL_FAILURE or reason.startswith(INVALID_AFTER_CORRECTIONS):
-        return reason
-    return None
-
-
-def correction_reasons(prepared: PreparedRequest, settled: Snapshot) -> tuple[str, ...]:
-    """The reason of each child of the request that the settled snapshot holds
-    as rejected, in child order, as `c<n>: <reason>` of at most `REASON_LIMIT`
-    characters."""
-    held = {question.key: question for question in settled.questions}
-    reasons = (
-        (info.child, rejection(held.get(info.key))) for info in prepared.child_info
-    )
-    return tuple(clip(f"{child}: {reason}") for child, reason in reasons if reason)
-
-
-def request_record(snap: Snapshot, request_id: str) -> RequestRecord | None:
-    """The last record of the request in `snap`, or None when it holds none."""
-    return next(
-        (r for r in reversed(snap.requests) if r.request_id == request_id), None
-    )
-
-
-def _facts(prepared: PreparedRequest, before: Snapshot) -> dict[str, object]:
+def _facts(note: RequestNote) -> dict[str, object]:
+    request = note.request
     return {
-        "request_id": prepared.request_id,
-        "family": prepared.family,
-        "attempt": prepared.attempt,
-        "pass_index": before.pass_index,
-        "children": tuple(key.text() for key in prepared.children),
-        "system_chars": len(prepared.system),
-        "user_chars": len(prepared.user),
+        "request_id": request.request_id,
+        "family": request.family,
+        "attempt": request.attempt,
+        "pass_index": 0,
+        "children": request.children,
+        "system_chars": len(request.system),
+        "user_chars": len(request.user),
     }
 
 
@@ -150,44 +120,55 @@ def _reply_facts(submission: Submission) -> dict[str, object]:
         "attempt_errors": submission.detail.attempt_errors,
         "transport_retries": submission.transport_retries,
         "reply_chars": len(submission.content),
+        "calls": submission.detail.calls,
     }
 
 
-def settled_event(
-    prepared: PreparedRequest,
-    submission: Submission,
-    before: Snapshot,
-    settled: Snapshot,
-) -> RequestEvent:
-    """The event of a request whose reply was settled: `before` is the snapshot
-    the request was prepared on and `settled` the one the reply produced."""
-    record = request_record(settled, prepared.request_id)
-    outcome: Outcome = UNRECORDED if record is None else record.outcome
+def corrections_of(note: RequestNote) -> tuple[str, ...]:
+    """The problems of a rejected reply, as `c<n>: <problem>` of at most
+    `REASON_LIMIT` characters each. At most `CORRECTION_LIMIT` are listed; a last
+    entry `and <n> more` counts the rest."""
+    shown = note.problems[:CORRECTION_LIMIT]
+    listed = tuple(clip(f"c{n}: {p}") for n, p in enumerate(shown, 1))
+    rest = len(note.problems) - len(shown)
+    return (*listed, f"and {rest} more") if rest else listed
+
+
+def settled_event(note: RequestNote, submission: Submission) -> RequestEvent:
+    """The event of a request whose reply came back."""
+    rejected = note.outcome == "rejected"
     return RequestEvent(
-        **_facts(prepared, before),
+        **_facts(note),
         **_reply_facts(submission),
-        outcome=outcome,
-        decoded=None if record is None else outcome not in _UNDECODED,
-        corrections=correction_reasons(prepared, settled),
+        outcome="decode_failed" if rejected else "applied",
+        decoded=not rejected,
+        corrections=corrections_of(note),
     )
 
 
-def failed_event(
-    prepared: PreparedRequest, before: Snapshot, error: Exception
-) -> RequestEvent:
+def failed_event(note: RequestNote) -> RequestEvent:
     """The event of a request whose acquirer failed: the class of the error and,
     for a transport error, a note for each failed try. The acquirer cuts each
     note and removes the secrets of the profile from it; the text of the error
     itself is never used, because it may echo a credential."""
-    attempts = getattr(error, "attempts", 0)
+    failure = note.failure
+    attempts = getattr(failure, "attempts", 0)
     return RequestEvent(
-        **_facts(prepared, before),
+        **_facts(note),
         outcome=TRANSPORT_ERROR,
         decoded=None,
-        error=type(error).__name__,
-        attempt_errors=getattr(error, "notes", ()),
+        error=type(failure).__name__,
+        attempt_errors=getattr(failure, "notes", ()),
         transport_retries=max(attempts - 1, 0),
+        calls=getattr(failure, "calls", ()),
     )
+
+
+def event_of(note: RequestNote) -> RequestEvent:
+    """The event that `note` came to."""
+    if note.submission is None:
+        return failed_event(note)
+    return settled_event(note, note.submission)
 
 
 def event_line(event: RequestEvent, seconds: float) -> str:
@@ -195,6 +176,8 @@ def event_line(event: RequestEvent, seconds: float) -> str:
     ASCII text, without a newline. `seconds` is the wall-clock time of the model
     call, rounded to milliseconds."""
     fields = event.model_dump(mode="json") | {"seconds": round(seconds, 3)}
+    if not event.calls:
+        del fields["calls"]
     return json.dumps(fields, sort_keys=True, separators=(",", ":"))
 
 
@@ -239,5 +222,5 @@ class DiagnosticsLog:
         self._path = path
         self._timer = timer
 
-    def __call__(self, event: RequestEvent) -> None:
-        append_line(self._path, event_line(event, self._timer.seconds))
+    def __call__(self, note: RequestNote) -> None:
+        append_line(self._path, event_line(event_of(note), self._timer.seconds))

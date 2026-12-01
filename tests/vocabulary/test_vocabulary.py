@@ -7,7 +7,6 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
-from asago_stpa.method.registry import ACTION_SPECS
 from asago_stpa.model.base import Basis, Implementation, Role
 from asago_stpa.model.bundle import HandoffStatus
 from asago_stpa.model.claims import CLAIM_ATTRIBUTES
@@ -15,7 +14,6 @@ from asago_stpa.model.ledger import RunStatus
 from asago_stpa.model.scenarios import CausalFactor
 from asago_stpa.vocabulary.load import (
     Term,
-    concept_names,
     coverage_warnings,
     enum_values,
     lint_text,
@@ -147,16 +145,6 @@ def test_the_core_entries_exist(name):
 # What the vocabulary must cover.
 
 
-def test_concept_names_are_the_union_over_the_registered_actions():
-    expected = sorted({c for spec in ACTION_SPECS for c in spec.concepts})
-    assert list(concept_names()) == expected
-
-
-@pytest.mark.parametrize("concept", concept_names())
-def test_every_concept_an_action_names_has_a_term(concept):
-    assert term(concept).term == concept
-
-
 def test_enum_values_follow_the_model():
     assert values_of("role") == list(get_args(Role))
     assert values_of("basis") == list(get_args(Basis))
@@ -189,21 +177,15 @@ def test_a_missing_status_entry_is_reported(label, value):
     assert name in warning and label in warning and repr(value) in warning
 
 
-@pytest.mark.parametrize("concept", concept_names())
-def test_a_missing_concept_entry_is_reported(concept):
-    (warning,) = coverage_warnings(without(concept))
-    assert repr(concept) in warning
-
-
 def test_a_record_name_that_is_no_model_class_is_reported():
     held = (*load_terms(), make("zz", records=("NoSuchRecord", "LossScenario")))
     (warning,) = coverage_warnings(held)
     assert "'zz'" in warning and "NoSuchRecord" in warning
 
 
-def test_an_empty_vocabulary_reports_every_value_and_concept():
+def test_an_empty_vocabulary_reports_every_value():
     warnings = coverage_warnings(())
-    assert len(warnings) == len(enum_values()) + len(concept_names())
+    assert len(warnings) == len(enum_values())
 
 
 def test_model_class_names_hold_records_and_values_only():

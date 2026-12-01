@@ -50,7 +50,8 @@ class Question(Frozen):
     `answer` names the `ANS-n` currently bound to the question.
     `scheduled_into` names the destination action of a question moved to a
     later step, and `discharged_by` the question key that discharged it.
-    `blocked_by` lists the open conflicts the question waits on.
+    `blocked_by` lists the open conflicts the question waits on. `obligations`
+    names the method obligations the call answers.
     """
 
     key: QuestionKey
@@ -65,6 +66,7 @@ class Question(Frozen):
     answer: str | None = None
     reason: str | None = None
     correction: str | None = None
+    obligations: tuple[str, ...] = ()
 
 
 class Answer(Record):

@@ -851,7 +851,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -882,7 +883,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -913,7 +915,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -944,7 +947,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -975,7 +979,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1006,7 +1011,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1037,7 +1043,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1068,7 +1075,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1099,7 +1107,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1130,7 +1139,8 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       },
       {
         "key": {
@@ -1156,11 +1166,108 @@
         "blocked_by": [],
         "answer": null,
         "reason": null,
-        "correction": null
+        "correction": null,
+        "obligations": []
       }
     ],
     "answers": [],
-    "deterministic_runs": [],
+    "deterministic_runs": [
+      {
+        "id": "DR-91",
+        "rev": 0,
+        "derived_from": [],
+        "action": "stage1_freeze",
+        "subject": "",
+        "scope": "",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": []
+        },
+        "input_digest": "digest",
+        "outcome": "no_output",
+        "outputs": [],
+        "findings": []
+      },
+      {
+        "id": "DR-92",
+        "rev": 0,
+        "derived_from": [],
+        "action": "stage2_freeze",
+        "subject": "",
+        "scope": "",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": []
+        },
+        "input_digest": "digest",
+        "outcome": "no_output",
+        "outputs": [],
+        "findings": []
+      },
+      {
+        "id": "DR-93",
+        "rev": 0,
+        "derived_from": [],
+        "action": "stage3_freeze",
+        "subject": "",
+        "scope": "",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": []
+        },
+        "input_digest": "digest",
+        "outcome": "no_output",
+        "outputs": [],
+        "findings": []
+      },
+      {
+        "id": "DR-94",
+        "rev": 0,
+        "derived_from": [],
+        "action": "stage4_freeze",
+        "subject": "",
+        "scope": "",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": []
+        },
+        "input_digest": "digest",
+        "outcome": "no_output",
+        "outputs": [],
+        "findings": []
+      },
+      {
+        "id": "DR-95",
+        "rev": 0,
+        "derived_from": [],
+        "action": "stage5_freeze",
+        "subject": "",
+        "scope": "",
+        "deps": {
+          "claims": [],
+          "records": [],
+          "collections": [],
+          "spec_digest": "",
+          "sources": []
+        },
+        "input_digest": "digest",
+        "outcome": "no_output",
+        "outputs": [],
+        "findings": []
+      }
+    ],
     "requests": [],
     "applied_submissions": [],
     "budget_exhausted": false,

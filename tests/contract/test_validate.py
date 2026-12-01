@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 import pytest
-from ledger import ledger_helpers as h
 
 from asago_stpa.contract import (
     BUNDLE_CHECKS,
@@ -41,12 +40,12 @@ from asago_stpa.contract import (
     validate_bundle,
     value_difference,
 )
-from asago_stpa.export.bundle import bundle_bytes
+from asago_stpa.export.bundle import build_bundle, bundle_bytes
 from asago_stpa.export.schema import bundle_json_schema
 from asago_stpa.model.base import RefField, cube, references
 from asago_stpa.model.bundle import AnalysisBundle
 from asago_stpa.model.inputs import Span, ToolElement
-from asago_stpa.model.ledger import Question, QuestionKey
+from asago_stpa.model.ledger import Budgets, Question, QuestionKey
 from asago_stpa.model.purpose import Loss
 from asago_stpa.model.snapshot import TABLES, Snapshot, with_added
 from asago_stpa.model.ucas import CellAssessment, FunctionJudgement
@@ -886,9 +885,17 @@ def test_only_the_computed_run_status_passes(name, wrong):
         )
 
 
+def _held_bundle() -> AnalysisBundle:
+    """The bundle of a run that stopped with one question still open."""
+    snap = payments_complete().snapshot
+    held = snap.questions[0].model_copy(update={"status": "stale"})
+    snap = snap.model_copy(update={"questions": (held, *snap.questions[1:])})
+    return build_bundle(snap, snap.input, Budgets())
+
+
 @pytest.mark.parametrize("wrong", ["closed", "closed_with_unknowns"])
 def test_a_held_run_passes_only_as_incomplete(wrong):
-    held = h.held_bundle()
+    held = _held_bundle()
     assert held.run.status == "incomplete"
     assert check_run(held) == ()
     edited = held.model_copy(
@@ -904,7 +911,7 @@ def test_a_held_run_passes_only_as_incomplete(wrong):
 
 
 def test_the_document_of_a_held_run_validates_and_a_closed_status_does_not():
-    doc = json.loads(bundle_bytes(h.held_bundle()))
+    doc = json.loads(bundle_bytes(_held_bundle()))
     assert validate_bundle(doc) == ()
     doc["run"]["status"] = "closed_with_unknowns"
     assert codes(doc) == {"run.mismatch"}

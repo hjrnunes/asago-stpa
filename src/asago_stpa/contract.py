@@ -251,7 +251,7 @@ def check_run(b: AnalysisBundle) -> Issues:
     """The stated run status must equal the one the snapshot gives."""
     # The method registry imports `logic.checks`, which imports this module, so
     # the import waits until the check runs.
-    from asago_stpa.ledger.generate import run_status_of
+    from asago_stpa.pipeline.status import run_status_of
 
     expected = run_status_of(b.snapshot)
     if b.run.status == expected:

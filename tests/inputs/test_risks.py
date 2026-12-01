@@ -3,15 +3,9 @@
 import json
 
 import pytest
-from ledger import ledger_helpers as h
 
-from asago_stpa.core import apply
-from asago_stpa.delta import CandidateDelta, Edit, NewRecord
 from asago_stpa.inputs.risks import load_risks
 from asago_stpa.logic.judgements import canonical
-from asago_stpa.model.base import QuestionDeps
-from asago_stpa.model.purpose import Loss
-from asago_stpa.model.snapshot import get, with_added
 
 CARD = {
     "risk_id": "credo-risk-026",
@@ -206,42 +200,3 @@ def test_malformed_input_is_rejected_with_value_errors():
                 }
             ]
         )
-
-
-def _held_in_a_snapshot():
-    """The payments bundle with the finding of a risk that has no description."""
-    _, (finding,) = load_risks(
-        [{"risk_id": "r1", "risk_name": "a", "risk_description": ""}]
-    )
-    return with_added(h.bundle(), finding.model_copy(update={"id": "FND-1"}))
-
-
-def test_the_incomplete_risk_finding_reads_nothing_as_no_delta_writes_inputs():
-    # The finding comes from the input risk cards. `Snapshot.input` is written only
-    # by `runner.initial_snapshot`, and no field of a delta writes inputs, so there
-    # is nothing the finding could go stale on. If inputs ever become editable, it
-    # must read `sources`, and this test must change with it.
-    _, (finding,) = load_risks(
-        [{"risk_id": "r1", "risk_name": "a", "risk_description": ""}]
-    )
-    assert finding.dependencies == QuestionDeps()
-    assert not {"input", "inputs", "risks", "sources"} & set(
-        CandidateDelta.model_fields
-    )
-
-
-def test_a_change_leaves_the_incomplete_risk_finding_open_and_the_input_as_it_was():
-    snap = _held_in_a_snapshot()
-    edit = Edit(
-        id="R-2",
-        rev=get(snap, "R-2").rev,
-        fields=(("statement", json.dumps("Pay approved invoices.")),),
-    )
-    loss = Loss(id="n1", statement="A loss.", from_values=(), from_risks=())
-    delta = CandidateDelta(
-        base_rev=snap.rev, edits=(edit,), new=(NewRecord(handle="n1", record=loss),)
-    )
-    after = apply(snap, delta)
-    assert after.rev > snap.rev
-    assert after.input == snap.input
-    assert {f.id: f.status for f in after.findings}["FND-1"] == "open"

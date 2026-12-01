@@ -68,9 +68,24 @@ DURATION = DurationSpec(
 )
 
 
-def test_thirty_four_rules():
+def test_fifty_three_rules():
     names = {r.name for r in RULES}
-    assert len(names) == 34
+    assert len(names) == 53
+    assert {
+        "structure.variable_name_cleaned",
+        "claim.scope_widened",
+        "claim.reanchored",
+        "claim.cadence_untyped",
+        "purpose.cardinality_capped",
+        "purpose.scope_contradiction",
+        "structure.tool_unbound",
+        "uca.gate_rejected",
+        "uca.unconditional_claimed",
+        "scenarios.uca_unanalysed",
+        "reply.ref_label_stripped",
+        "scenarios.requirement_unrefined",
+        "reply.spans_record_ids",
+    } <= names
     assert {
         "structure.update_possibly_missed",
         "structure.update_flows_ignored",

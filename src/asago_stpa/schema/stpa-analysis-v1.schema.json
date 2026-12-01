@@ -3381,7 +3381,7 @@
     },
     "Question": {
       "additionalProperties": false,
-      "description": "One ledger entry: a generated question and where it stands.\n\n`answer` names the `ANS-n` currently bound to the question.\n`scheduled_into` names the destination action of a question moved to a\nlater step, and `discharged_by` the question key that discharged it.\n`blocked_by` lists the open conflicts the question waits on.",
+      "description": "One ledger entry: a generated question and where it stands.\n\n`answer` names the `ANS-n` currently bound to the question.\n`scheduled_into` names the destination action of a question moved to a\nlater step, and `discharged_by` the question key that discharged it.\n`blocked_by` lists the open conflicts the question waits on. `obligations`\nnames the method obligations the call answers.",
       "properties": {
         "answer": {
           "anyOf": [
@@ -3437,6 +3437,14 @@
         },
         "key": {
           "$ref": "#/$defs/QuestionKey"
+        },
+        "obligations": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Obligations",
+          "type": "array"
         },
         "reason": {
           "anyOf": [
