@@ -449,7 +449,8 @@ def reopen_for_fresh_ask(snap: Snapshot, budgets: Budgets) -> Snapshot:
     return snap.model_copy(update={"questions": questions})
 
 
-def _deferred_count(snap: Snapshot) -> int:
+def deferred_count(snap: Snapshot) -> int:
+    """The number of questions that wait on the cap on new subjects."""
     return sum(question.status == "deferred" for question in snap.questions)
 
 
@@ -480,7 +481,7 @@ def sync_ledger(
     """
     cap = budgets.max_new_subjects_per_pass
     reopened = reopen_deferred(snap, cap, partial(group_of, snap))
-    room = max(cap - _deferred_count(snap), 0)
+    room = max(cap - deferred_count(snap), 0)
     generated = _generated(reopened)
     held = {question.key for question in reopened.questions}
     carried = {q.key: q for q in generated if q.key in held}

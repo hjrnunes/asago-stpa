@@ -37,6 +37,7 @@ from asago_stpa.diagnostics import Observer, failed_event, settled_event
 from asago_stpa.invariants import InvariantError
 from asago_stpa.ledger.generate import (
     completed_steps,
+    deferred_count,
     reopen_for_fresh_ask,
     sync_ledger,
 )
@@ -286,14 +287,31 @@ def fresh_pass(opened: Snapshot, budgets: Budgets) -> Snapshot | None:
     return reopened.model_copy(update={"pass_open": True})
 
 
+def _idle(before: Snapshot, opened: Snapshot, budgets: Budgets) -> bool:
+    """Whether the sync that made `opened` added no question and left nothing
+    pending."""
+    return len(opened.questions) == len(before.questions) and not pending_work(
+        opened, budgets
+    )
+
+
 def next_pass(snap: Snapshot, budgets: Budgets) -> Snapshot | None:
     """The snapshot that opens the next pass, or None when that pass would add
     no question and leave nothing pending and no held question is left to ask
-    again (see `fresh_pass`)."""
+    again (see `fresh_pass`).
+
+    A sync that only reopens deferred questions no action enumerates yet adds
+    nothing to ask, but the deferred questions behind them may be askable, so
+    the next sync follows while the syncs still reopen some and the pass budget
+    allows. Each sync counts as a pass."""
     opened = sync_ledger(snap, budgets, batch_group)
-    if len(opened.questions) == len(snap.questions) and not pending_work(
-        opened, budgets
+    while _idle(snap, opened, budgets) and deferred_count(opened) < deferred_count(
+        snap
     ):
+        if opened.pass_index >= budgets.max_passes:
+            return opened.model_copy(update={"pass_open": True})
+        snap, opened = opened, sync_ledger(opened, budgets, batch_group)
+    if _idle(snap, opened, budgets):
         return fresh_pass(opened, budgets)
     return opened.model_copy(update={"pass_open": True})
 

@@ -672,6 +672,56 @@ def test_no_pass_opens_that_adds_no_question_and_leaves_nothing_pending():
     assert next_pass(_full().snapshot, Budgets()) is None
 
 
+def _decoy(snap: Snapshot, number: int):
+    """A deferred question that no action enumerates: the question of a subject
+    that does not exist."""
+    donor = next(q for q in snap.questions if q.key.action == "classify_source_spans")
+    key = donor.key.model_copy(update={"subject": f"gone-{number}"})
+    return donor.model_copy(
+        update={"key": key, "status": "deferred", "answer": None, "attempts": 0}
+    )
+
+
+def _behind_decoys(decoys: int, waits: bool = True) -> tuple[Snapshot, Budgets]:
+    """A finished run with `decoys` deferred questions that no action enumerates
+    ahead of the ledger and, when `waits`, one deferred question that is askable
+    at its end; the cap reopens three questions a pass."""
+    done = _full().snapshot
+    wanted = next(q for q in done.questions if q.key.action == "classify_source_spans")
+    reset = {"status": "deferred", "answer": None, "attempts": 0}
+    waiting = wanted.model_copy(update=reset) if waits else wanted
+    others = tuple(q for q in done.questions if q.key != wanted.key)
+    held = tuple(_decoy(done, n) for n in range(decoys))
+    snap = done.model_copy(update={"questions": (*held, waiting, *others)})
+    return snap, Budgets(max_new_subjects_per_pass=3)
+
+
+def test_a_pass_goes_on_past_deferred_questions_that_nothing_enumerates():
+    snap, budgets = _behind_decoys(10)
+    opened = next_pass(snap, budgets)
+    assert opened is not None and opened.pass_open
+    asked = [key for item in pending_work(opened, budgets) for key in item.children]
+    assert [(k.action, k.subject) for k in asked] == [
+        ("classify_source_spans", asked[0].subject)
+    ]
+    assert not asked[0].subject.startswith("gone-")
+    assert opened.pass_index == snap.pass_index + 4
+
+
+def test_the_syncs_that_find_nothing_to_ask_count_against_the_pass_budget():
+    snap, budgets = _behind_decoys(10)
+    limited = budgets.model_copy(update={"max_passes": snap.pass_index + 2})
+    opened = next_pass(snap, limited)
+    assert opened is not None and opened.pass_open
+    assert opened.pass_index == snap.pass_index + 2
+    assert not pending_work(opened, limited)
+
+
+def test_a_run_ends_when_the_deferred_questions_that_are_left_ask_nothing():
+    snap, budgets = _behind_decoys(10, waits=False)
+    assert next_pass(snap, budgets) is None
+
+
 def test_a_pass_asks_one_item_at_a_time():
     part = _cleared(_stopped(2))
     acq = CountingAcquirer()
