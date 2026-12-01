@@ -17,16 +17,15 @@ scripts/quality.sh
 scripts/mutation.sh [MODULE ...]
 uv run --frozen python scripts/mutation_gate.py --list
 uv run --frozen python scripts/gen_contract.py --check
-uv run --frozen python -m asago_stpa.testing.record tests/cases/CASE
 scripts/crap.sh [FILE ...]
 uv run --frozen asago-stpa analyse|resolve|validate|schema|method ...
 ```
 
 Run the suite with `-n 4` and never `-n auto`, which takes every core. A replay
-of a recorded case costs from 25 to 125 seconds, so the tests that read one share
-it through `tests/case_replays.py`, and `@pytest.mark.xdist_group(name=...)`
-with `--dist loadgroup` keeps the tests of one case on one worker. A test that
-reads a replayed case needs the mark of that case and `@pytest.mark.replay_heavy`. `tests/conftest.py` closes the
+of a recorded v2 case takes a few seconds. `tests/case_harness.py` replays a case
+through the CLI and `tests/test_case_replays.py` compares every file byte for
+byte, so a prompt, schema or stage change that alters a request fails there until
+you record the case again with `scripts/build_case.py`. `tests/conftest.py` closes the
 network for the whole session.
 `scripts/quality.sh` runs ruff and then `scripts/crap.sh`. The gate scripts share
 `.coverage`, `lcov.info` and `mutants/`, so run one at a time in a checkout. Use

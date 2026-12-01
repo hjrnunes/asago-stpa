@@ -12,14 +12,24 @@ examine, renders each question from a cited template, checks every answer and
 records what is known, unknown or in conflict. The model never decides what to
 ask, and it never resolves a conflict between claims; a person does.
 
-The method follows the STPA-Sec steps from the STPA Handbook (Leveson and
-Thomas, 2018):
+The run is a forward-only pipeline of five stages that follow the STPA-Sec steps
+of the STPA Handbook (Leveson and Thomas, 2018). Each stage reads the frozen
+tables of the stages before it and never changes them:
 
-1. Define the purpose of the analysis: scope, losses, vulnerabilities and
-   constraints.
-2. Model the control structure.
-3. Identify unsafe control actions.
-4. Identify causal loss scenarios, then derive solution-neutral requirements.
+1. Purpose: scope, losses, stakeholders, vulnerabilities and constraints.
+2. Structure: entities, responsibilities, control actions, information flows and
+   the tools that no action uses.
+3. Process models: one request for each controller, then the claims about what
+   it believes and how fresh that belief is. Code compares the claims.
+4. Unsafe control actions: the context each action reads, then the judgement of
+   every action type in every context.
+5. Scenarios and requirements: loss scenarios from the seeds of each unsafe
+   control action, then solution-neutral requirements.
+
+A stage ends in a freeze marker. After Stage 3, an open conflict between claims
+stops the run (the checkpoint): `analyse` writes an `incomplete` bundle with a
+`blocked` handoff and exits 0. A person decides the conflict, and `resolve`
+continues at Stage 4. The design is in `src/asago_stpa/pipeline/README.md`.
 
 Every question is recorded in a ledger, so a run reports what it covered and
 what it left open. The ledger counts questions; the request records count
@@ -62,16 +72,18 @@ The command line has five commands:
 | `asago-stpa resolve` | Applies a person's decisions on claim conflicts and continues the run. |
 | `asago-stpa validate` | Checks an `analysis.json` against the contract and prints the issues as a JSON list. |
 | `asago-stpa schema` | Prints the published JSON Schema. |
-| `asago-stpa method` | Lists the actions of the method with their kind, label and sources. |
+| `asago-stpa method` | Lists the Handbook obligations with their stage, label and sources. `--stage 1..5` shows one stage; `--format md\|json`. |
 
 Run `uv run --frozen asago-stpa COMMAND --help` for every option.
 
 ### Replay a recorded run
 
 A replay run answers every model request from a recorded file, so it needs no
-model, no network and no approval file. The repository holds three recorded
-cases under `tests/cases/`: `payments-tools`, `payments-sparse` and
-`klarna-degraded`. This command replays the first:
+model, no network and no approval file. Make a recording with a live run and
+`--record`; a replay answers only the requests that its recording holds, so
+pass the same inputs and the same version of the code. Three cases hold a
+recording and their inputs: `payments-tools`, `payments-sparse` and
+`klarna-degraded`. Each case folder has `inputs/` and `v2/recording.jsonl`.
 
 ```bash
 case=tests/cases/payments-tools
@@ -81,13 +93,12 @@ uv run --frozen asago-stpa analyse \
   --risks "$case/inputs/risks.json" \
   --tools "$case/inputs/tools.json" --tools-completeness complete \
   --supporting "$case/inputs/supporting/procedures-note.md" \
-  --replay "$case/replay.jsonl" \
+  --replay "$case/v2/recording.jsonl" \
   --out "$out"
 ```
 
-A replay answers only the requests that its recording holds, so pass the same
-inputs that the case was recorded with. `payments-sparse` and
-`klarna-degraded` take neither `--tools` nor `--supporting`.
+`payments-sparse` and `klarna-degraded` take neither `--tools` nor
+`--supporting`.
 
 The command prints the run status, the handoff status, the number of model
 requests and the number of questions, then writes `analysis.json` and
@@ -105,34 +116,29 @@ none, the run status (for example `closed_with_unknowns`), the number of
 unknown questions and the `coverage` rows in `analysis.json` say why. The
 Status section of `report.md` then adds lines that name the furthest funnel
 stage any branch reached, how many questions ended `unknown` or
-`not_assessable`, and the first action none of whose questions got an answer.
+`not_assessable`, and the first call family none of whose questions got an
+answer.
 
 A question ends `unknown` with a reason that starts with
-`invalid_after_corrections:`, or is `identical_failure`, when no reply to it was
-valid. If another action requires the action of that question, the actions that
-need it wait. When the run has nothing else to do, it asks each such question
-once more, with no correction and no earlier reply in the request, if the request
-budget has a request left. That ask has corrections of its own, up to
-`max_corrections`. The attempts of the question stand one past `max_corrections`
-from the ask on, and `report.md` lists it under "Asked again after invalid
-replies" with its final status. A question that fails the ask and its corrections
-stays held: the run asks none of the questions of the actions that need it, runs
-none of their deterministic checks and ends `incomplete`. `report.md` lists the
-question under "Questions holding later steps", and the note on standard error
-ends with `; held by` and its key. A model that answers `unknown` itself, and a
-question of an action that nothing requires, end the run `closed_with_unknowns`
-as before.
+`invalid_after_corrections:` when no reply to it was valid after the
+corrections (up to `max_corrections`). The stage goes on without it, and the
+bundle records the question. `report.md` lists a question that needed a fresh
+ask under "Asked again after invalid replies" with its final status. A run
+whose last stage did not freeze, whose budget ran out or that holds an open
+conflict ends `incomplete`, and the note on standard error says which stages
+finished (`stages done: 1-3`).
 
 The `resolve` command applies the decisions in a YAML file to an analysis
-and continues the run. Each decision names the sha256 of the `analysis.json`
-that the person read, and `--person` names the reviewer:
+and continues the run from the first stage that has not frozen. Each decision
+names the sha256 of the `analysis.json` that the person read, and `--person`
+names the reviewer:
 
 ```bash
 uv run --frozen asago-stpa resolve \
-  --analysis "$case/analysis.json" \
-  --resolutions "$case/resolutions.yaml" \
+  --analysis <analysis.json> \
+  --resolutions <resolutions.yaml> \
   --person <reviewer> \
-  --replay "$case/replay.jsonl" \
+  --profile <name> --profiles <file> \
   --out "$(mktemp -d)"
 ```
 
@@ -141,13 +147,14 @@ uv run --frozen asago-stpa resolve \
 | Code | Meaning |
 | --- | --- |
 | 0 | The command succeeded. `analyse` and `resolve` write a valid bundle for every run status, including `incomplete`; then standard error carries a `note:` line. |
-| 1 | A runtime failure: a replay request the recording does not hold, a loop that reached its bound, or an invalid bundle. The command writes no bundle. `validate` also returns 1 when the file has issues. A live run may leave `diagnostics.jsonl` (see [Diagnostics log](#diagnostics-log)). |
+| 1 | A runtime failure: a replay request the recording does not hold, a transport failure, or an invalid bundle. A replay miss writes no bundle; a transport failure writes the state before the failing request as an `incomplete` bundle with a report that names the stop reason. `validate` also returns 1 when the file has issues. A live run may leave `diagnostics.jsonl` (see [Diagnostics log](#diagnostics-log)). |
 | 2 | A usage or input error, such as a bad option, an unreadable file or an unapproved profile. The command writes no bundle. A live run that fails after its first request may leave `diagnostics.jsonl`. |
 
-Three options bound a run: `--max-requests N` caps the model requests of the
+Three options shape a run: `--max-requests N` caps the model requests of the
 whole run (default 400), `--max-tokens N` caps the input and output tokens that
-the requests report (default 3000000), and `--batch-cap N` (20 to 30, default
-25) caps the questions in one request. A run that reaches a cap stops
+the requests report (default 3000000), and `--concurrency N` (1 to 8, default 4)
+sets the requests in flight at once. `--batch-cap` is deprecated and does
+nothing; the CLI prints a note when you give it. A run that reaches a cap stops
 `incomplete`. `resolve` takes `--max-requests` and `--max-tokens` too.
 
 ### Live run
@@ -218,10 +225,10 @@ Each line holds these fields, sorted by name:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `request_id` | string | The id of the request, as in `snapshot.requests`. |
-| `family` | string | The request family. |
-| `attempt` | integer | The largest attempt count among the questions of the request. |
-| `pass_index` | integer | The pass the request was prepared in. |
-| `children` | list of strings | The question keys, as `action\|subject\|scope`. The count is the length of the list. |
+| `family` | string | The call family, such as `stage1_purpose` or `stage4_judge_action`. |
+| `attempt` | integer | The attempt of the request: 0 for the first, then one more for each correction. |
+| `pass_index` | integer | Always 0; the pipeline has no passes. |
+| `children` | list of strings | The question key, as `action\|subject\|scope`. |
 | `system_chars`, `user_chars` | integer | The characters of the system and user message. Their sum is the width of the prompt. |
 | `input_tokens`, `output_tokens` | integer | The tokens the transport reports; 0 when it reports none. |
 | `reasoning_tokens` | integer or null | `usage.completion_tokens_details.reasoning_tokens` when the transport reports it, else null. |
@@ -230,10 +237,11 @@ Each line holds these fields, sorted by name:
 | `transport_retries` | integer | The retries the transport made. |
 | `reply_chars` | integer | The characters of the reply text. |
 | `acquirer`, `model_profile` | string or null | Who answered: `llm` or the replay's recorded acquirer, and the profile name. Both are null when the request failed. |
-| `outcome` | string | `applied`, `partial`, `decode_failed`, `identical_failure` (the request outcomes of the ledger), or `transport_error` when the acquirer failed (a transport failure or a replay miss). |
-| `decoded` | boolean or null | Whether the reply decoded into children. Null when no reply came back. |
-| `corrections` | list of strings | One entry for each child the reply left rejected, as `c<n>: <reason>`, at most 300 characters each. The reason is the message the engine gave: a decode failure, an invalid child, a blocking finding, or `identical_failure` and `invalid_after_corrections: ...` for a question that ended unknown. |
+| `outcome` | string | `applied` when the reply passed the stage's checks, `decode_failed` when it did not (a correction follows), or `transport_error` when the acquirer failed (a transport failure or a replay miss). |
+| `decoded` | boolean or null | Whether the reply passed the checks. Null when no reply came back. |
+| `corrections` | list of strings | For a rejected reply, its first problem as `c1: <reason>`, at most 300 characters. |
 | `error` | string or null | The class name of the failure when `outcome` is `transport_error`, and nothing else about it. |
+| `calls` | list of objects | Present only for a two-step request: one entry for each call (`reason`, then `extract`) with its `call`, `request_id` (suffixed `#reason` or `#extract`), tokens and retries. |
 | `seconds` | number | The wall-clock seconds of the model call, to the millisecond. |
 
 A line never holds the prompt, the reply text, a key, a header or the endpoint.
@@ -245,12 +253,12 @@ leaves no line.
 Sample line (wrapped here; the file holds it on one line):
 
 ```json
-{"acquirer":"llm","attempt":0,"children":["define_scope|doc-use-case|"],
-"corrections":["c1: the reply holds no child 'c1'"],"decoded":true,"error":null,
-"family":"define_purpose","finish_reason":"stop","input_tokens":2105,
+{"acquirer":"llm","attempt":0,"children":["stage1_purpose|doc-use-case|"],
+"corrections":["c1: risk R2 has no disposition"],"decoded":false,"error":null,
+"family":"stage1_purpose","finish_reason":"stop","input_tokens":2105,
 "max_completion_tokens":8192,"model_profile":"fam-alpha",
-"outcome":"partial","output_tokens":412,
-"pass_index":1,"reasoning_tokens":380,"reply_chars":16,
+"outcome":"decode_failed","output_tokens":412,
+"pass_index":0,"reasoning_tokens":380,"reply_chars":16,
 "request_id":"945769b408c16e40","seconds":14.208,"system_chars":2794,
 "transport_retries":0,"user_chars":8316}
 ```
@@ -276,6 +284,23 @@ families = ["fam-alpha"]
 
 With this file, the profile `fam-alpha-small` above is approved. Keep the file
 out of the repository.
+
+A profile that sets `structured_mode: reason_then_extract` (the default is
+`single`) needs a second key. `two_step` lists the families whose profiles may
+use the mode; each must also be in `families`, and the list may be empty:
+
+```toml
+families = ["fam-alpha", "fam-beta"]
+two_step = ["fam-beta"]
+```
+
+Without a covering `two_step` family the run exits with code 2 before it reads the
+secret. In this mode each request makes two model calls: a plain-text
+reason call with no `response_format`, then an extract call that converts the
+analysis into the strict schema. Both calls share the retries, the streaming cut
+and the token accounting, and a replay file or `--record` file holds one line for
+each call. A diagnostics line adds a `calls` list with an entry for each call;
+its token counts and `transport_retries` are the sums of the two calls.
 
 ## Development
 
@@ -326,22 +351,18 @@ uv run --frozen python scripts/mutation_gate.py --list
 ```
 
 The mutation run selects tests with `-m "not replay_heavy"`
-(`pytest_add_cli_args_test_selection` in `pyproject.toml`). A test that replays a
-recorded case costs from 25 to 125 seconds outside mutmut and hours in one pass
-inside it, so those tests carry `@pytest.mark.replay_heavy`. A plain `pytest` run,
-`scripts/quality.sh` and `scripts/crap.sh` still run them.
-`tests/test_mutation_selection.py` lists the marked tests and fails when a test
-that reads a replayed case lacks the marker. A mutant that only a replay test
-would catch needs a unit test, or a reviewed entry as equivalent.
+(`pytest_add_cli_args_test_selection` in `pyproject.toml`). No test carries the
+marker now, because the v1 replay tests are gone. A mutant that survives needs a
+unit test, or a reviewed entry as equivalent.
 
-Run the 20 critical modules in batches: `scripts/mutation.sh <modules>` for each
-batch, then `scripts/mutation_gate.py` with no argument to judge all 20 modules
+Run the 29 critical modules in batches: `scripts/mutation.sh <modules>` for each
+batch, then `scripts/mutation_gate.py` with no argument to judge all 29 modules
 from the saved results. Set `MUTMUT_MAX_CHILDREN=5` on a shared machine. The
 result stays current until a commit touches `src`, `mutation`, `pyproject.toml`
 or `uv.lock`; rerun the modules that commit touches.
 
 ```bash
-MUTMUT_MAX_CHILDREN=5 scripts/mutation.sh asago_stpa.logic.cubes asago_stpa.core
+MUTMUT_MAX_CHILDREN=5 scripts/mutation.sh asago_stpa.logic.cubes asago_stpa.pipeline.dag
 uv run --frozen python scripts/mutation_gate.py
 ```
 
@@ -354,17 +375,13 @@ overwrites those files.
 
 ### Recorded cases
 
-Each directory under `tests/cases/` holds a case: inputs, a scripted set of
-answers, expectations and the recorded outputs. Record a case again after you
-change the method, its script or its inputs, and commit what the command
-writes:
-
-```bash
-uv run --frozen python -m asago_stpa.testing.record tests/cases/<case>
-```
-
-The command writes `replay.jsonl`, `analysis.json` and, when the case has
-decisions, `analysis-resolved.json`. Never edit a replay file by hand.
+Each case under `tests/cases/` has `inputs/` and a `v2/` folder with the
+recording of a live run and the files a replay writes. `tests/test_case_replays.py`
+replays every case and compares each written file byte for byte; see
+`tests/cases/README.md`. The other files in a case folder (`replay.jsonl`,
+`analysis*.json`, `script.yaml`, `labels.yaml`, `expectations.yaml`) are records
+of the v1 engine, and no test reads them. The tests of the pipeline use fake
+acquirers with scripted replies and no recording.
 
 ### Contract
 
@@ -381,7 +398,7 @@ uv run --frozen python scripts/gen_contract.py --write
 The fixtures in `tests/fixtures/analysis/` are partial examples of the
 `analysis.json` contract: they hold risk cards but no risk dispositions and no
 responsibility allocations, so the method's own checks would report findings
-that the fixtures do not record. The recorded cases are complete runs.
+that the fixtures do not record.
 
 ## Layout
 
@@ -389,7 +406,8 @@ that the fixtures do not record. The recorded cases are complete runs.
 | --- | --- |
 | `src/asago_stpa/` | The package |
 | `tests/` | Tests, which mirror the layout of `src/` |
-| `tests/cases/` | Recorded cases: inputs, script, replay file and outputs |
+| `src/asago_stpa/pipeline/` | The five stages, the runner and the stage design (`README.md`) |
+| `tests/cases/` | Case inputs, and the v1 recordings kept as a record |
 | `tests/fixtures/analysis/` | Published example bundles |
 | `schema/` | The published JSON Schema |
 | `scripts/` | Quality gates and development tools |
