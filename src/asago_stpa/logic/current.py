@@ -184,13 +184,26 @@ def _named_by(held: dict[str, Record], standing: Iterable[Record]) -> frozenset[
     """The ids of `held` that a record of `standing` names in one of its fields,
     and those that a record of `held` so kept names in turn."""
     named: set[str] = set()
-    pending = [target for record in standing for target in _names(held, record)]
-    while pending:
-        target = pending.pop()
-        if target not in named:
-            named.add(target)
-            pending.extend(_names(held, held[target]))
+    pending = {target for record in standing for target in _names(held, record)}
+    # Every round names at least one id that is new, so the rounds stop at |held|.
+    for _ in range(len(held) + 1):
+        if not pending:
+            break
+        named |= pending
+        pending = _named_next(held, pending, named)
     return frozenset(named)
+
+
+def _named_next(
+    held: dict[str, Record], pending: set[str], named: set[str]
+) -> set[str]:
+    """The ids that the records of `pending` name and `named` does not hold."""
+    return {
+        target
+        for item in pending
+        for target in _names(held, held[item])
+        if target not in named
+    }
 
 
 def _without(held: dict[str, Record], ids: frozenset[str]) -> dict[str, Record]:
@@ -204,20 +217,26 @@ def _decomposing(snap: Snapshot, held: dict[str, Record]) -> frozenset[str]:
     A variable that stands and is part of a superseded one would list as a variable
     of its own without it: what lists the variables leaves out the parts of the
     others."""
-    parents = {
+    parents = _parts(held)
+    kept = {v.id for v in snap.variables if v.id not in held}
+    found: set[str] = set()
+    # Every round that goes on adds a variable, so the rounds stop at |parents|.
+    for _ in range(len(parents) + 1):
+        names = {item for item, parts in parents.items() if parts & kept}
+        if names <= found:
+            break
+        found |= names
+        kept |= names
+    return frozenset(found)
+
+
+def _parts(held: dict[str, Record]) -> dict[str, frozenset[str]]:
+    """For each variable of `held`, the variables it is computed from."""
+    return {
         item: frozenset(record.computed_from_variables)
         for item, record in held.items()
         if isinstance(record, Variable)
     }
-    kept = {v.id for v in snap.variables if v.id not in held}
-    found: set[str] = set()
-    grown = True
-    while grown:
-        names = {item for item, parts in parents.items() if parts & kept}
-        grown = not names <= found
-        found |= names
-        kept |= names
-    return frozenset(found)
 
 
 def dead_ids(snap: Snapshot) -> frozenset[str]:
@@ -252,16 +271,19 @@ def live_snapshot(snap: Snapshot) -> Snapshot:
     dead = dead_ids(snap)
     if not dead:
         return snap
+    return snap.model_copy(update=_shrunk_tables(snap, dead))
+
+
+def _shrunk_tables(
+    snap: Snapshot, dead: frozenset[str]
+) -> dict[str, tuple[Record, ...]]:
+    """The tables that lose a record to `dead`, each without those records."""
     held = {
         name: tuple(r for r in getattr(snap, name) if r.id not in dead)
         for name, _ in TABLES
         if name not in _KEPT_TABLES
     }
-    return snap.model_copy(
-        update={
-            n: rows for n, rows in held.items() if len(rows) != len(getattr(snap, n))
-        }
-    )
+    return {n: rows for n, rows in held.items() if len(rows) != len(getattr(snap, n))}
 
 
 def history_claims(snap: Snapshot) -> frozenset[str]:

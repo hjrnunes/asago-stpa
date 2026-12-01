@@ -190,11 +190,15 @@ def risk_branches(snap: Snapshot) -> tuple[RiskBranch, ...]:
 # Requirements and the conflicts they touch.
 
 
-def _requirement_ucas(snap: Snapshot, loss_scenarios: tuple[str, ...]) -> list[UCA]:
-    """The UCAs behind the loss scenarios, through their seeds."""
-    seeds = {
+def _seeds_of(snap: Snapshot, loss_scenarios: tuple[str, ...]) -> set[str]:
+    return {
         s for ls in snap.loss_scenarios if ls.id in loss_scenarios for s in ls.seeds
     }
+
+
+def _requirement_ucas(snap: Snapshot, loss_scenarios: tuple[str, ...]) -> list[UCA]:
+    """The UCAs behind the loss scenarios, through their seeds."""
+    seeds = _seeds_of(snap, loss_scenarios)
     ucas = {seed.derived_from_uca for seed in snap.seeds if seed.id in seeds}
     return [u for u in current_ucas(snap) if u.id in ucas]
 

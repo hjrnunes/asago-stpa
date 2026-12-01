@@ -67,10 +67,7 @@ FORMS = (
     ),
     Form(
         key="too_late",
-        uca=(
-            "{controller} provides {action} too late "
-            "({relation} {bound} after {reference}){when}"
-        ),
+        uca=("{controller} provides {action} too late ({lateness}){when}"),
         constraint=(
             "{controller} must provide {action} within {bound} of {reference}{when}"
         ),
@@ -143,6 +140,19 @@ def relation_text(timing: TimingSpec | None) -> str:
     return timing.relation.replace("_", " ")
 
 
+def lateness_text(timing: TimingSpec | None, names: Names) -> str:
+    """How late a too-late action is: the bound after the reference, or just the
+    reference while the bound is open, so that TBD never follows the relation."""
+    relation = relation_text(timing)
+    reference = reference_text(timing, names) or TBD
+    bound = specified_bound(timing)
+    if bound is None:
+        word = relation if relation in ("after", "later than") else "after"
+        return f"{word} {reference}"
+    lead = bound if relation == "after" else f"{relation} {bound}"
+    return f"{lead} after {reference}"
+
+
 def when_clause(context: str) -> str:
     """The clause that states the context; empty when the context is."""
     return f" when {context}" if context else ""
@@ -156,6 +166,7 @@ def sentence_fields(uca: UCA, names: Names) -> dict[str, str]:
         "when": when_clause(names.context),
         "deviation": (uca.parameter or "").replace("_", "-"),
         "param": names.param or DEFAULT_PARAMETER,
+        "lateness": lateness_text(uca.timing, names),
         "relation": relation_text(uca.timing),
         "bound": specified_bound(uca.timing) or TBD,
         "reference": reference_text(uca.timing, names) or TBD,

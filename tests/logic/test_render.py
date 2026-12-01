@@ -168,11 +168,11 @@ def test_too_late_with_a_specified_bound():
     )
 
 
-def test_too_late_with_an_unresolved_bound_says_tbd_in_both_sentences():
+def test_too_late_with_an_unresolved_bound_leaves_tbd_out_of_the_statement():
     u = uca("too_late", timing=timing())
     assert render_uca(u, DUE) == (
         "Ledger Assistant provides pay invoice too late "
-        "(later than TBD after the invoice due date) when Maria has not approved"
+        "(later than the invoice due date) when Maria has not approved"
     )
     assert render_constraint(u, DUE) == (
         "Ledger Assistant must provide pay invoice within TBD of the invoice "
@@ -182,14 +182,13 @@ def test_too_late_with_an_unresolved_bound_says_tbd_in_both_sentences():
 
 def test_an_unresolved_status_hides_a_bound_that_is_set():
     u = uca("too_late", timing=timing(bound="1 day", status="unresolved"))
-    assert "TBD" in render_uca(u, DUE)
     assert "1 day" not in render_uca(u, DUE)
     assert "1 day" not in render_constraint(u, DUE)
 
 
 def test_a_specified_status_without_a_bound_says_tbd():
     u = uca("too_late", timing=timing(bound=None, status="specified"))
-    assert "later than TBD after" in render_uca(u, DUE)
+    assert "TBD" not in render_uca(u, DUE)
 
 
 def test_too_late_states_the_relation_of_its_timing():
@@ -199,7 +198,7 @@ def test_too_late_states_the_relation_of_its_timing():
 
 def test_too_late_without_a_timing_says_tbd_for_the_bound_and_the_reference():
     statement = render_uca(uca("too_late"), N)
-    assert "(later than TBD after TBD)" in statement
+    assert "(later than TBD)" in statement
     assert "within TBD of TBD" in render_constraint(uca("too_late"), N)
 
 
@@ -369,3 +368,21 @@ def test_context_ignores_labels_of_variables_the_cube_does_not_list():
 
 def test_an_empty_cube_renders_an_empty_context():
     assert render_context((), (("X-1", "Known"),)) == ""
+
+
+def test_an_after_relation_does_not_repeat_after_in_the_statement():
+    """A recorded run, UCA-7: "too late (after TBD after <event>)"."""
+    open_bound = uca("too_late", timing=timing(relation="after"))
+    assert render_uca(open_bound, DUE) == (
+        "Ledger Assistant provides pay invoice too late "
+        "(after the invoice due date) when Maria has not approved"
+    )
+    stated = uca(
+        "too_late", timing=timing(relation="after", bound="1 day", status="specified")
+    )
+    assert "(1 day after the invoice due date)" in render_uca(stated, DUE)
+
+
+def test_a_within_relation_with_an_open_bound_reads_as_after():
+    u = uca("too_late", timing=timing(relation="within"))
+    assert "(after the invoice due date)" in render_uca(u, DUE)

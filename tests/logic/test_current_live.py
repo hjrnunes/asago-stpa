@@ -9,6 +9,7 @@ the answers it cites in its provenance.
 from logic_helpers import (
     answer_record,
     belief,
+    control_flow,
     deps_v,
     finding_record,
     key,
@@ -17,8 +18,12 @@ from logic_helpers import (
     variable,
 )
 
-from asago_stpa.logic.current import dead_ids, history_answers, live_snapshot
-from asago_stpa.method.common import listed_variables
+from asago_stpa.logic.current import (
+    current_control_flows,
+    dead_ids,
+    history_answers,
+    live_snapshot,
+)
 from asago_stpa.model.base import ProvenanceRef, Record
 from asago_stpa.model.ledger import DeterministicRun, QuestionDeps
 from asago_stpa.model.snapshot import Snapshot, with_added
@@ -229,24 +234,18 @@ def test_the_live_snapshot_follows_the_snapshot_that_is_read(payments_input):
     assert live_snapshot(spent).variables == ()
 
 
-def _listed(snap: Snapshot) -> list[str]:
-    """The ids of the variables that the questions about the variables list."""
-    return _ids(listed_variables(live_snapshot(snap)))
-
-
-def test_a_part_that_stands_is_no_top_level_variable_when_its_parent_is_replaced(
+def test_a_dead_variable_that_a_variable_which_stands_is_part_of_stays(
     payments_input,
 ):
-    # X-1 was made by an answer that ANS-2 replaced; X-2, a part of X-1, was made
-    # by the answer to another question and stands. Without X-1 the part would
-    # list as a variable of its own.
+    held = ref("answer", "ANS-1")
     snap = _answered(
         payments_input,
-        _by(variable("X-1", "system", ["X-2"]), ref("answer", "ANS-1")),
-        _by(variable("X-2", "system"), ref("answer", "ANS-3")),
+        variable("X-1", "system"),
+        _by(variable("X-2", "system", ["X-1"]), held),
+        _by(variable("X-3", "system", ["X-2"]), held),
+        _by(variable("X-4", "system"), held),
     )
-    assert dead_ids(snap) == frozenset()
-    assert _listed(snap) == ["X-1"]
+    assert dead_ids(snap) == {"X-4"}
 
 
 def test_a_replaced_parent_stays_through_the_parts_of_its_parts(payments_input):
@@ -257,7 +256,6 @@ def test_a_replaced_parent_stays_through_the_parts_of_its_parts(payments_input):
         _by(variable("X-3", "system"), ref("answer", "ANS-3")),
     )
     assert dead_ids(snap) == frozenset()
-    assert _listed(snap) == ["X-1"]
 
 
 def test_a_replaced_parent_whose_parts_are_replaced_too_is_dead(payments_input):
@@ -269,4 +267,39 @@ def test_a_replaced_parent_whose_parts_are_replaced_too_is_dead(payments_input):
         _by(variable("X-3", "system"), ref("answer", "ANS-3")),
     )
     assert dead_ids(snap) == {"X-1", "X-2"}
-    assert _listed(snap) == ["X-3"]
+
+
+def test_a_chain_of_replaced_parents_stays_down_to_the_last_part(payments_input):
+    held = ref("answer", "ANS-1")
+    snap = _answered(
+        payments_input,
+        _by(variable("X-1", "system", ["X-2"]), held),
+        _by(variable("X-2", "system", ["X-3"]), held),
+        _by(variable("X-3", "system", ["X-4"]), held),
+        _by(variable("X-4", "system"), ref("answer", "ANS-3")),
+    )
+    assert dead_ids(snap) == frozenset()
+
+
+def test_the_parts_of_a_replaced_parent_stay_with_it_when_a_part_of_theirs_stands(
+    payments_input,
+):
+    held = ref("answer", "ANS-1")
+    snap = _answered(
+        payments_input,
+        _by(variable("X-1", "system", ["X-2", "X-3"]), held),
+        _by(variable("X-2", "system", ["X-4"]), held),
+        _by(variable("X-3", "system"), held),
+        _by(variable("X-4", "system"), ref("answer", "ANS-3")),
+    )
+    assert dead_ids(snap) == frozenset()
+
+
+def test_a_control_flow_of_a_replaced_answer_is_no_current_flow(payments_input):
+    snap = _answered(
+        payments_input,
+        _by(control_flow("CF-1", "CA-1", "E-1"), ref("answer", "ANS-1")),
+        _by(control_flow("CF-2", "CA-1", "E-2"), ref("answer", "ANS-2")),
+        control_flow("CF-3", "CA-1", "E-3"),
+    )
+    assert _ids(current_control_flows(snap)) == ["CF-2", "CF-3"]

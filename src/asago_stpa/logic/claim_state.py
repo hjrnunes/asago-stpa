@@ -85,12 +85,9 @@ def payload_state(claims: Sequence[Claim]) -> PayloadState:
 
 def _effects(res: ClaimResolution) -> tuple[tuple[str, Standing], ...]:
     """The standing a resolution gives the claims of its conflict, if not active."""
-    ids = [claim_id for claim_id, _ in res.against]
-    if res.outcome == "withdraw":
-        return tuple((claim_id, "withdrawn") for claim_id in ids)
-    if res.outcome == "keep":
-        return tuple((c, "superseded") for c in ids if c not in res.keep)
-    return tuple((claim_id, "superseded") for claim_id in ids)
+    kept = res.keep if res.outcome == "keep" else ()
+    standing: Standing = "withdrawn" if res.outcome == "withdraw" else "superseded"
+    return tuple((c, standing) for c, _ in res.against if c not in kept)
 
 
 @per_object
@@ -166,7 +163,7 @@ def conflict_state(snap: Snapshot, c: ClaimConflict) -> ConflictState:
     """Whether a conflict is open, resolved or historical.
 
     A resolution that names the conflict resolves it. Otherwise it is open
-    while its claims, with their revisions, are still one of the current
+    as long as its claims, with their revisions, are still one of the current
     groups, and historical once they are not.
     """
     if any(res.conflict == c.id for res in snap.claim_resolutions):
@@ -181,6 +178,14 @@ def open_conflicts(snap: Snapshot) -> tuple[ClaimConflict, ...]:
     return tuple(c for c in snap.claim_conflicts if conflict_state(snap, c) == "open")
 
 
+def _open_ids(snap: Snapshot, subject: str, attribute: str) -> tuple[str, ...]:
+    return tuple(
+        c.id
+        for c in open_conflicts(snap)
+        if (c.subject, c.attribute) == (subject, attribute)
+    )
+
+
 def claim_state(snap: Snapshot, subject: str, attribute: str) -> ClaimState:
     """What the active claims on one subject and attribute add up to.
 
@@ -188,11 +193,7 @@ def claim_state(snap: Snapshot, subject: str, attribute: str) -> ClaimState:
     """
     claims = active_claims(snap, subject, attribute)
     active = {c.id for c in claims}
-    open_ids = tuple(
-        c.id
-        for c in open_conflicts(snap)
-        if (c.subject, c.attribute) == (subject, attribute)
-    )
+    open_ids = _open_ids(snap, subject, attribute)
     return ClaimState(
         subject=subject,
         attribute=attribute,
@@ -233,20 +234,28 @@ def _new_conflict(
     )
 
 
+def _unrecorded_groups(
+    snap: Snapshot,
+) -> tuple[tuple[str, str, frozenset[str]], ...]:
+    """The current groups, as subject, attribute and members, that no open
+    conflict records, in the order of their subject and attribute."""
+    recorded = {frozenset(c.claims) for c in open_conflicts(snap)}
+    pairs = sorted({(c.subject, c.attribute) for c in snap.claims})
+    return tuple(
+        (subject, attribute, members)
+        for subject, attribute in pairs
+        for members in _current_groups(snap, subject, attribute)
+        if members not in recorded
+    )
+
+
 def find_conflicts(snap: Snapshot) -> tuple[ClaimConflict, ...]:
     """One new conflict for each current group that no open conflict records.
 
     Ids follow the highest recorded conflict id. Groups come in the order of
     their subject and attribute, then of their smallest claim.
     """
-    recorded = {frozenset(c.claims) for c in open_conflicts(snap)}
-    pairs = sorted({(c.subject, c.attribute) for c in snap.claims})
-    pending = tuple(
-        (subject, attribute, members)
-        for subject, attribute in pairs
-        for members in _current_groups(snap, subject, attribute)
-        if members not in recorded
-    )
+    pending = _unrecorded_groups(snap)
     ids = next_ids(
         (c.id for c in snap.claim_conflicts),
         prefix_of("ClaimConflict"),
