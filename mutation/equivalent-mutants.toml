@@ -20,3 +20,593 @@ reason = "shared_domain never reads its attribute argument, because the claims i
 name = "asago_stpa.logic.claim_state.x_residual_incompatibility__mutmut_29"
 diff_sha256 = "8ce1c79708f2c86aabfa0a75e99f5411032971daa78236736e302cf7a5246902"
 reason = "shared_domain never reads its attribute argument, because the claims it receives already share one attribute, so passing None returns the same domain."
+
+[[mutant]]
+name = "asago_stpa.logic.claim_state.x__effects__mutmut_3"
+diff_sha256 = "ad1d8ba2884b4fcc166f40db4ebf8b347366a941586acf8b936bad513cdbcdd7"
+reason = "ClaimResolution rejects a keep list on any outcome but keep, so res.keep is already empty for the other outcomes and the forced conditional gives the same value."
+
+[[mutant]]
+name = "asago_stpa.acquire.approval.x__two_step_problem__mutmut_12"
+diff_sha256 = "60252037e86d64d64854fdc4b0a1ab86a6251a580f215036f18d4a7b42fb222a"
+reason = "_families_problem returns None only for a list, so value is always a list at that point and the isinstance test is always true."
+
+[[mutant]]
+name = "asago_stpa.pipeline.dag.x_with_marker__mutmut_31"
+diff_sha256 = "64d03b34f47df6be86b7965d444cf35a2c89982457543fff0332802fc7077b58"
+reason = "DeterministicRun.scope defaults to the empty string, so leaving out scope gives the same marker."
+
+[[mutant]]
+name = "asago_stpa.pipeline.dag.x_blocked__mutmut_7"
+diff_sha256 = "36876d0ebe718a32e80a996091b6a3bfa813129028404e3a86cef61fa974b945"
+reason = "QuestionKey.scope defaults to the empty string, so leaving out scope gives the same key."
+
+[[mutant]]
+name = "asago_stpa.pipeline.calls.x_ask__mutmut_1"
+diff_sha256 = "076b48ad1e7e26799ee789debcc7bd26c24b2577fbcfd31d619678249111d5ca"
+reason = "The first prompt ignores the problems (user_for returns the original user text for attempt 0), and every later round assigns problems before the final reason reads them."
+
+[[mutant]]
+name = "asago_stpa.pipeline.calls.x_ask__mutmut_2"
+diff_sha256 = "7cc1900ed4749aaa23ab86489390f1140f4e16ee3ca71c1e0faa20eeca514130"
+reason = "The first attempt ignores the cut-off flag (user_for returns the original user text for attempt 0), and every later round assigns it."
+
+[[mutant]]
+name = "asago_stpa.pipeline.calls.x_ask__mutmut_3"
+diff_sha256 = "dffb2d397878893a5dd48f981ea7785122975c4bb876e9e5794ec1b77951bff9"
+reason = "The first attempt ignores the cut-off flag (user_for returns the original user text for attempt 0), and every later round assigns it."
+
+[[mutant]]
+name = "asago_stpa.pipeline.calls.x__with_repairs__mutmut_37"
+diff_sha256 = "2f1dff6d3d4c69ae294d78beb4b57b92a416431531caf06e65f70e6159b6d66d"
+reason = "ids and notes always have the same length, so strict has no effect on zip."
+
+[[mutant]]
+name = "asago_stpa.pipeline.calls.x__with_repairs__mutmut_40"
+diff_sha256 = "1b1bb475b9d04590c7a1b5412e50410073d446c7236f06010adf35e8b1fc4adf"
+reason = "ids and notes always have the same length, so strict has no effect on zip."
+
+[[mutant]]
+name = "asago_stpa.pipeline.calls.x__with_repairs__mutmut_41"
+diff_sha256 = "4ebbd70b56f3f2facccccfb7678a6935e944e10010cc2752ec6ca71a52d2b6a9"
+reason = "ids and notes always have the same length, so strict has no effect on zip."
+
+[[mutant]]
+name = "asago_stpa.logic.current.x__named_by__mutmut_9"
+diff_sha256 = "e00c82d465cd6b3679dd4809b140089e2a3c1179364fdaebb63429a883a37503"
+reason = "The round bound |held| + 1 is an upper bound the loop never reaches, because it breaks as soon as no id is pending, so one more round changes nothing."
+
+[[mutant]]
+name = "asago_stpa.logic.current.x__decomposing__mutmut_8"
+diff_sha256 = "4b48c2959e2f5c43716738616a50f05772ddb2686c02f4ca6e6cd308bcb53cdd"
+reason = "The round bound |parents| + 1 is an upper bound the loop never reaches, because it breaks once a round finds no new name, so one more round changes nothing."
+
+[[mutant]]
+name = "asago_stpa.logic.current.x__decomposing__mutmut_11"
+diff_sha256 = "c96cc0cd173d0c69499df2f74acb88416f4331a7bdd0e25ce64a7ab6ec76e1c9"
+reason = "names never holds less than found (kept only grows), so names < found is false exactly when names == found would break; the extra round adds nothing and the result is the same."
+
+[[mutant]]
+name = "asago_stpa.logic.current.x__decomposing__mutmut_13"
+diff_sha256 = "7cc797b526edc82b9b4a98380614ee0ce887eea37321eaef897d7c38a6e6dff4"
+reason = "kept only grows, so each round names a superset of the last and found = names gives the same set as found |= names."
+
+[[mutant]]
+name = "asago_stpa.logic.current.x__decomposing__mutmut_15"
+diff_sha256 = "124bb4fbe4514cbbdf5ecf583ff6f3410d18bc0cc270b9d22e16cc74127c20a2"
+reason = "Variables that depend on a standing variable are already in found from the first round, so dropping the standing ones from kept later cannot change the union found collects."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s1.x_findings_of__mutmut_35"
+diff_sha256 = "70ba798109243571bc80cb7adced11c1c05a4f838336177387bfd5b3055e4bc4"
+reason = "ids and notes always have the same length, so strict has no effect on zip."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s1.x_findings_of__mutmut_38"
+diff_sha256 = "8d7471995ee540f69dfc1d10a901428cb9efb1886b98cc3671097e3be80b35d8"
+reason = "ids and notes always have the same length, so strict has no effect on zip."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s1.x_findings_of__mutmut_39"
+diff_sha256 = "ce87280067b1c4f49d60ab448c9ba4cec6a919b04bb82c7dc731ca46e7b55132"
+reason = "ids and notes always have the same length, so strict has no effect on zip."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s2.x_renumber__mutmut_19"
+diff_sha256 = "2e01130471a693a27ce3d5520359f845486048b04a81ca8ab4a08b374295e01f"
+reason = "The two lists zipped always have the same length (one new id for each item), so strict has no effect on zip."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s2.x_renumber__mutmut_22"
+diff_sha256 = "d9dfd92cd3528c31ceae369be3e80a934f9193ed9bb63846a956028925f3357a"
+reason = "The two lists zipped always have the same length (one new id for each item), so strict has no effect on zip."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s2.x_renumber__mutmut_30"
+diff_sha256 = "12d9dc3b0b6ab90b90828ed7cbd57332484057ad6ee7aaaa4aeea465f84d4e7e"
+reason = "The two lists zipped always have the same length (one new id for each item), so strict has no effect on zip."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s3.x_coordination_check__mutmut_12"
+diff_sha256 = "5220f4c372a477d7f7eff4a67c3154bb144476b2a873f479463e7915171748e8"
+reason = "cast returns its second argument unchanged at run time, so naming no type in the first argument changes nothing."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s5.x__cut_field__mutmut_23"
+diff_sha256 = "16d9817b4e6064188131bd0051bec7d467bf0a0342b7d995ecd7cd8abe46a01a"
+reason = "values and cut always have the same length (one cut for each value), so strict has no effect on zip."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s5.x__cut_field__mutmut_26"
+diff_sha256 = "d01017c4d02cb08efd3a93a19451fceb1df5ea1e97614d420d304e63d0c6794a"
+reason = "values and cut always have the same length (one cut for each value), so strict has no effect on zip."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s5.x__cut_field__mutmut_27"
+diff_sha256 = "d553dfd54c8dea1faf9119f5389a5781066b39aeaf71932052e657fe8e478562"
+reason = "values and cut always have the same length (one cut for each value), so strict has no effect on zip."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s5.x__merge_adversaries__mutmut_18"
+diff_sha256 = "698378a32c9bddeb4d3dc496455ef5326b04e303c151a09cb0b75833e4aa2079"
+reason = "A factor with no adversary_ref is mapped to itself by the same copy, because the mapping holds no entry for an empty ref, so the copy equals the factor."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s5.x__scenario_order__mutmut_10"
+diff_sha256 = "82700934ddab39c63196e83caef3d79fc2fafde5fd11255211911197550043f0"
+reason = "The rank only orders the three statuses, and any number above 1 for not_applicable sorts it last, as 2 does."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_with_findings__mutmut_24"
+diff_sha256 = "bcfd8d9dc937e41e01ded53bef20672e6ba99ba1b9715179eeddf8d476590172"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_with_findings__mutmut_27"
+diff_sha256 = "b5d9c7285d1f9bbbcfe3ed71e5b677d99719cb309826634dcefec783fdf031eb"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_with_findings__mutmut_28"
+diff_sha256 = "f5042b107d7df6b0b2e89c302f2a7ca7fa8531794452222f91d09a54eefbc867"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_variables__mutmut_30"
+diff_sha256 = "f98f8d715093f042bb59d557839c42bba51195278b8373758b00eba005e7c444"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_variables__mutmut_33"
+diff_sha256 = "3acd04e6e060bf63d7c01baee9288a84b3cb9c48d20d854aae81d2b568e14343"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_variables__mutmut_34"
+diff_sha256 = "ecf0c5acade3a607ba9052a83128e748e63b535260ae4c016ab4f0ad2a8e3f10"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_variables__mutmut_38"
+diff_sha256 = "574370c8fdbcc07905317f30f6ea3da2ec24404fe331890754feaf9c705b394c"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_variables__mutmut_41"
+diff_sha256 = "267dfe2bfe98a81b31a57361f2323131ca68d59c4b0c8420d4097b55a7cee970"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_variables__mutmut_42"
+diff_sha256 = "5a892d1e65cbca90f2f3b8453640bcdcb039e519db497248d6662d879781d368"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_beliefs__mutmut_33"
+diff_sha256 = "01e42e1f06d02fd67638677f0887640e7c93521738d1ee9933fbb06fa437d7c7"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_beliefs__mutmut_36"
+diff_sha256 = "dc5d35ba3803e2792d5698250a0c3106e5e86bf0f2034de171b0f2ff6dc93599"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_beliefs__mutmut_37"
+diff_sha256 = "c52b0e9e643c53d1902558ee6671709a7f0b75bc871bdb36a39ae001ccf78fa3"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_beliefs__mutmut_41"
+diff_sha256 = "a7f7077cf829e6613f318bece9cd8180aaacfa402aedf112ed994a58dbd43d42"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_beliefs__mutmut_44"
+diff_sha256 = "05bc3fd3fb73d8da1532d3bc2ec6ccba4e0c076f7bedf172ca2cda6adcfc36f3"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_beliefs__mutmut_45"
+diff_sha256 = "37149fe9bf2017e8999e9ac7c535a48d15e6a6fd429a2a042174a456d1087070"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_updates__mutmut_26"
+diff_sha256 = "6a5c42ac2206c213478c0cb3446e0b10e4f63ae0fc8853b4bdabdf9c4f8e16dd"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_updates__mutmut_29"
+diff_sha256 = "cbb66dd6b6ece9207bb3fcadccd15a52a825b66196a83d08df11ce2bd11d3322"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_updates__mutmut_30"
+diff_sha256 = "3a09fb2b7b73c0cd454f94e11eed0725cd9449428f5b87fead4ed1c21d174ee9"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_updates__mutmut_34"
+diff_sha256 = "6b1721e752b3cd0c818e548b8a6ac230b4410b1dac110d5d46af113248f143bc"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_updates__mutmut_37"
+diff_sha256 = "8ecdb4c93874583376961e6c3a69740750ccbdaecb45594ee0436662e6a6d0d0"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_updates__mutmut_38"
+diff_sha256 = "a3b3e9f98cb6e46701cd15bf3fef61aedbfb18bc9ee0fe802d53b929f3696f35"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_claims__mutmut_27"
+diff_sha256 = "5579e577f577a10e05282681c38d8306309e1ac12e90dd73e16ac61539daac38"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_claims__mutmut_30"
+diff_sha256 = "7e405b28972810796cfaca9dce9636c3d56d2758f90a4fd9674a886750bdaa7d"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_readings__mutmut_13"
+diff_sha256 = "1cfba236ed306d3368251a8fe59d949db18590a3924ebe1d2004d556dc66d1fd"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_readings__mutmut_17"
+diff_sha256 = "80d87724416242490616f27a75078760c5b776d70cf183300a78d174d558bc13"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_readings__mutmut_18"
+diff_sha256 = "49f34759d6dc33d6cdea41426777e3b2a9f1e2e55d828e1ad36f5dee07d2a4f1"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_loops__mutmut_43"
+diff_sha256 = "36d0f25d982861a96c78bc19ea19bf9341d0667b3310eada8e70b709555c3d8b"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_loops__mutmut_46"
+diff_sha256 = "4da5b5aaeac643553afbd0146cfabd7dbe3ec7d99361e86d955f638281783ec1"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_add_loops__mutmut_47"
+diff_sha256 = "42a0eb517acb854ee5a9c2ca088a6ebae626748f018f98cde7ffd32b285544f7"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_name_gaps__mutmut_5"
+diff_sha256 = "d7186bbb79819fdbc338dd88d0718f532f30a652ca4067cae0a6239795183b36"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_name_gaps__mutmut_8"
+diff_sha256 = "62b2249893db14733d3d2771506a2599b7adfbc19d4f0f525d9f9e5332f0f433"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_name_gaps__mutmut_10"
+diff_sha256 = "2ac71db5245e382e560df0b7a41160f0f34b5f9191866b702334441098630ba3"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_coordination_records__mutmut_39"
+diff_sha256 = "43425e75f7acb94fd4c93a88dd5d7ce5694dcfd3069b97100d349d5944876b09"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_coordination_records__mutmut_42"
+diff_sha256 = "4f9534f18c509bb0ce586c7816964152c0405ca7a8ccf83648aef163a7e356c9"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_coordination_records__mutmut_43"
+diff_sha256 = "6a7a5ddd30954678ab20fc2f73c8f1db619ebc0225187e103222d68cd78e5773"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_process_model_call__mutmut_14"
+diff_sha256 = "01d8b0635557b167344bf7b38558be3fa66f62b897a567e4852d8cd67c03292d"
+reason = "The scope of a question key defaults to the empty string, so dropping the argument changes nothing."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_run__mutmut_34"
+diff_sha256 = "f91f0690a02bac27b5961df62914ea5f8b3013db51afef7806906dc29f314d10"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_run__mutmut_37"
+diff_sha256 = "bef1ee085c65c913320db37e548d7b54be47204d887a4f71526dca05ab2ab74f"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_run__mutmut_38"
+diff_sha256 = "39bbf9f4ecfdcec60bb59e42c195ca49757651ffb1c243bcdafe8d69a31f014e"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_renumbered__mutmut_16"
+diff_sha256 = "752107b2d38398ab241caf8e3bbba1fe1024da4c52d9b1f644d616a899e8313f"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_renumbered__mutmut_19"
+diff_sha256 = "84742092ecbfcf4b99a0e5a31baa5b3a955e1c03f870c9e0039903da1ec7a77c"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_renumbered__mutmut_20"
+diff_sha256 = "b8b6f482dd358953b06f7c6f77063c5e062f5bff62020d286e221ab9ac9cf1c9"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_make_findings__mutmut_33"
+diff_sha256 = "a2d169d07033d74b3d885c249657e828bd11cd6551b37dde4ffdd9495fb38660"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_make_findings__mutmut_36"
+diff_sha256 = "5cd0dd1f594df28d1dcd69c3c0042eeaebcaba72610fb94b4392db0d166a8e72"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_make_findings__mutmut_37"
+diff_sha256 = "b380bfb28b3870f65e26967aa50ae728898d60c419415bb4d18e5edfcb43288b"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_judgements__mutmut_23"
+diff_sha256 = "c7f948c8be2ef2c9484a151e85ad17f7d92630df19a8d265cb7c34dc4ae962dc"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_judgements__mutmut_26"
+diff_sha256 = "432f82c55ca0ddfdd529fff0746c869cd25814f051e331a6dca218b393ad5a20"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_judgements__mutmut_27"
+diff_sha256 = "cef263c84e25c282bae306ceb0a68a7309b4a999cf55ba18278b2308d0567943"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_judgements__mutmut_55"
+diff_sha256 = "72340d7fbb51e30da52806d585b0e16322a61ec65dc96aefd7e327178c3b05f6"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_judgements__mutmut_58"
+diff_sha256 = "7bc38086f99aa5c87aed64b8051810845ccf50da50608c415fdd2aadb6caf238"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_judgements__mutmut_59"
+diff_sha256 = "68a6716f8ad6ea89da74d71e83b88c8b5da3415c82cd45e0392d1dfa8fd71a6c"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_ucas__mutmut_33"
+diff_sha256 = "b5ad11130bc2ffdad56c84a13b4dd09112da3760cc4f6e3f936100c4be52decc"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_ucas__mutmut_36"
+diff_sha256 = "a3569e3073754067b57add82b5847991b272f4826471fe8f612e56f2f44e9f64"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_ucas__mutmut_37"
+diff_sha256 = "982462970d11f337d39db9456a08e09e29784d84090b9bc9612b6d0010b897ec"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_ucas__mutmut_76"
+diff_sha256 = "31a7e888869713414e0eaafd00b5dee7f27a28d65dec10ffb6e83bc38329bf08"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_ucas__mutmut_79"
+diff_sha256 = "f2a34609e909bfbb91dffafd68fbde88a61e88d8eb1ae8044793f06e306deb7c"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_ucas__mutmut_80"
+diff_sha256 = "85640dda665a075f322b1abbe8092b5b91f87db5545e96feab2f8ff1634aa374"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_seeds__mutmut_17"
+diff_sha256 = "5dbe7d577b6f4d308c8285d4da22ad5d68b056abcf7ca0b9ca808a2c253a9c6c"
+reason = "A seed id has exactly one hyphen (SD-n), so rsplit without a limit returns the same second part."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_seeds__mutmut_18"
+diff_sha256 = "cb296b7f9ae0d4c3dbe61d46af61370be85db1f98f50357eefaa77091ed6f931"
+reason = "A seed id has exactly one hyphen (SD-n), so split and rsplit return the same second part."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_records.x_add_seeds__mutmut_20"
+diff_sha256 = "bdd0294ed65c9947db3fae7987c55ccb4bed073036f3737a67c345289c720b44"
+reason = "A seed id has exactly one hyphen (SD-n), so a split limit of 2 and of 1 return the same second part."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_ucas.x__key__mutmut_6"
+diff_sha256 = "5a3fad881ed5ee682a12c63b9b2e543cdb283d710fd2569f239e7d83bb2b02bd"
+reason = "The scope of a question key defaults to the empty string, so dropping the argument changes nothing."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_ucas.x_judge_action__mutmut_32"
+diff_sha256 = "6e859a6c76e5a9d2aac2b836270ca1928aedb5aaff1bb6780cd20071b52209ff"
+reason = "cast returns its second argument unchanged at run time, so naming no type in the first argument changes nothing."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_build_checker__mutmut_8"
+diff_sha256 = "57a829378bd6de45e7ae0fb1c966e5a3f07c455f89d7767e563ab8f23fb7da6d"
+reason = "cast returns its second argument unchanged at run time, so naming no type in the first argument changes nothing."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_review_checker__mutmut_10"
+diff_sha256 = "fa2b0fea651a806182004051588f3a1fd2a08b91ed432bc87439cc26d17cb722"
+reason = "cast returns its second argument unchanged at run time, so naming no type in the first argument changes nothing."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_build_structure__mutmut_38"
+diff_sha256 = "5ae52cf8ca2eea739a0bb940e507baa34d51251ef4c08ad43d09a6ae89bb0741"
+reason = "cast returns its second argument unchanged at run time, so naming no type in the first argument changes nothing."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_build_structure__mutmut_81"
+diff_sha256 = "e8f4103e3f90ce3f1b903efea3f27672acb001e81b54a535c1a879c8940f9ca8"
+reason = "cast returns its second argument unchanged at run time, so naming no type in the first argument changes nothing."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_responsibility_records__mutmut_57"
+diff_sha256 = "8a315fa0e7806646ba7b76693e748f6ad9f231982ce61c3f0a0baefa6c41603f"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_responsibility_records__mutmut_60"
+diff_sha256 = "093bb18ea7815f2e768e952b37a236ebd34590626115807dc2e5ff7ddfa62251"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_responsibility_records__mutmut_61"
+diff_sha256 = "f1a72960c793e7c39891b959cee398f5a52f7c370ec5cb62e314e6cc78c45df0"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_action_record__mutmut_3"
+diff_sha256 = "5996fbf47b4db6d9a8dedd05b862789b066b65546e1ebf1a3db9a7993b710259"
+reason = "tools.get(None) returns None, the same as the else branch, because no tool id is a key of the mapping."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_action_record__mutmut_40"
+diff_sha256 = "ed29c762151a373a8450e1ff79125b4d5e8dd71218ad42bc6f17a6d06d348335"
+reason = "An action without a tool has no tool_arg elements to match, so params_of with no tool returns the empty tuple like the else branch."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_action_records__mutmut_46"
+diff_sha256 = "a977301d46643f617753e8f81f09283c9fb91f5de8637a48aef0a17e3173ffb1"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_action_records__mutmut_49"
+diff_sha256 = "c36eefbb324f217a2c24f6969ac3c7671a9fb76511b08d8806911e1cab18cd1a"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_action_records__mutmut_50"
+diff_sha256 = "41f33d222c40b490d862b041321f8fcc9382243922fdd7208b14ff93dd6005c4"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_flow_records__mutmut_15"
+diff_sha256 = "6fa40ed2795a5ab7ed7238f6b64cb73398d7e20c66fc3aef98c5434933ee7668"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_flow_records__mutmut_18"
+diff_sha256 = "36a6c506314f718603ef73f0737c1686761947977f1de9ad777090283da94b00"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_flow_records__mutmut_19"
+diff_sha256 = "af8b62ded2d8972984062482fc9d80b67be5d3c850451e1066db2dbda178f3eb"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_flow_records__mutmut_72"
+diff_sha256 = "45f8418dca0afc64124f2b1a73c38afcd878465a4eb6435da59b739505ed7e15"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_flow_records__mutmut_75"
+diff_sha256 = "446d1a39fee45981bbeca13c3862d26769a4152ef59f8435c4dd0b3e91e00c9c"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_flow_records__mutmut_76"
+diff_sha256 = "68bb9d00e9df7225c0b5f8efe7f67716bde9bfc12ade36872097988f40f8be09"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_assessment_records__mutmut_38"
+diff_sha256 = "99a64b02adff4ec5abf6366b385c08c1f40ef2b4b655db9759c01afd048149c9"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_assessment_records__mutmut_41"
+diff_sha256 = "da2427dbfd7a53f4690beaaeb57ab69d09455e182a4940355ede5b3e0230487b"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_assessment_records__mutmut_42"
+diff_sha256 = "b67529fa23936aca7dcf8549374dfa4d3cd51b622409181214d412636a166cdb"
+reason = "The two sequences zipped are built together with one item for each other, so they always have the same length and strict has no effect."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s2_structure.x_run__mutmut_32"
+diff_sha256 = "45b05c7a2bcafb7f3c6937b64cf3cdf761ab140a30a879c57d99ec3824d048c3"
+reason = "cast returns its second argument unchanged at run time, so naming no type in the first argument changes nothing."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_ucas.x_select_context__mutmut_13"
+diff_sha256 = "9edfa0b14830fe06c818f53d1caa2962c3889eb29651b2a23f4fca172ec11612"
+reason = "cast returns its second argument unchanged at run time, so naming no type in the first argument changes nothing for any input."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_ucas.x_select_context__mutmut_21"
+diff_sha256 = "302e3c559d04041043e0d21e3af43d6bf9507ee1837ff29eaae058be6b917db0"
+reason = "cast returns its second argument unchanged at run time, so naming no type in the first argument changes nothing for any input."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_ucas.x_apply__mutmut_38"
+diff_sha256 = "5c826232f70530f4d46112f1f066fe82349918f8f682cd2fe50067b4c39541bb"
+reason = "cast returns its second argument unchanged at run time, so naming no type in the first argument changes nothing for any input."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s4_ucas.x_columns_of__mutmut_5"
+diff_sha256 = "4342243b47d1492f1f9fbc57716a9f1655fdb82b352bdd79d21a2a3ec0a0ff9d"
+reason = "cast returns its second argument unchanged at run time, so naming no type in the first argument changes nothing for any input."
+
+[[mutant]]
+name = "asago_stpa.pipeline.validators.s3.x_process_model_check__mutmut_8"
+diff_sha256 = "cab1357b163dc5d245f5e5796b1078293d674b0d9be1e27dc830375f6b5e6b5c"
+reason = "cast returns its second argument unchanged at run time, so naming no type in the first argument changes nothing for any input."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_coordinate__mutmut_14"
+diff_sha256 = "32b027479b09e943785a1c3d7d5b05a1dc5b8de55123eac5da7d0222f321e0af"
+reason = "The scope of a question key defaults to the empty string, so dropping the argument changes nothing."
+
+[[mutant]]
+name = "asago_stpa.pipeline.stages.s3_process_models.x_coordinate__mutmut_56"
+diff_sha256 = "6676d881b751ab72e3db0343de56c9309099220020a366e2a68645da01de4338"
+reason = "With final=True the coordination check never reads the holders argument, so passing None changes nothing."

@@ -22,11 +22,12 @@ CUBES = ("asago_stpa.logic.cubes",)
 
 def test_parse_results():
     text = (
-        f"    {S}: survived\n    asago_stpa.core.x_apply__mutmut_1: no tests\nnoise\n"
+        f"    {S}: survived\n"
+        "    asago_stpa.pipeline.dag.x_apply__mutmut_1: no tests\nnoise\n"
     )
     assert parse_results(text) == (
         (S, "survived"),
-        ("asago_stpa.core.x_apply__mutmut_1", "no tests"),
+        ("asago_stpa.pipeline.dag.x_apply__mutmut_1", "no tests"),
     )
 
 
@@ -68,7 +69,7 @@ def test_detected_statuses_pass(status):
 
 
 def test_other_modules_are_ignored():
-    assert judge(((S, "not checked"),), (), {}, ("asago_stpa.core",)) == ()
+    assert judge(((S, "not checked"),), (), {}, ("asago_stpa.pipeline.dag",)) == ()
 
 
 def test_blank_reason_is_rejected(tmp_path):
@@ -95,7 +96,7 @@ def test_report_counts_timeouts_separately():
         (c + "2", "timeout"),
         (c + "1", "timeout"),
         (S + "9", "survived"),
-        ("asago_stpa.core.x_apply__mutmut_1", "timeout"),
+        ("asago_stpa.pipeline.dag.x_apply__mutmut_1", "timeout"),
     )
     assert report(rs, CUBES) == (
         f"killed: 1\ntimeout: 2\nsurvived: 1\ntimeouts (2):\n    {c}1\n    {c}2"
@@ -106,27 +107,36 @@ def test_report_without_timeouts_has_no_timeout_list():
     assert report(((S, "killed"),), CUBES) == "killed: 1"
 
 
-def test_critical_modules_are_the_twenty_reviewed_ones():
-    assert len(CRITICAL_MODULES) == 20
-    assert len(set(CRITICAL_MODULES)) == 20
+def test_critical_modules_are_the_twenty_nine_reviewed_ones():
+    assert len(CRITICAL_MODULES) == 29
+    assert len(set(CRITICAL_MODULES)) == 29
     assert CRITICAL_MODULES == (
         "asago_stpa.logic.compatibility",
         "asago_stpa.logic.graph",
         "asago_stpa.logic.claim_state",
         "asago_stpa.logic.availability",
         "asago_stpa.logic.eligibility",
-        "asago_stpa.logic.ledger_state",
         "asago_stpa.contract",
         "asago_stpa.logic.cubes",
         "asago_stpa.logic.context_table",
         "asago_stpa.logic.judgements",
         "asago_stpa.logic.seeds",
         "asago_stpa.logic.freshness",
-        "asago_stpa.aliasing",
-        "asago_stpa.replies.compile",
-        "asago_stpa.core",
-        "asago_stpa.ledger.generate",
-        "asago_stpa.runner",
+        "asago_stpa.pipeline.dag",
+        "asago_stpa.pipeline.status",
+        "asago_stpa.pipeline.calls",
+        "asago_stpa.pipeline.validators.common",
+        "asago_stpa.pipeline.validators.s1",
+        "asago_stpa.pipeline.validators.s2",
+        "asago_stpa.pipeline.validators.s2_checks",
+        "asago_stpa.pipeline.validators.s3",
+        "asago_stpa.pipeline.validators.s4",
+        "asago_stpa.pipeline.validators.s5",
+        "asago_stpa.pipeline.stages.s2_structure",
+        "asago_stpa.pipeline.stages.s3_conflicts",
+        "asago_stpa.pipeline.stages.s3_process_models",
+        "asago_stpa.pipeline.stages.s4_ucas",
+        "asago_stpa.pipeline.stages.s4_records",
         "asago_stpa.resolve",
         "asago_stpa.acquire.approval",
         "asago_stpa.logic.current",
@@ -135,7 +145,7 @@ def test_critical_modules_are_the_twenty_reviewed_ones():
 
 def test_module_path_maps_dots_to_directories():
     assert module_path("asago_stpa.logic.cubes") == "src/asago_stpa/logic/cubes.py"
-    assert module_path("asago_stpa.core") == "src/asago_stpa/core.py"
+    assert module_path("asago_stpa.pipeline.dag") == "src/asago_stpa/pipeline/dag.py"
 
 
 def test_parse_results_keeps_multi_word_statuses_and_ignores_unindented_lines():
@@ -193,7 +203,7 @@ def test_problems_come_sorted_by_mutant_name_and_status_comes_first():
 
 def test_stale_entry_in_an_unselected_module_is_ignored():
     listed = (Equivalent(S, "d1", "r"),)
-    assert judge((), listed, {}, ("asago_stpa.core",)) == ()
+    assert judge((), listed, {}, ("asago_stpa.pipeline.dag",)) == ()
 
 
 def entry(**fields):
@@ -323,7 +333,7 @@ def test_main_reports_a_stale_listed_entry(gate, capsys):
 
 
 def test_main_defaults_to_every_critical_module(gate, capsys):
-    other = "asago_stpa.core.x_apply__mutmut_1"
+    other = "asago_stpa.pipeline.dag.x_apply__mutmut_1"
     gate(((other, "no tests"),))
     assert main([]) == 1
     assert f"{other}: no tests" in capsys.readouterr().out
@@ -331,7 +341,7 @@ def test_main_defaults_to_every_critical_module(gate, capsys):
 
 def test_main_ignores_modules_it_was_not_asked_about(gate, capsys):
     gate(((S, "no tests"),))
-    assert main(["asago_stpa.core"]) == 0
+    assert main(["asago_stpa.pipeline.dag"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "mutation gate: OK"
 
 
@@ -340,3 +350,12 @@ def test_hypothesis_profile_is_derandomised():
     assert current.derandomize is True
     assert current.deadline is None
     assert current.database is None
+
+
+def test_every_critical_module_is_a_file_that_mutmut_selects():
+    ROOT = Path(__file__).resolve().parent.parent
+    selected = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["mutmut"][
+        "only_mutate"
+    ]
+    assert [module_path(m) for m in CRITICAL_MODULES] == selected
+    assert [p for p in selected if not (ROOT / p).is_file()] == []
