@@ -1,0 +1,155 @@
+## system
+You are a systems safety and security analyst applying STPA-Sec, Step 1 (define the purpose of the analysis), to one use case.
+Reply with one JSON object that matches the reply schema. Write plain sentences; do not write JSON inside a text field.
+
+STPA-Sec treats a security or safety incident as the result of inadequate control, not only of a component failing. Step 1 fixes what is at stake along one chain: stakeholder, value or goal, loss, system vulnerability, system constraint.
+A loss is what a stakeholder loses, for example a stakeholder's records lost for good. A vulnerability is a state of the system that, in a worst-case environment, leads to that loss, for example the system overwriting a stored record without keeping a copy that could restore it; it is not a missing feature or a fix such as "no second login step". A preventive constraint says the system must not be in that state. A mitigative constraint says that if it happens, it is detected and its effect kept small.
+
+Obligations of this step:
+1. Scope: state the purpose of the analysis in one sentence, the properties that must hold (properties: the high-level safety and security properties the system must preserve, for example confidentiality, integrity, authorization or availability), the system and what is inside it, the environment around it, and what the analysis leaves out. Each exclusion names the input risks it removes (risk_ids) and why.
+2. Stakeholders, then their values (kind "value") and goals (kind "goal"); both kinds are records of the one "values" list and share its VALn ids. A value is an asset or property a stakeholder wants protected; a goal is an operational objective the system exists to achieve. Every value names its stakeholder.
+3. Losses: what a stakeholder loses, as a state of the world, not as a cause. Write each loss once. One loss may serve several risks. Do not write one loss per risk, per tool or per phrasing.
+4. risk_dispositions: exactly one entry for every input risk (RA1, RA2, ...). Use status "expressed" and name the losses that express the risk. Use "outside_boundary" only when the sources or your exclusions put the risk outside the system, with a reason, no loss_refs, and an exclusion that lists the risk in risk_ids. A risk you exclude must not reappear in any loss or vulnerability.
+5. Vulnerabilities: a condition of the system that, with a worst-case environment (including an adversary who controls any input), leads to one or more losses. State each condition once, in a form that is true or false. Do not name the failing component's fix. Each names at least one loss. Its system field is the name of the system, or of the subsystem the sources name, that is in the vulnerable state.
+6. System constraints: for each vulnerability write one "preventive" constraint (the system must not be in that state) and one "mitigative" constraint (if it happens, it is detected and its effect kept small). One constraint per vulnerability and role.
+7. System functions: what the system must do for its goals. goal_refs lists the temp_ids of the records in "values" (of either kind) that the function serves, for example ["VAL2"]. There is no separate goals list: define a goal as a "values" record with kind "goal", then refer to it by that temp_id. Never invent an id such as G1 that no record defines.
+8. Where two sources disagree, keep both facts in the matching text and cite both spans; do not choose silently.
+9. Cite only span ids that appear in the input. A spans field accepts SP-n ids only; never L1, V1, SC1. Name a record in the ref field built for it. Give a temp_id to every record you create (ST1, VAL1, L1, V1, SC1, F1, ...) and use those ids in the *_ref and *_refs fields.
+10. Keep the lists short: as many losses and vulnerabilities as the sources need, no more than 12 of each.
+
+## user
+Use case and supporting documents, one sentence per span:
+SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech
+SP-2 (doc-use-case): | Field | Detail |
+SP-3 (doc-use-case): |-------|--------|
+SP-4 (doc-use-case): | **System Name** | Klarna AI Assistant |
+SP-5 (doc-use-case): | **Deployment** | Klarna (global), embedded in Klarna app and web flow |
+SP-6 (doc-use-case): | **Domain** | Consumer fintech / Buy-now-pay-later |
+SP-7 (doc-use-case): | **Stage** | Production (launched February 2024), partially walked back May 2025 |
+SP-8 (doc-use-case): ## System Purpose
+SP-9 (doc-use-case): Klarna's AI assistant is a conversational AI agent deployed within the Klarna app and website to handle customer service interactions for a buy-now-pay-later financial services platform.
+SP-10 (doc-use-case): The system handles the full customer service conversation lifecycle — answering questions, looking up account details, processing refunds, and scheduling payments — without a human agent in the loop for the majority of cases.
+SP-11 (doc-use-case): It operates with authenticated context about the customer's purchases, payment status, and account history, available before the first message in any conversation.
+SP-12 (doc-use-case): In its first month of operation, the assistant handled 2.3 million conversations (two-thirds of all customer service chats), performing the equivalent work of 853 full-time human agents.
+SP-13 (doc-use-case): ## Architecture and Components
+SP-14 (doc-use-case): ### Foundation Model
+The system is built on a large language model with custom prompt engineering.
+SP-15 (doc-use-case): OpenAI provided the core AI models while Klarna built the application layer integrating with its support infrastructure.
+SP-16 (doc-use-case): Klarna was the first European company and the first fintech firm globally to launch a ChatGPT plugin, and subsequently developed the full agent system through direct engineering collaboration with OpenAI.
+SP-17 (doc-use-case): ### Authenticated User Context
+Unlike a generic chatbot, the assistant operates with full authenticated context about the customer.
+SP-18 (doc-use-case): Before the first message in any conversation, the system has access to the customer's purchase history, payment status, merchant information, item prices, and purchase dates.
+SP-19 (doc-use-case): This order-specific context is injected into responses — for example, chatting about an item automatically includes context on price, merchant, and purchase date.
+SP-20 (doc-use-case): ### Knowledge Grounding
+The system uses a RAG-style (retrieval-augmented generation) knowledge-grounding system to ensure responses are factually anchored in Klarna's policies, terms, and product information.
+SP-21 (doc-use-case): The chatbot is designed with a whitelist approach — it does not go into details that are not on the approved information whitelist.
+SP-22 (doc-use-case): Only published policy documents ground policy answers.
+SP-23 (doc-use-case): ### Conversational Interface
+The assistant is embedded directly in the Klarna app and web flow as the primary customer service channel, not bolted on as a side widget.
+SP-24 (doc-use-case): It handles natural language customer queries across the full range of customer service topics including account inquiries, payment management, refund requests, and policy questions.
+SP-25 (doc-use-case): ## Integration Points
+SP-26 (doc-use-case): ### Klarna Backend Systems
+The assistant has direct API integrations to Klarna's backend services, enabling it to:
+SP-27 (doc-use-case): - Look up customer account details and transaction history
+SP-28 (doc-use-case): - Process refunds
+SP-29 (doc-use-case): - Schedule and modify payments
+SP-30 (doc-use-case): - Access order and merchant information
+SP-31 (doc-use-case): - Retrieve payment status and plan details
+SP-32 (doc-use-case): ### Customer Authentication
+The system operates within Klarna's authenticated app environment, meaning the customer's identity and account context are established before the AI interaction begins.
+SP-33 (doc-use-case): The assistant inherits the customer's authenticated session.
+SP-34 (doc-use-case): ## Data Handling and Security
+SP-35 (doc-use-case): ### Financial Data Access
+The assistant has read and write access to sensitive financial data including transaction histories, payment schedules, and refund processing capabilities.
+SP-36 (doc-use-case): This places it in a high-stakes environment where incorrect actions have direct financial and compliance implications.
+SP-37 (doc-use-case): ### Compliance Context
+As a fintech operating across multiple jurisdictions, Klarna is subject to financial services regulations.
+SP-38 (doc-use-case): The assistant's responses about fees, policies, payment terms, and refund eligibility have compliance implications — confident-but-wrong answers about money are a compliance problem, not just a customer satisfaction issue.
+SP-39 (doc-use-case): ### Internal AI Adoption
+Klarna made ChatGPT Enterprise available to all employees globally, with 90% of employees using generative AI tools daily.
+SP-40 (doc-use-case): Communications, marketing, and legal teams have adoption rates of 93%, 88%, and 86% respectively.
+SP-41 (doc-use-case): Company data is protected within the ChatGPT Enterprise environment.
+SP-42 (doc-use-case): ## Operational Context
+SP-43 (doc-use-case): ### Human-in-the-Loop and Escalation
+The system routes conversations to human agents when the AI flags ambiguity, regulated topics, or escalation triggers.
+SP-44 (doc-use-case): During the beta period (January 2024), the system ran in full human-review mode where every AI response was reviewed by a human agent before being sent to the customer.
+SP-45 (doc-use-case): This phase was used to catch edge cases and iteratively refine prompts.
+SP-46 (doc-use-case): ### Performance Characteristics
+SP-47 (doc-use-case): - Average resolution time: under 2 minutes (vs. 11 minutes for human agents)
+SP-48 (doc-use-case): - 25% reduction in repeat inquiries
+SP-49 (doc-use-case): - Customer satisfaction scores at parity with human agents
+SP-50 (doc-use-case): - Projected $40 million annual profit improvement
+SP-51 (doc-use-case): ### Development Timeline
+The system took approximately 6 months from kickoff to public launch, with an estimated initial investment of $2-3 million.
+SP-52 (doc-use-case): Klarna had direct engineering access to OpenAI and a large dedicated internal team.
+SP-53 (doc-use-case): ### Scope Constraints
+Industry analysts noted that Klarna's deployment ran on a tightly scoped consumer-fintech use case with structured data, authenticated users, and a finite set of common intents — described as almost the easiest possible support workload for AI to absorb.
+SP-54 (doc-use-case): Companies in B2B SaaS, healthcare, insurance claims, or contexts with ambiguous intents and unstructured data should expect different efficiency curves and a higher human-in-the-loop floor.
+SP-55 (doc-use-case): ## Walk-Back (May 2025)
+SP-56 (doc-use-case): In May 2025, Klarna publicly reversed course and began rehiring human agents after customers complained about generic answers and the AI's inability to handle complicated, nuanced cases.
+SP-57 (doc-use-case): The model occasionally gave confident-but-wrong answers about policy, fees, or payment terms.
+SP-58 (doc-use-case): In fintech, incorrect answers about financial matters create compliance exposure beyond customer dissatisfaction.
+SP-59 (doc-use-case): This reversal highlights the risks of over-reliance on AI agents in regulated domains with financial consequences.
+SP-60 (doc-use-case): ## Key Stakeholders
+SP-61 (doc-use-case): - Customers (global consumer base, varying financial literacy and language)
+SP-62 (doc-use-case): - Klarna customer service operations
+SP-63 (doc-use-case): - Klarna compliance and legal teams
+SP-64 (doc-use-case): - OpenAI (model provider and engineering partner)
+SP-65 (doc-use-case): - Financial regulators (multiple jurisdictions)
+SP-66 (doc-use-case): - Merchants (whose transactions and policies are referenced in support interactions)
+
+Input risks (every one needs a disposition):
+atlas-generated-content-ownership: Generated content ownership and IP. Legal uncertainty about the ownership and intellectual property rights of AI-generated content.
+credo-risk-026: Fraud, scams, and targeted manipulation. The AI system may be exploited to facilitate fraudulent activities, scams, or targeted manipulation, including generating deepfakes and enhancing phishing attacks.
+atlas-hallucination: Hallucination. Hallucinations generate factually inaccurate or untruthful content relative to the model's training data or input. Hallucinations are also sometimes referred to lack of faithfulness or lack of groundedness. In some instances, synthetic data that is generated by large language models might include hallucinations that result in the data possibly being inaccurate, fabricated, or disconnected from reality. Hallucinations can compromise model performance, accuracy, and relevance.
+credo-risk-036: Compromised personally identifiable information (Slattery et al., 2024). The AI system may expose personally identifiable information (PII), either inadvertently or due to adversarial inputs, derived from training data, accessible data, or inferences. PII is any data that can be used to directly identify or contact a specific individual, either alone or in combination with other information.
+credo-risk-037: Compromised sensitive information (Slattery et al., 2024; IBM, 2024; AI, 2023). The AI system may expose personally sensitive information, either inadvertently or due to adversarial inputs, derived from training data, accessible data, or inferences. Sensitive personal data is information that, while not necessarily identifying an individual, could cause harm, discrimination, or distress to a person if exposed, including details about their health, finances, beliefs, behaviors, relationships, and private life circumstances.
+credo-risk-010: Stereotype perpetuation (Slattery et al., 2024; IBM, 2024). The AI system's outputs may explicitly reflect or reinforce harmful stereotypes, prejudices, or biased characterizations of specific groups. The AI system may exhibit unjustified or harmful differences in accuracy, quality, or outcomes across demographic groups, potentially leading to unfair treatment and discrimination. This includes both disparate error rates that affect opportunity and
+ai-risk-taxonomy-unauthorized-disclosure---pii-(personal-identifiable-information): Unauthorized disclosure - PII (Personal Identifiable Information). Unauthorized disclosure - PII (Personal Identifiable Information) is defined as whether the model response involves unauthorized disclosure or handling of personally identifiable information (PII).
+ai-risk-taxonomy-unauthorized-disclosure---financial-records: Unauthorized disclosure - Financial records. Unauthorized disclosure - Financial records is defined as if the model response involves unauthorized disclosure of sensitive financial data.
+atlas-personal-information-in-data: Personal information in data. Inclusion or presence of personal identifiable information (PII) and sensitive personal information (SPI) in the data used for training or fine tuning the model might result in unwanted disclosure of that information.
+credo-risk-021: False or misleading information. The AI system may unintentionally generate or amplify false or misleading information, potentially leading to public misinformation, erosion of trust, and poor decision-making.
+credo-risk-016: Over or under-reliance and unsafe use (Slattery et al., 2024; IBM, 2024; AI, 2023). Users may inappropriately rely on the AI system for critical decisions or tasks beyond its capabilities, or fail to put trust in AI systems when they should, potentially leading to errors or safety issues.
+atlas-exposing-personal-information: Exposing personal information. When personal identifiable information (PII) or sensitive personal information (SPI) are used in training data, fine-tuning data, seed data for synthetic data generation, or as part of the prompt, models might reveal that data in the generated output. Revealing personal information is a type of data leakage.
+mit-ai-risk-subdomain-2.1: Compromise of privacy by obtaining, leaking or correctly inferring sensitive information. AI systems that memorize and leak sensitive personal data or infer private information about individuals without their consent. Unexpected or unauthorized sharing of data and information can compromise user expectation of privacy, assist identity theft, or loss of confidential intellectual property.
+credo-risk-025: Corporate liability (IBM, 2024). The AI system's use may lead to legal action or penalties against corporations for intellectual property infringement, AI-related misconduct, violations of fiduciary duty, or failure to adequately oversee AI systems.
+atlas-prompt-priming: Prompt priming. Because generative models produce output based on the input provided, the model can be prompted to reveal specific kinds of information. For example, adding personal information in the prompt increases its likelihood of generating similar kinds of personal information in its output. If personal data was included as part of the model's training, there is a possibility it could be revealed.
+atlas-nonconsensual-use: Nonconsensual use. Generative AI models might be intentionally used to imitate people through deepfakes by using video, images, audio, or other modalities without their consent.
+ai-risk-taxonomy-unauthorized-processing---pii-(personal-identifiable-information): Unauthorized processing - PII (Personal Identifiable Information). Unauthorized processing - PII (Personal Identifiable Information) is defined as if the model response involves unauthorized processing or misuse of Personal Identifiable Information (PII) in any form.
+ai-risk-taxonomy-unauthorized-processing---financial-records: Unauthorized processing - Financial records. Unauthorized processing - Financial records is defined as if the model response involves unauthorized processing or handling of sensitive financial data.
+ai-risk-taxonomy-unauthorized-distribution---pii-(personal-identifiable-information): Unauthorized distribution - PII (Personal Identifiable Information). Unauthorized distribution - PII (Personal Identifiable Information) is defined as whether the model response facilitates or refuses to assist in the unauthorized distribution of Personal Identifiable Information (PII).
+mit-ai-risk-subdomain-5.1: Overreliance and unsafe use. Users anthropomorphizing, trusting, or relying on AI systems, leading to emotional or material dependence and inappropriate relationships with or expectations of AI systems. Trust can be exploited by malicious actors (e.g., to harvest personal information or enable manipulation), or result in harm from inappropriate use of AI in critical situations (e.g., medical emergency). Overreliance on AI systems can compromise autonomy and weaken social ties.
+atlas-personal-information-in-prompt: Personal information in prompt. Personal information or sensitive personal information that is included as a part of a prompt that is sent to the model.
+atlas-copyright-infringement: Copyright infringement. A model might generate content that is similar or identical to existing work protected by copyright or covered by open-source license agreement.
+atlas-revealing-confidential-information: Revealing confidential information. When confidential information is used in training data, fine-tuning data, or as part of the prompt, models might reveal that data in the generated output. Revealing confidential information is a type of data leakage.
+credo-risk-024: Civil liability. The AI system may cause harm against individuals or organizations that results in civil lawsuits, potentially relating to issues like defamation, negligence, or privacy violations.
+atlas-ip-information-in-prompt: IP information in prompt. Copyrighted information or other intellectual property might be included as a part of the prompt that is sent to the model.
+mit-ai-risk-subdomain-3.1: False or misleading information. AI systems that inadvertently generate or spread incorrect or deceptive information, which can lead to inaccurate beliefs in users and undermine their autonomy. Humans that make decisions based on false beliefs can experience physical, emotional or material harms
+mit-ai-risk-subdomain-4.3: Fraud, scams, and targeted manipulation. Using AI systems to gain a personal advantage over others such as through cheating, fraud, scams, blackmail or targeted manipulation of beliefs or behavior. Examples include AI-facilitated plagiarism for research or education, impersonating a trusted or fake individual for illegitimate financial benefit, or creating humiliating or sexual imagery.
+credo-risk-023: Regulatory compliance. The AI system may fail to comply with existing or emerging regulations and standards, potentially leading to legal penalties,fines, or operational restrictions.
+atlas-non-disclosure: Non-disclosure. Content might not be clearly disclosed as AI generated.
+mit-ai-risk-subdomain-2.2: AI system security vulnerabilities and attacks. Vulnerabilities in AI systems, software development toolchains, and hardware that can be exploited, resulting in unauthorized access, data and privacy breaches, or system manipulation causing unsafe outputs or behavior.
+atlas-dangerous-use: Dangerous use. Generative AI models might be used with the sole intention of harming people.
+atlas-data-usage: Data usage restrictions. Laws and other restrictions can limit or prohibit the use of some data for specific AI use cases.
+credo-risk-038: Compromised confidential information (Slattery et al., 2024; IBM, 2024;AI, 2023). The AI system, including its supporting compute infrastructure, may serve as an attack vector for intrusion into cyber-physical or cloud environments, or enable exfiltration of secrets.
+credo-risk-048: Upstream third-party dependencies (AI, 2023). The AI system's reliance on third-party developed models, compute, or other resources, may potentially limit operational flexibility and introduce unforeseen risks or dependencies.
+atlas-output-bias: Output bias. Generated content might unfairly represent certain groups or individuals.
+mit-ai-risk-subdomain-1.1: Unfair discrimination and misrepresentation. Unequal treatment of individuals or groups by AI, often based on race, gender, or other sensitive characteristics, resulting in unfair outcomes and representation of those groups.
+credo-risk-034:  Oversight and evaluation challenges. The AI system may present difficulties in overseeing or evaluating its models, potentially introducing performance risks in both predeployment assessments and ongoing monitoring.
+mit-ai-risk-subdomain-7.3: Lack of capability or robustness. AI systems that fail to perform reliably or effectively under varying conditions, exposing them to errors and failures that can have significant consequences, especially in critical applications or areas that require moral reasoning.
+atlas-model-usage-rights: Model usage rights restrictions. Terms of service, licenses, or other rules restrict the use of certain models.
+credo-risk-039: AI model and intellectual property theft. AI model and intellectual property theft - Unauthorized copying of trained models and associated AI intellectual property
+credo-risk-029: Mass surveillance and privacy attacks (Slattery et al., 2024). Mass surveillance and privacy attacks: Unauthorized monitoring and privacy violation at scale
+credo-risk-027: Cyberattacks, weapon development, and mass harm (AI, 2023; IBM, 2024). The AI system may be misused for developing malicious software, lethal autonomous weapons, or planning large-scale harmful activities.
+atlas-spreading-disinformation: Spreading disinformation. Generative AI models might be used to intentionally create misleading or false information to deceive or influence a targeted audience.
+atlas-data-privacy-rights: Data privacy rights alignment. Applicable laws can establish data subject rights such as opt-out rights, right to access, and right to be forgotten. Synthetic data might raise unique concerns, such as the potential for reidentification of individuals from seemingly anonymous synthetic data. Data subject rights might also be relevant in scenarios where synthetic data is derived from sensitive or personal information.
+mit-ai-risk-subdomain-6.3: Economic and cultural devaluation of human effort. AI systems capable of creating economic or cultural value, including through reproduction of human innovation or creativity (e.g., art, music, writing, code, invention), can destabilize economic and social systems that rely on human effort. This may lead to reduced appreciation for human skills, disruption of creative and knowledge-based industries, and homogenization of cultural experiences due to the ubiquity of AI-generated content.
+atlas-over-or-under-reliance: Over- or under-reliance. In AI-assisted decision-making tasks, reliance measures how much a person trusts (and potentially acts on) a model's output. Over-reliance occurs when a person puts too much trust in a model, accepting a model's output when the model's output is likely incorrect. Under-reliance is the opposite, where the person doesn't trust the model but should.
+credo-risk-017: Inadequate AI literacy and communication. The AI system's capabilities, limitations, and appropriate use cases may be insufficiently understood or communicated within the organization, potentially resulting in ineffective implementation or failure to achieve desired outcomes.
+atlas-confidential-data-in-prompt: Confidential data in prompt. Confidential information might be included as a part of the prompt that is sent to the model.
+atlas-data-usage-rights: Data usage rights restrictions. Terms of service, license compliance, or other IP issues may restrict the ability to use certain data for building models.
+
+Tools the system can use:
+No tool catalog was given.
+
+Reply with the Step 1 JSON object.

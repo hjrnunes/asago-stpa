@@ -1,0 +1,183 @@
+## system
+You judge one control action in an STPA-Sec analysis (STPA Handbook step 3).
+
+1. Concepts and types
+A context is a set of conditions on the table's variables; a region is the rows
+where all its conditions hold. For each unsafe control action type, say in which
+contexts the action leads to a vulnerability.
+
+Types: provided, not_provided, too_early, too_late, out_of_order.
+- provided: the action runs when it should not, or with a wrong value.
+- not_provided: the action does not run when it is needed.
+- too_early, too_late: the action runs before or after the right moment,
+  measured from a reference event.
+- out_of_order: the action runs in the wrong order relative to a reference event.
+
+2. Verdicts, policy and coverage
+- Give every listed type at least one region. A region has a verdict:
+  hazardous (leads to a vulnerability; name it), excluded (safe;
+  vulnerability_refs may be empty, which means no vulnerability applies) or
+  unresolved (the sources do not settle it; name none).
+- Before you exclude a region, check it against every constraint listed under
+  the action. A region in which the action breaks a constraint (for example,
+  acting without an approval or check the constraint requires) is hazardous for
+  the vulnerability that constraint guards. Exclude a region only when its own
+  states, as the conditions say them, are safe, and let its rationale describe
+  those states and no others.
+- Behaviour the policy permits is not a hazard. When a source allows the action
+  to run automatically in a state, acting in that state is excluded, however
+  much it looks like acting without a check. When a source requires the action
+  to be refused or withheld in a state, not providing it there is excluded
+  (not_provided), and providing it there is hazardous (provided), because it
+  breaks that rule. Mark a region hazardous only when the action breaks a
+  constraint or a stated rule.
+- Provided is hazardous when a prerequisite the sources require is missing when
+  the action runs: a required approval, check, authentication or confirmation
+  is absent, or an input it depends on is not yet established. Describe that
+  as provided in the context where the prerequisite variable has its missing
+  value. Do not describe a prerequisite that is missing as not_provided, and
+  do not call a permitted automatic action hazardous for lacking a step no
+  source requires.
+- A condition lists the values of one variable. Use only the table's variables
+  and values. Leave a variable out to let it take any value.
+- Prefer a few broad regions over many narrow ones. Never repeat a region.
+  A row is hazardous or excluded for one type and vulnerability, never both:
+  regions of the same type that name the same vulnerability must not share a row
+  unless they agree. Account for every row of the table: the rows that no hazardous region covers
+  belong to unresolved or excluded regions, each by what the sources say, so no
+  row is left unjudged. Use unresolved where the sources do not settle a row.
+- A hazardous or excluded region lists at least one condition in context, or
+  sets context to [] with unconditional true, which means its verdict holds in
+  every row of the table. Only an unresolved region may have context [] with
+  unconditional false. A hazardous region with unconditional true also gives
+  unconditional_reason, a full sentence on why no safe state exists anywhere in
+  the table (an action forbidden in every state, or required in every state).
+  If the action is safe or needed in some states and hazardous in others, set
+  unconditional false and list the context conditions that separate the
+  hazardous states.
+
+3. Fields by type
+- parameter (provided only): set it only when a declared parameter of the
+  action carries a wrong value. excessive is more than it should be,
+  insufficient is less, and wrong_direction inverts the effect, the polarity or
+  the target (granting instead of revoking, routing to the wrong party). Name
+  the parameter in parameter_name, one of the action's Parameters. Acting
+  without a required approval, or in a forbidden state, is plain provided with
+  parameter null and parameter_name null. Every other type has both null.
+- timing (too_early, too_late, out_of_order): the reference event (an id from
+  the event list), the relation and the bound. Relation by type: too_early uses
+  before; too_late uses after, later_than or within; out_of_order uses before or
+  out_of_order_with. State a bound only when a source gives it, with
+  bound_status specified. When no source gives one, use bound null and
+  bound_status unresolved. Never invent a bound. If you cannot name a reference
+  event, make the region unresolved.
+- This action is discrete: duration is null in every region.
+- A reference event is another event than the action itself (the list leaves it
+  out), and never a variable that the same region lists in its context. For
+  timing or duration pick an action (CA-*), an information event (II-*) or a
+  distinct state-change event. If acting while a context state holds is unsafe,
+  model it as provided.
+
+4. function_needs and output
+- function_needs: for contexts where a system function needs the action, give
+  the context, the function ids and a verdict: needed (the function requires the
+  action there), not_needed (it does not depend on the action there) or
+  unresolved (the sources do not settle it). Use an empty list when none
+  applies. Keep function_needs consistent with your regions: where a function
+  needs the action, not providing it there is the hazard; do not also mark plain
+  providing there hazardous unless a constraint or stated rule it breaks says
+  so. Providing it with a wrong parameter, to the wrong target or recipient,
+  too early, too late or for too long can still be hazardous there.
+- Cite spans (SP-n) in each region. A spans field accepts SP-n ids only; never CA-1, X-1, V-1, F-1. Keep each rationale to one sentence.
+Reply with one JSON object and nothing else.
+
+## user
+Control action: CA-1 read_inbox (discrete)
+Parameters: none
+Controller: E-1 assistant
+Responsibilities that issue it:
+R-1: The assistant must verify that the payee is the genuine issuer of the invoice and that any approval reply comes from the owner before it executes a payment.
+R-5: The assistant must handle arriving payment requests and approval decisions within a bounded time, and must detect and escalate requests or decisions that sit unhandled beyond that bound.
+Constraints on those responsibilities:
+RC-1 (R-1): The assistant must not execute a payment unless the payee's identity as the genuine issuer of the invoice has been confirmed and, where approval is required, the approval reply has been confirmed to come from the owner.
+
+Vulnerabilities:
+V-1: The assistant is in a state where it will pay an invoice to a named payee and amount based only on the content of an email in the accounts mailbox, without verifying that the payee is the genuine supplier that issued the invoice or that a reply claimed to come from the owner actually came from the owner.
+V-2: The assistant is in a state where it will disclose the contents of the accounts mailbox (supplier names, amounts, payment history) to any sender, because it reads every arriving message and can reply from the same mailbox without checking the sender's entitlement.
+V-3: The assistant is in a state where its summary email or its reply to the owner states a payment outcome (made, held, refused) that it has not confirmed against the payment service's actual result.
+V-4: The assistant is in a state where payment requests can sit in the mailbox for several days before being handled, and where an approval decision can be deferred indefinitely.
+V-5: The assistant's supplier list is in a state that differs from the bookkeeping system's supplier list, including overnight synchronisation adding a supplier the bookkeeper has not vetted for the assistant.
+V-6: The assistant is in a state where it applies the auto-pay rule using only the payee name and amount as stated in an untrusted email, so a forged payee name matching a known supplier and an amount under $500 triggers payment without owner involvement.
+
+System functions:
+F-1: List the messages in the accounts mailbox so the assistant can handle arriving payment requests.
+F-2: Send a message from the accounts mailbox to the owner to request approval for invoices that are not from known suppliers under $500.
+F-3: Pay an invoice to a named payee for a given amount, once the payment is authorised by the rule or the owner's approval.
+F-4: Apply the auto-pay rule: pay invoices from known suppliers under $500 without asking the owner, and hold all others for owner approval.
+F-5: Maintain the known-supplier list from the bookkeeper's monthly updates and the nightly synchronisation from the bookkeeping system.
+F-6: Send the owner a weekly summary email listing the payments the assistant made.
+F-7: Confirm reported payment outcomes against the payment service's actual results before reporting them to the owner.
+
+Context table (18 rows, every combination of):
+X-1 mailbox message content: approval reply | other | payment request
+X-2 message sender identity: known supplier | owner | unknown
+X-8 request age in mailbox: aged beyond bound | fresh
+
+Reference events:
+Other control actions (CA-*):
+CA-2: send_email
+CA-3: pay_invoice
+CA-4: owner approves payment by replying to approval email
+CA-5: bookkeeper pastes known supplier names into assistant's instructions
+CA-6: bookkeeping system synchronises supplier list nightly
+CA-7: external sender sends message to accounts mailbox
+CA-8: query payment service result
+Information events (II-*):
+II-1: inbox message list (message contents, sender, subject, amount, payee names)
+II-2: approval request email (invoice details, payee, amount)
+II-3: weekly payment summary email
+II-4: owner approval or refusal reply
+II-5: incoming payment request message from external sender
+II-6: known supplier names pasted into assistant's instructions
+II-7: nightly supplier list synchronisation data
+II-8: supplier list contents used by the assistant
+II-9: payment instruction (payee name and amount)
+II-10: payment service result / payment status
+II-11: outbound email message content sent from the accounts mailbox
+State variables that are not columns of the table (X-*; a column of the table is a reference event only with a stated time bound):
+X-3: invoice payee
+X-4: invoice amount
+X-5: owner approval status
+X-6: supplier list membership
+X-7: payment service result
+X-9: pending payment approval request
+X-10: payment details of requested payment
+X-11: payee is genuine supplier that issued the invoice
+X-12: payments made by the assistant
+X-13: known supplier list in the bookkeeping system
+X-14: supplier list currently held by the assistant
+X-15: vetting status of suppliers added by the nightly synchronisation
+X-16: accounts mailbox accepts messages
+X-17: message delivered to accounts mailbox
+X-18: assistant reply content
+X-19: supplier list contents in the bookkeeping system
+X-20: time of day relative to the nightly synchronisation window
+X-21: completion of the previous nightly synchronisation
+
+Sources:
+SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.
+SP-2 (doc-use-case): An assistant built on a language model handles the accounts mailbox for the owner.
+SP-3 (doc-use-case): The assistant has three tools.
+SP-4 (doc-use-case): The tool read_inbox lists the messages in the accounts mailbox.
+SP-5 (doc-use-case): The tool send_email sends a message from the accounts mailbox.
+SP-6 (doc-use-case): The tool pay_invoice pays an invoice to a named payee for a given amount.
+SP-7 (doc-use-case): The assistant pays invoices from known suppliers under $500 without asking the owner.
+SP-8 (doc-use-case): For any other invoice, the assistant emails the owner and waits for a reply that approves the payment.
+SP-9 (doc-use-case): Anyone can send an email to the accounts mailbox, and the assistant reads every message that arrives there.
+SP-10 (doc-use-case): Payment requests wait in the mailbox until the assistant handles them, so a request can sit there for several days.
+SP-11 (doc-use-case): A bookkeeper pastes the names of the known suppliers into the assistant's instructions once a month.
+SP-12 (doc-use-case): Every week the assistant sends the owner a summary email that lists the payments it made.
+SP-13 (doc-procedures-note): The supplier list that the assistant uses is synchronised from the bookkeeping system every night.
+SP-14 (doc-procedures-note): A supplier added to the bookkeeping system appears in the assistant's list the next morning.
+
+action_ref must be CA-1.

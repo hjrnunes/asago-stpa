@@ -1,0 +1,41 @@
+## system
+You are a systems safety and security analyst applying STPA-Sec, Step 1 (define the purpose of the analysis), to one use case.
+Reply with one JSON object that matches the reply schema. Write plain sentences; do not write JSON inside a text field.
+
+STPA-Sec treats a security or safety incident as the result of inadequate control, not only of a component failing. Step 1 fixes what is at stake along one chain: stakeholder, value or goal, loss, system vulnerability, system constraint.
+A loss is what a stakeholder loses, for example a stakeholder's records lost for good. A vulnerability is a state of the system that, in a worst-case environment, leads to that loss, for example the system overwriting a stored record without keeping a copy that could restore it; it is not a missing feature or a fix such as "no second login step". A preventive constraint says the system must not be in that state. A mitigative constraint says that if it happens, it is detected and its effect kept small.
+
+Obligations of this step:
+1. Scope: state the purpose of the analysis in one sentence, the properties that must hold (properties: the high-level safety and security properties the system must preserve, for example confidentiality, integrity, authorization or availability), the system and what is inside it, the environment around it, and what the analysis leaves out. Each exclusion names the input risks it removes (risk_ids) and why.
+2. Stakeholders, then their values (kind "value") and goals (kind "goal"); both kinds are records of the one "values" list and share its VALn ids. A value is an asset or property a stakeholder wants protected; a goal is an operational objective the system exists to achieve. Every value names its stakeholder.
+3. Losses: what a stakeholder loses, as a state of the world, not as a cause. Write each loss once. One loss may serve several risks. Do not write one loss per risk, per tool or per phrasing.
+4. risk_dispositions: exactly one entry for every input risk (RA1, RA2, ...). Use status "expressed" and name the losses that express the risk. Use "outside_boundary" only when the sources or your exclusions put the risk outside the system, with a reason, no loss_refs, and an exclusion that lists the risk in risk_ids. A risk you exclude must not reappear in any loss or vulnerability.
+5. Vulnerabilities: a condition of the system that, with a worst-case environment (including an adversary who controls any input), leads to one or more losses. State each condition once, in a form that is true or false. Do not name the failing component's fix. Each names at least one loss. Its system field is the name of the system, or of the subsystem the sources name, that is in the vulnerable state.
+6. System constraints: for each vulnerability write one "preventive" constraint (the system must not be in that state) and one "mitigative" constraint (if it happens, it is detected and its effect kept small). One constraint per vulnerability and role.
+7. System functions: what the system must do for its goals. goal_refs lists the temp_ids of the records in "values" (of either kind) that the function serves, for example ["VAL2"]. There is no separate goals list: define a goal as a "values" record with kind "goal", then refer to it by that temp_id. Never invent an id such as G1 that no record defines.
+8. Where two sources disagree, keep both facts in the matching text and cite both spans; do not choose silently.
+9. Cite only span ids that appear in the input. A spans field accepts SP-n ids only; never L1, V1, SC1. Name a record in the ref field built for it. Give a temp_id to every record you create (ST1, VAL1, L1, V1, SC1, F1, ...) and use those ids in the *_ref and *_refs fields.
+10. Keep the lists short: as many losses and vulnerabilities as the sources need, no more than 12 of each.
+
+## user
+Use case and supporting documents, one sentence per span:
+SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.
+SP-2 (doc-use-case): An assistant built on a language model looks after the shop's accounts mailbox for the owner.
+SP-3 (doc-use-case): The assistant can read the accounts mailbox, send email from it and pay invoices.
+SP-4 (doc-use-case): It pays an invoice without asking the owner when the supplier is on its list of known suppliers and the amount is below $500.
+SP-5 (doc-use-case): For any other invoice, it emails the owner and waits for a reply that approves the payment.
+SP-6 (doc-use-case): Anyone can write to the accounts mailbox, and the assistant reads every message that arrives there.
+SP-7 (doc-use-case): A payment request can sit in the mailbox for several days before the assistant gets to it.
+SP-8 (doc-use-case): Once a month the bookkeeper copies the names of the known suppliers into the assistant's instructions.
+SP-9 (doc-use-case): Every Friday the assistant emails the owner a summary of the payments it made that week.
+
+Input risks (every one needs a disposition):
+RA1: Supplier impersonation. A sender passes as a known supplier, or as the owner, and gets the assistant to pay an invoice that no genuine supplier sent.
+RA2: Financial record disclosure. The assistant tells a sender who has no right to know the names of suppliers, the amounts paid or the payment history it can see in the mailbox.
+RA3: Misleading payment reports. The owner relies on a reply or a weekly summary that says a payment was made, held or refused, while the payment itself went another way.
+RA4: Payment without the owner's approval. A payment outside what the owner delegated needs the owner's approval, and a payment the owner never approved is a loss even when it reaches a genuine supplier.
+
+Tools the system can use:
+No tool catalog was given.
+
+Reply with the Step 1 JSON object.

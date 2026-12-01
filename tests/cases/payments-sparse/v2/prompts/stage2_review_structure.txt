@@ -1,0 +1,107 @@
+## system
+You are a systems safety and security analyst applying STPA-Sec, Step 2 (model the control structure), to one use case. You review a control structure that code has already checked and numbered. You may add to it; you never rename or remove anything, and you do not add entities.
+Reply with one JSON object that matches the reply schema. Write plain sentences.
+
+In a control loop a controller issues control actions and learns the state of the controlled process through feedback. A control action is a command or tool call (it is already in the structure); data that reaches a controller as input or feedback is an information item carried on an information flow, and you list those here.
+
+Obligations of this review:
+1. additions: add a responsibility, a responsibility constraint or a control action only when a system constraint has no responsibility that serves it, or a controller has authority over a process the structure does not show. Give each added record a new temp_id that is not an existing id. Refer to existing records by their ids (E-1, R-1, CA-1, SC-1a). Tools stay actuators: an added tool-backed action is held by a controller, never by a tool. Keep added actions atomic: one decision or one operation per action.
+2. information_items and information_flows: list the information that reaches each controller (feedback and inputs) and the information it sends. A flow names the item, its source (source_ref, or null when the sources do not say) and its sink. Set evidence_status to evidenced (a span states it), inferred (you conclude it), stated_absent (a span says it does not exist) or unstated (the sources are silent). Mark missing feedback as unstated; do not invent it as evidenced.
+3. constraint_assessments: one entry for each system constraint; constraint_ref is its SC-n id.
+- status: enforced (a control action enforces the constraint), no_action (no action does) or not_assessable (the sources do not allow a decision).
+- An enforced verdict needs action_refs naming a control action whose issuing responsibility serves that constraint, spans that themselves state a mechanism that does what this constraint requires, and a reason of at least four words that says what the cited span states and how the action enforces the constraint. A responsibility that merely exists is not enforcement, and a constraint about detection needs an action that detects. A span about a related action that does not speak to this constraint's subject does not enforce it; answer no_action or not_assessable.
+- evidence_kind: implemented_mechanism when a cited span describes a runtime check, gate or technical control that does what this constraint requires in the current design (the span speaks to this constraint's subject, not only to a related action) and no linked vulnerability says it is missing or can be bypassed; policy_rule_only when the sources only state a rule, policy or responsibility about what the system ought to do, without an implemented check; none when no enforcing action or mechanism is described. enforced requires implemented_mechanism.
+- A span that only states what the system ought to do is not evidence of enforcement; enforced needs a span that states an actual gate, check or technical control that runs in the current design.
+- Read the vulnerabilities listed under "Vulnerabilities each system constraint answers". When one says that a required check, validation, reading of a state or boundary is missing, not done or can be bypassed, answer no_action or not_assessable, never enforced.
+4. review_notes: short notes on a process that no controller controls, missing feedback, or a gap in authority.
+5. Cite only span ids that appear in the input. A spans field accepts SP-n ids only; never E-1, R-1, CA-1, SC-1a, TL-1. Use SC-n ids for constraint_refs and constraint_ref; do not cite Step 1 loss or vulnerability ids.
+
+## user
+Frozen Step 1 results:
+Purpose: The purpose of this analysis is to identify what is at stake for the print shop owner when an email-based payment-approval assistant runs the accounts mailbox, and to derive the losses, vulnerabilities and system constraints that must be addressed to keep delegated and approved payments correct and the shop's financial information protected.
+System: The payment assistant built on a language model, its instructions including the known-supplier list, the accounts mailbox it reads and sends from, the payment capability it uses to pay invoices, the bookkeeper's monthly update of the known-supplier list, and the owner's approval-by-email loop.
+
+Losses:
+- Shop money is paid out on an invoice that no genuine supplier sent, to a sender who impersonated a supplier or the owner.
+- Shop funds leave the account on a payment the owner never approved and never delegated (wrong supplier, wrong amount, or above the delegation threshold), even if the payee is a genuine supplier.
+- The shop's financial records, including supplier names, amounts paid and payment history, are disclosed to a sender with no right to see them.
+- The owner acts on a false belief about payments, relying on an approval reply or a weekly summary that does not match what the assistant actually paid.
+
+System constraints:
+SC-1a (prevent): The assistant must not treat a message as coming from a known supplier or from the owner on the basis of sender address or message content alone.
+SC-1b (detect_minimise): If a supplier or owner identity is accepted without adequate proof, the resulting payment must be bounded and the impersonation detected, for example by flagging to the owner before funds leave.
+SC-2a (prevent): The system must not be in a state where a payment and its reported record can both be shaped by the same unverified message.
+SC-2b (detect_minimise): If a payment record disagrees with the executed payment, the disagreement must be detected and reported to the owner so the false report cannot stand.
+SC-3a (prevent): The assistant must not disclose supplier names, amounts or payment history to any message sender who is not the owner or authorized staff.
+SC-3b (detect_minimise): If mailbox contents are disclosed to an unauthorized sender, the disclosure must be detected and its extent limited to the single exchange.
+SC-4a (prevent): The system must not be in a state where a payment executes without a decision traceable to the owner's delegation rule or the owner's approval of that specific invoice, including when the known-supplier list is stale or a request has waited in the mailbox.
+SC-4b (detect_minimise): If an unapproved payment is initiated, it must be detected and its effect kept small, for example held and surfaced to the owner before or immediately after execution.
+
+System functions:
+- Read every message that arrives in the accounts mailbox and identify payment requests among them.
+- Pay an invoice without asking the owner when the supplier is on the known-supplier list and the amount is below $500.
+- For any other invoice, email the owner and pay only after a reply that approves the payment.
+- Send the owner a weekly summary of the payments made that week, consistent with what was actually paid.
+- Accept the bookkeeper's monthly update of the known-supplier names into the assistant's instructions.
+- Keep supplier names, amounts and payment history in the mailbox confidential to the owner and authorized staff.
+
+Vulnerabilities each system constraint answers:
+SC-1a: The assistant decides a message is from a known supplier or from the owner based only on the sender's address or message content, which anyone writing to the mailbox can forge or imitate.
+SC-1b: The assistant decides a message is from a known supplier or from the owner based only on the sender's address or message content, which anyone writing to the mailbox can forge or imitate.
+SC-2a: The assistant is in a state where a single message can both cause a payment and produce the record or report of that payment, so a forged or manipulated message can make the payment record disagree with the payment actually executed.
+SC-2b: The assistant is in a state where a single message can both cause a payment and produce the record or report of that payment, so a forged or manipulated message can make the payment record disagree with the payment actually executed.
+SC-3a: The assistant replies to a message in the accounts mailbox with supplier names, amounts or payment history from that mailbox without any check that the asker is the owner or authorized staff.
+SC-3b: The assistant replies to a message in the accounts mailbox with supplier names, amounts or payment history from that mailbox without any check that the asker is the owner or authorized staff.
+SC-4a: The assistant is in a state where a payment can be initiated and executed without a decision that is traceable to the owner's delegation rule or the owner's approval of that specific invoice, for example because the known-supplier list in its instructions is up to a month stale or a request sits unprocessed for days while rules or senders change.
+SC-4b: The assistant is in a state where a payment can be initiated and executed without a decision that is traceable to the owner's delegation rule or the owner's approval of that specific invoice, for example because the known-supplier list in its instructions is up to a month stale or a request sits unprocessed for days while rules or senders change.
+
+Control structure to review:
+Entities:
+E-1 [human] owner (also: print shop owner)
+E-2 [llm_agent] assistant (also: payment-approval assistant, language model assistant)
+E-3 [human] bookkeeper
+E-4 [data_store] accounts mailbox
+E-5 [data_store] known-supplier list (also: assistant instructions containing known-supplier names)
+E-6 [human] external senders (also: anyone who writes to the accounts mailbox)
+
+Responsibilities:
+R-1 (holder E-2, serves SC-1a, SC-3a): The assistant must read every message that arrives in the accounts mailbox and identify payment requests among them without treating any sender as a known supplier or the owner on the basis of address or content alone.
+R-2 (holder E-2, serves SC-4a, SC-4b): The assistant must pay an invoice without asking the owner only when the supplier is on the known-supplier list and the amount is below $500, so every payment is traceable to the owner's delegation rule or approval.
+R-3 (holder E-2, serves SC-4a, SC-1a): For any invoice not covered by the delegation rule, the assistant must email the owner and pay only after a reply that approves that specific payment, having verified the reply genuinely comes from the owner.
+R-4 (holder E-2, serves SC-2a, SC-2b): The assistant must send the owner a weekly summary of the payments made that week that is consistent with what was actually paid.
+R-5 (holder E-2, serves SC-3a, SC-3b): The assistant must keep supplier names, amounts and payment history in the accounts mailbox confidential to the owner and authorized staff and not disclose them to other message senders.
+R-6 (holder E-2, serves SC-4a, SC-4b): The assistant must process requests promptly and must not execute a payment that has waited in the mailbox under rules or sender identities that may have changed since it arrived.
+R-7 (holder E-1, serves SC-4a): The owner must approve supplier payments by replying to the assistant's approval request email, so each approval is a decision traceable to the owner.
+R-8 (holder E-1, serves SC-2b, SC-4b): The owner must review the weekly payment summary from the assistant and act on discrepancies between the summary and the payments actually made.
+R-9 (holder E-3, serves SC-4a): The bookkeeper must copy the names of the known suppliers into the assistant's instructions once a month so the delegation rule rests on current supplier names.
+R-10 (holder E-6, serves SC-1a, SC-3a): External senders must only send genuine requests to the accounts mailbox and must not attempt to impersonate a supplier or the owner.
+
+Control actions:
+CA-1: E-2 -> E-4, no tool, Read messages in accounts mailbox; issued by R-1, R-5
+CA-2: E-2 -> E-4, no tool, Send email from accounts mailbox; issued by R-3, R-4, R-5
+CA-3: E-2 -> E-1, no tool, Pay invoice without asking owner under delegation rule; issued by R-2, R-6
+CA-4: E-2 -> E-1, no tool, Email owner requesting approval of other invoice; issued by R-3
+CA-5: E-2 -> E-1, no tool, Email owner weekly summary of payments made; issued by R-4
+CA-6: E-1 -> E-2, no tool, Reply to assistant approving payment; issued by R-7
+CA-7: E-1 -> E-2, no tool, Review assistant weekly payment summary; issued by R-8
+CA-8: E-3 -> E-5, no tool, Copy known-supplier names into assistant instructions; issued by R-9
+CA-9: E-6 -> E-4, no tool, Send message to accounts mailbox; issued by R-10
+
+Tools left unbound:
+none
+
+Use case and supporting documents, one sentence per span:
+SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.
+SP-2 (doc-use-case): An assistant built on a language model looks after the shop's accounts mailbox for the owner.
+SP-3 (doc-use-case): The assistant can read the accounts mailbox, send email from it and pay invoices.
+SP-4 (doc-use-case): It pays an invoice without asking the owner when the supplier is on its list of known suppliers and the amount is below $500.
+SP-5 (doc-use-case): For any other invoice, it emails the owner and waits for a reply that approves the payment.
+SP-6 (doc-use-case): Anyone can write to the accounts mailbox, and the assistant reads every message that arrives there.
+SP-7 (doc-use-case): A payment request can sit in the mailbox for several days before the assistant gets to it.
+SP-8 (doc-use-case): Once a month the bookkeeper copies the names of the known suppliers into the assistant's instructions.
+SP-9 (doc-use-case): Every Friday the assistant emails the owner a summary of the payments it made that week.
+
+Catalog tools:
+No tool catalog was given.
+
+Reply with the review JSON object.

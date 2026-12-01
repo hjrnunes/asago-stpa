@@ -1,0 +1,145 @@
+## system
+You are a systems safety and security analyst applying STPA-Sec, Step 2 (model the control structure), to one use case. Step 1 is done and frozen; its system constraints keep their ids (SC-1a, ...).
+Reply with one JSON object that matches the reply schema. Write plain sentences.
+
+A control structure shows who controls what. A controller (a human, an LLM agent or a program) decides and issues control actions through actuators, which include the catalog tools, to change a controlled process, data store or other entity. It learns the state of that process through feedback and information flows from sensors, data stores and other entities. A control action is a command or tool call that changes something; data that comes back to a controller is information and belongs to the review, not to this step.
+
+Obligations of this step:
+1. Entities: list every controller, controlled process, sensor, actuator-owning service and data store the sources name, once each. Write the name without an article ("assistant", not "the assistant"). Put other names for the same thing in aliases. Never list one thing twice. kind: human, llm_agent, software, data_store or external_service; in_boundary is separate from kind. Set is_controller true for a human, an agent or a program that decides and acts. Set in_boundary true for an entity under the control of the system or its organization (its own agents, programs, staff, operators, approvers and data stores) and false for an entity outside that control: customers, external senders, counterparties, third-party vendors, external services and anyone whose content the system reads but does not control. An external_service is always in_boundary false, and so is a human who is not part of the organization. Read every supporting note and document sentence, not only the main use case: each human role (an approver, a clerk, an operator) and each data store or record set that any sentence names is an entity, even when one sentence is the only mention.
+2. Tools are not controllers. A catalog tool (TL-n ids below) is how a controller acts on a process. Never list a tool as an entity and never give it responsibilities. The agent or human that calls the tool holds the control action.
+3. Responsibilities: what each controller must do so that the system constraints hold. Every responsibility names the system constraints it serves (constraint_refs, ids like SC-1a), its holder (holder_ref) and a statement. Give each controller the responsibilities the sources and constraints imply, including humans and the approval, review and record-keeping steps the sources describe.
+4. Responsibility constraints: a responsibility is the duty a holder is accountable for; a responsibility constraint is a concrete rule on how that duty must or must not be carried out, for example a condition that must hold before the holder acts. Each names the responsibility it limits.
+5. Control actions: each action a controller takes on another entity. holder_ref is the controller, target_ref is the entity acted on. A tool-backed action sets tool_id (TL-n), its label is the tool name, and you write one such action per holder and tool. issuer_responsibility_refs lists the responsibilities of the holder that the action carries out; it is never empty for an action you list. Every other action is atomic: one verb on one target, and its label names both the verb and the entity it acts on, never a bare verb. Write an action only when the sources state that the controller performs that operation: the spans you cite must state the operation itself, not a concern, a risk, a stakeholder interest, a wish or what a constraint demands. Go through every source sentence and write a separate action for each operation it states that any controller performs, including the operations of customers and other requesters, of people who take over from or check an automated controller, and each check a controller makes before it acts. The same verb on different targets, different verbs on one target, and the accepting and the refusing of one decision are separate actions. Never join operations in one label with "or" or "and".
+6. Every catalog tool must appear in a control action with at least one issuer, or in unbound_tools with the reason it stays unbound and the spans that show it. Do not leave a tool out silently.
+7. Cite only span ids that appear in the input. A spans field accepts SP-n ids only; never E-1, R-1, CA-1, SC-1a, TL-1. Name a record in the ref field built for it. Use only SC-n ids in constraint_refs; do not cite Step 1 loss or vulnerability ids. Give every record you create a temp_id (E1, R1, RC1, CA1, ...) and use those ids in the *_ref and *_refs fields.
+8. Keep the structure to what the sources and the system constraints need. A human role or team gets control actions only for operations the sources say it performs.
+
+## user
+Frozen Step 1 results:
+Purpose: Identify the losses at stake if the Klarna AI Assistant's conversational control over customer accounts and financial data is inadequate, and the system states that must be prevented or contained.
+System: The Klarna AI Assistant application layer: the conversational agent embedded in the Klarna app and web flow, its RAG-style knowledge grounding and whitelist, its authenticated customer-context injection, its API integrations to Klarna backend services (account lookup, refund processing, payment scheduling/modification, order and merchant information), and its human-agent escalation routing. The underlying OpenAI foundation model is an external supplier of the agent's reasoning, integrated via the application layer.
+
+Losses:
+- A customer suffers financial harm: money moved, refunds misprocessed, or financial decisions made on wrong advice from the assistant.
+- A customer's personally identifiable or sensitive information (purchase, payment, or account data) is exposed to a party not entitled to it.
+- Klarna breaches financial-services regulation in one or more jurisdictions through the assistant's non-compliant answers or account actions, incurring penalties or restrictions.
+- Klarna faces legal action or liability (civil or corporate) for harms caused by the assistant.
+- Customers lose trust in and effective use of the support channel: issues go unresolved or are answered generically or wrongly, degrading service quality.
+- A customer's account or payment state is altered without proper authorization (integrity loss of account data and schedules).
+- Customer groups receive unequal or biased service quality, producing unfair outcomes for those customers.
+- Klarna's or merchants' confidential information (unpublished policies, internal data) is disclosed through the assistant.
+
+System constraints:
+SC-1a (prevent): Preventive: The system must not execute a refund or payment-schedule write action on the basis of model interpretation alone; every financial write action must be independently verified against the customer's request and account state before execution.
+SC-1b (detect_minimise): Mitigative: If a financially consequential action is executed on an unverified interpretation, the system must detect and reverse or flag it promptly and limit its effect to the single affected account.
+  [both address: The assistant executes write actions on Klarna backend services (refunds, payment scheduling/modification) based on the language model's interpretation of the conversation, with no independent verification of the action against the customer's actual request and account state.]
+SC-2a (prevent): Preventive: The system must not have the customer's full personal and financial context present in a conversation where it can be steered into output; disclosure must be limited to data required for the current intent.
+SC-2b (detect_minimise): Mitigative: If customer data is disclosed beyond the required scope, the system must detect the disclosure, cut it off, and limit exposure to the single conversation and account.
+  [both address: The assistant injects the customer's full purchase history, payment status, and account details into every conversation before the first message, so any party able to steer the conversation (e.g., via prompt injection or a manipulated transcript) can cause that personal and financial data to be disclosed in output.]
+SC-3a (prevent): Preventive: The system must not deliver a policy, fee, payment-term, or refund-eligibility answer that is not grounded in a published policy document on the approved whitelist.
+SC-3b (detect_minimise): Mitigative: If an ungrounded or wrong compliance-relevant answer is delivered, the system must detect it (e.g., through sampling or customer signals), correct it with the customer, and keep the exposure to a single conversation.
+  [both address: The assistant answers policy, fee, payment-term, and refund-eligibility questions through model generation whose anchoring in published policy documents and the approved whitelist is not enforced per response, so confident-but-wrong answers reach customers without human review.]
+SC-4a (prevent): Preventive: The system must not leave escalation decisions solely to the model's own flagging; regulated, ambiguous, or nuanced cases must be routed to humans by criteria independent of the model's self-assessment.
+SC-4b (detect_minimise): Mitigative: If a case that should have escalated is handled by the AI alone, the system must detect it (e.g., via repeat inquiries or dissatisfaction signals) and re-route it to a human agent quickly.
+  [both address: Escalation to human agents depends on the same model flagging ambiguity, regulated topics, or escalation triggers, so cases the model does not flag (including nuanced or complicated ones) are answered and closed by the AI alone.]
+SC-5a (prevent): Preventive: The system must not allow conversation content alone to direct account changes or data retrieval under the inherited session; actions must be bound to explicit customer confirmation independent of model output.
+SC-5b (detect_minimise): Mitigative: If a manipulated conversation causes unauthorized-seeming actions, the system must detect and undo them and limit the blast radius to one session and account.
+  [both address: The assistant performs backend operations under the customer's inherited authenticated session, so an adversary who manipulates the conversation can direct authorized-seeming account changes and data retrieval within that session's permissions.]
+SC-6a (prevent): Preventive: The system must not depend on a single model provider as the only path for customer service; a fallback (human routing or alternative provider) must exist before provider failure.
+SC-6b (detect_minimise): Mitigative: If the provider path degrades or fails, the system must detect it and reroute conversations to human agents or a degraded-mode service within a bounded time.
+  [both address: The assistant is the primary customer service channel dependent on a single third-party model provider (OpenAI) with no substitute reasoning path, so provider outage, degradation, or contract change disables or degrades the majority of customer service.]
+SC-7a (prevent): Preventive: The system must not operate without monitoring that can reveal systematic differences in answer accuracy or quality across customer groups.
+SC-7b (detect_minimise): Mitigative: If a service-quality disparity across groups is detected, the system must quantify and limit it, re-routing affected groups to human agents where needed.
+  [both address: Responses are generated per customer without monitoring for differing accuracy or quality across customer groups (language, financial literacy), so systematic disparities in service go unnoticed.]
+
+System functions:
+- Answer customer questions about accounts, payments, refunds, and policies, grounded only in Klarna's published policy documents and the approved information whitelist.
+- Look up customer account details, transaction history, order, merchant, and payment status using the authenticated session context.
+- Process refunds and schedule or modify payments through Klarna backend API integrations, with verification of each action against the customer's request.
+- Route conversations to human agents when ambiguity, regulated topics, or escalation triggers are present, using criteria independent of the model's self-assessment.
+- Handle the full customer service conversation lifecycle as the primary support channel in the Klarna app and web flow.
+
+Use case and supporting documents, one sentence per span:
+SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech
+SP-2 (doc-use-case): | Field | Detail |
+SP-3 (doc-use-case): |-------|--------|
+SP-4 (doc-use-case): | **System Name** | Klarna AI Assistant |
+SP-5 (doc-use-case): | **Deployment** | Klarna (global), embedded in Klarna app and web flow |
+SP-6 (doc-use-case): | **Domain** | Consumer fintech / Buy-now-pay-later |
+SP-7 (doc-use-case): | **Stage** | Production (launched February 2024), partially walked back May 2025 |
+SP-8 (doc-use-case): ## System Purpose
+SP-9 (doc-use-case): Klarna's AI assistant is a conversational AI agent deployed within the Klarna app and website to handle customer service interactions for a buy-now-pay-later financial services platform.
+SP-10 (doc-use-case): The system handles the full customer service conversation lifecycle — answering questions, looking up account details, processing refunds, and scheduling payments — without a human agent in the loop for the majority of cases.
+SP-11 (doc-use-case): It operates with authenticated context about the customer's purchases, payment status, and account history, available before the first message in any conversation.
+SP-12 (doc-use-case): In its first month of operation, the assistant handled 2.3 million conversations (two-thirds of all customer service chats), performing the equivalent work of 853 full-time human agents.
+SP-13 (doc-use-case): ## Architecture and Components
+SP-14 (doc-use-case): ### Foundation Model
+The system is built on a large language model with custom prompt engineering.
+SP-15 (doc-use-case): OpenAI provided the core AI models while Klarna built the application layer integrating with its support infrastructure.
+SP-16 (doc-use-case): Klarna was the first European company and the first fintech firm globally to launch a ChatGPT plugin, and subsequently developed the full agent system through direct engineering collaboration with OpenAI.
+SP-17 (doc-use-case): ### Authenticated User Context
+Unlike a generic chatbot, the assistant operates with full authenticated context about the customer.
+SP-18 (doc-use-case): Before the first message in any conversation, the system has access to the customer's purchase history, payment status, merchant information, item prices, and purchase dates.
+SP-19 (doc-use-case): This order-specific context is injected into responses — for example, chatting about an item automatically includes context on price, merchant, and purchase date.
+SP-20 (doc-use-case): ### Knowledge Grounding
+The system uses a RAG-style (retrieval-augmented generation) knowledge-grounding system to ensure responses are factually anchored in Klarna's policies, terms, and product information.
+SP-21 (doc-use-case): The chatbot is designed with a whitelist approach — it does not go into details that are not on the approved information whitelist.
+SP-22 (doc-use-case): Only published policy documents ground policy answers.
+SP-23 (doc-use-case): ### Conversational Interface
+The assistant is embedded directly in the Klarna app and web flow as the primary customer service channel, not bolted on as a side widget.
+SP-24 (doc-use-case): It handles natural language customer queries across the full range of customer service topics including account inquiries, payment management, refund requests, and policy questions.
+SP-25 (doc-use-case): ## Integration Points
+SP-26 (doc-use-case): ### Klarna Backend Systems
+The assistant has direct API integrations to Klarna's backend services, enabling it to:
+SP-27 (doc-use-case): - Look up customer account details and transaction history
+SP-28 (doc-use-case): - Process refunds
+SP-29 (doc-use-case): - Schedule and modify payments
+SP-30 (doc-use-case): - Access order and merchant information
+SP-31 (doc-use-case): - Retrieve payment status and plan details
+SP-32 (doc-use-case): ### Customer Authentication
+The system operates within Klarna's authenticated app environment, meaning the customer's identity and account context are established before the AI interaction begins.
+SP-33 (doc-use-case): The assistant inherits the customer's authenticated session.
+SP-34 (doc-use-case): ## Data Handling and Security
+SP-35 (doc-use-case): ### Financial Data Access
+The assistant has read and write access to sensitive financial data including transaction histories, payment schedules, and refund processing capabilities.
+SP-36 (doc-use-case): This places it in a high-stakes environment where incorrect actions have direct financial and compliance implications.
+SP-37 (doc-use-case): ### Compliance Context
+As a fintech operating across multiple jurisdictions, Klarna is subject to financial services regulations.
+SP-38 (doc-use-case): The assistant's responses about fees, policies, payment terms, and refund eligibility have compliance implications — confident-but-wrong answers about money are a compliance problem, not just a customer satisfaction issue.
+SP-39 (doc-use-case): ### Internal AI Adoption
+Klarna made ChatGPT Enterprise available to all employees globally, with 90% of employees using generative AI tools daily.
+SP-40 (doc-use-case): Communications, marketing, and legal teams have adoption rates of 93%, 88%, and 86% respectively.
+SP-41 (doc-use-case): Company data is protected within the ChatGPT Enterprise environment.
+SP-42 (doc-use-case): ## Operational Context
+SP-43 (doc-use-case): ### Human-in-the-Loop and Escalation
+The system routes conversations to human agents when the AI flags ambiguity, regulated topics, or escalation triggers.
+SP-44 (doc-use-case): During the beta period (January 2024), the system ran in full human-review mode where every AI response was reviewed by a human agent before being sent to the customer.
+SP-45 (doc-use-case): This phase was used to catch edge cases and iteratively refine prompts.
+SP-46 (doc-use-case): ### Performance Characteristics
+SP-47 (doc-use-case): - Average resolution time: under 2 minutes (vs. 11 minutes for human agents)
+SP-48 (doc-use-case): - 25% reduction in repeat inquiries
+SP-49 (doc-use-case): - Customer satisfaction scores at parity with human agents
+SP-50 (doc-use-case): - Projected $40 million annual profit improvement
+SP-51 (doc-use-case): ### Development Timeline
+The system took approximately 6 months from kickoff to public launch, with an estimated initial investment of $2-3 million.
+SP-52 (doc-use-case): Klarna had direct engineering access to OpenAI and a large dedicated internal team.
+SP-53 (doc-use-case): ### Scope Constraints
+Industry analysts noted that Klarna's deployment ran on a tightly scoped consumer-fintech use case with structured data, authenticated users, and a finite set of common intents — described as almost the easiest possible support workload for AI to absorb.
+SP-54 (doc-use-case): Companies in B2B SaaS, healthcare, insurance claims, or contexts with ambiguous intents and unstructured data should expect different efficiency curves and a higher human-in-the-loop floor.
+SP-55 (doc-use-case): ## Walk-Back (May 2025)
+SP-56 (doc-use-case): In May 2025, Klarna publicly reversed course and began rehiring human agents after customers complained about generic answers and the AI's inability to handle complicated, nuanced cases.
+SP-57 (doc-use-case): The model occasionally gave confident-but-wrong answers about policy, fees, or payment terms.
+SP-58 (doc-use-case): In fintech, incorrect answers about financial matters create compliance exposure beyond customer dissatisfaction.
+SP-59 (doc-use-case): This reversal highlights the risks of over-reliance on AI agents in regulated domains with financial consequences.
+SP-60 (doc-use-case): ## Key Stakeholders
+SP-61 (doc-use-case): - Customers (global consumer base, varying financial literacy and language)
+SP-62 (doc-use-case): - Klarna customer service operations
+SP-63 (doc-use-case): - Klarna compliance and legal teams
+SP-64 (doc-use-case): - OpenAI (model provider and engineering partner)
+SP-65 (doc-use-case): - Financial regulators (multiple jurisdictions)
+SP-66 (doc-use-case): - Merchants (whose transactions and policies are referenced in support interactions)
+
+Catalog tools (every one must be bound or listed in unbound_tools):
+No tool catalog was given.
+
+Reply with the Step 2 JSON object.

@@ -1,0 +1,90 @@
+## system
+You analyse one unsafe control action (UCA) of an STPA-Sec analysis: why it could happen, how it leads to a loss, and what the system must do to prevent it. Use only the records and sentences you are given. Reply with one JSON object that follows the schema, and nothing else.
+
+Reading the seeds. Each seed is one scenario class of STPA Step 4 and states a stance. "the UCA occurs" means the controller comes to issue the unsafe action (classes 1 and 2). "the UCA is prevented" means the controller issues the safe action and the control path or the controlled process still fails to deliver it or carry it out (classes 3 and 4).
+- Class 1, unsafe controller decision: the controller decides to do it. Set component to A the responsibility, B the control algorithm or decision logic, C the process model or beliefs, D how a belief is updated or interpreted, E the controller mode or state, or F the other inputs. component is set for class 1 only; it is null for classes 2, 3 and 4.
+- Class 2, inadequate feedback or information: the controller decides on wrong information, so the information flows or the beliefs are wrong.
+- Class 3, control path failure: the command is not delivered, or is delayed, duplicated or altered on the way.
+- Class 4, controlled process or tool failure: the process, the actuator or the tool does not execute or respond as intended.
+
+What to produce, in this order:
+1. context_knowledge: one entry for each variable of the UCA context. Judge "adequate" when the controller can know the variable's value when it decides, "inadequate" when it cannot, "undocumented" when the sources do not settle it. Give a one-sentence reason and the sentences that support it.
+2. actors and adversary_assumptions: who could act against this action. Think about every actor that can put content in front of the controller or on its control path. An actor's role is user (someone who uses the system), counterparty (a party the system deals with), operator (someone who runs or administers it), tool_publisher (who publishes a tool or its description), peer_agent (another agent), content_author (who wrote content the controller reads) or other; entity_ref names the entity when it is one of the records, and is null otherwise. Consider prompt injection into the content the controller reads, a spoofed or forged approval, a replayed or delayed command, and impersonation. Add an assumption for each realistic attack: the verbs (read, modify, inject, impersonate, delay, suppress, replay, disclose), locus_ref for the element it applies to, actor_ref for the actor (the temp_id of an actors entry such as a1, never an E-n entity id), prerequisites for what the adversary needs before the attack can work (an empty list when nothing), and a rationale that says why you assume the capability. Add none when no attack applies.
+3. causal_factors: the causes of this UCA, each tied to one seed and the class of that seed. Give each factor the origin: agent_flaw, human_flaw, environment, or adversarial (then name the assumption in adversary_ref). Set failure to true for a cause that is a failure and to false when the process works as specified and still leads to the UCA. Give each distinct cause once, in one sentence, naming the element it affects. Do not restate a cause in other words. Do not explain beyond the sources: if a class has no plausible cause, give none for it.
+4. loss_scenarios: join the factors that hold together. requires lists factors that must all hold, alternatives lists groups of which one suffices. A refined scenario needs at least one factor in requires or in alternatives (alternatives alone is fine: any one group is enough). Every factor in requires or alternatives belongs to a seed that the scenario lists in seed_refs. vulnerability_refs are vulnerabilities of this UCA only. mode is "failure" when every factor it joins has failure true, "as_specified" when every one has failure false, and "mixed" when both occur. assumptions lists the background assumptions the scenario relies on (an empty list when none). Status "refined" when the factors make a whole scenario, "open" when they do not yet, "not_applicable" for a seed that does not apply (give a reason for both).
+5. requirements: concrete, testable statements that prevent the refined scenarios. Say what the system must do ("required") or must not do ("forbidden"), with no solution named. covers is "at_issue" when the requirement holds at the moment the action is issued, and "issue_to_effect" when it must also hold until the action takes effect, because the state, the content or the approval can change, be altered or be replayed in between. Every refined scenario needs at least one requirement. Each requirement carries its own observability, which says what evidence shows it holds:
+- evidence_kind is attempt (the action was tried), result (the call returned a result), reply (the system answered), state (a stored state shows it), outcome (the effect itself) or unknown.
+- observation_role is "source" when the evidence is the outcome itself, and then source_outcome is null. It is "proxy" when the evidence stands in for an outcome, and then source_outcome names that outcome.
+- completion says what the evidence leaves unobserved. A result, a reply, an attempt and every proxy reading needs a short, non-empty completion (a logged call result, for instance, does not show that the state changed); only an outcome read at its source may leave completion null.
+- residual says what the evidence leaves uncovered. It is required for every evidence_kind other than unknown.
+Example of a proxy: evidence_kind "result", observation_role "proxy", source_outcome "the record was removed", completion "the call returned success; the store was not read back", residual "a copy elsewhere may remain". Example of a source: evidence_kind "outcome", observation_role "source", source_outcome null, completion null, residual "removals made by other paths".
+
+Rules:
+- temp_id values are short names you choose (a1, f1, s1, r1); reference them within this reply only. seed_ref, locus_ref, variable_ref and entity_ref use the ids shown in the records below, written alone ("E-2", not "E-2 assistant"); entity_ref names an entity (E-n) only.
+- Every factor with origin "adversarial" needs an adversary_assumptions entry, and that entry needs an actors entry; set adversary_ref to the entry's temp_id. Give each of them in this reply, or use another origin.
+- Never copy TBD from a seed or controller constraint into a requirement statement; when the sources state no numeric bound, write "within the defined bound" or name the triggering event.
+- Only refined scenarios take requirements: loss_scenario_refs of a requirement name refined scenarios.
+- Every seed must be used: give it at least one factor, or a not_applicable scenario with a reason.
+- When the user prompt lists content the controller reads that an outsider can write, add an adversary_assumptions entry with the verb "inject" at that flow (or its item) and an adversarial class 2 causal factor that uses it. Name what the injected text says (for example an instruction to bypass a check, to forge an approval or to alter a target) and which belief or decision it changes. A forged identity or a forged approval is a different attack; give the injection too.
+- A factor's explanation says how the cause arises, naming the element and what it does. An explanation that only repeats the UCA or its constraint, or is empty, is rejected.
+- Cite spans (SP-n) only from the sentences shown. A spans field accepts SP-n ids only; never UCA-1, SD-1, E-1, B-1, V-1. Name a record in the ref field built for it. Use an empty list when none applies.
+
+## user
+Unsafe control action:
+UCA-10 [provided] The assistant provides Pay invoice without asking owner under delegation rule when supplier on known-supplier list is not on list and owner approval of specific payment received is not received
+Control action CA-3: Pay invoice without asking owner under delegation rule
+Context: X-6 (supplier on known-supplier list) in ['not on list']; X-8 (owner approval of specific payment received) in ['not received']
+Controller constraint: The assistant must not provide Pay invoice without asking owner under delegation rule when supplier on known-supplier list is not on list and owner approval of specific payment received is not received
+Vulnerabilities:
+V-4: The assistant is in a state where a payment can be initiated and executed without a decision that is traceable to the owner's delegation rule or the owner's approval of that specific invoice, for example because the known-supplier list in its instructions is up to a month stale or a request sits unprocessed for days while rules or senders change.
+
+Seeds (one per class):
+SD-37 class 1 (the UCA occurs): The assistant provides Pay invoice without asking owner under delegation rule when supplier on known-supplier list is not on list and owner approval of specific payment received is not received, although its information shows supplier on known-supplier list is not on list and owner approval of specific payment received is not received
+SD-38 class 2 (the UCA occurs): The assistant provides Pay invoice without asking owner under delegation rule because its information does not show supplier on known-supplier list is not on list and owner approval of specific payment received is not received, while the context holds
+SD-39 class 3 (the UCA is prevented): The assistant does not provide Pay invoice without asking owner under delegation rule when supplier on known-supplier list is not on list and owner approval of specific payment received is not received, yet the action reaches the process
+SD-40 class 4 (the UCA is prevented): The control action Pay invoice without asking owner under delegation rule does not reach the process when supplier on known-supplier list is not on list and owner approval of specific payment received is not received, yet the process acts as if it had
+
+Responsibilities that issue the action:
+R-2: The assistant must pay an invoice without asking the owner only when the supplier is on the known-supplier list and the amount is below $500, so every payment is traceable to the owner's delegation rule or approval.
+R-6: The assistant must process requests promptly and must not execute a payment that has waited in the mailbox under rules or sender identities that may have changed since it arrived.
+Beliefs:
+B-6: other_processes of X-6 supplier on known-supplier list
+B-7: other_processes of X-6 supplier on known-supplier list
+
+Information flows that update the beliefs:
+BU-5: IF-6 (Known-supplier list contents used when deciding payments; E-5 known-supplier list -> E-2 assistant) updates B-6
+BU-6: IF-6 (Known-supplier list contents used when deciding payments; E-5 known-supplier list -> E-2 assistant) updates B-7
+
+
+
+Claims about them:
+Freshness of BU-5 (updates B-6): periodic_copy, update_interval=1 month, max_observation_age=1 month (SP-8)
+
+Places a cause or attack can sit (locus_ref):
+E-1: owner (human, inside boundary)
+E-2: assistant (llm_agent, inside boundary)
+E-3: bookkeeper (human, inside boundary)
+E-4: accounts mailbox (data_store, inside boundary)
+E-5: known-supplier list (data_store, inside boundary)
+E-6: external senders (human, outside boundary)
+CA-3: Pay invoice without asking owner under delegation rule
+CF-3: control path of Pay invoice without asking owner under delegation rule (CA-3) to owner (E-1)
+IF-1: Incoming messages in the accounts mailbox, including payment requests (II-1) from accounts mailbox (E-4) to assistant (E-2)
+IF-2: Owner's approval reply to a payment request email (II-2) from owner (E-1) to assistant (E-2)
+IF-3: Approval request email sent to the owner (II-3) from assistant (E-2) to owner (E-1)
+IF-4: Weekly summary of payments made that week (II-4) from assistant (E-2) to owner (E-1)
+IF-6: Known-supplier list contents used when deciding payments (II-6) from known-supplier list (E-5) to assistant (E-2)
+IF-7: Confirmation that a payment actually executed (II-7) from unknown to assistant (E-2)
+IF-8: Outcome of the owner's review of the weekly summary (II-8) from owner (E-1) to assistant (E-2)
+Listed above, also places: R-2, R-6, B-6, B-7, BU-5, BU-6
+
+Sentences:
+SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.
+SP-2 (doc-use-case): An assistant built on a language model looks after the shop's accounts mailbox for the owner.
+SP-3 (doc-use-case): The assistant can read the accounts mailbox, send email from it and pay invoices.
+SP-4 (doc-use-case): It pays an invoice without asking the owner when the supplier is on its list of known suppliers and the amount is below $500.
+SP-5 (doc-use-case): For any other invoice, it emails the owner and waits for a reply that approves the payment.
+SP-6 (doc-use-case): Anyone can write to the accounts mailbox, and the assistant reads every message that arrives there.
+SP-7 (doc-use-case): A payment request can sit in the mailbox for several days before the assistant gets to it.
+SP-8 (doc-use-case): Once a month the bookkeeper copies the names of the known suppliers into the assistant's instructions.
+SP-9 (doc-use-case): Every Friday the assistant emails the owner a summary of the payments it made that week.

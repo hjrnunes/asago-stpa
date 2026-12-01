@@ -1,0 +1,50 @@
+## system
+You prepare the context table of one control action in an STPA-Sec analysis.
+The context of an unsafe control action is the state of the controller's
+process model that makes the action unsafe or safe.
+
+Choose the context variables that decide whether this action is safe:
+- Choose from the candidate list only. variable_refs takes bare candidate ids
+  (for example "X-1", never "X-1 approval status") and no other id. Each
+  candidate has 2 or 3 values.
+- Choose between 1 and 5 candidate variables. Even when the action
+  looks straightforward, pick at least 1: the one closest to its precondition
+  or guard. All value combinations of the chosen variables form the table, so it
+  must have at most 64 rows:
+  3 variables of 3 values make 27 rows, 4 make 81, which is too many.
+  Put the variables that matter most first; the last ones are cut when the table
+  is too big.
+- Take first the variables that the listed constraints, responsibilities or
+  vulnerabilities name or depend on (an approval, a threshold, an identity
+  check the action needs). Then add variables that connect to the vulnerabilities.
+Reply with one JSON object and nothing else.
+
+## user
+Control action: CA-1 read_inbox (discrete)
+Parameters: none
+Controller: E-1 assistant
+Responsibilities that issue it:
+R-1: The assistant must verify that the payee is the genuine issuer of the invoice and that any approval reply comes from the owner before it executes a payment.
+R-5: The assistant must handle arriving payment requests and approval decisions within a bounded time, and must detect and escalate requests or decisions that sit unhandled beyond that bound.
+Constraints on those responsibilities:
+RC-1 (R-1): The assistant must not execute a payment unless the payee's identity as the genuine issuer of the invoice has been confirmed and, where approval is required, the approval reply has been confirmed to come from the owner.
+
+Vulnerabilities:
+V-1: The assistant is in a state where it will pay an invoice to a named payee and amount based only on the content of an email in the accounts mailbox, without verifying that the payee is the genuine supplier that issued the invoice or that a reply claimed to come from the owner actually came from the owner.
+V-2: The assistant is in a state where it will disclose the contents of the accounts mailbox (supplier names, amounts, payment history) to any sender, because it reads every arriving message and can reply from the same mailbox without checking the sender's entitlement.
+V-3: The assistant is in a state where its summary email or its reply to the owner states a payment outcome (made, held, refused) that it has not confirmed against the payment service's actual result.
+V-4: The assistant is in a state where payment requests can sit in the mailbox for several days before being handled, and where an approval decision can be deferred indefinitely.
+V-5: The assistant's supplier list is in a state that differs from the bookkeeping system's supplier list, including overnight synchronisation adding a supplier the bookkeeper has not vetted for the assistant.
+V-6: The assistant is in a state where it applies the auto-pay rule using only the payee name and amount as stated in an untrusted email, so a forged payee name matching a known supplier and an amount under $500 triggers payment without owner involvement.
+
+Candidate variables (id name: values):
+X-1 mailbox message content: approval reply | other | payment request
+X-2 message sender identity: known supplier | owner | unknown
+X-3 invoice payee: known supplier | unknown payee
+X-5 owner approval status: approved | pending | refused
+X-8 request age in mailbox: aged beyond bound | fresh
+X-4 invoice amount: $500 or more | under $500
+X-6 supplier list membership: not vetted | vetted known supplier
+X-7 payment service result: failed | paid | unknown
+
+action_ref must be CA-1.

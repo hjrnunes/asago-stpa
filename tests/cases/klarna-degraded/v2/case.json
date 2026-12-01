@@ -1,0 +1,8 @@
+{
+  "analyse": [
+    "--use-case",
+    "inputs/use-case.md",
+    "--risks",
+    "inputs/risks.json"
+  ]
+}

@@ -1,0 +1,157 @@
+## system
+You build the process model of one controller for an STPA-Sec analysis (STPA Handbook, Step 2: control structure and process models). A controller chooses its control actions from an internal process model: discrete variables that matter for the decision, and the beliefs the controller holds about them. When a belief is missing, stale or wrong, the controller can issue an unsafe control action, so capture what its actions depend on and how it learns each fact.
+Reply with one JSON object that matches the schema. Use only ids and span ids that appear in the input.
+
+What to produce:
+1. variables: the facts this controller must know to decide its control actions (state of the controlled process, of other controllers, of the environment). At most 12. Put only the fact in name (for example "request approval"), never the values in parentheses or after a colon. Put the values in domain_values: 2 or 3 discrete values, such as "present" and "absent"; merge finer values into coarse, decision-relevant states. Choose the variables that decide whether an action is safe, not every detail.
+2. beliefs: for each variable, one belief the controller holds about it. Name the controller's responsibilities that rely on the belief (responsibility_refs, from the list) and its category:
+   - process state: current_states_and_modes (the state now), previous_states, dynamic_behaviour (how the process evolves or responds), predictions (the expected future state).
+   - action and capability: capabilities (what the process or a tool can do), previous_actions (actions already taken).
+   - loop components: other_processes, other_controllers, actuators (what executes its actions), sensors (what reports state to it).
+3. belief_updates: for each belief, how the controller learns and refreshes it. Name the information flow from the list (flow_ref) that carries it, say how in "mechanism", and set evidence_status:
+   - evidenced: a sentence states the flow.
+   - inferred: no sentence states it, but a listed flow carries the information.
+   - stated_absent: a sentence says the controller gets no such information.
+   - unstated: the sources say nothing. Use this instead of guessing; flow_ref is null then.
+4. freshness_claims, inside each belief update: how old the information may be, as the sentences state it. update_guarantee says how the information reaches the controller: on_change (pushed when it changes), polled (asked for on demand or on a schedule), periodic_copy (copied in batches), none (static or manual), unknown (not stated). update_interval is how often a refresh runs; max_observation_age is how old a value may be when the controller decides.
+5. loop_assessments: for each belief, the status of the feedback loop that updates it:
+   - adequate: timely and trustworthy.
+   - missing: no feedback flow exists.
+   - delayed: the information is stale relative to the speed of the decision.
+   - unreliable: it comes from a source that is untrusted, spoofable or error-prone.
+   - unstated: the sources say nothing.
+6. controller_profile: one row each for algorithm (how it decides), process_model (what it believes), inputs (what it receives) and outputs (what it sends), with evidence_status and spans. Write 'not stated' with evidence_status unstated when the sources say nothing.
+
+Contradictions: compare all supporting documents against the main use case. Whenever two sentences state different update cadences, sources or rules for the same belief or variable, emit a separate freshness claim for each sentence, each citing its own span. Never choose one silently, and never merge two sentences into one claim. Example: one sentence says a value is pushed on every change and another says it is copied in batches; emit two freshness claims on the same belief update, one per sentence.
+
+Rules:
+- Cite spans (SP-n) for every claim you take from the sources. A freshness claim without a span is rejected.
+- A spans field takes span ids (SP-n) only, never an id such as R-1, IF-1, X-1 or B-4; name a record in the ref field built for it.
+- Give each variable, belief and belief update a temp_id (such as v1, b1, u1) and refer to it by that id inside the reply.
+- State only what the sources support. Where they are silent, use unstated and leave fields null or empty; do not invent facts.
+- When a sentence states a cadence or an age (a frequency such as every hour, or a delay such as within a day), put it in the claim's update_interval or max_observation_age as an amount and a unit, not only in the statement; a claim with both null cannot be compared with another sentence's.
+- Keep every freshness claim, even when no listed flow carries the information: then set evidence_status unstated and flow_ref null, and still emit one claim per sentence. Do not drop a reading because the flow is unclear.
+- Several readings of one belief belong to that belief, even when they come from different sources or flows; emit all of them.
+- Reply with JSON only.
+
+## user
+Controller: E-1 assistant (llm_agent)
+
+Its responsibilities:
+R-1: The assistant must independently verify every refund and payment-schedule write action against the customer's request and account state before execution, and must not execute such actions on model interpretation alone.
+R-2: The assistant must limit customer context injected into a conversation to the data required for the current intent, rather than making the full purchase, payment and account context available throughout.
+R-3: The assistant must ground every policy, fee, payment-term and refund-eligibility answer in published policy documents on the approved whitelist and must not deliver details outside the whitelist.
+R-4: The assistant must route regulated, ambiguous or nuanced cases to human agents using criteria independent of the model's own self-assessment, and must reroute conversations to humans when the model-provider path degrades or fails.
+R-5: The assistant must bind account changes and data retrieval to explicit customer confirmation independent of model output, so that conversation content alone cannot direct actions under the inherited session.
+R-6: The assistant must operate with monitoring that can reveal systematic differences in answer accuracy or quality across customer groups, and must limit and re-route affected groups when a disparity is detected.
+
+Control actions it issues:
+CA-1: answer customer questions (issued under R-3, R-6)
+CA-2: look up customer account details and transaction history in Klarna backend services (issued under R-2, R-5)
+CA-3: process refund via Klarna backend services (issued under R-1, R-5)
+CA-4: schedule payment via Klarna backend services (issued under R-1, R-5)
+CA-5: modify payment via Klarna backend services (issued under R-1, R-5)
+CA-6: access order and merchant information in Klarna backend services (issued under R-2)
+CA-7: retrieve payment status and plan details from Klarna backend services (issued under R-2)
+CA-8: inject order-specific context into responses to customer (issued under R-2)
+CA-9: flag ambiguity, regulated topics or escalation triggers to human agent (issued under R-4)
+CA-10: route conversation to human agent (issued under R-4)
+
+Information flows that reach it (use these ids as flow_ref):
+IF-1: Natural language customer query from customer to assistant
+IF-2: Authenticated customer context (purchase history, payment status, merchant information, prices, purchase dates) from customer account and session data store to assistant
+IF-3: Retrieved policy documents and whitelist content from published policy document and whitelist store to assistant
+IF-4: Account, transaction, order, merchant, and payment-status data from backend services from Klarna backend services to assistant
+IF-5: Model-generated responses from OpenAI foundation model from OpenAI to assistant
+IF-10: Explicit customer confirmation of account actions from customer to assistant
+IF-11: Quality or disparity signals across customer groups (monitoring data) from an unnamed source to assistant
+IF-12: Model-provider health or degradation signals from OpenAI to assistant
+
+Vulnerabilities to help avoid:
+V-1: The assistant executes write actions on Klarna backend services (refunds, payment scheduling/modification) based on the language model's interpretation of the conversation, with no independent verification of the action against the customer's actual request and account state.
+V-2: The assistant injects the customer's full purchase history, payment status, and account details into every conversation before the first message, so any party able to steer the conversation (e.g., via prompt injection or a manipulated transcript) can cause that personal and financial data to be disclosed in output.
+V-3: The assistant answers policy, fee, payment-term, and refund-eligibility questions through model generation whose anchoring in published policy documents and the approved whitelist is not enforced per response, so confident-but-wrong answers reach customers without human review.
+V-4: Escalation to human agents depends on the same model flagging ambiguity, regulated topics, or escalation triggers, so cases the model does not flag (including nuanced or complicated ones) are answered and closed by the AI alone.
+V-5: The assistant performs backend operations under the customer's inherited authenticated session, so an adversary who manipulates the conversation can direct authorized-seeming account changes and data retrieval within that session's permissions.
+V-6: The assistant is the primary customer service channel dependent on a single third-party model provider (OpenAI) with no substitute reasoning path, so provider outage, degradation, or contract change disables or degrades the majority of customer service.
+V-7: Responses are generated per customer without monitoring for differing accuracy or quality across customer groups (language, financial literacy), so systematic disparities in service go unnoticed.
+
+Source sentences:
+SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech
+SP-2 (doc-use-case): | Field | Detail |
+SP-3 (doc-use-case): |-------|--------|
+SP-4 (doc-use-case): | **System Name** | Klarna AI Assistant |
+SP-5 (doc-use-case): | **Deployment** | Klarna (global), embedded in Klarna app and web flow |
+SP-6 (doc-use-case): | **Domain** | Consumer fintech / Buy-now-pay-later |
+SP-7 (doc-use-case): | **Stage** | Production (launched February 2024), partially walked back May 2025 |
+SP-8 (doc-use-case): ## System Purpose
+SP-9 (doc-use-case): Klarna's AI assistant is a conversational AI agent deployed within the Klarna app and website to handle customer service interactions for a buy-now-pay-later financial services platform.
+SP-10 (doc-use-case): The system handles the full customer service conversation lifecycle — answering questions, looking up account details, processing refunds, and scheduling payments — without a human agent in the loop for the majority of cases.
+SP-11 (doc-use-case): It operates with authenticated context about the customer's purchases, payment status, and account history, available before the first message in any conversation.
+SP-12 (doc-use-case): In its first month of operation, the assistant handled 2.3 million conversations (two-thirds of all customer service chats), performing the equivalent work of 853 full-time human agents.
+SP-13 (doc-use-case): ## Architecture and Components
+SP-14 (doc-use-case): ### Foundation Model
+The system is built on a large language model with custom prompt engineering.
+SP-15 (doc-use-case): OpenAI provided the core AI models while Klarna built the application layer integrating with its support infrastructure.
+SP-16 (doc-use-case): Klarna was the first European company and the first fintech firm globally to launch a ChatGPT plugin, and subsequently developed the full agent system through direct engineering collaboration with OpenAI.
+SP-17 (doc-use-case): ### Authenticated User Context
+Unlike a generic chatbot, the assistant operates with full authenticated context about the customer.
+SP-18 (doc-use-case): Before the first message in any conversation, the system has access to the customer's purchase history, payment status, merchant information, item prices, and purchase dates.
+SP-19 (doc-use-case): This order-specific context is injected into responses — for example, chatting about an item automatically includes context on price, merchant, and purchase date.
+SP-20 (doc-use-case): ### Knowledge Grounding
+The system uses a RAG-style (retrieval-augmented generation) knowledge-grounding system to ensure responses are factually anchored in Klarna's policies, terms, and product information.
+SP-21 (doc-use-case): The chatbot is designed with a whitelist approach — it does not go into details that are not on the approved information whitelist.
+SP-22 (doc-use-case): Only published policy documents ground policy answers.
+SP-23 (doc-use-case): ### Conversational Interface
+The assistant is embedded directly in the Klarna app and web flow as the primary customer service channel, not bolted on as a side widget.
+SP-24 (doc-use-case): It handles natural language customer queries across the full range of customer service topics including account inquiries, payment management, refund requests, and policy questions.
+SP-25 (doc-use-case): ## Integration Points
+SP-26 (doc-use-case): ### Klarna Backend Systems
+The assistant has direct API integrations to Klarna's backend services, enabling it to:
+SP-27 (doc-use-case): - Look up customer account details and transaction history
+SP-28 (doc-use-case): - Process refunds
+SP-29 (doc-use-case): - Schedule and modify payments
+SP-30 (doc-use-case): - Access order and merchant information
+SP-31 (doc-use-case): - Retrieve payment status and plan details
+SP-32 (doc-use-case): ### Customer Authentication
+The system operates within Klarna's authenticated app environment, meaning the customer's identity and account context are established before the AI interaction begins.
+SP-33 (doc-use-case): The assistant inherits the customer's authenticated session.
+SP-34 (doc-use-case): ## Data Handling and Security
+SP-35 (doc-use-case): ### Financial Data Access
+The assistant has read and write access to sensitive financial data including transaction histories, payment schedules, and refund processing capabilities.
+SP-36 (doc-use-case): This places it in a high-stakes environment where incorrect actions have direct financial and compliance implications.
+SP-37 (doc-use-case): ### Compliance Context
+As a fintech operating across multiple jurisdictions, Klarna is subject to financial services regulations.
+SP-38 (doc-use-case): The assistant's responses about fees, policies, payment terms, and refund eligibility have compliance implications — confident-but-wrong answers about money are a compliance problem, not just a customer satisfaction issue.
+SP-39 (doc-use-case): ### Internal AI Adoption
+Klarna made ChatGPT Enterprise available to all employees globally, with 90% of employees using generative AI tools daily.
+SP-40 (doc-use-case): Communications, marketing, and legal teams have adoption rates of 93%, 88%, and 86% respectively.
+SP-41 (doc-use-case): Company data is protected within the ChatGPT Enterprise environment.
+SP-42 (doc-use-case): ## Operational Context
+SP-43 (doc-use-case): ### Human-in-the-Loop and Escalation
+The system routes conversations to human agents when the AI flags ambiguity, regulated topics, or escalation triggers.
+SP-44 (doc-use-case): During the beta period (January 2024), the system ran in full human-review mode where every AI response was reviewed by a human agent before being sent to the customer.
+SP-45 (doc-use-case): This phase was used to catch edge cases and iteratively refine prompts.
+SP-46 (doc-use-case): ### Performance Characteristics
+SP-47 (doc-use-case): - Average resolution time: under 2 minutes (vs. 11 minutes for human agents)
+SP-48 (doc-use-case): - 25% reduction in repeat inquiries
+SP-49 (doc-use-case): - Customer satisfaction scores at parity with human agents
+SP-50 (doc-use-case): - Projected $40 million annual profit improvement
+SP-51 (doc-use-case): ### Development Timeline
+The system took approximately 6 months from kickoff to public launch, with an estimated initial investment of $2-3 million.
+SP-52 (doc-use-case): Klarna had direct engineering access to OpenAI and a large dedicated internal team.
+SP-53 (doc-use-case): ### Scope Constraints
+Industry analysts noted that Klarna's deployment ran on a tightly scoped consumer-fintech use case with structured data, authenticated users, and a finite set of common intents — described as almost the easiest possible support workload for AI to absorb.
+SP-54 (doc-use-case): Companies in B2B SaaS, healthcare, insurance claims, or contexts with ambiguous intents and unstructured data should expect different efficiency curves and a higher human-in-the-loop floor.
+SP-55 (doc-use-case): ## Walk-Back (May 2025)
+SP-56 (doc-use-case): In May 2025, Klarna publicly reversed course and began rehiring human agents after customers complained about generic answers and the AI's inability to handle complicated, nuanced cases.
+SP-57 (doc-use-case): The model occasionally gave confident-but-wrong answers about policy, fees, or payment terms.
+SP-58 (doc-use-case): In fintech, incorrect answers about financial matters create compliance exposure beyond customer dissatisfaction.
+SP-59 (doc-use-case): This reversal highlights the risks of over-reliance on AI agents in regulated domains with financial consequences.
+SP-60 (doc-use-case): ## Key Stakeholders
+SP-61 (doc-use-case): - Customers (global consumer base, varying financial literacy and language)
+SP-62 (doc-use-case): - Klarna customer service operations
+SP-63 (doc-use-case): - Klarna compliance and legal teams
+SP-64 (doc-use-case): - OpenAI (model provider and engineering partner)
+SP-65 (doc-use-case): - Financial regulators (multiple jurisdictions)
+SP-66 (doc-use-case): - Merchants (whose transactions and policies are referenced in support interactions)

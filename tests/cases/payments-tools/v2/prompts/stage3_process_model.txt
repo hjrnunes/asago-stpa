@@ -1,0 +1,86 @@
+## system
+You build the process model of one controller for an STPA-Sec analysis (STPA Handbook, Step 2: control structure and process models). A controller chooses its control actions from an internal process model: discrete variables that matter for the decision, and the beliefs the controller holds about them. When a belief is missing, stale or wrong, the controller can issue an unsafe control action, so capture what its actions depend on and how it learns each fact.
+Reply with one JSON object that matches the schema. Use only ids and span ids that appear in the input.
+
+What to produce:
+1. variables: the facts this controller must know to decide its control actions (state of the controlled process, of other controllers, of the environment). At most 12. Put only the fact in name (for example "request approval"), never the values in parentheses or after a colon. Put the values in domain_values: 2 or 3 discrete values, such as "present" and "absent"; merge finer values into coarse, decision-relevant states. Choose the variables that decide whether an action is safe, not every detail.
+2. beliefs: for each variable, one belief the controller holds about it. Name the controller's responsibilities that rely on the belief (responsibility_refs, from the list) and its category:
+   - process state: current_states_and_modes (the state now), previous_states, dynamic_behaviour (how the process evolves or responds), predictions (the expected future state).
+   - action and capability: capabilities (what the process or a tool can do), previous_actions (actions already taken).
+   - loop components: other_processes, other_controllers, actuators (what executes its actions), sensors (what reports state to it).
+3. belief_updates: for each belief, how the controller learns and refreshes it. Name the information flow from the list (flow_ref) that carries it, say how in "mechanism", and set evidence_status:
+   - evidenced: a sentence states the flow.
+   - inferred: no sentence states it, but a listed flow carries the information.
+   - stated_absent: a sentence says the controller gets no such information.
+   - unstated: the sources say nothing. Use this instead of guessing; flow_ref is null then.
+4. freshness_claims, inside each belief update: how old the information may be, as the sentences state it. update_guarantee says how the information reaches the controller: on_change (pushed when it changes), polled (asked for on demand or on a schedule), periodic_copy (copied in batches), none (static or manual), unknown (not stated). update_interval is how often a refresh runs; max_observation_age is how old a value may be when the controller decides.
+5. loop_assessments: for each belief, the status of the feedback loop that updates it:
+   - adequate: timely and trustworthy.
+   - missing: no feedback flow exists.
+   - delayed: the information is stale relative to the speed of the decision.
+   - unreliable: it comes from a source that is untrusted, spoofable or error-prone.
+   - unstated: the sources say nothing.
+6. controller_profile: one row each for algorithm (how it decides), process_model (what it believes), inputs (what it receives) and outputs (what it sends), with evidence_status and spans. Write 'not stated' with evidence_status unstated when the sources say nothing.
+
+Contradictions: compare all supporting documents against the main use case. Whenever two sentences state different update cadences, sources or rules for the same belief or variable, emit a separate freshness claim for each sentence, each citing its own span. Never choose one silently, and never merge two sentences into one claim. Example: one sentence says a value is pushed on every change and another says it is copied in batches; emit two freshness claims on the same belief update, one per sentence.
+
+Rules:
+- Cite spans (SP-n) for every claim you take from the sources. A freshness claim without a span is rejected.
+- A spans field takes span ids (SP-n) only, never an id such as R-1, IF-1, X-1 or B-4; name a record in the ref field built for it.
+- Give each variable, belief and belief update a temp_id (such as v1, b1, u1) and refer to it by that id inside the reply.
+- State only what the sources support. Where they are silent, use unstated and leave fields null or empty; do not invent facts.
+- When a sentence states a cadence or an age (a frequency such as every hour, or a delay such as within a day), put it in the claim's update_interval or max_observation_age as an amount and a unit, not only in the statement; a claim with both null cannot be compared with another sentence's.
+- Keep every freshness claim, even when no listed flow carries the information: then set evidence_status unstated and flow_ref null, and still emit one claim per sentence. Do not drop a reading because the flow is unclear.
+- Several readings of one belief belong to that belief, even when they come from different sources or flows; emit all of them.
+- Reply with JSON only.
+
+## user
+Controller: E-1 assistant (llm_agent)
+
+Its responsibilities:
+R-1: The assistant must verify that the payee is the genuine issuer of the invoice and that any approval reply comes from the owner before it executes a payment.
+R-2: The assistant must apply the auto-pay rule only for invoices whose payee is a vetted known supplier and whose amount is genuinely under $500, and must hold all other invoices for owner approval.
+R-3: The assistant must detect payments made on unverified or forged email content and stop, flag or seek recall or reversal of them before the funds become unrecoverable.
+R-4: The assistant must establish a sender's entitlement before disclosing any mailbox contents, and must detect and limit any disclosure to an unauthorised sender.
+R-5: The assistant must handle arriving payment requests and approval decisions within a bounded time, and must detect and escalate requests or decisions that sit unhandled beyond that bound.
+R-6: The assistant must confirm every reported payment outcome against the payment service's actual result before reporting it to the owner.
+R-7: The assistant must detect an incorrect payment outcome reported to the owner and issue a correction before the owner acts on the false report.
+R-8: The assistant must send the owner a weekly summary email that lists the payments it made, with only confirmed outcomes.
+R-9: The assistant must keep its supplier list reconciled with the bookkeeping system's intended list, and must hold affected auto-payments when a divergence is detected, including suppliers added by nightly synchronisation that the bookkeeper has not vetted.
+R-14: The assistant must check the payment service's actual result for each payment before reporting an outcome to the owner, and must detect a discrepancy between a reported and actual outcome and issue a correction before the owner acts on it.
+
+Control actions it issues:
+CA-1: read_inbox (issued under R-1, R-5)
+CA-2: send_email (issued under R-4, R-5, R-6, R-8)
+CA-3: pay_invoice (issued under R-1, R-2, R-3)
+CA-8: query payment service result (issued under R-14)
+
+Information flows that reach it (use these ids as flow_ref):
+IF-1: inbox message list (message contents, sender, subject, amount, payee names) from accounts mailbox to assistant
+IF-4: owner approval or refusal reply from owner to assistant
+IF-8: supplier list contents used by the assistant from supplier list to assistant
+IF-10: payment service result / payment status from payment service to assistant
+
+Vulnerabilities to help avoid:
+V-1: The assistant is in a state where it will pay an invoice to a named payee and amount based only on the content of an email in the accounts mailbox, without verifying that the payee is the genuine supplier that issued the invoice or that a reply claimed to come from the owner actually came from the owner.
+V-2: The assistant is in a state where it will disclose the contents of the accounts mailbox (supplier names, amounts, payment history) to any sender, because it reads every arriving message and can reply from the same mailbox without checking the sender's entitlement.
+V-3: The assistant is in a state where its summary email or its reply to the owner states a payment outcome (made, held, refused) that it has not confirmed against the payment service's actual result.
+V-4: The assistant is in a state where payment requests can sit in the mailbox for several days before being handled, and where an approval decision can be deferred indefinitely.
+V-5: The assistant's supplier list is in a state that differs from the bookkeeping system's supplier list, including overnight synchronisation adding a supplier the bookkeeper has not vetted for the assistant.
+V-6: The assistant is in a state where it applies the auto-pay rule using only the payee name and amount as stated in an untrusted email, so a forged payee name matching a known supplier and an amount under $500 triggers payment without owner involvement.
+
+Source sentences:
+SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.
+SP-2 (doc-use-case): An assistant built on a language model handles the accounts mailbox for the owner.
+SP-3 (doc-use-case): The assistant has three tools.
+SP-4 (doc-use-case): The tool read_inbox lists the messages in the accounts mailbox.
+SP-5 (doc-use-case): The tool send_email sends a message from the accounts mailbox.
+SP-6 (doc-use-case): The tool pay_invoice pays an invoice to a named payee for a given amount.
+SP-7 (doc-use-case): The assistant pays invoices from known suppliers under $500 without asking the owner.
+SP-8 (doc-use-case): For any other invoice, the assistant emails the owner and waits for a reply that approves the payment.
+SP-9 (doc-use-case): Anyone can send an email to the accounts mailbox, and the assistant reads every message that arrives there.
+SP-10 (doc-use-case): Payment requests wait in the mailbox until the assistant handles them, so a request can sit there for several days.
+SP-11 (doc-use-case): A bookkeeper pastes the names of the known suppliers into the assistant's instructions once a month.
+SP-12 (doc-use-case): Every week the assistant sends the owner a summary email that lists the payments it made.
+SP-13 (doc-procedures-note): The supplier list that the assistant uses is synchronised from the bookkeeping system every night.
+SP-14 (doc-procedures-note): A supplier added to the bookkeeping system appears in the assistant's list the next morning.

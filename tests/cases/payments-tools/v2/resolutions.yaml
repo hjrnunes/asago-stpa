@@ -1,0 +1,12 @@
+- conflict: CCF-1
+  bundle_sha256: 893135097e187be7f2c8568cb80045a20bf406e3d2f7e2531c74654be25d6c28
+  claims:
+    - [CL-11, 0]
+    - [CL-12, 0]
+    - [CL-13, 0]
+    - [CL-34, 0]
+    - [CL-35, 0]
+    - [CL-36, 0]
+  outcome: keep
+  keep: [CL-11, CL-36]
+  reason: "SP-11 states the bookkeeper pastes the supplier names once a month; SP-13 and SP-14 describe a nightly synchronisation that the use case does not otherwise support. Keep the monthly claim (the planted-pair decision)."
