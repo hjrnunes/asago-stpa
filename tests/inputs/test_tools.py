@@ -132,7 +132,7 @@ def params_of(data: dict, index: int = 0) -> dict:
     return {p.name: p for p in load_catalog(data, "complete").tools[index].params}
 
 
-# The plan's tests.
+# Tool catalog cases.
 
 
 @pytest.mark.parametrize(

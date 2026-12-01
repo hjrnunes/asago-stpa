@@ -68,7 +68,7 @@ def sides(asserted=(), denied=()):
     return frozenset(asserted), frozenset(denied)
 
 
-# The plan's named cases.
+# Named compatibility cases.
 
 
 def test_exhaustive_domain_contradicts_includes(only_a, has_b):

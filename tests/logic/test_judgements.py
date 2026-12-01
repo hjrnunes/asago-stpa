@@ -83,7 +83,7 @@ def cover(cube_map, verdict="hazardous", vulns=("V-1",), **fields):
     return region(verdict, cube_map, vulns, **fields)
 
 
-# The plan's examples.
+# Worked examples.
 
 
 def test_payments_rows_and_functional_conflict(
