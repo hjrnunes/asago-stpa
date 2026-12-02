@@ -13,6 +13,19 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import NamedTuple
 
+from asago_stpa.export.plain import (
+    ADVICE_TEXT,
+    PARAMETER_WORDS,
+    PREFACE,
+    REASON_WORDS,
+    RULE_BY_NAME,
+    SECTION_GUIDES,
+    STATUS_WHY,
+    STATUS_WORDS,
+    TASKS,
+    UCA_TYPE_WORDS,
+    VALUE_TYPE_WORD,
+)
 from asago_stpa.logic.claim_state import active_claims, open_conflicts, standings
 from asago_stpa.logic.current import (
     current_conflicts,
@@ -146,6 +159,12 @@ def table_cell(text: str) -> str:
     return prose(text).replace("|", "\\|")
 
 
+def _code(text: str) -> str:
+    """Return `text` as one-line inline code that cannot open a fence or tag."""
+    cleaned = prose(text).replace("\\`", "'")
+    return f"`{cleaned}`"
+
+
 def _label(text: str, fallback: str = "") -> str:
     """Return `text` as the inside of a quoted Mermaid label, or `fallback` when it
     is blank."""
@@ -173,10 +192,11 @@ def _joined(items: Iterable[str]) -> str:
 
 
 def _section(title: str, body: Iterable[str]) -> list[str]:
-    """A level-two heading and its body, ended by one blank line."""
+    """A level-two heading, its plain guide and its body, ended by one blank line."""
     lines = list(body) or [NONE]
     tail = [] if lines[-1] == "" else [""]
-    return [f"## {title}", "", *lines, *tail]
+    guide = SECTION_GUIDES[title]
+    return [f"## {title}", "", f"*{guide}*", "", *lines, *tail]
 
 
 def _block(label: str, items: Sequence[str]) -> list[str]:
@@ -508,13 +528,13 @@ def _action_rows(snap: Snapshot, ucas: Sequence[UCA]) -> tuple[tuple[str, str], 
     return tuple(rows.items())
 
 
-def _uca_text(uca: UCA, typed: bool) -> str:
+def _uca_table_entry(uca: UCA, typed: bool) -> str:
     name = f"{uca.id} ({uca.type.replace('_', ' ')})" if typed else uca.id
-    return table_cell(f"{name}: {uca.statement}" if uca.statement else name)
+    return table_cell(name)
 
 
 def _uca_cell(ucas: Sequence[UCA], typed: bool) -> str:
-    return "<br>".join(_uca_text(uca, typed) for uca in ucas) or "-"
+    return ", ".join(_uca_table_entry(uca, typed) for uca in ucas) or "-"
 
 
 def _uca_row(action: str, label: str, ucas: Sequence[UCA]) -> str:
@@ -527,18 +547,80 @@ def _uca_row(action: str, label: str, ucas: Sequence[UCA]) -> str:
     return "| " + " | ".join([table_cell(f"{label} ({action})"), *cells]) + " |"
 
 
+def _uca_type_words(uca: UCA) -> str:
+    if uca.type == "provided" and uca.parameter is not None:
+        return VALUE_TYPE_WORD
+    return UCA_TYPE_WORDS[uca.type]
+
+
+def _uca_meta(uca: UCA) -> str:
+    parts = []
+    if uca.type == "provided" and uca.parameter is not None:
+        word = PARAMETER_WORDS.get(uca.parameter, uca.parameter.replace("_", " "))
+        parts.append(f"parameter: {word}")
+    if uca.vulnerabilities:
+        parts.append(f"vulnerabilities: {_ids(uca.vulnerabilities)}")
+    return f" ({'; '.join(parts)})" if parts else ""
+
+
+def _uca_context_lines(uca: UCA, var_names: dict[str, str]) -> list[str]:
+    if not uca.context:
+        return ["  - When: any context"]
+    items = [
+        f"    - {prose(var_names.get(e.var, e.var))}: "
+        f"{' or '.join(prose(v) for v in sorted(e.values))}"
+        for e in uca.context
+    ]
+    return ["  - When:", *items]
+
+
+def _uca_plain_lines(
+    uca: UCA, action_label: str, var_names: dict[str, str]
+) -> list[str]:
+    head = (
+        f"- **{prose(uca.id)}**: {_uca_type_words(uca)}, "
+        f"{_code(action_label)}{_uca_meta(uca)}"
+    )
+    qualified = (
+        ["  - Regardless of: " + _ids(var_names.get(v, v) for v in uca.qualified_by)]
+        if uca.qualified_by
+        else []
+    )
+    formal = [f"  - Formal statement: {prose(uca.statement)}"] if uca.statement else []
+    return [head, *_uca_context_lines(uca, var_names), *qualified, *formal]
+
+
+def _uca_detail_blocks(
+    snap: Snapshot, rows: Sequence[tuple[str, str]], ucas: Sequence[UCA]
+) -> list[str]:
+    var_names = {v.id: v.name for v in snap.variables}
+    lines: list[str] = []
+    for action, label in rows:
+        held = [u for u in ucas if u.action == action]
+        if not held:
+            continue
+        lines.extend(
+            _block(
+                f"**{_code(label)}** ({prose(action)})",
+                [x for u in held for x in _uca_plain_lines(u, label, var_names)],
+            )
+        )
+    return lines
+
+
 def _uca_table(bundle: AnalysisBundle) -> list[str]:
     snap = bundle.snapshot
     ucas = current_ucas(snap)
+    rows = _action_rows(snap, ucas)
     titles = " | ".join(title for title, _ in UCA_COLUMNS)
-    return _section(
-        "UCAs per control action",
-        [
-            f"| Control action | {titles} |",
-            "| " + " | ".join(["---"] * (len(UCA_COLUMNS) + 1)) + " |",
-            *(_uca_row(a, label, ucas) for a, label in _action_rows(snap, ucas)),
-        ],
-    )
+    table = [
+        f"| Control action | {titles} |",
+        "| " + " | ".join(["---"] * (len(UCA_COLUMNS) + 1)) + " |",
+        *(_uca_row(a, label, ucas) for a, label in rows),
+    ]
+    details = _uca_detail_blocks(snap, rows, ucas)
+    body = [*table, "", *details] if details else table
+    return _section("UCAs per control action", body)
 
 
 def _controller_constraints(bundle: AnalysisBundle) -> list[str]:
@@ -788,10 +870,43 @@ def _unresolved(questions: Iterable[Question]) -> Iterator[Question]:
     )
 
 
+def _unknown_why(status: str, reason: str | None) -> str:
+    """Plain explanation of why an unknown or not_assessable question ended so."""
+    raw = (reason or "").strip()
+    code, sep, detail = raw.partition(": ")
+    if code in REASON_WORDS:
+        lead = REASON_WORDS[code]
+        return f"{lead} ({prose(detail)})" if sep and detail else lead
+    lead = STATUS_WHY[status]
+    if raw:
+        return f"{lead} ({prose(raw)})"
+    return f"{lead} (no reason recorded)" if status == "unknown" else lead
+
+
+def _question_task(question: Question) -> tuple[str, str]:
+    """Plain `(asked, effect)` pair for a question's action and subject."""
+    subject = prose(question.key.subject)
+    task = TASKS.get(question.key.action)
+    if task is not None:
+        return (
+            task.asked.format(subject=subject),
+            task.effect.format(subject=subject),
+        )
+    action = prose(question.key.action)
+    suffix = f" for {subject}" if subject else ""
+    return f"to run {action}{suffix}", f"that step produced no result{suffix}"
+
+
 def _resolve_line(question: Question, discharged: int) -> str:
+    asked, effect = _question_task(question)
+    status_word = STATUS_WORDS[question.status]
+    why = _unknown_why(question.status, question.reason)
     more = f"; discharges {discharged} more" if discharged else ""
-    reason = prose(question.reason or "No reason recorded")
-    return f"- {reason}: {prose(question.key.text())} ({question.status}{more})"
+    key = _code(question.key.text())
+    return (
+        f"- Asked {asked}. Ended {status_word} because {why}. "
+        f"As a result, {effect}. ({key}, {question.status}{more})"
+    )
 
 
 def _questions_to_resolve(bundle: AnalysisBundle) -> list[str]:
@@ -879,9 +994,10 @@ def _assumptions(bundle: AnalysisBundle) -> list[str]:
 
 def _rule_block(rule: str, findings: Sequence[Finding]) -> list[str]:
     held = [f for f in findings if f.rule == rule]
-    return _block(
-        f"**{prose(rule)}** ({held[0].kind})", [_finding_line(f) for f in held]
-    )
+    plain = RULE_BY_NAME[rule]
+    header = f"**{plain.meaning}** ({_code(rule)}, {held[0].kind})"
+    hint = f"*{ADVICE_TEXT[plain.advice]}*"
+    return [header, "", hint, "", *(_finding_line(f) for f in held), ""]
 
 
 def _findings(bundle: AnalysisBundle) -> list[str]:
@@ -969,5 +1085,10 @@ def render_report(bundle: AnalysisBundle) -> str:
     The sections come in a fixed order and one bundle always gives the same text.
     The text ends with one newline.
     """
-    lines = [TITLE, "", *(line for section in SECTIONS for line in section(bundle))]
+    lines = [
+        TITLE,
+        "",
+        *PREFACE,
+        *(line for section in SECTIONS for line in section(bundle)),
+    ]
     return "\n".join(lines).rstrip("\n") + "\n"

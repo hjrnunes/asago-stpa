@@ -40,6 +40,7 @@ TAGS = re.compile(
     r"CWE-[0-9]|CAPEC-[0-9]|AML\.T[0-9]{4}|ATT&CK|MITRE ATLAS|OWASP|STRIDE"
 )
 TITLES = [
+    "How to read this report",
     "Status",
     "Scope",
     "Losses",
@@ -80,8 +81,11 @@ def _revised(snap: Snapshot, record_id: str, **fields: object) -> Snapshot:
 
 
 def _section(report: str, title: str) -> str:
-    """The text of one section, up to the next level-two heading."""
-    return report.split(f"## {title}\n", 1)[1].split("\n## ", 1)[0]
+    """The body of one section after its plain guide, up to the next heading."""
+    raw = report.split(f"## {title}\n", 1)[1].split("\n## ", 1)[0]
+    guide, _, rest = raw.lstrip("\n").partition("\n\n")
+    assert guide.startswith("*") and guide.endswith("*")
+    return rest
 
 
 def _group(text: str, label: str, mark: str = ":") -> str:
@@ -170,7 +174,7 @@ def test_the_sections_come_in_order_and_the_conflicts_heading_stands_once(bundle
     report = render_report(bundle())
     assert _titles(report) == TITLES
     assert report.count("## Conflicts and blocked work") == 1
-    assert report.startswith("# STPA analysis report\n\n## Status\n")
+    assert report.startswith("# STPA analysis report\n\n## How to read this report\n")
     assert report.endswith("\n") and not report.endswith("\n\n")
 
 
@@ -543,10 +547,14 @@ def test_the_uca_table_has_a_row_per_control_action():
         "order | Stopped too soon/applied too long |"
     )
     assert rows[1] == "| --- | --- | --- | --- | --- |"
-    assert rows[2:] == [
-        "| pay_invoice (CA-1) | - | UCA-1: The assistant pays an invoice outside "
-        "the delegation without the owner's approval. | - | - |"
-    ]
+    assert rows[2] == "| pay_invoice (CA-1) | - | UCA-1 | - | - |"
+    assert (
+        "- **UCA-1**: unsafe if done, `pay_invoice` (vulnerabilities: V-1)" in section
+    )
+    assert (
+        "  - Formal statement: The assistant pays an invoice outside the "
+        "delegation without the owner's approval."
+    ) in section
 
 
 def test_the_uca_table_names_the_type_where_a_column_holds_several():
@@ -566,10 +574,7 @@ def test_the_uca_table_names_the_type_where_a_column_holds_several():
     )
     report = render_report(_with(payments_complete(), early, late))
     row = next(line for line in report.splitlines() if line.startswith("| pay_invoice"))
-    assert (
-        "| UCA-2 (too early): The assistant pays before the reply.<br>"
-        "UCA-3 (out of order): The assistant pays after it reports. |"
-    ) in row
+    assert "| UCA-2 (too early), UCA-3 (out of order) |" in row
 
 
 def test_a_uca_without_a_statement_shows_its_id():
@@ -579,7 +584,7 @@ def test_a_uca_without_a_statement_shows_its_id():
         for line in render_report(_with(payments_complete(), bare)).splitlines()
         if line.startswith("| pay_invoice")
     )
-    assert row.startswith("| pay_invoice (CA-1) | UCA-2 | UCA-1:")
+    assert row.startswith("| pay_invoice (CA-1) | UCA-2 | UCA-1 |")
 
 
 def test_a_uca_of_an_unconfirmed_action_gets_a_row_and_the_action_is_a_candidate():
@@ -603,10 +608,8 @@ def test_a_uca_of_an_unconfirmed_action_gets_a_row_and_the_action_is_a_candidate
         statement="The assistant pays a draft.",
     )
     report = render_report(_with(payments_complete(), draft, stray))
-    assert (
-        "| pay_draft (CA-2) | - | UCA-2: The assistant pays a draft. | - | - |"
-        in report
-    )
+    assert "| pay_draft (CA-2) | - | UCA-2 | - | - |" in report
+    assert "  - Formal statement: The assistant pays a draft." in report
     candidates = _section(report, "Candidates")
     assert "- CA-2 (control action, seeded from TL-3): pay_draft" in candidates
 
@@ -646,7 +649,8 @@ def _after_replacement() -> AnalysisBundle:
 
 def test_the_report_reads_the_unsafe_control_actions_that_stand():
     report = render_report(_after_replacement())
-    assert "UCA-2: The assistant pays at once." in report
+    assert "- **UCA-2**:" in report
+    assert "  - Formal statement: The assistant pays at once." in report
     for title in ("UCAs per control action", "Controller constraints"):
         assert "UCA-1" not in _section(report, title)
     assert "outside the delegation" not in report
@@ -947,7 +951,7 @@ def test_an_open_contradictory_judgement_finding_is_an_unresolved_dispute():
         "[subjects: UCA-1]"
     )
     findings = _section(report, "Findings by rule")
-    assert "**uca.contradictory_judgements** (review)" in findings
+    assert "(`uca.contradictory_judgements`, review)" in findings
     assert "- FND-1 (open, warning): Two judgements disagree" in findings
 
 
@@ -970,10 +974,9 @@ def test_findings_are_grouped_by_rule():
         "Findings by rule",
     )
     rules = [line for line in section.splitlines() if line.startswith("**")]
-    assert rules == [
-        "**uca.contradictory_judgements** (review)",
-        "**uca.functional_conflict** (" + first.kind + ")",
-    ]
+    assert len(rules) == 2
+    assert rules[0].endswith("(`uca.contradictory_judgements`, review)")
+    assert rules[1].endswith(f"(`uca.functional_conflict`, {first.kind})")
     assert section.index("FND-1") < section.index("FND-2")
 
 
@@ -994,7 +997,10 @@ def test_a_placeholder_entry_is_one_line_with_the_children_it_discharged():
     bundle = _on(held, questions=(kept, *children))
     section = _section(render_report(bundle), "Questions to resolve")
     assert section.strip() == (
-        "- the hops of CF-1: explain_path|SD-3|s (not_assessable; discharges 3 more)"
+        "- Asked to run explain_path for SD-3. Ended not assessable because the "
+        "sources do not give enough to judge (the hops of CF-1). As a result, "
+        "that step produced no result for SD-3. "
+        "(`explain_path|SD-3|s`, not_assessable; discharges 3 more)"
     )
 
 
@@ -1002,7 +1008,11 @@ def test_an_unknown_question_without_a_reason_is_one_line():
     held = payments_complete()
     bundle = _on(held, questions=(_question("unknown"), _question("answered")))
     section = _section(render_report(bundle), "Questions to resolve")
-    assert section.strip() == "- No reason recorded: explain_path|SD-3|s (unknown)"
+    assert section.strip() == (
+        "- Asked to run explain_path for SD-3. Ended unknown because no usable "
+        "answer (no reason recorded). As a result, that step produced no result "
+        "for SD-3. (`explain_path|SD-3|s`, unknown)"
+    )
 
 
 def test_the_questions_to_resolve_are_the_unknown_entries_of_the_ledger():

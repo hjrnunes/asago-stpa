@@ -19,7 +19,8 @@ ACTION = "- The first action with no answered question is"
 def _status(bundle: AnalysisBundle) -> list[str]:
     report = render_report(bundle)
     section = report.split("## Status\n", 1)[1].split("\n## ", 1)[0]
-    return section.strip().splitlines()
+    _, _, body = section.lstrip("\n").partition("\n\n")
+    return body.strip().splitlines()
 
 
 def _question(
