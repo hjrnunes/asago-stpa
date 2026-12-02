@@ -20,16 +20,18 @@ from asago_stpa.export.plain import (
     TASKS,
 )
 from asago_stpa.export.report import SECTIONS, render_report
-from asago_stpa.model.base import QuestionDeps, cube
+from asago_stpa.model.base import ProvenanceRef, QuestionDeps, cube
 from asago_stpa.model.bundle import AnalysisBundle
 from asago_stpa.model.findings import RULES
 from asago_stpa.model.ledger import (
     IDENTICAL_FAILURE,
     INVALID_AFTER_CORRECTIONS,
+    Answer,
     Question,
     QuestionKey,
 )
-from asago_stpa.model.snapshot import with_added
+from asago_stpa.model.snapshot import get, with_added, with_replaced
+from asago_stpa.model.structure import Param
 from asago_stpa.pipeline.schemas import STAGE_SCHEMAS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -111,17 +113,15 @@ def test_every_uca_type_renders_in_plain_words(uca_type: str, expected: str):
 
 
 @pytest.mark.parametrize(
-    ("param", "word"),
+    ("param", "phrase"),
     [
-        ("wrong_direction", "wrong"),
-        ("excessive", "too large"),
-        ("insufficient", "too small"),
-        ("other_mode", "other mode"),
+        ("wrong_direction", "with the wrong invoice id"),
+        ("excessive", "with invoice id too large"),
+        ("insufficient", "with invoice id too small"),
+        ("other_mode", "with other mode invoice id"),
     ],
 )
-def test_parameter_deviation_renders_as_wrong_value_with_plain_word(
-    param: str, word: str
-):
+def test_parameter_deviation_names_the_sole_action_parameter(param: str, phrase: str):
     item = uca(
         "provided",
         id="UCA-9",
@@ -130,13 +130,64 @@ def test_parameter_deviation_renders_as_wrong_value_with_plain_word(
         statement="Formal parameter sentence.",
     )
     bundle = payments_complete()
-    report = render_report(
-        bundle.model_copy(update={"snapshot": with_added(bundle.snapshot, item)})
+    ca = get(bundle.snapshot, "CA-1").model_copy(
+        update={"rev": 1, "params": (Param(name="invoice_id", tool_arg=None),)}
     )
-    section = _section(report, "UCAs per control action")
+    snap = with_added(with_replaced(bundle.snapshot, ca), item)
+    section = _section(
+        render_report(bundle.model_copy(update={"snapshot": snap})),
+        "UCAs per control action",
+    )
     assert (
-        f"- **UCA-9**: unsafe with a wrong value, `pay_invoice` "
-        f"(parameter: {word}; vulnerabilities: V-1)"
+        f"- **UCA-9**: unsafe with a wrong value: `pay_invoice` "
+        f"{phrase} (vulnerabilities: V-1)"
+    ) in section
+
+
+def test_parameter_uca_uses_stage4_answer_parameter_names_and_falls_back():
+    ans = Answer(
+        id="ANS-99",
+        question=QuestionKey(action="stage4_judge_action", subject="CA-1"),
+        request_id="REQ-99",
+        content_digest="d",
+        payload_json=json.dumps(
+            {
+                "regions": [
+                    {"parameter": "wrong_direction", "parameter_name": "account_id"},
+                    {"parameter": "wrong_direction", "parameter_name": "currency_code"},
+                    {"parameter": "excessive", "parameter_name": "amount"},
+                ]
+            }
+        ),
+        premises=QuestionDeps(),
+    )
+    named = uca(
+        "provided",
+        id="UCA-9",
+        parameter="wrong_direction",
+        derived_from=(ProvenanceRef(kind="answer", ref="ANS-99", rev=0),),
+        from_judgements=(),
+    )
+    fallback = uca(
+        "provided",
+        id="UCA-10",
+        parameter="wrong_direction",
+        from_judgements=(),
+    )
+    bundle = payments_complete()
+    ca = get(bundle.snapshot, "CA-1").model_copy(update={"rev": 1, "params": ()})
+    snap = with_added(with_replaced(bundle.snapshot, ca), ans, named, fallback)
+    section = _section(
+        render_report(bundle.model_copy(update={"snapshot": snap})),
+        "UCAs per control action",
+    )
+    assert (
+        "- **UCA-9**: unsafe with a wrong value: `pay_invoice` "
+        "with the wrong account id and currency code (vulnerabilities: V-1)"
+    ) in section
+    assert (
+        "- **UCA-10**: unsafe with a wrong value: `pay_invoice` "
+        "with the wrong parameter (vulnerabilities: V-1)"
     ) in section
 
 
@@ -233,32 +284,32 @@ def test_questions_to_resolve_renders_plain_sentences_for_each_unknown_case():
     )
     assert (
         "- Asked to explain why UCA-17 could happen and to derive requirements. "
-        "Ended unknown because the model's reply stayed invalid after corrections "
-        "(actor_ref missing). As a result, UCA-17 has no loss scenarios or "
-        "requirements. (`stage5_uca_analysis|UCA-17|`, unknown)"
+        "Ended unknown because the model's reply stayed invalid after corrections. "
+        "As a result, UCA-17 has no loss scenarios or requirements. "
+        "(detail: actor_ref missing; key `stage5_uca_analysis|UCA-17|`, unknown)"
     ) in section
     assert (
         "- Asked to judge when CA-1 is unsafe. Ended unknown because the model's "
         "reply stayed invalid after corrections. As a result, CA-1 has no UCAs "
-        "from this judgement. (`stage4_judge_action|CA-1|`, unknown)"
+        "from this judgement. (key `stage4_judge_action|CA-1|`, unknown)"
     ) in section
     assert (
         "- Asked to describe what the controller believes about E-2. Ended unknown "
         "because the model repeated the same invalid reply. As a result, the "
         "controller's beliefs about E-2 are not recorded. "
-        "(`stage3_process_model|E-2|`, unknown)"
+        "(key `stage3_process_model|E-2|`, unknown)"
     ) in section
     assert (
         "- Asked to set the purpose (losses, vulnerabilities and constraints) for "
         "doc-use-case. Ended not assessable because the sources do not give enough "
         "to judge. As a result, the analysis has no losses, vulnerabilities or "
-        "constraints from doc-use-case. (`stage1_purpose|doc-use-case|`, "
+        "constraints from doc-use-case. (key `stage1_purpose|doc-use-case|`, "
         "not_assessable)"
     ) in section
     assert (
-        "- Asked to run custom_action. Ended unknown because no usable answer "
-        "(custom detail). As a result, that step produced no result. "
-        "(`custom_action||`, unknown)"
+        "- Asked to run custom_action. Ended unknown because no usable answer was "
+        "recorded. As a result, that step produced no result. "
+        "(detail: custom detail; key `custom_action||`, unknown)"
     ) in section
 
 

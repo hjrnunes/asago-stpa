@@ -8,6 +8,7 @@ passes through `prose`, `table_cell` or `_label`, which keep it on one line and 
 the fences, headings, tables and diagram that surround it.
 """
 
+import json
 import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -15,7 +16,7 @@ from typing import NamedTuple
 
 from asago_stpa.export.plain import (
     ADVICE_TEXT,
-    PARAMETER_WORDS,
+    PARAMETER_PHRASES,
     PREFACE,
     REASON_WORDS,
     RULE_BY_NAME,
@@ -547,20 +548,63 @@ def _uca_row(action: str, label: str, ucas: Sequence[UCA]) -> str:
     return "| " + " | ".join([table_cell(f"{label} ({action})"), *cells]) + " |"
 
 
-def _uca_type_words(uca: UCA) -> str:
-    if uca.type == "provided" and uca.parameter is not None:
-        return VALUE_TYPE_WORD
-    return UCA_TYPE_WORDS[uca.type]
+def _listed(words: Sequence[str]) -> str:
+    """\"a\", \"a and b\" or \"a, b and c\"."""
+    head, last = words[:-1], words[-1]
+    return f"{', '.join(head)} and {last}" if head else last
 
 
-def _uca_meta(uca: UCA) -> str:
-    parts = []
+def _answer_param_names(snap: Snapshot, uca: UCA) -> list[str]:
+    """The parameter names recorded on matching regions of the UCA's stage-4 answer."""
+    ans_ids = {d.ref for d in uca.derived_from if d.kind == "answer"}
+    names: list[str] = []
+    for ans in snap.answers:
+        if ans.id not in ans_ids:
+            continue
+        payload = json.loads(ans.payload_json)
+        for region in payload.get("regions", ()):
+            if region.get("parameter") == uca.parameter and region.get(
+                "parameter_name"
+            ):
+                names.append(region["parameter_name"])
+    return names
+
+
+def _param_name(snap: Snapshot, uca: UCA, action: ControlAction | None) -> str:
+    """The parameter name(s) of a parameter UCA, matching Names.param."""
+    sole = [action.params[0].name] if action and len(action.params) == 1 else []
+    raw = list(dict.fromkeys(_answer_param_names(snap, uca) or sole))
+    words = [prose(n.replace("_", " ")) for n in raw]
+    return _listed(words) if words else "parameter"
+
+
+def _param_phrase(snap: Snapshot, uca: UCA, action: ControlAction | None) -> str:
+    param = _param_name(snap, uca, action)
+    template = PARAMETER_PHRASES.get(uca.parameter or "")
+    if template is not None:
+        return template.format(param=param)
+    deviation = prose((uca.parameter or "").replace("_", " "))
+    return f"with {deviation} {param}"
+
+
+def _uca_summary_head(
+    snap: Snapshot, uca: UCA, action_label: str, action: ControlAction | None
+) -> str:
+    vulns = (
+        f" (vulnerabilities: {_ids(uca.vulnerabilities)})"
+        if uca.vulnerabilities
+        else ""
+    )
     if uca.type == "provided" and uca.parameter is not None:
-        word = PARAMETER_WORDS.get(uca.parameter, uca.parameter.replace("_", " "))
-        parts.append(f"parameter: {word}")
-    if uca.vulnerabilities:
-        parts.append(f"vulnerabilities: {_ids(uca.vulnerabilities)}")
-    return f" ({'; '.join(parts)})" if parts else ""
+        phrase = _param_phrase(snap, uca, action)
+        return (
+            f"- **{prose(uca.id)}**: {VALUE_TYPE_WORD}: "
+            f"{_code(action_label)} {phrase}{vulns}"
+        )
+    return (
+        f"- **{prose(uca.id)}**: {UCA_TYPE_WORDS[uca.type]}, "
+        f"{_code(action_label)}{vulns}"
+    )
 
 
 def _uca_context_lines(uca: UCA, var_names: dict[str, str]) -> list[str]:
@@ -575,12 +619,13 @@ def _uca_context_lines(uca: UCA, var_names: dict[str, str]) -> list[str]:
 
 
 def _uca_plain_lines(
-    uca: UCA, action_label: str, var_names: dict[str, str]
+    snap: Snapshot,
+    uca: UCA,
+    action_label: str,
+    action: ControlAction | None,
+    var_names: dict[str, str],
 ) -> list[str]:
-    head = (
-        f"- **{prose(uca.id)}**: {_uca_type_words(uca)}, "
-        f"{_code(action_label)}{_uca_meta(uca)}"
-    )
+    head = _uca_summary_head(snap, uca, action_label, action)
     qualified = (
         ["  - Regardless of: " + _ids(var_names.get(v, v) for v in uca.qualified_by)]
         if uca.qualified_by
@@ -594,15 +639,21 @@ def _uca_detail_blocks(
     snap: Snapshot, rows: Sequence[tuple[str, str]], ucas: Sequence[UCA]
 ) -> list[str]:
     var_names = {v.id: v.name for v in snap.variables}
+    actions = {a.id: a for a in snap.control_actions}
     lines: list[str] = []
-    for action, label in rows:
-        held = [u for u in ucas if u.action == action]
+    for action_id, label in rows:
+        held = [u for u in ucas if u.action == action_id]
         if not held:
             continue
+        action = actions.get(action_id)
         lines.extend(
             _block(
-                f"**{_code(label)}** ({prose(action)})",
-                [x for u in held for x in _uca_plain_lines(u, label, var_names)],
+                f"**{_code(label)}** ({prose(action_id)})",
+                [
+                    x
+                    for u in held
+                    for x in _uca_plain_lines(snap, u, label, action, var_names)
+                ],
             )
         )
     return lines
@@ -870,17 +921,13 @@ def _unresolved(questions: Iterable[Question]) -> Iterator[Question]:
     )
 
 
-def _unknown_why(status: str, reason: str | None) -> str:
-    """Plain explanation of why an unknown or not_assessable question ended so."""
+def _split_reason(status: str, reason: str | None) -> tuple[str, str | None]:
+    """Plain explanation and optional raw detail for an unknown question."""
     raw = (reason or "").strip()
     code, sep, detail = raw.partition(": ")
     if code in REASON_WORDS:
-        lead = REASON_WORDS[code]
-        return f"{lead} ({prose(detail)})" if sep and detail else lead
-    lead = STATUS_WHY[status]
-    if raw:
-        return f"{lead} ({prose(raw)})"
-    return f"{lead} (no reason recorded)" if status == "unknown" else lead
+        return REASON_WORDS[code], prose(detail) if sep and detail else None
+    return STATUS_WHY[status], prose(raw) if raw else None
 
 
 def _question_task(question: Question) -> tuple[str, str]:
@@ -900,12 +947,13 @@ def _question_task(question: Question) -> tuple[str, str]:
 def _resolve_line(question: Question, discharged: int) -> str:
     asked, effect = _question_task(question)
     status_word = STATUS_WORDS[question.status]
-    why = _unknown_why(question.status, question.reason)
+    why, detail = _split_reason(question.status, question.reason)
     more = f"; discharges {discharged} more" if discharged else ""
     key = _code(question.key.text())
+    lead_detail = f"detail: {detail}; " if detail else ""
     return (
         f"- Asked {asked}. Ended {status_word} because {why}. "
-        f"As a result, {effect}. ({key}, {question.status}{more})"
+        f"As a result, {effect}. ({lead_detail}key {key}, {question.status}{more})"
     )
 
 

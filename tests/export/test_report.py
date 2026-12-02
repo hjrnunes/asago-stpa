@@ -998,9 +998,9 @@ def test_a_placeholder_entry_is_one_line_with_the_children_it_discharged():
     section = _section(render_report(bundle), "Questions to resolve")
     assert section.strip() == (
         "- Asked to run explain_path for SD-3. Ended not assessable because the "
-        "sources do not give enough to judge (the hops of CF-1). As a result, "
-        "that step produced no result for SD-3. "
-        "(`explain_path|SD-3|s`, not_assessable; discharges 3 more)"
+        "sources do not give enough to judge. As a result, that step produced no "
+        "result for SD-3. (detail: the hops of CF-1; key `explain_path|SD-3|s`, "
+        "not_assessable; discharges 3 more)"
     )
 
 
@@ -1010,8 +1010,8 @@ def test_an_unknown_question_without_a_reason_is_one_line():
     section = _section(render_report(bundle), "Questions to resolve")
     assert section.strip() == (
         "- Asked to run explain_path for SD-3. Ended unknown because no usable "
-        "answer (no reason recorded). As a result, that step produced no result "
-        "for SD-3. (`explain_path|SD-3|s`, unknown)"
+        "answer was recorded. As a result, that step produced no result for SD-3. "
+        "(key `explain_path|SD-3|s`, unknown)"
     )
 
 

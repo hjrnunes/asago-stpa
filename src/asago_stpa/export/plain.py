@@ -460,10 +460,11 @@ UCA_TYPE_WORDS: dict[str, str] = {
 # the value.
 VALUE_TYPE_WORD = "unsafe with a wrong value"
 
-PARAMETER_WORDS: dict[str, str] = {
-    "wrong_direction": "wrong",
-    "excessive": "too large",
-    "insufficient": "too small",
+# Phrases for a parameter deviation, formatted with the parameter's name.
+PARAMETER_PHRASES: dict[str, str] = {
+    "wrong_direction": "with the wrong {param}",
+    "excessive": "with {param} too large",
+    "insufficient": "with {param} too small",
 }
 
 STATUS_WORDS: dict[str, str] = {
@@ -472,7 +473,7 @@ STATUS_WORDS: dict[str, str] = {
 }
 
 STATUS_WHY: dict[str, str] = {
-    "unknown": "no usable answer",
+    "unknown": "no usable answer was recorded",
     "not_assessable": "the sources do not give enough to judge",
 }
 
