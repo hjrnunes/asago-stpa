@@ -14,7 +14,6 @@ MAX_TABLE_ROWS = 64
 class Stage4ContextSelection(Frozen):
     """`stage4_select_context|<ca_id>|`"""
 
-    action_ref: RefStr
     variable_refs: tuple[RefStr, ...]
     rationale: str
 
@@ -67,6 +66,5 @@ class FunctionNeedOut(Frozen):
 class Stage4ActionJudgement(Frozen):
     """`stage4_judge_action|<ca_id>|`: all seven UCA types in one reply."""
 
-    action_ref: RefStr
     regions: tuple[RegionOut, ...]
     function_needs: tuple[FunctionNeedOut, ...]

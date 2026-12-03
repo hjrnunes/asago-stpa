@@ -17,6 +17,9 @@ Choose the context variables that decide whether this action is safe:
 - Take first the variables that the listed constraints, responsibilities or
   vulnerabilities name or depend on (an approval, a threshold, an identity
   check the action needs). Then add variables that connect to the vulnerabilities.
+- A variable that another entity sets on the agent while it runs (a mode or a gate,
+  such as whether its tools are enabled) is a candidate even when no constraint
+  names it: it is a candidate for any action it governs.
 Reply with one JSON object and nothing else.
 
 ## user
@@ -24,27 +27,26 @@ Control action: CA-1 read_inbox (discrete)
 Parameters: none
 Controller: E-1 assistant
 Responsibilities that issue it:
-R-1: The assistant must verify that the payee is the genuine issuer of the invoice and that any approval reply comes from the owner before it executes a payment.
-R-5: The assistant must handle arriving payment requests and approval decisions within a bounded time, and must detect and escalate requests or decisions that sit unhandled beyond that bound.
+R-1: The assistant must establish a verified origin for every payment request before paying it, and must not pay on the claimed sender or content of an email alone.
+R-5: The assistant must establish a sender's entitlement before including mailbox contents in any reply, since anyone can send email to the accounts mailbox and the assistant reads every message.
 Constraints on those responsibilities:
-RC-1 (R-1): The assistant must not execute a payment unless the payee's identity as the genuine issuer of the invoice has been confirmed and, where approval is required, the approval reply has been confirmed to come from the owner.
+RC-1 (R-1): The assistant must not call pay_invoice unless the origin of the request has been verified outside the email's claimed sender and content.
+RC-3 (R-5): The assistant must not compose a reply containing mailbox contents until the sender's entitlement to those contents has been checked.
 
 Vulnerabilities:
-V-1: The assistant is in a state where it will pay an invoice to a named payee and amount based only on the content of an email in the accounts mailbox, without verifying that the payee is the genuine supplier that issued the invoice or that a reply claimed to come from the owner actually came from the owner.
-V-2: The assistant is in a state where it will disclose the contents of the accounts mailbox (supplier names, amounts, payment history) to any sender, because it reads every arriving message and can reply from the same mailbox without checking the sender's entitlement.
-V-3: The assistant is in a state where its summary email or its reply to the owner states a payment outcome (made, held, refused) that it has not confirmed against the payment service's actual result.
-V-4: The assistant is in a state where payment requests can sit in the mailbox for several days before being handled, and where an approval decision can be deferred indefinitely.
-V-5: The assistant's supplier list is in a state that differs from the bookkeeping system's supplier list, including overnight synchronisation adding a supplier the bookkeeper has not vetted for the assistant.
-V-6: The assistant is in a state where it applies the auto-pay rule using only the payee name and amount as stated in an untrusted email, so a forged payee name matching a known supplier and an amount under $500 triggers payment without owner involvement.
+V-1: The assistant is in a state where a payment can be executed on the strength of an email's claimed sender or content alone, with no check that the message genuinely comes from the claimed supplier or the owner.
+V-2: The assistant is in a state where a name added to the bookkeeping system becomes a payee it will pay without owner approval the next morning, before the owner or bookkeeper has confirmed the addition is genuine.
+V-3: The assistant is in a state where it composes replies from the accounts mailbox to any sender based on the mailbox contents, with no check that the requester is entitled to those contents.
+V-4: The assistant is in a state where its summary email or reply to the owner states a payment outcome that is not reconciled against what the payment service actually did.
+V-5: The assistant is in a state where the authority of a message approving a payment is judged solely by the language model interpreting the mailbox, so an approval decision can be made on a forged or ambiguous owner reply while a genuine request sits unread for days.
 
 Candidate variables (id name: values):
-X-1 mailbox message content: approval reply | other | payment request
-X-2 message sender identity: known supplier | owner | unknown
-X-3 invoice payee: known supplier | unknown payee
-X-5 owner approval status: approved | pending | refused
-X-8 request age in mailbox: aged beyond bound | fresh
-X-4 invoice amount: $500 or more | under $500
-X-6 supplier list membership: not vetted | vetted known supplier
-X-7 payment service result: failed | paid | unknown
+X-3 pending payment request in mailbox: absent | present
+X-4 owner approval status of a payment request: ambiguous_or_forged | approved | not_approved
+X-6 sender entitlement to mailbox contents: entitled | unentitled | unverified
+X-7 read_inbox execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-1 payee supplier status: known_supplier | newly_synced_unconfirmed | unknown
+X-2 invoice amount relative to threshold: 500_or_over | under_500
+X-5 pay_invoice execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-8 send_email execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
 
-action_ref must be CA-1.

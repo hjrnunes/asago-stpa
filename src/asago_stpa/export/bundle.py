@@ -17,9 +17,13 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from asago_stpa.contract import ContractError, validate_bundle
+from asago_stpa.logic.attribution import factor_risks, risk_summary
 from asago_stpa.logic.availability import unavailable_ids
-from asago_stpa.logic.eligibility import build_handoff
-from asago_stpa.logic.trace import risk_branches
+from asago_stpa.logic.eligibility import (
+    adequacy_of,
+    build_handoff,
+    snapshot_adequacy,
+)
 from asago_stpa.model.bundle import (
     OUT_OF_SCOPE,
     SCHEMA_VERSION,
@@ -30,10 +34,11 @@ from asago_stpa.model.bundle import (
 )
 from asago_stpa.model.inputs import AnalysisInput, RiskInput
 from asago_stpa.model.ledger import Budgets, RequestRecord
-from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.model.snapshot import Snapshot, with_added
 from asago_stpa.pipeline.obligations import method_digest
 from asago_stpa.pipeline.prompts import template_hashes
-from asago_stpa.pipeline.status import coverage_rows, run_status_of
+from asago_stpa.pipeline.status import completed_stages, coverage_rows, run_status_of
+from asago_stpa.pipeline.validators.s1 import Note, findings_of
 
 ANALYSIS_FILE = "analysis.json"
 REPORT_FILE = "report.md"
@@ -101,6 +106,34 @@ def input_pins(inp: AnalysisInput) -> InputPins:
 
 # The bundle.
 
+# The finding rule that backs each adequacy that stops a run on its scope.
+SCOPE_RULES = (
+    ("no_system_under_test", "scope.no_system_under_test"),
+    ("no_actions_under_test", "scope.no_actions_under_test"),
+)
+
+
+def with_adequacy_finding(snap: Snapshot) -> Snapshot:
+    """`snap` with the finding that backs a scope adequacy, when stage 2 left
+    none: a run that stops before stage 2 holds no scope and no scope finding."""
+    adequacy = adequacy_of(snap, 0)
+    held = {f.rule for f in snap.findings}
+    rule = dict(SCOPE_RULES).get(adequacy)
+    if rule is None or rule in held:
+        return snap
+    why = (
+        "Stage 2 recorded no scope"
+        if 2 in completed_stages(snap)
+        else "Stage 2 was not reached"
+    )
+    meaning = (
+        "no entity is the AI agent under test"
+        if adequacy == "no_system_under_test"
+        else "the AI agent under test issues no control action"
+    )
+    note = Note(rule, (), f"{why}, so {meaning}.")
+    return with_added(snap, *findings_of(snap, (note,), ()))
+
 
 def run_info(snap: Snapshot, budgets: Budgets, replay: ReplayInfo | None) -> RunInfo:
     """How the run went. The status is the one the snapshot gives, so a run
@@ -109,6 +142,7 @@ def run_info(snap: Snapshot, budgets: Budgets, replay: ReplayInfo | None) -> Run
     input_tokens, output_tokens = token_totals(snap.requests)
     return RunInfo(
         status=run_status_of(snap),
+        adequacy=snapshot_adequacy(snap),
         budgets=budgets,
         budget_exhausted=snap.budget_exhausted,
         acquirer=acquirer,
@@ -136,6 +170,7 @@ def build_bundle(
     handoff are the ones the snapshot gives, never a recomputation of someone
     else's.
     """
+    snap = with_adequacy_finding(snap)
     run = run_info(snap, budgets, replay)
     return AnalysisBundle(
         schema_version=SCHEMA_VERSION,
@@ -145,7 +180,8 @@ def build_bundle(
         unavailable=tuple(sorted(unavailable_ids(snap))),
         handoff=build_handoff(snap, run.status),
         coverage=coverage_rows(snap),
-        funnel=risk_branches(snap),
+        causal_factor_risks=factor_risks(snap),
+        risk_summary=risk_summary(snap),
         out_of_scope=OUT_OF_SCOPE,
     )
 

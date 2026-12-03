@@ -35,7 +35,7 @@ def test_a_policy_rule_only_verdict_is_corrected_then_downgraded_with_a_finding(
     result = run2(acquirer)
     snap = result.snapshot
     held = {a.constraint: a for a in snap.constraint_assessments}
-    assert result.requests == 5
+    assert result.requests == 6
     assert "evidence_kind='implemented_mechanism'" in acquirer.requests[3].user
     assert held["SC-1a"].status == "enforced"
     assert held["SC-2a"].status == "not_assessable"
@@ -55,4 +55,4 @@ def test_a_corrected_policy_rule_verdict_is_accepted_without_a_finding():
     held = {a.constraint: a for a in result.snapshot.constraint_assessments}
     assert held["SC-1a"].status == "enforced"
     assert findings(result.snapshot, "structure.enforcement_undocumented") == []
-    assert result.requests == 4
+    assert result.requests == 5

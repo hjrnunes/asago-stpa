@@ -6,6 +6,9 @@ import json
 from helpers import FakeAcquirer, budgets
 from s5_helpers import frozen_snapshot, reply_dict, reply_json
 
+from asago_stpa.contract import validate_bundle
+from asago_stpa.export.bundle import build_bundle, bundle_bytes
+from asago_stpa.model.ledger import Budgets
 from asago_stpa.pipeline.dag import run_pipeline
 from asago_stpa.pipeline.schemas.s5 import Stage5UcaOutput
 from asago_stpa.pipeline.stage import DEFAULT_LIMITS
@@ -89,3 +92,22 @@ def test_nothing_is_dropped_from_a_sound_reply():
     sl = slice_of(frozen_snapshot(1), "UCA-1")
     out = Stage5UcaOutput.model_validate_json(reply_json("UCA-1"))
     assert drop_degenerate(sl, out) == (out, ())
+
+
+def test_an_observable_that_does_not_suit_the_kind_is_repaired_into_a_valid_bundle():
+    data = reply_dict("UCA-1")
+    data["requirements"][0]["observability"].update(
+        evidence_kind="state", observable="reply"
+    )
+    reply = json.dumps(data)
+    snap = run(FakeAcquirer({KEY: [reply, reply, reply]}))
+    assert snap.questions[0].status == "answered"
+    assert {o.observable for o in snap.observability} >= {"post_run_state"}
+    assert all(
+        o.observable in ("post_run_state", "reply", "tool_call")
+        for o in snap.observability
+    )
+    notes = [f for f in snap.findings if f.rule == "scenarios.observability_incomplete"]
+    assert any("cannot carry evidence_kind state" in f.message for f in notes)
+    bundle = build_bundle(snap, snap.input, Budgets())
+    assert validate_bundle(json.loads(bundle_bytes(bundle))) == ()

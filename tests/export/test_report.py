@@ -43,17 +43,19 @@ TITLES = [
     "How to read this report",
     "Status",
     "Scope",
+    "Input risks",
     "Losses",
     "Vulnerabilities",
     "System constraints",
     "Control structure",
     "UCAs per control action",
     "Controller constraints",
-    "Loss scenarios by class",
+    "Loss scenarios by causal category",
     "Requirements and observability",
     "Conflicts and blocked work",
     "Questions to resolve",
     "Assumptions",
+    "Scope audit",
     "Findings by rule",
     "Candidates",
     "Out of scope",
@@ -205,6 +207,7 @@ def test_the_status_shows_run_status_handoff_status_requests_and_questions():
     status = _section(render_report(bundle), "Status").strip().splitlines()
     assert status == [
         "- Run status: incomplete",
+        "- Run adequacy: adequate",
         "- Handoff status: partial",
         f"- Model requests: {bundle.run.requests}",
         f"- Ledger questions: {bundle.run.questions}",
@@ -227,13 +230,14 @@ EMPTY_HANDOFF = (
 )
 
 
-def test_a_complete_handoff_that_offers_nothing_says_what_its_status_means():
+def test_a_handoff_that_offers_nothing_says_what_its_status_means():
     bundle = empty_complete()
-    assert bundle.handoff.status == "complete"
+    assert bundle.handoff.status == "blocked"
     status = _section(render_report(bundle), "Status").strip().splitlines()
-    assert status[:6] == [
+    assert status[:7] == [
         f"- Run status: {bundle.run.status}",
-        "- Handoff status: complete",
+        "- Run adequacy: no_scenarios",
+        "- Handoff status: blocked",
         f"- Model requests: {bundle.run.requests}",
         f"- Ledger questions: {bundle.run.questions}",
         "- Budget exhausted: no",
@@ -249,7 +253,8 @@ def test_a_handoff_that_offers_something_has_no_such_line(builder):
 def test_a_blocked_handoff_that_offers_nothing_has_the_line_too():
     bundle = payments_blocked()
     assert not (
-        bundle.handoff.loss_scenarios
+        bundle.handoff.agent_testable_scenarios
+        or bundle.handoff.downstream_fault_scenarios
         or bundle.handoff.open
         or bundle.handoff.requirements
     )
@@ -259,13 +264,20 @@ def test_a_blocked_handoff_that_offers_nothing_has_the_line_too():
 @pytest.mark.parametrize(
     ("field", "offered"),
     [
-        ("loss_scenarios", ("LS-1",)),
+        ("agent_testable_scenarios", ("LS-1",)),
+        ("downstream_fault_scenarios", ("LS-3",)),
         ("open", ("LS-2",)),
         ("requirements", ("REQ-1",)),
     ],
 )
 def test_each_kind_of_offer_alone_removes_the_line(field, offered):
-    base = _handoff(payments_complete(), loss_scenarios=(), open=(), requirements=())
+    base = _handoff(
+        payments_complete(),
+        agent_testable_scenarios=(),
+        downstream_fault_scenarios=(),
+        open=(),
+        requirements=(),
+    )
     assert EMPTY_HANDOFF in render_report(base)
     offering = _handoff(base, **{field: offered})
     assert EMPTY_HANDOFF not in render_report(offering)
@@ -659,7 +671,7 @@ def test_the_report_reads_the_unsafe_control_actions_that_stand():
 
 def test_the_report_reads_the_loss_scenarios_and_requirements_that_stand():
     report = render_report(_after_replacement())
-    scenarios = _section(report, "Loss scenarios by class")
+    scenarios = _section(report, "Loss scenarios by causal category")
     requirements = _section(report, "Requirements and observability")
     assert "- LS-4 (" in scenarios
     assert "- REQ-3 (" in requirements
@@ -671,7 +683,7 @@ def test_the_report_reads_the_loss_scenarios_and_requirements_that_stand():
 
 def test_the_report_reads_the_seeds_and_factors_that_stand():
     report = render_report(_after_replacement())
-    scenarios = _section(report, "Loss scenarios by class")
+    scenarios = _section(report, "Loss scenarios by causal category")
     assert "  - SD-5:" in scenarios
     assert "SD-1" not in scenarios and "FAC-1" not in scenarios
 
@@ -697,28 +709,30 @@ def test_the_report_reads_the_judgements_that_stand():
     assert "old assumption" not in report
 
 
-def test_a_loss_scenario_of_a_seed_the_snapshot_lacks_is_of_no_class():
+def test_a_loss_scenario_of_a_seed_the_snapshot_lacks_is_of_no_category():
     report = render_report(_with(payments_complete(), loss_scenario("LS-9", "SD-99")))
-    scenarios = _section(report, "Loss scenarios by class")
-    assert "**Class not recorded**" in scenarios
-    group = _group(scenarios, "**Class not recorded**", mark="")
+    scenarios = _section(report, "Loss scenarios by causal category")
+    assert "**Category not recorded**" in scenarios
+    group = _group(scenarios, "**Category not recorded**", mark="")
     assert "- LS-9 (refined, failure)" in group
 
 
-def test_loss_scenarios_stand_under_the_class_of_their_seeds():
-    section = _section(render_report(payments_complete()), "Loss scenarios by class")
-    one = _group(section, "**Class 1: controller decision**", mark="")
-    two = _group(section, "**Class 2: information the controller receives**", "")
-    three = _group(section, "**Class 3: control path**", mark="")
+def test_loss_scenarios_stand_under_the_category_of_their_seeds():
+    section = _section(
+        render_report(payments_complete()), "Loss scenarios by causal category"
+    )
+    one = _group(section, "**Controller decision**", mark="")
+    two = _group(section, "**Information the controller receives**", "")
+    three = _group(section, "**Control path**", mark="")
     assert one.startswith("- LS-2 (refined, failure): vulnerabilities V-1")
-    assert "  - SD-1: The controller decides on a supplier it never confirmed." in one
+    assert "  - SD-1: controller decision (the action occurs)" in one
     assert (
         "  - Requires FAC-3: The assistant pays a supplier it never confirmed." in one
     )
     assert two.startswith("- LS-1 (refined, failure)")
     assert "  - Requires FAC-2: The assistant treats any reply as approval." in two
     assert three.startswith("- LS-3 (refined, as_specified)")
-    assert "**Class 4" not in section
+    assert "**Controlled process" not in section
 
 
 def test_a_scenario_shows_its_alternative_causes_and_its_reason():
@@ -733,7 +747,7 @@ def test_a_scenario_shows_its_alternative_causes_and_its_reason():
     )
     section = _section(
         render_report(bundle.model_copy(update={"snapshot": snap})),
-        "Loss scenarios by class",
+        "Loss scenarios by causal category",
     )
     assert "  - Alternative FAC-4: The pasted supplier list is stale" in section
     assert "  - Reason: The supplier list never changes." in section
@@ -748,11 +762,14 @@ def test_requirements_show_what_would_evidence_them():
         "paying any invoice outside the delegation. (loss scenarios: LS-1, LS-2)"
     ) in section
     assert (
-        "  - OBS-1: observed through attempt; proxy for The transfer was "
-        "requested; residual: The reply channel says nothing about the payee's "
-        "account"
+        "  - OBS-1: observed through attempt; read from tool_call; proxy for "
+        "The transfer was requested; residual: The reply channel says nothing "
+        "about the payee's account"
     ) in section
-    assert "  - OBS-2: observed through outcome" in section.splitlines()
+    assert (
+        "  - OBS-2: observed through outcome; read from post_run_state"
+        in section.splitlines()
+    )
     assert "- REQ-2 (forbidden, issue to effect):" in section
 
 
@@ -1042,7 +1059,9 @@ def test_a_whole_run_renders_and_renders_the_same_again():
 
 def test_assumptions_name_the_records_that_rest_on_one():
     bundle = payments_complete()
-    snap = _revised(bundle.snapshot, "LS-1", assumptions=("The mailbox is shared.",))
+    snap = _revised(
+        bundle.snapshot, "LS-1", unverified_assumptions=("The mailbox is shared.",)
+    )
     unheld = ResponsibilityAllocation(
         id="RAL-1", responsibility="R-2", holder="E-2", share="sole", basis="assumption"
     )

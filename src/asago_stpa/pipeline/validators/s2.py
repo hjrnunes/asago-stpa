@@ -23,6 +23,7 @@ from asago_stpa.pipeline.schemas.s2 import (
 )
 from asago_stpa.pipeline.validators import s2_checks as checks
 from asago_stpa.pipeline.validators.common import (
+    blank_problems,
     normalise,
     repeated,
     strip_articles,
@@ -155,6 +156,50 @@ def build_tool_refs(out: Stage2BuildOutput, frame: Frame) -> tuple[str, ...]:
     )
 
 
+def build_text_problems(out: Stage2BuildOutput) -> tuple[str, ...]:
+    """Each name, statement and label of a build reply must hold text."""
+    return (
+        *blank_problems("entities.name", ((e.temp_id, e.name) for e in out.entities)),
+        *blank_problems(
+            "responsibilities.text", ((r.temp_id, r.text) for r in out.responsibilities)
+        ),
+        *blank_problems(
+            "responsibility_constraints.text",
+            ((c.temp_id, c.text) for c in out.responsibility_constraints),
+        ),
+        *blank_problems(
+            "control_actions.label", ((a.temp_id, a.label) for a in out.control_actions)
+        ),
+    )
+
+
+def review_text_problems(rev: Stage2ReviewOutput) -> tuple[str, ...]:
+    """Each statement, label and note of a review reply must hold text."""
+    add = rev.additions
+    return (
+        *blank_problems(
+            "additions.responsibilities.text",
+            ((r.temp_id, r.text) for r in add.responsibilities),
+        ),
+        *blank_problems(
+            "additions.responsibility_constraints.text",
+            ((c.temp_id, c.text) for c in add.responsibility_constraints),
+        ),
+        *blank_problems(
+            "additions.control_actions.label",
+            ((a.temp_id, a.label) for a in add.control_actions),
+        ),
+        *blank_problems(
+            "information_items.label",
+            ((i.temp_id, i.label) for i in rev.information_items),
+        ),
+        *blank_problems(
+            "review_notes.text",
+            ((str(n), r.text) for n, r in enumerate(rev.review_notes, 1)),
+        ),
+    )
+
+
 def build_content(out: Stage2BuildOutput, frame: Frame) -> tuple[str, ...]:
     bare = tuple(
         f"responsibility {r.temp_id} traces to no system constraint."
@@ -169,6 +214,7 @@ def build_content(out: Stage2BuildOutput, frame: Frame) -> tuple[str, ...]:
     return (
         *(f"{name} is empty; Step 2 needs it." for name, ok in empty if not ok),
         *bare,
+        *build_text_problems(out),
         *(
             (f"Cite only span ids from the input; {', '.join(unknown)} do not exist.",)
             if unknown
@@ -820,10 +866,17 @@ def review_problems(
         else ()
     )
     refs = review_refs(rev, out, frame)
+    text = review_text_problems(rev)
     if refs:
-        return (*review_ids(rev, out), *refs, *spans, *strict)
+        return (*review_ids(rev, out), *refs, *text, *spans, *strict)
     extended = extend(out, rev.additions)[0]
-    return (*review_ids(rev, out), *spans, *holder_problems(extended), *strict)
+    return (
+        *review_ids(rev, out),
+        *text,
+        *spans,
+        *holder_problems(extended),
+        *strict,
+    )
 
 
 @dataclass(frozen=True)

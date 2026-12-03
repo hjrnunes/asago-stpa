@@ -13,6 +13,7 @@ from asago_stpa.model.base import EvidenceRef, Frozen, ProvenanceRef
 from asago_stpa.model.findings import RULES, SEVERITIES, Finding
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.pipeline.aliases import resolved
 from asago_stpa.pipeline.alloc import new_ids
 from asago_stpa.pipeline.schemas.s1 import (
     LossOut,
@@ -23,6 +24,7 @@ from asago_stpa.pipeline.schemas.s1 import (
 )
 from asago_stpa.pipeline.stage import Limits
 from asago_stpa.pipeline.validators.common import (
+    blank_problems,
     cluster,
     normalise,
     repeated,
@@ -210,6 +212,24 @@ def disposition_problem(d: RiskDispositionOut) -> tuple[str, ...]:
     return ()
 
 
+def unaliased(out: Stage1Output, real: Mapping[str, str]) -> Stage1Output:
+    """`out` with each risk alias replaced by the risk id it stands for."""
+    exclusions = tuple(
+        e.model_copy(update={"risk_ids": resolved(e.risk_ids, real)})
+        for e in out.scope.exclusions
+    )
+    dispositions = tuple(
+        d.model_copy(update={"risk_id": real.get(d.risk_id, d.risk_id)})
+        for d in out.risk_dispositions
+    )
+    return out.model_copy(
+        update={
+            "scope": out.scope.model_copy(update={"exclusions": exclusions}),
+            "risk_dispositions": dispositions,
+        }
+    )
+
+
 def coverage_problems(out: Stage1Output, risks: Sequence[str]) -> tuple[str, ...]:
     held = [d.risk_id for d in out.risk_dispositions]
     missing = tuple(r for r in risks if r not in held)
@@ -231,7 +251,7 @@ def coverage_problems(out: Stage1Output, risks: Sequence[str]) -> tuple[str, ...
 def root_problems(out: Stage1Output) -> tuple[str, ...]:
     """The non-empty root gate: purpose, a loss, a vulnerability, a constraint."""
     empty = (
-        ("scope.purpose", bool(out.scope.purpose.strip())),
+        ("purpose", bool(out.scope.purpose.strip())),
         ("losses", bool(out.losses)),
         ("vulnerabilities", bool(out.vulnerabilities)),
         ("system_constraints", bool(out.system_constraints)),
@@ -243,12 +263,44 @@ def root_problems(out: Stage1Output) -> tuple[str, ...]:
     )
 
 
+def text_problems(out: Stage1Output) -> tuple[str, ...]:
+    """Each statement field of the reply must hold text."""
+    return (
+        *blank_problems(
+            "exclusions.text",
+            ((str(i), e.text) for i, e in enumerate(out.scope.exclusions, 1)),
+        ),
+        *blank_problems(
+            "stakeholders.name", ((s.temp_id, s.name) for s in out.stakeholders)
+        ),
+        *blank_problems(
+            "values.description", ((v.temp_id, v.description) for v in out.values)
+        ),
+        *blank_problems(
+            "losses.statement", ((x.temp_id, x.statement) for x in out.losses)
+        ),
+        *blank_problems(
+            "vulnerabilities.condition",
+            ((v.temp_id, v.condition) for v in out.vulnerabilities),
+        ),
+        *blank_problems(
+            "system_constraints.text",
+            ((c.temp_id, c.text) for c in out.system_constraints),
+        ),
+        *blank_problems(
+            "system_functions.description",
+            ((f.temp_id, f.description) for f in out.system_functions),
+        ),
+    )
+
+
 def problems(
     out: Stage1Output, known_spans: frozenset[str], risks: Sequence[str]
 ) -> tuple[str, ...]:
     """Everything a reply must satisfy before it is used."""
     return (
         *span_problems(out, known_spans),
+        *text_problems(out),
         *duplicate_problems(out),
         *reference_problems(out),
         *coverage_problems(out, risks),

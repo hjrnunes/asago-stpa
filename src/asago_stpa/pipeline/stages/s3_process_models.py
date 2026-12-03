@@ -16,7 +16,7 @@ from asago_stpa.logic.claim_state import find_conflicts
 from asago_stpa.logic.compatibility import freshness_values_differ
 from asago_stpa.model.base import EvidenceRef, ProvenanceRef
 from asago_stpa.model.claims import Claim, ClaimScope, DomainValue, FreshnessValue
-from asago_stpa.model.findings import RULES, SEVERITIES, Finding
+from asago_stpa.model.findings import PROCESS_MODEL_RULE, RULES, SEVERITIES, Finding
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import Snapshot, all_records, with_added
 from asago_stpa.model.structure import (
@@ -50,10 +50,13 @@ from asago_stpa.pipeline.validators.s3 import (
     controllers_by_ref,
     controllers_of,
     coordination_check,
+    demoted,
+    flows_of,
     frame_of,
     needs_coordination,
     process_model_check,
     single_controller,
+    unbacked_updates,
     untyped_groups,
 )
 
@@ -62,6 +65,7 @@ NOTE_RULE = "claim.reanchored"
 WIDENED_RULE = "claim.scope_widened"
 UNTYPED_RULE = "claim.cadence_untyped"
 NAME_RULE = "structure.variable_name_cleaned"
+UNBACKED_RULE = "structure.update_unbacked"
 INCONSISTENT_RULE = "coordination.models_inconsistent"
 DROPPED_RULE = "coordination.assessment_dropped"
 FOLDED_RULE = "claim.folded"
@@ -472,6 +476,26 @@ def untyped_gaps(b: Build, written: Written) -> list[tuple[tuple[str, ...], str]
     ]
 
 
+def unbacked_gaps(
+    controller: str,
+    raw: Stage3ProcessModelOutput,
+    flows: tuple[str, ...],
+    written: Written,
+) -> list[tuple[tuple[str, ...], str]]:
+    """A gap for each update that named no listed flow and was kept as unstated."""
+    gone = set(unbacked_updates(raw, flows))
+    return [
+        (
+            (written.beliefs[u.belief_ref][0],),
+            f"{controller} named no listed flow for belief "
+            f"{written.beliefs[u.belief_ref][0]}, so the update that tells it is "
+            "recorded as unstated.",
+        )
+        for u in raw.belief_updates
+        if u.temp_id in gone and u.belief_ref in written.beliefs
+    ]
+
+
 # One controller, and the run.
 
 
@@ -485,8 +509,9 @@ def write_controller(snap: Snapshot, result: CallResult, limits: Limits) -> Snap
     controller = result.call.subjects[0]
     if not isinstance(result.output, Stage3ProcessModelOutput):
         message = f"The process model of {controller} was not obtained: {result.reason}"
-        return with_findings(snap, GAP_RULE, [((controller,), message)], ())
-    out = consolidate(result.output, limits.dedup_jaccard)
+        return with_findings(snap, PROCESS_MODEL_RULE, [((controller,), message)], ())
+    flows = flows_of(snap, controller)
+    out = consolidate(demoted(result.output, flows), limits.dedup_jaccard)
     b = Build(controller, out, answer_ref(snap, result.call.key))
     snap, variables = add_variables(snap, b)
     snap, beliefs = add_beliefs(snap, b, variables)
@@ -497,6 +522,8 @@ def write_controller(snap: Snapshot, result: CallResult, limits: Limits) -> Snap
     gaps = [*belief_gaps(b, written), *profile_gaps(b)]
     snap = with_findings(snap, GAP_RULE, gaps, b.origin)
     snap = with_findings(snap, UNTYPED_RULE, untyped_gaps(b, written), b.origin)
+    unbacked = unbacked_gaps(controller, result.output, flows, written)
+    snap = with_findings(snap, UNBACKED_RULE, unbacked, b.origin)
     return with_findings(snap, NAME_RULE, name_gaps(result.output, written), b.origin)
 
 

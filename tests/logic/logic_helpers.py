@@ -4,6 +4,7 @@ import hashlib
 from collections.abc import Iterable, Mapping
 
 from asago_stpa.ids import next_ids
+from asago_stpa.logic.judgements import CellAssessment
 from asago_stpa.logic.render import Names
 from asago_stpa.model.base import (
     Cube,
@@ -50,7 +51,6 @@ from asago_stpa.model.structure import (
 )
 from asago_stpa.model.ucas import (
     UCA,
-    CellAssessment,
     ContextTable,
     ControlConflict,
     DurationSpec,
@@ -747,3 +747,14 @@ def conflict_citing(conflict_id: str, *cited: tuple[str, str]) -> ControlConflic
         vulnerabilities=("V-1",),
         functions=(),
     )
+
+
+def offered(handoff) -> tuple[str, ...]:
+    """The refined scenarios a handoff offers, whichever group holds them."""
+    return tuple(
+        sorted((*handoff.agent_testable_scenarios, *handoff.downstream_fault_scenarios))
+    )
+
+
+def offered_split(split) -> tuple[str, ...]:
+    return tuple(sorted((*split.agent_testable, *split.downstream_fault)))

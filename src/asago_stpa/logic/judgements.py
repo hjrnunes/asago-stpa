@@ -19,16 +19,24 @@ from typing import Literal
 from asago_stpa.invariants import InvariantError
 from asago_stpa.logic.context_table import ROW_SEPARATOR
 from asago_stpa.logic.cubes import contains, intersects
-from asago_stpa.model.base import Cube, Record, cube
+from asago_stpa.model.base import (
+    CAId,
+    Cube,
+    JudgementId,
+    Record,
+    TableId,
+    VulnId,
+    cube,
+)
 from asago_stpa.model.ucas import (
     UCA,
-    CellAssessment,
     ContextTable,
     ControlConflict,
     DurationSpec,
     FunctionJudgement,
     RegionJudgement,
     TimingSpec,
+    UcaType,
 )
 
 Row = tuple[str, ...]
@@ -38,6 +46,25 @@ Sets = tuple[frozenset[str], ...]
 CellVerdict = Literal["hazardous", "excluded", "unresolved", "unassessed"]
 # A record built here has no handle until `with_handles` numbers it.
 UNNUMBERED = ""
+
+
+class CellAssessment(Record):
+    """One (row, type, vulnerability, partition) cell after expansion. It is
+    derived in memory for one table and never stored.
+
+    `partition` is the digest of the judgement shape that produced it; an
+    empty string marks a cell no judgement covered. `verdict` `unassessed`
+    marks a cell no hazardous or excluded region decided.
+    """
+
+    action: CAId
+    table: TableId
+    type: UcaType
+    row: str
+    vulnerability: VulnId
+    partition: str
+    verdict: Literal["hazardous", "excluded", "unresolved", "unassessed"]
+    from_judgements: tuple[JudgementId, ...]
 
 
 def with_handles[R: Record](records: Iterable[R]) -> tuple[R, ...]:

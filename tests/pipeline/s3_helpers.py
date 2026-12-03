@@ -13,9 +13,11 @@ from asago_stpa.model.ledger import Budgets
 from asago_stpa.model.purpose import Loss, Vulnerability
 from asago_stpa.model.snapshot import Snapshot, with_added
 from asago_stpa.model.structure import (
+    ActionScope,
     ControlAction,
     ControlFlow,
     Entity,
+    EntityScope,
     InformationFlow,
     InformationItem,
     Responsibility,
@@ -158,6 +160,26 @@ async def fake_stage_two(snap: Snapshot, ctx: object) -> Snapshot:
         flow("IF-1", "II-1", "E-3", "E-2"),
         flow("IF-2", "II-2", "E-1", "E-2"),
         flow("IF-3", "II-3", "E-2", "E-1"),
+        *(
+            EntityScope(
+                id=f"ES-{n}",
+                entity=f"E-{n}",
+                proposed="environment",
+                scope="system_under_test" if n in (1, 2) else "environment",
+                reason="A controller the test models." if n in (1, 2) else "Around it.",
+            )
+            for n in (1, 2, 3, 4)
+        ),
+        *(
+            ActionScope(
+                id=f"AS-{n}",
+                action=f"CA-{n}",
+                proposed="under_test",
+                scope="under_test",
+                reason="A controller issues it.",
+            )
+            for n in (1, 2, 3)
+        ),
     )
 
 

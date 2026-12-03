@@ -1,6 +1,7 @@
 """Input blocks every stage prompt shares: the spans, the risks and the tools."""
 
 from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.pipeline.aliases import alias_of
 
 
 def render_spans(snap: Snapshot) -> str:
@@ -9,9 +10,10 @@ def render_spans(snap: Snapshot) -> str:
 
 
 def render_risks(snap: Snapshot) -> str:
-    """One line per risk card: id, name and description."""
+    """One line per risk card: its alias (`RK-n`), name and description."""
+    alias = alias_of(snap)
     return "\n".join(
-        f"{r.risk_id}: {r.name}. {r.description}" for r in snap.input.risks
+        f"{alias[r.risk_id]}: {r.name}. {r.description}" for r in snap.input.risks
     )
 
 

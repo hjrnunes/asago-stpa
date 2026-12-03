@@ -27,8 +27,8 @@ from asago_stpa.export.bundle import (
     token_totals,
     write_outputs,
 )
+from asago_stpa.logic.attribution import factor_risks, risk_summary
 from asago_stpa.logic.availability import unavailable_ids
-from asago_stpa.logic.trace import risk_branches
 from asago_stpa.model.base import QuestionDeps
 from asago_stpa.model.bundle import OUT_OF_SCOPE, CoverageRow, ReplayInfo
 from asago_stpa.model.ledger import (
@@ -150,8 +150,9 @@ def test_the_parts_a_reader_recomputes_come_from_the_snapshot():
     snap = finished()
     b = of_snapshot(snap)
     assert b.unavailable == tuple(sorted(unavailable_ids(snap)))
-    assert b.funnel == risk_branches(snap)
-    assert len(b.funnel) > 0
+    assert b.causal_factor_risks == factor_risks(snap)
+    assert b.risk_summary == risk_summary(snap)
+    assert len(b.risk_summary) == len(snap.input.risks)
 
 
 @pytest.mark.parametrize(
@@ -160,7 +161,7 @@ def test_the_parts_a_reader_recomputes_come_from_the_snapshot():
         (payments_complete, "closed_with_unknowns", "complete"),
         (payments_partial, "incomplete", "partial"),
         (payments_blocked, "incomplete", "blocked"),
-        (empty_complete, "closed", "complete"),
+        (empty_complete, "closed", "blocked"),
     ],
 )
 def test_status_and_handoff_are_the_ones_the_engine_computes(

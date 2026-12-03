@@ -16,9 +16,20 @@ module_path() {
 
 requested=()
 if [ "$#" -gt 0 ]; then
+  # A name the caller gives must resolve to a file: dropping it silently would
+  # let a run mutate nothing and still look clean.
+  unresolved=0
   for module in "$@"; do
+    if [ ! -f "$(module_path "$module")" ]; then
+      echo "mutation gate: $module names no file ($(module_path "$module"))" >&2
+      echo "use the full dotted name, for example asago_stpa.pipeline.validators.s5" >&2
+      unresolved=1
+    fi
     requested+=("$module")
   done
+  if [ "$unresolved" -ne 0 ]; then
+    exit 2
+  fi
 else
   # A failing command substitution aborts here, so an error never reads as an
   # empty module list.

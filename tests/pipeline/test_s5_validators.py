@@ -52,15 +52,6 @@ def drop_requirements(d):
     d["requirements"] = []
 
 
-def wrong_class(d):
-    d["causal_factors"][0]["scenario_class"] = 2
-    d["causal_factors"][0]["component"] = None
-
-
-def unknown_seed(d):
-    d["causal_factors"][0]["seed_ref"] = "SD-99"
-
-
 def unknown_locus(d):
     d["causal_factors"][0]["locus_ref"] = "E-99"
 
@@ -104,7 +95,7 @@ def foreign_variable(d):
 def unused_seed(d):
     d["causal_factors"].pop(3)
     d["loss_scenarios"][1]["requires"] = ["f3"]
-    d["loss_scenarios"][1]["seed_refs"] = ["SD-3"]
+    d["loss_scenarios"][1]["causal_categories"] = ["control_path"]
 
 
 def foreign_factor(d):
@@ -142,8 +133,6 @@ def blank_statement(d):
 
 CASES = [
     (drop_requirements, "do not cover the refined scenario"),
-    (wrong_class, "not its seed's class"),
-    (unknown_seed, "SD-99"),
     (unknown_locus, "E-99"),
     (adversary_missing, "adversarial without an adversary_ref"),
     (adversary_on_agent, "has an adversary_ref but is not adversarial"),
@@ -154,7 +143,7 @@ CASES = [
     (unknown_span, "SP-77"),
     (missing_variable, "has no entry for the context variable X-1"),
     (foreign_variable, "X-2"),
-    (unused_seed, "does not use the seed"),
+    (unused_seed, "does not account for the causal category"),
     (foreign_factor, "f3"),
     (refined_without_factors, "a refined scenario needs"),
     (open_without_reason, "needs a reason"),
@@ -182,13 +171,22 @@ def test_a_requirement_without_scenarios_is_a_problem():
     assert any("needs a loss_scenario_ref" in p for p in problems(data))
 
 
-def test_a_not_applicable_seed_with_a_reason_counts_as_used():
+def test_a_category_the_uca_has_no_seed_for_is_named():
+    three = SLICE.model_copy(update={"seeds": SLICE.seeds[:3]})
+    found = check_output(three, parse(reply_dict("UCA-1")))
+    assert any("causal_factors.causal_category: names no such id" in p for p in found)
+    assert any(
+        "loss_scenarios[s2].causal_categories: names no such id" in p for p in found
+    )
+
+
+def test_a_category_disposition_accounts_for_a_seed_without_a_factor():
     data = reply_dict("UCA-1")
     data["causal_factors"].pop(3)
     data["loss_scenarios"][1]["requires"] = ["f3"]
-    data["loss_scenarios"].append(
-        scenario("s3", ["SD-4"], [], status="not_applicable", reason="No process.")
-    )
+    data["category_dispositions"] = [
+        {"causal_category": "controlled_process", "reason": "No process."}
+    ]
     assert problems(data) == ()
 
 
@@ -231,11 +229,11 @@ def test_the_recorded_pair_fac_30_and_fac_47_is_one_factor():
 
 
 def test_the_recorded_pair_fac_28_and_fac_756_is_one_factor():
-    first = factor("fac28", 1, RECORDED_28, component="A")
-    second = factor("fac756", 1, RECORDED_756, component=None)
+    first = factor("fac28", 1, RECORDED_28, decision_part="responsibility")
+    second = factor("fac756", 1, RECORDED_756, decision_part=None)
     out = consolidated(with_factors(second, first))
     assert len(out.causal_factors) == 1
-    assert out.causal_factors[0].component == "A"
+    assert out.causal_factors[0].decision_part == "responsibility"
 
 
 def test_the_recorded_pair_is_below_the_plain_token_jaccard():
@@ -360,3 +358,70 @@ def test_the_result_does_not_depend_on_the_order_or_names_of_the_reply():
 def test_consolidation_keeps_a_sound_reply_sound():
     out = consolidated(reply_dict("UCA-1"))
     assert check_output(SLICE, out) == ()
+
+
+def test_a_placeholder_assumption_is_told_to_give_empty_lists_instead():
+    data = reply_dict("UCA-1")
+    data["adversary_assumptions"][0].update(
+        actor_ref="none", locus_ref="none", verbs=[]
+    )
+    found = problems(data)
+    assert any(
+        "looks like a placeholder" in p and "empty lists" in p and "adv1" in p
+        for p in found
+    )
+
+
+def test_a_real_assumption_with_an_unknown_actor_is_not_called_a_placeholder():
+    data = reply_dict("UCA-1")
+    data["adversary_assumptions"][0]["actor_ref"] = "zz"
+    assert not any("placeholder" in p for p in problems(data))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"actor_ref": "zz", "locus_ref": "E-2"},
+        {"actor_ref": "a1", "locus_ref": "E-2"},
+        {"actor_ref": "zz", "locus_ref": "L-9", "verbs": ["inject"]},
+    ],
+)
+def test_an_assumption_that_is_only_partly_empty_is_not_a_placeholder(change):
+    data = reply_dict("UCA-1")
+    data["adversary_assumptions"][0].update({"verbs": [], **change})
+    assert not any("placeholder" in p for p in problems(data))
+
+
+def test_a_placeholder_is_named_even_when_the_reply_also_lists_a_placeholder_actor():
+    data = reply_dict("UCA-1")
+    data["actors"].append({"temp_id": "none", "role": "other", "entity_ref": None})
+    data["adversary_assumptions"][0].update(
+        actor_ref="none", locus_ref="none", verbs=[]
+    )
+    assert any("looks like a placeholder" in p for p in problems(data))
+
+
+def test_an_assumption_whose_actor_is_anchored_to_an_entity_is_not_a_placeholder():
+    data = reply_dict("UCA-1")
+    data["actors"][0]["entity_ref"] = "E-2"
+    data["adversary_assumptions"][0].update(locus_ref="none", verbs=[])
+    assert not any("placeholder" in p for p in problems(data))
+
+
+def completion_problems(kind: str, role: str | None, completion=None):
+    data = reply_dict("UCA-1")
+    obs = data["requirements"][0]["observability"]
+    obs.update(evidence_kind=kind, observation_role=role, completion=completion)
+    obs["source_outcome"] = "the record was removed" if role == "proxy" else None
+    return [p for p in problems(data) if "completion" in p and "needs" in p]
+
+
+def test_a_state_read_with_no_role_needs_a_completion_too():
+    assert completion_problems("state", None)
+    assert completion_problems("state", "source")
+    assert not completion_problems("state", None, "the read shows a copy only")
+
+
+def test_an_outcome_with_no_role_needs_a_completion_and_a_source_outcome_needs_none():
+    assert completion_problems("outcome", None)
+    assert not completion_problems("outcome", "source")

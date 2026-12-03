@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from asago_stpa.logic.claim_state import standings
+from asago_stpa.logic.ownership import agent_owned_loci
 from asago_stpa.model.base import Duration, Record
 from asago_stpa.model.claims import Claim, FreshnessValue
 from asago_stpa.model.snapshot import Snapshot, find, get
@@ -26,6 +27,7 @@ from asago_stpa.model.structure import (
 )
 from asago_stpa.model.ucas import UCA
 from asago_stpa.pipeline.prompts.render import render
+from asago_stpa.pipeline.prompts.s2 import render_agent_test
 from asago_stpa.pipeline.prompts.s5_places import (
     cited_spans,
     scoped_places,
@@ -38,8 +40,13 @@ from asago_stpa.pipeline.validators.s5 import (
 from asago_stpa.pipeline.validators.s5 import beliefs_of as _beliefs
 from asago_stpa.pipeline.validators.s5 import issuers_of as _issuers
 from asago_stpa.pipeline.validators.s5 import updates_of as _updates
+from asago_stpa.vocabulary.load import render_observables
 
-SYSTEM = render("s5_uca_system.j2")
+SYSTEM = render(
+    "s5_uca_system.j2",
+    vocabulary=render_agent_test(),
+    observables=render_observables(),
+)
 
 
 def _named(snap: Snapshot, ref: object) -> str:
@@ -103,10 +110,7 @@ def _seed_lines(snap: Snapshot, uca: UCA) -> list[str]:
     seeds = sorted(
         (s for s in snap.seeds if s.derived_from_uca == uca.id), key=lambda s: s.id
     )
-    return [
-        f"{s.id} class {s.scenario_class} ({_stance(s.uca_occurs)}): {s.skeleton}"
-        for s in seeds
-    ]
+    return [f"{s.causal_category} ({_stance(s.uca_occurs)})" for s in seeds]
 
 
 def _duty_lines(snap: Snapshot, uca: UCA) -> list[str]:
@@ -271,15 +275,36 @@ def _label(snap: Snapshot, record: Record) -> str:
 _SHOWN_ABOVE = (Responsibility, Belief, BeliefUpdate)
 
 
+AGENT_TAG = "[agent]"
+EXTERNAL_TAG = "[external]"
+
+
+def _owner(locus: str, owned: frozenset[str]) -> str:
+    return AGENT_TAG if locus in owned else EXTERNAL_TAG
+
+
+def _listed_above(above: list[tuple[str, str]]) -> list[str]:
+    """The ids shown above, grouped under their tag, as one line; none when empty."""
+    groups = [
+        f"{tag} {', '.join(i for i, t in above if t == tag)}"
+        for tag in (AGENT_TAG, EXTERNAL_TAG)
+        if any(t == tag for _, t in above)
+    ]
+    return [f"Listed above, also places: {'; '.join(groups)}"] if groups else []
+
+
 def _loci_lines(snap: Snapshot, uca: UCA) -> list[str]:
     """One line for each place, except the duties, beliefs and updates that the
     controller and flow blocks above already list: those come as one line of ids."""
     places = scoped_places(snap, uca)
-    lines = [_label(snap, r) for r in places if not isinstance(r, _SHOWN_ABOVE)]
-    above = [r.id for r in places if isinstance(r, _SHOWN_ABOVE)]
-    return (
-        [*lines, f"Listed above, also places: {', '.join(above)}"] if above else lines
-    )
+    owned = agent_owned_loci(snap)
+    lines = [
+        f"{_label(snap, r)} {_owner(r.id, owned)}"
+        for r in places
+        if not isinstance(r, _SHOWN_ABOVE)
+    ]
+    above = [(r.id, _owner(r.id, owned)) for r in places if isinstance(r, _SHOWN_ABOVE)]
+    return [*lines, *_listed_above(above)]
 
 
 def _claim_lines(snap: Snapshot, uca: UCA) -> list[str]:

@@ -20,6 +20,8 @@ TempId = Annotated[
 # A reference to another record. It names a temp id of the same reply or the
 # canonical id of a record a frozen stage already holds.
 RefStr = Annotated[str, StringConstraints(min_length=1, max_length=40)]
+# A risk id comes from the input and has no length bound.
+RiskRefStr = Annotated[str, StringConstraints(min_length=1)]
 
 Spans = tuple[SpanId, ...]
 

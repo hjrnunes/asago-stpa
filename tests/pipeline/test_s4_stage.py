@@ -446,11 +446,21 @@ def test_a_soft_defect_still_costs_two_corrections_before_it_is_taken():
     assert len(ours) == 3 and "takes no parameters" in ours[1].user
 
 
-def test_a_hard_problem_on_the_last_attempt_still_fails_the_call():
+def test_a_bad_region_on_the_last_attempt_is_dropped_with_a_finding():
     bad = judgement("CA-1", (region("provided", (cond("X-9", "no"),)),))
     snap = run_with({JUDGE_1: three(bad)}).snapshot
-    states = {q.key.text(): q.status for q in snap.questions}
-    assert states[JUDGE_1] == "unknown"
+    types = {j.type for j in snap.region_judgements if j.action == "CA-1"}
+    assert "provided" not in types
+    assert gate_messages(snap, "X-9 is not a column of the table")
+
+
+def test_the_last_attempt_keeps_the_valid_regions_and_drops_the_bad_one():
+    bad = region("provided", (cond("X-9", "no"),))
+    good = region("not_provided", (cond("X-1", "no"),))
+    snap = run_with({JUDGE_1: three(judgement("CA-1", (bad, good)))}).snapshot
+    kinds = {j.type for j in snap.region_judgements if j.action == "CA-1"}
+    assert "not_provided" in kinds and "provided" not in kinds
+    assert len(gate_messages(snap, "X-9 is not a column of the table")) == 1
 
 
 def gate_messages(snap, fragment):
@@ -564,8 +574,7 @@ def test_an_excluded_region_without_vulnerabilities_is_stored_as_given():
         if j.action == "CA-1" and j.type == "not_provided" and j.verdict == "excluded"
     ]
     assert [j.vulnerabilities for j in held] == [()]
-    cells = [c for c in snap.cell_assessments if held[0].id in c.from_judgements]
-    assert cells and {c.vulnerability for c in cells} == {"V-1"}
+    assert any(u.vulnerabilities == ("V-1",) for u in snap.ucas if u.action == "CA-1")
     assert {q.key.text(): q.status for q in snap.questions}[JUDGE_1] == "answered"
 
 

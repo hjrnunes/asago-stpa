@@ -18,6 +18,7 @@ from asago_stpa.logic import judgements
 from asago_stpa.logic.context_table import build_table
 from asago_stpa.logic.cubes import contains
 from asago_stpa.logic.judgements import (
+    CellAssessment,
     candidate_cubes,
     cell_verdict,
     column_sets,
@@ -50,7 +51,6 @@ from asago_stpa.model.base import CubeEntry, cube
 from asago_stpa.model.claims import EventRef
 from asago_stpa.model.ucas import (
     UCA,
-    CellAssessment,
     ContextTable,
     ControlConflict,
     DurationSpec,

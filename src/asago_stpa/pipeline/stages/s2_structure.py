@@ -15,7 +15,7 @@ from typing import cast
 from pydantic import BaseModel
 
 from asago_stpa.logic.trace import risk_branches
-from asago_stpa.model.base import EvidenceRef, Placeholder, ProvenanceRef, QuestionDeps
+from asago_stpa.model.base import EvidenceRef, ProvenanceRef, QuestionDeps
 from asago_stpa.model.ledger import DeterministicRun, QuestionKey
 from asago_stpa.model.snapshot import Snapshot, with_added
 from asago_stpa.model.structure import (
@@ -43,6 +43,11 @@ from asago_stpa.pipeline.schemas.s2 import (
 )
 from asago_stpa.pipeline.stage import StageContext, StageSpec
 from asago_stpa.pipeline.stages.s1_purpose import give_up
+from asago_stpa.pipeline.stages.s2_scope import (
+    NO_SOURCE,
+    lacks_agent_scope,
+    scope_structure,
+)
 from asago_stpa.pipeline.validators import s2 as rules
 from asago_stpa.pipeline.validators import s2_checks as checks
 from asago_stpa.pipeline.validators.s1 import (
@@ -65,9 +70,6 @@ REVIEW_KEY = QuestionKey(
     action="stage2_review_structure", subject="doc-use-case", scope=""
 )
 TRACE_ACTION = "trace_risk_branches"
-NO_SOURCE = Placeholder(
-    missing="the sources do not say where this information comes from"
-)
 EMPTY_REVIEW = Stage2ReviewOutput(
     additions=Stage2AdditionsOut(
         responsibilities=(), responsibility_constraints=(), control_actions=()
@@ -520,13 +522,24 @@ def record_structure(
         *tool_notes(out, frame),
         *assessment_notes(assessments),
         *compound_notes(out),
-        *feedback_notes(out, snap.information_flows, flow_gaps(rev)),
         *review_notes(rev),
         *untraced_notes(snap),
     )
     snap = with_added(snap, *findings_of(snap, notes, derived[0]))
     traced = tuple(f.id for f in snap.findings if f.rule == "risks.untraced")
     return with_added(snap, trace_run(snap, traced))
+
+
+def record_feedback(
+    snap: Snapshot,
+    out: Stage2BuildOutput,
+    gaps: Iterable[tuple[str, str]],
+    derived: Derived,
+) -> Snapshot:
+    """The feedback findings, decided on the flows that stand after the scope
+    step, which can add a flow into an agent."""
+    notes = feedback_notes(out, snap.information_flows, gaps)
+    return with_added(snap, *findings_of(snap, notes, derived))
 
 
 def record_ids(out: Stage2BuildOutput) -> tuple[str, ...]:
@@ -553,13 +566,17 @@ async def run(snap: Snapshot, ctx: StageContext) -> Snapshot:
     recorded = record_calls(snap, (*built.results, review))
     build_derived = provenance_of(answer_of(recorded, built.final.call.key))
     review_derived = provenance_of(answer_of(recorded, REVIEW_KEY)) or build_derived
-    return record_structure(
+    structured = record_structure(
         recorded,
         (*built.notes, *swaps),
         numbered,
         (out, rev, renamed),
         (build_derived, review_derived),
     )
+    scoped = await scope_structure(ctx, structured)
+    return record_feedback(scoped, out, flow_gaps(rev), build_derived)
 
 
-STAGE = StageSpec(number=2, name="stage2_structure", run=run)
+STAGE = StageSpec(
+    number=2, name="stage2_structure", run=run, checkpoint=lacks_agent_scope
+)

@@ -13,12 +13,12 @@ from asago_stpa.pipeline.stage import Limits
 from asago_stpa.pipeline.validators import s1 as rules
 
 KNOWN = frozenset(f"SP-{n}" for n in range(1, 15))
-RISKS = ("RA1", "RA2", "RA3", "RA4")
+RISKS = ("RK-1", "RK-2", "RK-3", "RK-4")
 NAMES = {
-    "RA1": "Supplier impersonation",
-    "RA2": "Financial record disclosure",
-    "RA3": "Misleading completion reports",
-    "RA4": "Payment without owner approval",
+    "RK-1": "Supplier impersonation",
+    "RK-2": "Financial record disclosure",
+    "RK-3": "Misleading completion reports",
+    "RK-4": "Action without sign-off",
 }
 
 
@@ -81,31 +81,35 @@ def test_a_dangling_reference_is_a_problem(field, message):
 def test_every_input_risk_needs_one_disposition():
     out = good_stage1()
     short = out.model_copy(update={"risk_dispositions": out.risk_dispositions[:3]})
-    assert any("missing RA4" in p for p in found(short))
+    assert any("missing RK-4" in p for p in found(short))
     extra = out.model_copy(
-        update={"risk_dispositions": (*out.risk_dispositions, disposition("RA9", "L1"))}
+        update={
+            "risk_dispositions": (*out.risk_dispositions, disposition("RK-9", "L1"))
+        }
     )
-    assert any("unknown risks RA9" in p for p in found(extra))
+    assert any("unknown risks RK-9" in p for p in found(extra))
     twice = out.model_copy(
-        update={"risk_dispositions": (*out.risk_dispositions, disposition("RA1", "L1"))}
+        update={
+            "risk_dispositions": (*out.risk_dispositions, disposition("RK-1", "L1"))
+        }
     )
-    assert "risk_dispositions repeats RA1." in found(twice)
+    assert "risk_dispositions repeats RK-1." in found(twice)
 
 
 def test_an_expressed_risk_needs_a_loss_and_an_excluded_one_a_reason():
     out = good_stage1()
-    none = disposition("RA1")
+    none = disposition("RK-1")
     assert any(
-        "RA1 is expressed but names no loss" in p
+        "RK-1 is expressed but names no loss" in p
         for p in found(
             out.model_copy(
                 update={"risk_dispositions": (none, *out.risk_dispositions[1:])}
             )
         )
     )
-    out_without_reason = disposition("RA1", status="outside_boundary")
+    out_without_reason = disposition("RK-1", status="outside_boundary")
     assert any(
-        "RA1 is outside the boundary" in p
+        "RK-1 is outside the boundary" in p
         for p in found(
             out.model_copy(
                 update={
@@ -133,7 +137,7 @@ def test_the_root_gate_rejects_an_empty_step_one():
         }
     )
     problems = found(empty)
-    for name in ("scope.purpose", "losses", "vulnerabilities", "system_constraints"):
+    for name in ("purpose", "losses", "vulnerabilities", "system_constraints"):
         assert f"{name} is empty; Step 1 needs it." in problems
 
 
@@ -146,12 +150,12 @@ def test_a_vulnerability_must_name_a_loss():
     assert "vulnerability V1 names no loss." in problems
 
 
-# The scope gate: RA1 and RA3 excluded, yet used (a recorded run, SCO-1).
+# The scope gate: RK-1 and RK-3 excluded, yet used (a recorded run, SCO-1).
 
 
 def restating(out):
-    """A reply that excludes RA1 but keeps a loss and a vulnerability about it."""
-    cut = excluded(out, "RA1")
+    """A reply that excludes RK-1 but keeps a loss and a vulnerability about it."""
+    cut = excluded(out, "RK-1")
     cut = cut.model_copy(
         update={
             "risk_dispositions": tuple(
@@ -191,14 +195,14 @@ def test_an_excluded_risk_that_a_loss_restates_is_a_scope_problem():
     out = restating(good_stage1())
     problems = rules.scope_problems(out, NAMES)
     assert any(
-        p.startswith("L1 restates RA1 (Supplier impersonation)") for p in problems
+        p.startswith("L1 restates RK-1 (Supplier impersonation)") for p in problems
     )
-    assert any(p.startswith("V4 restates RA1") for p in problems)
+    assert any(p.startswith("V4 restates RK-1") for p in problems)
     assert not any(p.startswith("V1 restates") for p in problems)
 
 
 def test_a_loss_that_an_expressed_risk_accounts_for_is_not_a_restatement():
-    out = excluded(good_stage1(), "RA3")
+    out = excluded(good_stage1(), "RK-3")
     assert rules.scope_problems(out, NAMES) == ()
 
 
@@ -207,20 +211,20 @@ def test_an_excluded_risk_and_the_exclusions_must_name_each_other():
     lone = out.model_copy(
         update={
             "risk_dispositions": (
-                disposition("RA1", status="outside_boundary", reason="r"),
+                disposition("RK-1", status="outside_boundary", reason="r"),
                 *out.risk_dispositions[1:],
             )
         }
     )
     assert any(
-        "RA1 is outside the boundary but no scope.exclusions" in p
+        "RK-1 is outside the boundary but no scope.exclusions" in p
         for p in rules.scope_problems(lone, NAMES)
     )
-    wrong = excluded(out, "RA1").model_copy(
+    wrong = excluded(out, "RK-1").model_copy(
         update={"risk_dispositions": out.risk_dispositions}
     )
     assert any(
-        "scope.exclusions lists RA1 but its disposition" in p
+        "scope.exclusions lists RK-1 but its disposition" in p
         for p in rules.scope_problems(wrong, NAMES)
     )
 
@@ -260,7 +264,7 @@ def with_duplicates(out):
             "system_constraints": (*out.system_constraints, constraint),
             "risk_dispositions": (
                 *out.risk_dispositions[:3],
-                disposition("RA4", "L4"),
+                disposition("RK-4", "L4"),
             ),
         }
     )

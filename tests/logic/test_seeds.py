@@ -1,6 +1,5 @@
 """Tests for the scenario seeds of every unsafe control action type."""
 
-from itertools import product
 from typing import get_args
 
 import pytest
@@ -8,16 +7,13 @@ from logic_helpers import N, defaults_for, uca
 
 from asago_stpa.logic.render import Names
 from asago_stpa.logic.seeds import (
-    SEED_FORMS,
-    render_relation,
     seed_flows,
-    seed_form,
     seed_path,
     seed_scenarios,
 )
 from asago_stpa.model.base import Placeholder
 from asago_stpa.model.claims import EventRef
-from asago_stpa.model.scenarios import ScenarioSeed
+from asago_stpa.model.scenarios import CAUSAL_CATEGORIES, ScenarioSeed
 from asago_stpa.model.ucas import DurationSpec, TimingSpec, UcaType
 
 DUE = N.model_copy(update={"other_action": "the invoice due date"})
@@ -118,37 +114,16 @@ def duration(relation, bound=None, status="unresolved", reference="X-6"):
     )
 
 
-def skeletons(u, names=N):
-    return [s.skeleton for s in seed_scenarios(u, names, (), None, 1)]
-
-
 @pytest.mark.parametrize("uca_type", get_args(UcaType))
-def test_every_type_gives_four_classes(uca_type):
+def test_every_type_gives_four_categories(uca_type):
     u = uca(uca_type, **defaults_for(uca_type))
     seeds = seed_scenarios(u, N, flows=(), path=None, first_id=1)
-    assert [s.scenario_class for s in seeds] == [1, 2, 3, 4]
+    assert [s.causal_category for s in seeds] == list(CAUSAL_CATEGORIES)
     assert [s.uca_occurs for s in seeds] == [True, True, False, False]
     assert all(
         s.uca_type == uca_type and s.timing == u.timing and s.duration == u.duration
         for s in seeds
     )
-    assert len({s.skeleton for s in seeds}) == 4
-
-
-def test_timing_reference_is_kept_in_the_skeleton():
-    u = uca(
-        "too_late",
-        timing=TimingSpec(
-            reference=EventRef(kind="state_change", ref="X-6"),
-            relation="later_than",
-            bound=None,
-            bound_status="unresolved",
-        ),
-    )
-    names = N.model_copy(update={"other_action": "the invoice becomes overdue"})
-    seeds = seed_scenarios(u, names, flows=(), path=None, first_id=1)
-    assert "TBD" in seeds[2].skeleton
-    assert "the invoice becomes overdue" in seeds[2].skeleton
 
 
 def test_placeholders_and_known_paths():
@@ -160,39 +135,6 @@ def test_placeholders_and_known_paths():
     )
     assert [s.id for s in seeds] == ["SD-5", "SD-6", "SD-7", "SD-8"]
     assert seeds[1].flows == ("IF-2",) and seeds[2].path == ("E-5", "E-4")
-
-
-def test_the_table_holds_one_form_per_type_and_class():
-    assert len(SEED_FORMS) == 28
-    assert {(kind, cls) for kind, cls, _ in SEED_FORMS} == set(
-        product(get_args(UcaType), (1, 2, 3, 4))
-    )
-    assert len({template for _, _, template in SEED_FORMS}) == 28
-
-
-def test_seed_form_looks_up_each_cell_of_the_table():
-    for uca_type, cls, template in SEED_FORMS:
-        assert seed_form(uca_type, cls) == template
-
-
-def test_an_unknown_type_raises():
-    with pytest.raises(KeyError, match="no_such_type"):
-        seed_form("no_such_type", 1)
-    unknown = uca("provided").model_copy(update={"type": "no_such_type"})
-    with pytest.raises(KeyError, match="no_such_type"):
-        seed_scenarios(unknown, N, flows=(), path=None, first_id=1)
-
-
-def test_an_unknown_class_raises():
-    with pytest.raises(KeyError, match="5"):
-        seed_form("provided", 5)
-
-
-@pytest.mark.parametrize("uca_type", get_args(UcaType))
-def test_the_four_skeletons_say_what_the_table_says(uca_type):
-    u = uca(uca_type, **defaults_for(uca_type))
-    expected = [text.replace("<T>", RELATIONS[uca_type]) for text in GOLDEN[uca_type]]
-    assert skeletons(u, DUE) == expected
 
 
 def test_the_seed_ids_follow_the_first_id():
@@ -255,46 +197,6 @@ def test_placeholders_name_the_controller_the_context_and_the_action():
     assert seed_path(None, names).missing == "delivery path of book room"
 
 
-def test_an_empty_context_drops_the_when_clause_and_names_the_context():
-    assert skeletons(uca("provided"), BARE) == [
-        "Ledger Assistant provides pay invoice, although its information shows "
-        "the context",
-        "Ledger Assistant provides pay invoice because its information does not "
-        "show the context, while the context holds",
-        "Ledger Assistant does not provide pay invoice, yet the action reaches "
-        "the process",
-        "The control action pay invoice does not reach the process, yet the "
-        "process acts as if it had",
-    ]
-    seeds = seed_scenarios(uca("provided"), BARE, flows=(), path=None, first_id=1)
-    assert seeds[1].flows == Placeholder(
-        missing="information reaching Ledger Assistant about the context"
-    )
-
-
-@pytest.mark.parametrize("names", [N, DUE, BARE], ids=["plain", "labelled", "bare"])
-@pytest.mark.parametrize("uca_type", get_args(UcaType))
-def test_every_skeleton_is_a_clean_sentence(uca_type, names):
-    u = uca(uca_type, **defaults_for(uca_type))
-    for sentence in skeletons(u, names):
-        assert sentence[0].isupper()
-        assert sentence == sentence.strip() and not sentence.endswith(",")
-        assert "{" not in sentence and "}" not in sentence
-        assert "  " not in sentence and " ," not in sentence
-        assert ("when" in sentence) <= (names.context != "")
-
-
-@pytest.mark.parametrize("uca_type", get_args(UcaType))
-def test_only_the_inverted_classes_say_yet(uca_type):
-    u = uca(uca_type, **defaults_for(uca_type))
-    assert [" yet " in sentence for sentence in skeletons(u)] == [
-        False,
-        False,
-        True,
-        True,
-    ]
-
-
 @pytest.mark.parametrize("uca_type", get_args(UcaType))
 def test_the_same_inputs_give_the_same_seeds(uca_type):
     def build():
@@ -307,52 +209,25 @@ def test_the_same_inputs_give_the_same_seeds(uca_type):
     ]
 
 
-def test_relation_states_the_relation_the_reference_and_the_bound():
-    u = uca("too_late", timing=timing(bound="1 day", status="specified"))
-    assert render_relation(u, DUE) == "later than the invoice due date, bound 1 day"
+def test_a_seed_holds_no_prose():
+    (seed, *_) = seed_scenarios(uca("provided"), N, flows=(), path=None, first_id=1)
+    assert "skeleton" not in type(seed).model_fields
 
 
-def test_an_unresolved_bound_reads_tbd_even_when_one_is_set():
-    u = uca("too_late", timing=timing(bound="1 day", status="unresolved"))
-    assert render_relation(u, DUE) == "later than the invoice due date, bound TBD"
+@pytest.mark.parametrize("uca_type", get_args(UcaType))
+def test_each_uca_gets_one_seed_for_each_category(uca_type):
+    u = uca(uca_type, **defaults_for(uca_type))
+    seeds = seed_scenarios(u, N, flows=(), path=None, first_id=1)
+    assert [(s.causal_category, s.uca_occurs) for s in seeds] == [
+        ("controller_decision", True),
+        ("inadequate_information", True),
+        ("control_path", False),
+        ("controlled_process", False),
+    ]
 
 
-def test_a_specified_status_without_a_bound_reads_tbd():
-    u = uca("too_late", timing=timing(bound=None, status="specified"))
-    assert render_relation(u, DUE) == "later than the invoice due date, bound TBD"
-
-
-def test_a_reference_without_a_label_falls_back_to_its_id():
-    u = uca("too_early", timing=timing("before", ref="X-6"))
-    assert render_relation(u, N) == "before X-6, bound TBD"
-
-
-def test_a_relation_with_underscores_reads_as_words():
-    u = uca("out_of_order", timing=timing("out_of_order_with", ref="CA-2"))
-    names = N.model_copy(update={"other_action": "close account"})
-    assert render_relation(u, names) == "out of order with close account, bound TBD"
-
-
-def test_a_duration_states_its_relation_and_bound():
-    d = duration("stopped_before", "3 hours", "specified")
-    u = uca("stopped_too_soon", duration=d)
-    assert render_relation(u, DUE) == (
-        "stopped before the invoice due date, bound 3 hours"
+def test_a_seed_with_an_empty_context_names_the_context_in_its_placeholder():
+    seeds = seed_scenarios(uca("provided"), BARE, flows=(), path=None, first_id=1)
+    assert seeds[1].flows == Placeholder(
+        missing="information reaching Ledger Assistant about the context"
     )
-
-
-def test_a_duration_without_a_reference_reads_tbd_for_it():
-    u = uca("applied_too_long", **defaults_for("applied_too_long"))
-    assert render_relation(u, N) == "continued after TBD, bound 2 hours"
-
-
-def test_a_timing_wins_over_a_duration():
-    d = duration("stopped_before", "3 hours", "specified")
-    u = uca("too_late", timing=timing(bound="1 day", status="specified"), duration=d)
-    assert render_relation(u, DUE).startswith("later than")
-
-
-def test_a_uca_with_neither_timing_nor_duration_reads_tbd():
-    assert render_relation(uca("too_late"), N) == "TBD"
-    assert render_relation(uca("stopped_too_soon"), N) == "TBD"
-    assert render_relation(uca("too_late"), DUE) == "TBD"

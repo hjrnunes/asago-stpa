@@ -55,6 +55,17 @@ SECTION_GUIDES: dict[str, str] = {
         "means work is left. If the handoff offers nothing, read the lines below "
         "to see where the analysis stopped."
     ),
+    "Scope audit": (
+        "This section shows what the analysis kept for an agent test and why. "
+        "An entity or action marked outside the scope, or only an environment "
+        "state, is not tested directly. Check that nothing the agent does is "
+        "outside the scope, and read the reason beside each entry."
+    ),
+    "Input risks": (
+        "This section shows, for each input risk, the causal factors that test it "
+        "and those that only share a loss with it. A risk that no factor tests "
+        "has no test that follows from it yet."
+    ),
     "Scope": (
         "This section names the system under analysis, the properties to protect, "
         "and what is inside, outside and excluded. Check that it describes the "
@@ -95,7 +106,7 @@ SECTION_GUIDES: dict[str, str] = {
         "Read it as what the controller must do or must not do. Check that you can "
         "build and test each rule."
     ),
-    "Loss scenarios by class": (
+    "Loss scenarios by causal category": (
         "A loss scenario explains why a UCA could happen. Scenarios are grouped by "
         "which part of the control loop goes wrong: the controller's decision, the "
         "information it receives, the control path, or the controlled process. "
@@ -355,6 +366,30 @@ RULE_PLAIN: tuple[RulePlain, ...] = (
         "act",
     ),
     RulePlain(
+        "scope.unresolved",
+        "An action was left outside the scope of an agent test because the "
+        "sources do not settle whether a test could use it.",
+        "look",
+    ),
+    RulePlain(
+        "scope.probe_dropped",
+        "The scope review probed an action it did not leave outside the scope. "
+        "The probe was dropped and the action keeps its scope.",
+        "look",
+    ),
+    RulePlain(
+        "scope.no_system_under_test",
+        "No entity is the AI agent under test, so the run stops and no agent "
+        "test can be derived.",
+        "act",
+    ),
+    RulePlain(
+        "scope.no_actions_under_test",
+        "The AI agent under test issues no control action, so the run stops and "
+        "there is nothing for an agent test to exercise.",
+        "act",
+    ),
+    RulePlain(
         "structure.tool_unbound",
         "A tool is tied to no control action with an issuer, and the model gave "
         "no reason.",
@@ -399,6 +434,19 @@ RULE_PLAIN: tuple[RulePlain, ...] = (
         "skip",
     ),
     RulePlain(
+        "structure.process_model_missing",
+        "The process model of an AI agent under test was not obtained, so its "
+        "unsafe control actions cannot be judged against what it knows. The run "
+        "hands nothing off until the agent is modelled.",
+        "act",
+    ),
+    RulePlain(
+        "structure.update_unbacked",
+        "The process model gave no information flow for how the agent learns a "
+        "fact, so the fact is recorded as having no documented way to be updated.",
+        "look",
+    ),
+    RulePlain(
         "claim.cadence_untyped",
         "A claim about how often information updates does not say what kind of "
         "schedule it is.",
@@ -433,9 +481,44 @@ RULE_PLAIN: tuple[RulePlain, ...] = (
         "skip",
     ),
     RulePlain(
+        "scenarios.vulnerabilities_defaulted",
+        "A scenario named no vulnerability, so it took all those of its UCA.",
+        "look",
+    ),
+    RulePlain(
+        "scenarios.seed_unaccounted",
+        "A cause category ended with neither a cause nor a stated reason, so the "
+        "analysis recorded that none survived.",
+        "look",
+    ),
+    RulePlain(
+        "scenarios.disposition_contradicted",
+        "A category was called not applicable and also given a cause, so the "
+        "statement of its inapplicability was dropped.",
+        "look",
+    ),
+    RulePlain(
         "scenarios.observability_incomplete",
         "A requirement says only in part how it would be observed, for example "
         "with TBD.",
+        "look",
+    ),
+    RulePlain(
+        "attribution.unattributed",
+        "The causes of one UCA were not matched to the input risks, so the "
+        "analysis cannot say which risks they test.",
+        "look",
+    ),
+    RulePlain(
+        "attribution.verdict_repaired",
+        "A verdict on which risk a cause tests was missing or contradicted the "
+        "cause's origin, so the analysis set it to unresolved.",
+        "look",
+    ),
+    RulePlain(
+        "attribution.risk_untested",
+        "No cause in the analysis tests this input risk, so no test follows from "
+        "it yet.",
         "look",
     ),
     RulePlain(
@@ -504,6 +587,11 @@ TASKS: dict[str, Task] = {
         "to review the control structure for {subject}",
         "the control structure was not reviewed",
     ),
+    "stage2_scope_structure": Task(
+        "to scope the control structure to what an agent test can reach for {subject}",
+        "the scope of the control structure rests on the rules alone, so the "
+        "agent under test is not confirmed",
+    ),
     "stage3_process_model": Task(
         "to describe what the controller believes about {subject}",
         "the controller's beliefs about {subject} are not recorded",
@@ -519,6 +607,10 @@ TASKS: dict[str, Task] = {
     "stage4_judge_action": Task(
         "to judge when {subject} is unsafe",
         "{subject} has no UCAs from this judgement",
+    ),
+    "stage5_risk_attribution": Task(
+        "to say which input risks the causes of {subject} test",
+        "the causes of {subject} are not matched to the input risks",
     ),
     "stage5_uca_analysis": Task(
         "to explain why {subject} could happen and to derive requirements",

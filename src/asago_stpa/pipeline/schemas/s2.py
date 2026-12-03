@@ -9,7 +9,14 @@ from asago_stpa.pipeline.schemas.common import EvidenceStatus, RefStr, Spans, Te
 class EntityOut(Frozen):
     temp_id: TempId
     name: str
-    kind: Literal["human", "llm_agent", "software", "data_store", "external_service"]
+    kind: Literal[
+        "human",
+        "llm_agent",
+        "software",
+        "data_store",
+        "external_service",
+        "organization",
+    ]
     in_boundary: bool
     aliases: tuple[str, ...]
     is_controller: bool
@@ -39,6 +46,16 @@ class ControlActionOut(Frozen):
     label: str
     issuer_responsibility_refs: tuple[RefStr, ...]
     spans: Spans
+
+
+class PromotedActionOut(Frozen):
+    """An action of the agent that a probe adds: who issues it, whom it reaches
+    and under which responsibilities. Ids, tools and spans come from the code."""
+
+    holder_ref: RefStr
+    target_ref: RefStr
+    label: str
+    issuer_responsibility_refs: tuple[RefStr, ...]
 
 
 class UnboundToolOut(Frozen):
@@ -103,3 +120,63 @@ class Stage2ReviewOutput(Frozen):
     information_flows: tuple[InformationFlowOut, ...]
     constraint_assessments: tuple[ConstraintAssessmentOut, ...]
     review_notes: tuple[ReviewNoteOut, ...]
+
+
+class EntityScopeOut(Frozen):
+    entity_ref: RefStr
+    scope: Literal["system_under_test", "environment", "outside_scope"]
+    reason: str
+
+
+class ActionScopeOut(Frozen):
+    action_ref: RefStr
+    scope: Literal[
+        "under_test", "environment_control", "environment_state", "outside_scope"
+    ]
+    reason: str
+
+
+class PromotedFlowOut(Frozen):
+    """An information flow into the agent that a promoted action stands for."""
+
+    item_label: str
+    source_ref: RefStr | None
+    sink_ref: RefStr
+
+
+class ProbeOut(Frozen):
+    """The probe of one action that sits outside the scope.
+
+    A promotion names a causal link from the action to the agent, an
+    intervention a test can make and a direct observable, both from the
+    agent-test vocabulary. It then adds either an action of the agent
+    (`promote_as_agent_action`, held by an agent entity) or an information flow
+    into the agent (`promote_as_inbound_flow`). `stay_outside` keeps the action
+    out. `unresolved` records that the reply could not settle it.
+    """
+
+    action_ref: RefStr
+    outcome: Literal[
+        "promote_as_agent_action",
+        "promote_as_inbound_flow",
+        "stay_outside",
+        "unresolved",
+    ]
+    reason: str
+    causal_link: str | None
+    intervention: str | None
+    observable: str | None
+    new_action: PromotedActionOut | None
+    new_flow: PromotedFlowOut | None
+    spans: Spans
+
+
+class Stage2ScopeOutput(Frozen):
+    """`stage2_scope_structure|doc-use-case|`
+
+    `entities` and `actions` list only the overrides of the rules' proposal; an
+    id left out keeps the proposal and its reason."""
+
+    entities: tuple[EntityScopeOut, ...]
+    actions: tuple[ActionScopeOut, ...]
+    probes: tuple[ProbeOut, ...]

@@ -90,24 +90,6 @@ class FunctionJudgement(Record):
     rationale: str
 
 
-class CellAssessment(Record):
-    """One (row, type, vulnerability, partition) cell after expansion.
-
-    `partition` is the digest of the judgement shape that produced it; an
-    empty string marks a cell no judgement covered. `verdict` `unassessed`
-    marks a cell no hazardous or excluded region decided.
-    """
-
-    action: CAId
-    table: TableId
-    type: UcaType
-    row: str
-    vulnerability: VulnId
-    partition: str
-    verdict: Literal["hazardous", "excluded", "unresolved", "unassessed"]
-    from_judgements: tuple[JudgementId, ...]
-
-
 class ContextTable(Record):
     """A projection of context variables for one action.
 

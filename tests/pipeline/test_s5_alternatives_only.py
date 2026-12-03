@@ -35,4 +35,4 @@ def test_a_refined_scenario_with_alternatives_only_is_accepted_and_exported():
     assert not [f for f in done.findings if f.rule == "scenarios.uca_unanalysed"]
     bundle, document = exported(done)
     assert not isinstance(check_document(document), tuple)
-    assert bundle.handoff.loss_scenarios
+    assert bundle.handoff.agent_testable_scenarios

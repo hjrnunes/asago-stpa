@@ -30,7 +30,7 @@ def test_risks_render_id_name_and_description():
     held = snap.model_copy(
         update={"input": snap.input.model_copy(update={"risks": (_risk("RA1"),)})}
     )
-    assert render_risks(held) == "RA1: Spoofing. A sender pretends."
+    assert render_risks(held) == "RK-1: Spoofing. A sender pretends."
 
 
 def _catalog(*tools: ToolSpec) -> ToolCatalog:

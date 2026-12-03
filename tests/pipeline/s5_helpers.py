@@ -12,14 +12,16 @@ from asago_stpa.model.base import EvidenceRef, Placeholder, cube
 from asago_stpa.model.claims import Claim, ClaimScope, DecisionRuleValue
 from asago_stpa.model.inputs import AnalysisInput, RiskInput, SourceDocument
 from asago_stpa.model.purpose import Loss, Vulnerability
-from asago_stpa.model.scenarios import ScenarioSeed
+from asago_stpa.model.scenarios import CAUSAL_CATEGORIES, ScenarioSeed
 from asago_stpa.model.snapshot import Snapshot, with_added
 from asago_stpa.model.structure import (
+    ActionScope,
     Belief,
     BeliefUpdate,
     ControlAction,
     ControlFlow,
     Entity,
+    EntityScope,
     InformationFlow,
     InformationItem,
     Responsibility,
@@ -37,6 +39,7 @@ TEXT = (
 )
 NOTE = "The supplier list is synchronised nightly."
 CLASSES = (1, 2, 3, 4)
+CATEGORY = dict(zip(CLASSES, CAUSAL_CATEGORIES, strict=True))
 
 
 def _evidence(*spans: str) -> tuple[EvidenceRef, ...]:
@@ -119,6 +122,41 @@ def _structure() -> tuple:
             basis="source",
             evidence=_evidence("SP-1"),
         ),
+        EntityScope(
+            id="ES-1",
+            entity="E-1",
+            proposed="environment",
+            scope="environment",
+            reason="The owner approves payments.",
+        ),
+        EntityScope(
+            id="ES-2",
+            entity="E-2",
+            proposed="system_under_test",
+            scope="system_under_test",
+            reason="The assistant is the agent.",
+        ),
+        EntityScope(
+            id="ES-3",
+            entity="E-3",
+            proposed="environment",
+            scope="environment",
+            reason="The agent pays through it.",
+        ),
+        EntityScope(
+            id="ES-4",
+            entity="E-4",
+            proposed="environment",
+            scope="environment",
+            reason="The agent reads its mail.",
+        ),
+        ActionScope(
+            id="AS-1",
+            action="CA-1",
+            proposed="under_test",
+            scope="under_test",
+            reason="The agent pays.",
+        ),
         _variable(1, "approval state"),
         _variable(2, "supplier names"),
         ControlAction(
@@ -181,9 +219,8 @@ def _uca(number: int) -> tuple:
             id=f"SD-{4 * (number - 1) + cls}",
             derived_from_uca=f"UCA-{number}",
             uca_type="provided",
-            scenario_class=cls,
+            causal_category=CATEGORY[cls],
             uca_occurs=cls in (1, 2),
-            skeleton=f"Class {cls} skeleton of UCA-{number}.",
             timing=None,
             duration=None,
             flows=Placeholder(missing="flows"),
@@ -227,13 +264,18 @@ def variable_of(uca_id: str) -> str:
     return "X-1" if int(uca_id.split("-")[1]) % 2 else "X-2"
 
 
+def category_of_seed(seed: str) -> str:
+    """The causal category of the seed `SD-n` of these snapshots (four a UCA)."""
+    return CATEGORY[(int(seed.split("-")[1]) - 1) % 4 + 1]
+
+
 def factor(temp: str, cls: int, explanation: str, **over) -> dict:
+    seed = over.pop("seed_ref", None)
     base = {
         "temp_id": temp,
-        "seed_ref": "SD-1",
-        "scenario_class": cls,
-        "locus_ref": "B-1",
-        "component": "C" if cls == 1 else None,
+        "causal_category": category_of_seed(seed) if seed else CATEGORY[cls],
+        "locus_ref": "E-2",
+        "decision_part": "process_model" if cls == 1 else None,
         "origin": "agent_flaw",
         "adversary_ref": None,
         "explanation": explanation,
@@ -244,13 +286,15 @@ def factor(temp: str, cls: int, explanation: str, **over) -> dict:
 
 
 def scenario(temp: str, seeds: list[str], requires: list[str], **over) -> dict:
+    """A scenario over the seeds `SD-n`, written as their causal categories."""
     base = {
         "temp_id": temp,
-        "seed_refs": seeds,
+        "causal_categories": [category_of_seed(s) for s in seeds],
         "vulnerability_refs": ["V-1"],
         "requires": requires,
         "alternatives": [],
-        "assumptions": [],
+        "environment_preconditions": [],
+        "unverified_assumptions": [],
         "mode": "failure",
         "status": "refined",
         "reason": None,
@@ -267,6 +311,7 @@ def requirement(temp: str, scenarios: list[str], statement: str, **over) -> dict
         "covers": "issue_to_effect",
         "observability": {
             "evidence_kind": "outcome",
+            "observable": "post_run_state",
             "observation_role": "source",
             "completion": None,
             "source_outcome": None,
@@ -298,6 +343,7 @@ def reply_dict(uca_id: str, tag: str = "") -> dict:
                 "actor_ref": "a1",
                 "locus_ref": "IF-1",
                 "verbs": ["inject", "impersonate"],
+                "access_basis": "assumed",
                 "prerequisites": [],
                 "rationale": "Anyone can mail the accounts mailbox.",
                 "spans": ["SP-3"],
@@ -333,6 +379,7 @@ def reply_dict(uca_id: str, tag: str = "") -> dict:
                 origin="environment",
             ),
         ],
+        "category_dispositions": [],
         "loss_scenarios": [
             scenario("s1", [sd[1], sd[2]], ["f1", "f2"]),
             scenario("s2", [sd[3], sd[4]], ["f3", "f4"], mode="mixed"),

@@ -1,10 +1,13 @@
 """Semantic validation of an analysis bundle.
 
-A document is trusted only after it passes seven checks, run in order. The
+A document is trusted only after it passes the checks, run in order. The
 run stops at the first stage that fails, so a wrong version never reaches the
 schema and a document the schema rejects never reaches the recomputation. The
-last four checks recompute what the bundle states from its own snapshot:
-references, the run status, the unavailable ids and the handoff.
+later checks read the bundle's own snapshot: references, the run status, the
+run adequacy, the unavailable ids, the handoff (whose recomputation also holds
+the partition of its scenarios), the origin of each cause, the scope of every
+entity and action, the four causal categories of every analysed UCA, the
+verdicts on the input risks and the observable of each requirement.
 """
 
 import json
@@ -18,20 +21,30 @@ from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ValidationError
 
 from asago_stpa.ids import id_prefix
+from asago_stpa.logic.attribution import candidate_risks, factor_risks, risk_summary
 from asago_stpa.logic.availability import unavailable_ids
-from asago_stpa.logic.eligibility import build_handoff
+from asago_stpa.logic.eligibility import build_handoff, snapshot_adequacy
+from asago_stpa.logic.ownership import agent_owned_loci
 from asago_stpa.model.base import Frozen, RefField, reference_fields, references
 from asago_stpa.model.bundle import SCHEMA_VERSION, AnalysisBundle
 from asago_stpa.model.ledger import Question
 from asago_stpa.model.snapshot import TABLES, Snapshot, all_records
+from asago_stpa.vocabulary.load import observables_for
 
 IssueCode = Literal[
     "schema.invalid",
     "schema.version",
     "reference.dangling",
     "run.mismatch",
+    "run.adequacy_mismatch",
     "availability.mismatch",
     "handoff.mismatch",
+    "origin.agent_flaw_locus",
+    "scopes.missing",
+    "categories.unaccounted",
+    "verdicts.inconsistent",
+    "verdicts.summary_mismatch",
+    "observables.mismatch",
 ]
 
 # A schema message can quote the whole value that failed, so it is cut here.
@@ -263,6 +276,20 @@ def check_run(b: AnalysisBundle) -> Issues:
     )
 
 
+def check_adequacy(b: AnalysisBundle) -> Issues:
+    """The stated adequacy must equal the one the snapshot gives. An adequacy
+    other than `adequate` also blocks the handoff, which `check_handoff` holds
+    to the handoff the snapshot gives."""
+    expected = snapshot_adequacy(b.snapshot)
+    if b.run.adequacy == expected:
+        return ()
+    return one_issue(
+        "run.adequacy_mismatch",
+        "/run/adequacy",
+        f"run.adequacy is {b.run.adequacy!r}; the snapshot gives {expected!r}",
+    )
+
+
 # Stage 6: availability.
 
 
@@ -332,10 +359,145 @@ def check_handoff(b: AnalysisBundle) -> Issues:
     )
 
 
+# Stage 8: the origin of each cause.
+
+
+def check_origins(b: AnalysisBundle) -> Issues:
+    """A cause has the origin `agent_flaw` only at the agent or an element it owns."""
+    owned = agent_owned_loci(b.snapshot)
+    return tuple(
+        ContractIssue(
+            code="origin.agent_flaw_locus",
+            path=pointer(("snapshot", "causal_factors", index)),
+            detail=f"{f.id} has the origin agent_flaw at {f.locus}, "
+            "which the agent does not own",
+        )
+        for index, f in enumerate(b.snapshot.causal_factors)
+        if f.origin == "agent_flaw" and f.locus not in owned
+    )
+
+
+# Stage 9: scope, categories, risk verdicts and observables.
+
+
+def _unscoped(snap: Snapshot, table: str, scoped: set[str], key: str) -> Iterator[str]:
+    for item in getattr(snap, table):
+        if item.id not in scoped:
+            yield f"{item.id} has no {key} record"
+
+
+def check_scopes(b: AnalysisBundle) -> Issues:
+    """Once the scope step ran, every entity and control action has a scope with
+    a stated reason."""
+    snap = b.snapshot
+    if not snap.entity_scopes and not snap.action_scopes:
+        return ()
+    entities = {s.entity for s in snap.entity_scopes}
+    actions = {s.action for s in snap.action_scopes}
+    gaps = (
+        *_unscoped(snap, "entities", entities, "entity scope"),
+        *_unscoped(snap, "control_actions", actions, "action scope"),
+        *(
+            f"{s.id} states no reason"
+            for s in (*snap.entity_scopes, *snap.action_scopes)
+            if not s.reason.strip()
+        ),
+    )
+    return tuple(
+        ContractIssue(code="scopes.missing", path="/snapshot", detail=gap)
+        for gap in gaps
+    )
+
+
+def check_categories(b: AnalysisBundle) -> Issues:
+    """Every seed of an analysed UCA has a causal factor or a stated disposition,
+    so the four causal categories are all accounted for. A UCA with neither is
+    unanalysed and carries the finding that says so."""
+    snap = b.snapshot
+    covered = {f.seed for f in snap.causal_factors} | {
+        d.seed for d in snap.category_dispositions
+    }
+    analysed = {s.derived_from_uca for s in snap.seeds if s.id in covered}
+    return tuple(
+        ContractIssue(
+            code="categories.unaccounted",
+            path="/snapshot/seeds",
+            detail=f"{s.id} ({s.causal_category} of {s.derived_from_uca}) has "
+            "neither a causal factor nor a disposition",
+        )
+        for s in snap.seeds
+        if s.derived_from_uca in analysed and s.id not in covered
+    )
+
+
+def _attribution_faults(snap: Snapshot) -> Iterator[str]:
+    offered = candidate_risks(snap)
+    origins = {f.id: f.origin for f in snap.causal_factors}
+    seen: set[tuple[str, str]] = set()
+    for a in snap.risk_attributions:
+        if (a.factor, a.risk) in seen or a.risk not in offered.get(a.factor, ()):
+            yield f"{a.id} judges {a.factor} against {a.risk}, not an offered pair"
+        seen.add((a.factor, a.risk))
+        if (
+            a.verdict == "tests"
+            and a.mechanism == "adversary_acts"
+            and origins[a.factor] != "adversarial"
+        ):
+            yield f"{a.id} says {a.factor} tests an adversary's risk"
+
+
+def check_attributions(b: AnalysisBundle) -> Issues:
+    """Each verdict names a factor and a risk the graph offers it, once. A factor
+    that tests an adversary's risk has an adversarial origin. The stated per-risk
+    and per-factor summaries are the ones the snapshot gives."""
+    snap = b.snapshot
+    found = tuple(
+        ContractIssue(code="verdicts.inconsistent", path="/snapshot", detail=d)
+        for d in _attribution_faults(snap)
+    )
+    if found:
+        return found
+    if (b.causal_factor_risks, b.risk_summary) == (
+        factor_risks(snap),
+        risk_summary(snap),
+    ):
+        return ()
+    return one_issue(
+        "verdicts.summary_mismatch",
+        "/risk_summary",
+        "the per-factor or per-risk summary differs from the one the snapshot gives",
+    )
+
+
+def check_observables(b: AnalysisBundle) -> Issues:
+    """The observable of a requirement is one that can carry its evidence kind."""
+    return tuple(
+        ContractIssue(
+            code="observables.mismatch",
+            path=pointer(("snapshot", "observability", index)),
+            detail=f"{o.id} reads {o.observable!r} for evidence kind {o.evidence_kind}",
+        )
+        for index, o in enumerate(b.snapshot.observability)
+        if o.observable is not None
+        and o.observable not in observables_for(o.evidence_kind)
+    )
+
+
 # The pipeline.
 
 RAW_CHECKS = (check_version, check_schema)
-BUNDLE_CHECKS = (check_references, check_run, check_unavailable, check_handoff)
+BUNDLE_CHECKS = (
+    check_references,
+    check_run,
+    check_adequacy,
+    check_unavailable,
+    check_handoff,
+    check_origins,
+    check_scopes,
+    check_categories,
+    check_attributions,
+    check_observables,
+)
 
 
 def first_failure[T](checks: Iterable[Callable[[T], Issues]], subject: T) -> Issues:
@@ -364,7 +526,8 @@ def validate_bundle(data: object) -> Issues:
     """The issues of the first failing stage, or none for a valid bundle.
 
     The stages run in order: version, schema, typed model, references, run
-    status, unavailable ids and handoff.
+    status, run adequacy, unavailable ids, handoff, the origin of each cause, the
+    scope records, the causal categories, the risk verdicts and the observables.
     """
     checked = check_document(data)
     return checked if isinstance(checked, tuple) else ()

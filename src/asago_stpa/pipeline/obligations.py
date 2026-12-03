@@ -264,6 +264,20 @@ OBLIGATIONS: tuple[Obligation, ...] = (
         ),
     ),
     Obligation(
+        "scope_system_under_test",
+        2,
+        "ours",
+        "Scope each entity and control action to what an agent test can reach",
+        (),
+    ),
+    Obligation(
+        "probe_scope_boundary",
+        2,
+        "ours",
+        "Probe each action outside the scope for a link an agent test can use",
+        (),
+    ),
+    Obligation(
         "assess_constraint_enforcement",
         3,
         "operationalisation",
@@ -555,7 +569,7 @@ OBLIGATIONS: tuple[Obligation, ...] = (
             ),
             Citation(
                 "Thomas scenario slides",
-                "slides 109 to 110, the examples of class 3 scenarios",
+                "slides 109 to 110, the examples of control path scenarios",
             ),
         ),
     ),
@@ -643,6 +657,13 @@ OBLIGATIONS: tuple[Obligation, ...] = (
         (),
     ),
     Obligation(
+        "attribute_factor_to_risks",
+        5,
+        "ours",
+        "Say which input risks one causal factor tests and which it only shares a loss with",
+        (),
+    ),
+    Obligation(
         "trace_requirements",
         5,
         "operationalisation",
@@ -688,6 +709,10 @@ FAMILY_OBLIGATIONS: dict[str, tuple[str, ...]] = {
         "review_control_structure",
         "assess_constraint_enforcement",
     ),
+    "stage2_scope_structure": (
+        "scope_system_under_test",
+        "probe_scope_boundary",
+    ),
     "stage3_process_model": (
         "identify_vulnerability_variables",
         "allocate_variables",
@@ -709,6 +734,7 @@ FAMILY_OBLIGATIONS: dict[str, tuple[str, ...]] = {
         "judge_duration",
         "judge_function_need",
     ),
+    "stage5_risk_attribution": ("attribute_factor_to_risks",),
     "stage5_uca_analysis": (
         "explain_controller_decision",
         "explain_belief_update",

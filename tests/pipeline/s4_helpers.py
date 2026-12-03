@@ -18,11 +18,13 @@ from asago_stpa.model.ledger import DeterministicRun
 from asago_stpa.model.purpose import SystemFunction, Vulnerability
 from asago_stpa.model.snapshot import Snapshot, with_added
 from asago_stpa.model.structure import (
+    ActionScope,
     Belief,
     BeliefUpdate,
     ControlAction,
     ControlFlow,
     Entity,
+    EntityScope,
     InformationItem,
     Responsibility,
     ResponsibilityAllocation,
@@ -121,6 +123,13 @@ def frozen(extra_actions: tuple[ControlAction, ...] = ()) -> Snapshot:
             role="descriptive",
             basis="source",
             evidence=EVIDENCE,
+        ),
+        EntityScope(
+            id="ES-1",
+            entity="E-1",
+            proposed="system_under_test",
+            scope="system_under_test",
+            reason="The assistant is the agent.",
         ),
         Responsibility(
             id="R-1",
@@ -224,7 +233,17 @@ def frozen(extra_actions: tuple[ControlAction, ...] = ()) -> Snapshot:
         ),
         SystemFunction(id="F-1", statement="Pay invoices on time", from_goals=()),
     )
-    return with_added(snap, *records).model_copy(
+    scopes = tuple(
+        ActionScope(
+            id=f"AS-{n}",
+            action=r.id,
+            proposed="under_test",
+            scope="under_test",
+            reason="The assistant issues it.",
+        )
+        for n, r in enumerate((r for r in records if isinstance(r, ControlAction)), 1)
+    )
+    return with_added(snap, *records, *scopes).model_copy(
         update={"deterministic_runs": _markers(3)}
     )
 
@@ -307,13 +326,12 @@ def judgement(
         if t not in given
     )
     return Stage4ActionJudgement(
-        action_ref=action, regions=(*regions, *filler), function_needs=needs
+        regions=(*regions, *filler), function_needs=needs
     ).model_dump_json()
 
 
 def selection(action: str, *variables: str) -> str:
     return Stage4ContextSelection(
-        action_ref=action,
         variable_refs=variables,
         rationale="these decide",
     ).model_dump_json()

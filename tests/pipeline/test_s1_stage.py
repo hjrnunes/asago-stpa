@@ -103,7 +103,8 @@ def test_a_scope_that_stays_contradictory_is_kept_with_a_finding():
     snap = result.snapshot
     (finding,) = findings(snap, "purpose.scope_contradiction")
     assert finding.kind == "coverage_gap" and finding.subjects == ("RD-1",)
-    assert "RA1" in finding.message
+    assert "RA1" in finding.message and "restates RA1" in finding.message
+    assert "RK-" not in finding.message
     assert snap.risk_dispositions[0].status == "outside_boundary"
     assert result.requests == 2 and 1 in completed_stages(snap)
 

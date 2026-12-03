@@ -3,9 +3,9 @@ Unsafe control action:
 Control action {{ action.id }}: {{ action.label }}
 Context: {{ cube }}
 Controller constraint: {{ constraint }}
-Vulnerabilities:{{ ([""] + vulns) | join("\n") }}
+{% if vulns %}Vulnerabilities:{{ ([""] + vulns) | join("\n") }}{% else %}Vulnerabilities: this UCA names none. A scenario cannot be refined without one, so give every loss scenario the status "open" and no requirements.{% endif %}
 
-Seeds (one per class):
+Causal categories to cover (one each, with its stance):
 {{ seeds | join("\n") }}
 
 Responsibilities that issue the action:{{ ([""] + duties) | join("\n") }}
@@ -13,13 +13,13 @@ Beliefs:{{ ([""] + beliefs) | join("\n") }}
 
 Information flows that update the beliefs:{{ ([""] + flows) | join("\n") }}
 
-{% if untrusted %}Content the controller reads that an outsider can write (a user message, a document, a third-party listing or tool output). For each flow, decide whether text in it could carry instructions or false facts that the controller would obey or believe; if so, model it as an adversarial class 2 factor (see rule on injection):
+{% if untrusted %}Content the controller reads that an outsider can write (a user message, a document, a third-party listing or tool output). For each flow, decide whether text in it could carry instructions or false facts that the controller would obey or believe; if so, model it as an adversarial inadequate_information factor (see rule on injection):
 {{ untrusted | join("\n") }}{% endif %}{{ "" }}
 
 Claims about them:
 {{ claims | join("\n") if claims else "none" }}
 
-Places a cause or attack can sit (locus_ref):
+Places a cause or attack can sit (locus_ref). [agent] marks a place the agent owns, the only kind where a cause has the origin agent_flaw; [external] marks any other:
 {{ loci | join("\n") }}
 
 Sentences:

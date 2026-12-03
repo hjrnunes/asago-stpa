@@ -77,10 +77,27 @@ def test_a_state_proxy_with_a_completion_is_sound():
     assert problems(data) == ()
 
 
-def test_the_prompt_says_which_evidence_needs_a_completion():
+def test_the_prompt_says_only_an_outcome_read_at_its_source_leaves_completion_null():
     from asago_stpa.pipeline.prompts.s5 import SYSTEM
 
-    assert "may leave completion null" in SYSTEM
+    text = " ".join(SYSTEM.split())
+    assert 'Only evidence_kind "outcome" with observation_role "source" may' in text
+    assert "even when observation_role is" in text
+    assert "shows the attempt, not whether the backend carried it out" in text
+
+
+@pytest.mark.parametrize("kind", ["attempt", "result", "reply", "state"])
+def test_a_source_reading_of_any_kind_but_outcome_still_needs_a_completion(kind):
+    data = reply(evidence_kind=kind, observation_role="source", completion=None)
+    assert any(f"evidence_kind={kind!r} needs a non-empty" in p for p in problems(data))
+
+
+def test_only_an_outcome_or_unknown_reading_may_leave_completion_null():
+    assert problems(reply(evidence_kind="outcome", completion=None)) == ()
+    unknown = reply(
+        evidence_kind="unknown", observable=None, residual=None, completion=None
+    )
+    assert problems(unknown) == ()
 
 
 def test_an_outcome_source_without_a_completion_is_sound():
@@ -88,7 +105,10 @@ def test_an_outcome_source_without_a_completion_is_sound():
 
 
 def test_a_completion_makes_an_attempt_sound():
-    assert problems(reply(evidence_kind="attempt", completion="no payee seen")) == ()
+    sound = reply(
+        evidence_kind="attempt", completion="no payee seen", observable="tool_call"
+    )
+    assert problems(sound) == ()
 
 
 def test_a_known_kind_without_a_residual_is_a_problem():
@@ -97,7 +117,8 @@ def test_a_known_kind_without_a_residual_is_a_problem():
 
 
 def test_an_unknown_kind_needs_no_residual():
-    assert problems(reply(evidence_kind="unknown", residual=None)) == ()
+    unknown = reply(evidence_kind="unknown", residual=None, observable=None)
+    assert problems(unknown) == ()
 
 
 def tbd(statement):

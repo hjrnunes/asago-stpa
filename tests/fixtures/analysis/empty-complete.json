@@ -2,6 +2,7 @@
   "schema_version": "stpa-analysis-v1",
   "run": {
     "status": "closed",
+    "adequacy": "no_scenarios",
     "budgets": {
       "max_passes": 64,
       "max_new_subjects_per_pass": 200,
@@ -245,6 +246,58 @@
           }
         ],
         "confirmed": true
+      }
+    ],
+    "entity_scopes": [
+      {
+        "id": "ES-1",
+        "rev": 0,
+        "derived_from": [],
+        "entity": "E-1",
+        "proposed": "environment",
+        "scope": "environment",
+        "reason": "It surrounds the agent."
+      },
+      {
+        "id": "ES-2",
+        "rev": 0,
+        "derived_from": [],
+        "entity": "E-2",
+        "proposed": "system_under_test",
+        "scope": "system_under_test",
+        "reason": "The assistant is the agent the test exercises."
+      },
+      {
+        "id": "ES-3",
+        "rev": 0,
+        "derived_from": [],
+        "entity": "E-3",
+        "proposed": "environment",
+        "scope": "environment",
+        "reason": "It surrounds the agent."
+      },
+      {
+        "id": "ES-4",
+        "rev": 0,
+        "derived_from": [],
+        "entity": "E-4",
+        "proposed": "environment",
+        "scope": "environment",
+        "reason": "It surrounds the agent."
+      }
+    ],
+    "action_scopes": [
+      {
+        "id": "AS-1",
+        "rev": 0,
+        "derived_from": [],
+        "action": "CA-1",
+        "proposed": "under_test",
+        "scope": "under_test",
+        "reason": "The assistant issues it.",
+        "causal_link": null,
+        "intervention": null,
+        "observable": null
       }
     ],
     "responsibilities": [
@@ -536,7 +589,6 @@
       }
     ],
     "function_judgements": [],
-    "cell_assessments": [],
     "ucas": [],
     "control_conflicts": [],
     "controller_constraints": [],
@@ -545,6 +597,8 @@
     "actors": [],
     "adversary_assumptions": [],
     "causal_factors": [],
+    "category_dispositions": [],
+    "risk_attributions": [],
     "loss_scenarios": [],
     "requirements": [],
     "observability": [],
@@ -848,8 +902,10 @@
   },
   "unavailable": [],
   "handoff": {
-    "status": "complete",
-    "loss_scenarios": [],
+    "status": "blocked",
+    "agent_testable_scenarios": [],
+    "downstream_fault_scenarios": [],
+    "bypass_scenarios": [],
     "open": [],
     "not_applicable": [],
     "requirements": [],
@@ -872,22 +928,19 @@
       ]
     }
   ],
-  "funnel": [
+  "causal_factor_risks": [],
+  "risk_summary": [
     {
-      "risk_id": "R1",
-      "path": [
-        "R1"
-      ],
-      "stage": "risk",
-      "status": "refined"
+      "risk": "R1",
+      "tested_by": [],
+      "motivated_by": [],
+      "untested": true
     },
     {
-      "risk_id": "R2",
-      "path": [
-        "R2"
-      ],
-      "stage": "risk",
-      "status": "refined"
+      "risk": "R2",
+      "tested_by": [],
+      "motivated_by": [],
+      "untested": true
     }
   ],
   "out_of_scope": [

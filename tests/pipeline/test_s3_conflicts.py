@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from helpers import FakeAcquirer, budgets, stage_idle
+from helpers import FakeAcquirer, budgets, scoped, stage_idle
 
 from asago_stpa.logic.claim_state import (
     conflict_state,
@@ -39,7 +39,7 @@ def recorded(run: str) -> tuple[Snapshot, dict[str, list[str]]]:
         "stage3_coordination|doc-use-case|": [NO_COORDINATION],
         **data["replies"],
     }
-    return Snapshot.model_validate(data["snapshot"]), replies
+    return scoped(Snapshot.model_validate(data["snapshot"])), replies
 
 
 def run_recorded(run: str) -> Snapshot:

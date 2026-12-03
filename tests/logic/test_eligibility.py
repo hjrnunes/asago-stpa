@@ -11,6 +11,8 @@ from logic_helpers import (
     deps_v,
     key,
     make_unavailable,
+    offered,
+    offered_split,
     question_changed,
     question_row,
     ref,
@@ -24,16 +26,27 @@ from asago_stpa.logic.eligibility import (
     ScenarioSplit,
     build_handoff,
     closure,
+    fingerprint,
+    fingerprints,
     handoff_status,
+    label_key,
     requirement_ineligibility,
     scenario_facts,
     scenario_ineligibility,
     split_scenarios,
 )
+from asago_stpa.logic.eligibility import tested_risks as risks_tested
 from asago_stpa.model.base import EvidenceRef, Placeholder
-from asago_stpa.model.bundle import Handoff, Ineligible, ScenarioFacts, SeedFact
+from asago_stpa.model.bundle import (
+    Fingerprint,
+    Handoff,
+    Ineligible,
+    ScenarioFacts,
+    SeedFact,
+)
 from asago_stpa.model.purpose import SystemConstraint
 from asago_stpa.model.requirements import Requirement
+from asago_stpa.model.scenarios import RiskAttribution
 from asago_stpa.model.snapshot import Snapshot, all_records, get, with_added
 
 BUILDERS = (payments_complete, payments_partial, payments_blocked, empty_complete)
@@ -65,7 +78,7 @@ def requirement(req_id: str, *scenarios: str) -> Requirement:
 def test_status_routing(snap_open_and_not_applicable):
     h = build_handoff(snap_open_and_not_applicable, "closed_with_unknowns")
     assert h.status == "complete"
-    assert (h.loss_scenarios, h.open, h.not_applicable) == (
+    assert (offered(h), h.open, h.not_applicable) == (
         ("LS-1",),
         ("LS-2",),
         ("LS-3",),
@@ -122,14 +135,14 @@ def test_an_unavailable_scenario_beats_its_status(snap_open_and_not_applicable):
     snap = make_unavailable(snap_open_and_not_applicable, "FAC-3")
     snap = make_unavailable(snap, "FAC-4")
     h = build_handoff(snap, "incomplete")
-    assert (h.loss_scenarios, h.open, h.not_applicable) == (("LS-1",), (), ())
+    assert (offered(h), h.open, h.not_applicable) == (("LS-1",), (), ())
     assert [i.id for i in h.ineligible if i.kind == "loss_scenario"] == ["LS-2", "LS-3"]
 
 
 def test_a_refined_scenario_that_is_unavailable_is_withheld(complete_snapshot):
     snap = make_unavailable(complete_snapshot, "FAC-2")
     h = build_handoff(snap, "incomplete")
-    assert h.loss_scenarios == ("LS-2", "LS-3")
+    assert offered(h) == ("LS-2", "LS-3")
     assert ineligible_by_id(h)["LS-1"].ineligible_dependencies == ("FAC-2",)
 
 
@@ -143,7 +156,7 @@ def test_the_withheld_requirement_names_its_observability_and_stale_question(
 ):
     h = build_handoff(snap_obs_from_stale_answer, "incomplete")
     assert h.requirements == ("REQ-2",)
-    assert h.loss_scenarios == ("LS-1", "LS-2", "LS-3")
+    assert offered(h) == ("LS-1", "LS-2", "LS-3")
     assert ineligible_by_id(h)["REQ-1"] == Ineligible(
         id="REQ-1",
         kind="requirement",
@@ -164,9 +177,17 @@ def test_an_available_requirement_with_an_unavailable_assessment_is_withheld(
 
 
 def test_handoff_status_values():
-    assert handoff_status("closed", 0) == "complete"
-    assert handoff_status("incomplete", 0) == "blocked"
-    assert handoff_status("incomplete", 2) == "partial"
+    assert handoff_status("closed", 0, "adequate") == "complete"
+    assert handoff_status("incomplete", 0, "adequate") == "blocked"
+    assert handoff_status("incomplete", 2, "adequate") == "partial"
+
+
+@pytest.mark.parametrize(
+    "adequacy", ["no_system_under_test", "no_actions_under_test", "no_scenarios"]
+)
+@pytest.mark.parametrize("run", ["closed", "closed_with_unknowns", "incomplete"])
+def test_an_inadequate_run_is_always_blocked(run, adequacy):
+    assert handoff_status(run, 4, adequacy) == "blocked"
 
 
 @pytest.mark.parametrize(
@@ -182,13 +203,13 @@ def test_handoff_status_values():
     ],
 )
 def test_handoff_status_for_every_run_status(run, offered, expected):
-    assert handoff_status(run, offered) == expected
+    assert handoff_status(run, offered, "adequate") == expected
 
 
 def test_the_handoff_status_counts_the_offered_scenarios(complete_snapshot):
     snap = make_unavailable(complete_snapshot, "FAC-2")
     h = build_handoff(snap, "incomplete")
-    assert h.status == "partial" and len(h.loss_scenarios) == 2
+    assert h.status == "partial" and len(offered(h)) == 2
     assert build_handoff(snap, "closed").status == "complete"
     none_left = make_unavailable(make_unavailable(snap, "FAC-3"), "FAC-4")
     assert build_handoff(none_left, "incomplete").status == "blocked"
@@ -197,8 +218,10 @@ def test_the_handoff_status_counts_the_offered_scenarios(complete_snapshot):
 def test_a_snapshot_without_scenarios_hands_off_nothing(payments_input):
     snap = Snapshot(input=payments_input)
     assert build_handoff(snap, "closed") == Handoff(
-        status="complete",
-        loss_scenarios=(),
+        status="blocked",
+        agent_testable_scenarios=(),
+        downstream_fault_scenarios=(),
+        bypass_scenarios=(),
         open=(),
         not_applicable=(),
         requirements=(),
@@ -216,7 +239,7 @@ def test_handoff_tuples_come_sorted_by_id(complete_snapshot):
         }
     )
     h = build_handoff(snap, "closed")
-    assert h.loss_scenarios == ("LS-1", "LS-2", "LS-3")
+    assert offered(h) == ("LS-1", "LS-2", "LS-3")
     assert h.requirements == ("REQ-1", "REQ-2")
     assert [f.loss_scenario for f in h.scenario_facts] == ["LS-1", "LS-2", "LS-3"]
     broken = make_unavailable(make_unavailable(snap, "FAC-2"), "FAC-4")
@@ -232,7 +255,7 @@ def test_open_and_not_applicable_ids_come_sorted(complete_snapshot):
         update={"loss_scenarios": tuple(reversed(snap.loss_scenarios))}
     )
     h = build_handoff(reordered, "closed")
-    assert (h.loss_scenarios, h.open, h.not_applicable) == (
+    assert (offered(h), h.open, h.not_applicable) == (
         (),
         ("LS-1", "LS-2"),
         ("LS-3",),
@@ -249,7 +272,9 @@ def test_split_scenarios_sorts_each_group(snap_open_and_not_applicable):
     )
     split = split_scenarios(reordered, frozenset())
     assert split == ScenarioSplit(
-        loss_scenarios=("LS-1",),
+        agent_testable=("LS-1",),
+        downstream_fault=(),
+        bypass=(),
         open=("LS-2",),
         not_applicable=("LS-3",),
         ineligible=(),
@@ -258,7 +283,7 @@ def test_split_scenarios_sorts_each_group(snap_open_and_not_applicable):
 
 def test_split_scenarios_withholds_what_the_unavailable_set_reaches(complete_snapshot):
     split = split_scenarios(complete_snapshot, frozenset({"FAC-4"}))
-    assert split.loss_scenarios == ("LS-1", "LS-2")
+    assert offered_split(split) == ("LS-1", "LS-2")
     assert [i.id for i in split.ineligible] == ["LS-3"]
 
 
@@ -342,7 +367,7 @@ def test_a_resolved_conflict_withholds_nothing(
     assert "LS-3" not in unavailable_ids(snap)
     h = build_handoff(snap, "incomplete")
     assert h.ineligible == ()
-    assert h.loss_scenarios == ("LS-1", "LS-2", "LS-3")
+    assert offered(h) == ("LS-1", "LS-2", "LS-3")
 
 
 def withheld_scenario(snap: Snapshot, ls_id: str = "LS-3") -> Ineligible:
@@ -555,7 +580,7 @@ def test_a_loss_scenario_is_ineligible_exactly_when_its_closure_meets_the_unavai
         assert (scenario.id in withheld) == meets, scenario.id
     assert withheld >= {"LS-3"} and not withheld & {"LS-1", "LS-2"}
     for req_id in h.requirements:
-        assert set(get(p, req_id).loss_scenarios) <= set(h.loss_scenarios)
+        assert set(get(p, req_id).loss_scenarios) <= set(offered(h))
 
 
 def test_the_status_of_the_partial_handoff_follows_what_it_offers():
@@ -576,12 +601,29 @@ def test_scenario_facts_of_the_adversarial_scenario(complete_snapshot):
                 uca="UCA-1",
                 uca_type="provided",
                 uca_occurs=True,
-                scenario_class=2,
+                causal_category="inadequate_information",
             ),
         ),
         origins=frozenset({"adversarial", "agent_flaw"}),
         adversarial=True,
         placeholders=(FLOWS, PATH),
+        tested_risks=(),
+        fingerprints=(
+            Fingerprint(
+                action_label="pay_invoice",
+                uca_type="provided",
+                causal_category="inadequate_information",
+                locus_kind="Entity",
+                origin="agent_flaw",
+            ),
+            Fingerprint(
+                action_label="pay_invoice",
+                uca_type="provided",
+                causal_category="inadequate_information",
+                locus_kind="InformationFlow",
+                origin="adversarial",
+            ),
+        ),
     )
 
 
@@ -593,7 +635,7 @@ def test_scenario_facts_of_the_environment_scenario(complete_snapshot):
             uca="UCA-1",
             uca_type="provided",
             uca_occurs=False,
-            scenario_class=3,
+            causal_category="control_path",
         ),
     )
     assert facts.origins == {"environment"} and facts.adversarial is False
@@ -621,7 +663,11 @@ def test_scenario_facts_list_each_seed_in_id_order(complete_snapshot):
     snap = revised(complete_snapshot, "LS-3", seeds=("SD-3", "SD-1", "SD-2"))
     facts = scenario_facts(snap, "LS-3")
     assert [seed.seed for seed in facts.seeds] == ["SD-1", "SD-2", "SD-3"]
-    assert [seed.scenario_class for seed in facts.seeds] == [1, 2, 3]
+    assert [seed.causal_category for seed in facts.seeds] == [
+        "controller_decision",
+        "inadequate_information",
+        "control_path",
+    ]
     assert [seed.uca_occurs for seed in facts.seeds] == [True, True, False]
 
 
@@ -688,12 +734,14 @@ def test_two_recomputations_dump_equal(builder):
 def test_every_handoff_tuple_is_sorted_and_counted(builder):
     bundle = builder()
     h = build_handoff(bundle.snapshot, bundle.run.status)
-    for ids in (h.loss_scenarios, h.open, h.not_applicable, h.requirements):
+    for ids in (offered(h), h.open, h.not_applicable, h.requirements):
         assert list(ids) == sorted(ids)
     assert [i.id for i in h.ineligible] == sorted(i.id for i in h.ineligible)
-    assert [f.loss_scenario for f in h.scenario_facts] == list(h.loss_scenarios)
-    assert len(h.scenario_facts) == len(h.loss_scenarios)
-    assert h.status == handoff_status(bundle.run.status, len(h.loss_scenarios))
+    assert [f.loss_scenario for f in h.scenario_facts] == list(offered(h))
+    assert len(h.scenario_facts) == len(offered(h))
+    assert h.status == handoff_status(
+        bundle.run.status, len(offered(h)), bundle.run.adequacy
+    )
 
 
 def test_the_partial_fixture_withholds_the_branch_that_reads_the_conflict():
@@ -702,14 +750,14 @@ def test_the_partial_fixture_withholds_the_branch_that_reads_the_conflict():
     assert h.status == "partial"
     assert {i.id for i in h.ineligible} == {"LS-3", "REQ-2", "REQ-3"}
     assert "CCF-1" in ineligible_by_id(h)["LS-3"].conflicts
-    assert (h.loss_scenarios, h.requirements) == (("LS-1", "LS-2"), ("REQ-1",))
+    assert (offered(h), h.requirements) == (("LS-1", "LS-2"), ("REQ-1",))
 
 
 def test_the_blocked_fixture_offers_nothing():
     bundle = payments_blocked()
     h = build_handoff(bundle.snapshot, "incomplete")
     assert h.status == "blocked"
-    assert (h.loss_scenarios, h.requirements, h.scenario_facts) == ((), (), ())
+    assert (offered(h), h.requirements, h.scenario_facts) == ((), (), ())
     assert [i.id for i in h.ineligible] == [
         "LS-1",
         "LS-2",
@@ -718,3 +766,64 @@ def test_the_blocked_fixture_offers_nothing():
         "REQ-2",
         "REQ-3",
     ]
+
+
+# Fingerprints and tested risks.
+
+
+@pytest.mark.parametrize(
+    ("label", "key"),
+    [
+        ("Pay Invoice", "pay invoice"),
+        ("  pay,   invoice! ", "pay invoice"),
+        ("pay-invoice", "pay invoice"),
+        ("Pay_Invoice", "pay_invoice"),
+    ],
+)
+def test_a_label_key_ignores_case_punctuation_and_spacing(label, key):
+    assert label_key(label) == key
+
+
+def test_a_fingerprint_names_the_structure_and_no_id_of_the_run(complete_snapshot):
+    factor = next(f for f in complete_snapshot.causal_factors if f.id == "FAC-4")
+    assert fingerprint(complete_snapshot, factor) == Fingerprint(
+        action_label="pay_invoice",
+        uca_type="provided",
+        causal_category="control_path",
+        locus_kind="InformationFlow",
+        origin="environment",
+    )
+
+
+def test_fingerprints_are_distinct_and_sorted(complete_snapshot):
+    factors = complete_snapshot.causal_factors
+    found = fingerprints(complete_snapshot, (*factors, *factors))
+    assert len(found) == len(set(found)) == 4
+    keys = [tuple(p.model_dump().values()) for p in found]
+    assert keys == sorted(keys)
+
+
+def test_the_tested_risks_of_a_scenario_are_those_a_factor_of_it_tests(
+    complete_snapshot,
+):
+    def attribution(n, factor, verdict):
+        return RiskAttribution(
+            id=f"RAT-{n}",
+            factor=factor,
+            risk="R1" if n < 3 else "R2",
+            verdict=verdict,
+            mechanism="no_adversary",
+            rationale="The factor leads to that loss.",
+            evidence=(),
+        )
+
+    snap = with_added(
+        complete_snapshot,
+        attribution(1, "FAC-1", "tests"),
+        attribution(2, "FAC-3", "tests"),
+        attribution(3, "FAC-2", "motivated_only"),
+    )
+    assert scenario_facts(snap, "LS-1").tested_risks == ("R1",)
+    assert scenario_facts(snap, "LS-3").tested_risks == ()
+    both = risks_tested(snap, snap.causal_factors)
+    assert both == ("R1",)

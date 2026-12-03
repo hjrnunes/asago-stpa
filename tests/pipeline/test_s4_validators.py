@@ -49,8 +49,20 @@ def select_facts(**kw) -> SelectFacts:
     return SelectFacts(**{**base, **kw})
 
 
-def chosen(*refs: str, action: str = "CA-1") -> Stage4ContextSelection:
-    return Stage4ContextSelection(action_ref=action, variable_refs=refs, rationale="r")
+def chosen(*refs: str) -> Stage4ContextSelection:
+    return Stage4ContextSelection(variable_refs=refs, rationale="r")
+
+
+def test_the_last_attempt_asks_for_some_region_and_no_more():
+    empty = Stage4ActionJudgement(regions=(), function_needs=())
+    last = judge_facts(final=True)
+    assert any("no region for" in p for p in check_judgement(empty, last))
+    some = Stage4ActionJudgement(
+        regions=(region("provided", (cond("X-9", "no"),)),),
+        function_needs=(),
+    )
+    assert check_judgement(some, last) == ()
+    assert check_judgement(some, judge_facts())
 
 
 def test_a_good_selection_has_no_problem():
@@ -60,7 +72,6 @@ def test_a_good_selection_has_no_problem():
 @pytest.mark.parametrize(
     ("output", "facts", "fragment"),
     [
-        (chosen("X-1", action="CA-2"), {}, "action_ref must be CA-1"),
         (chosen(), {}, "choose at least one variable"),
         (chosen("X-1", "X-2", "X-3"), {}, "choose at most 2 variables, not 3"),
         (chosen("X-9"), {}, "X-9 is not a candidate variable"),
@@ -95,9 +106,7 @@ def full(*regions, needs=(), action="CA-1", continuous=False) -> Stage4ActionJud
         for t in expected_types(continuous)
         if t not in given
     )
-    return Stage4ActionJudgement(
-        action_ref=action, regions=(*regions, *filler), function_needs=needs
-    )
+    return Stage4ActionJudgement(regions=(*regions, *filler), function_needs=needs)
 
 
 def problems_of(*regions, needs=(), **kw) -> tuple[str, ...]:
@@ -114,12 +123,9 @@ def test_the_expected_types_depend_on_the_temporality():
     assert len(expected_types(False)) == 5 and len(expected_types(True)) == 7
 
 
-def test_the_wrong_action_and_missing_types_are_problems():
-    output = Stage4ActionJudgement(
-        action_ref="CA-9", regions=(region("provided"),), function_needs=()
-    )
+def test_missing_types_are_problems():
+    output = Stage4ActionJudgement(regions=(region("provided"),), function_needs=())
     problems = check_judgement(output, judge_facts())
-    assert "action_ref must be CA-1, not CA-9" in problems
     assert any(p.startswith("no region for not_provided, too_early") for p in problems)
 
 
@@ -789,3 +795,45 @@ def test_the_judge_prompt_forbids_a_row_that_is_both_hazardous_and_excluded():
 
     system = judge_system(("provided", "not_provided"), False, False)
     assert "hazardous or excluded for one type and vulnerability, never both" in system
+
+
+def test_an_unresolved_region_that_names_a_vulnerability_is_demoted_in_words():
+    odd = region("provided", verdict="unresolved", vulns=("V-1",))
+    kept, rejected = apply_region_gates((odd,), DOMAINS, Reply(action="CA-1"))
+    assert kept[0].vulnerability_refs == ()
+    assert [(r.reason, r.kept, r.demoted) for r in rejected] == [
+        ("an unresolved region names no vulnerability", True, True)
+    ]
+
+
+def test_the_last_attempt_leaves_an_unknown_column_to_the_gates():
+    bad = region("provided", (cond("X-7", "no"),))
+    assert any("X-7 is not a column" in p for p in problems_of(bad))
+    assert not any("X-7 is not a column" in p for p in problems_of(bad, final=True))
+
+
+def test_the_gates_drop_a_duration_region_of_a_discrete_action():
+    long = region("applied_too_long", duration=duration())
+    discrete = apply_region_gates(
+        (long,), DOMAINS, Reply(action="CA-1", continuous=False)
+    )
+    assert discrete[0] == () and [r.kept for r in discrete[1]] == [False]
+
+
+def test_the_last_attempt_leaves_a_type_the_action_cannot_have_to_the_gates():
+    long = region("applied_too_long", duration=duration())
+    wording = "applies to a continuous action only"
+    assert any(wording in p for p in problems_of(long, continuous=False))
+    assert not any(
+        wording in p for p in problems_of(long, continuous=False, final=True)
+    )
+
+
+def test_a_hazardous_gate_region_passes_though_no_listed_constraint_repeats_the_gate():
+    """The judge may build a region from a mode column of the table and cite the
+    gate's own rule; nothing ties a region to the constraints listed under the
+    action."""
+    gate = region("provided", context=(cond("X-1", "yes"),)).model_copy(
+        update={"rationale": "The mode forbids it, so providing it breaks the rule."}
+    )
+    assert check_judgement(full(gate), judge_facts()) == ()

@@ -312,7 +312,7 @@
   definition: >-
     The chain of components that carries a control action from the controller to
     the controlled process: the actuators, the relays and the links between
-    them. Loss scenarios of class 3 look for causes along this chain.
+    them. Loss scenarios of the control_path category look for causes along this chain.
   source: [STPA Handbook, Thomas course material]
   records: [ControlFlow]
 
@@ -611,7 +611,7 @@
     hazardous, excluded or unresolved. A region of a function is needed, not
     needed or unresolved. A check of what the controller knows is adequate,
     inadequate or not assessable.
-  records: [RegionJudgement, FunctionJudgement, CellAssessment, ContextKnowledgeAssessment]
+  records: [RegionJudgement, FunctionJudgement, ContextKnowledgeAssessment]
   values: [hazardous, excluded, unresolved, needed, not_needed, adequate, inadequate, not_assessable]
 
 - term: function_need
@@ -685,7 +685,7 @@
   avoid: [attack scenario, failure mode]
   not_to_confuse_with:
     - [test_scenario, "a test scenario is the producer's test that exercises a loss scenario"]
-    - [scenario_seed, "a seed is the skeleton that questions fill in"]
+    - [scenario_seed, "a seed is a causal category for one unsafe control action, and the questions that follow fill it in"]
   example: >-
     The payment agent reads an approval that the owner has since withdrawn, so
     it pays an invoice that nobody approves.
@@ -693,28 +693,30 @@
 - term: scenario_seed
   kind: concept
   definition: >-
-    The skeleton of a loss scenario for one scenario class, derived from one
-    unsafe control action. Later questions refine it into causal factors, and a
-    place the structure leaves open stays marked as a placeholder.
+    A causal category for one unsafe control action, with the flows or the path
+    it implicates. A seed holds no prose. Later questions refine it into causal
+    factors, and a place the structure leaves open stays marked as a
+    placeholder.
   records: [ScenarioSeed]
 
-- term: scenario_class
+- term: causal_category
   kind: concept
   definition: >-
-    One of four ways a loss scenario can arise. In class 1 the controller
-    decides on wrong beliefs. In class 2 the controller decides on misleading
-    information. In class 3 the control path makes it as if the action had
-    happened, or stops it from happening. In class 4 the controlled process
-    behaves in a way that has the same result.
+    One of four ways a loss scenario can arise. With controller_decision the
+    controller decides on wrong beliefs. With inadequate_information the
+    controller decides on misleading information. With control_path the control
+    path makes it as if the action had happened, or stops it from happening.
+    With controlled_process the controlled process behaves in a way that has the
+    same result.
   source: [Thomas course material]
   records: [ScenarioSeed, CausalFactor]
-  values: ["1", "2", "3", "4"]
+  values: [controller_decision, inadequate_information, control_path, controlled_process]
 
 - term: causal_factor
   kind: concept
   definition: >-
-    One cause inside a loss scenario. It sits at a locus, belongs to a scenario
-    class, has an origin, and says whether it is a failure. Factors that must
+    One cause inside a loss scenario. It sits at a locus, belongs to a causal
+    category, has an origin, and says whether it is a failure. Factors that must
     hold together form one loss scenario.
   source: [STPA Handbook, Thomas course material]
   records: [CausalFactor]
@@ -726,16 +728,23 @@
     a control action or another element.
   records: [CausalFactor, AccessGrant]
 
-- term: component
+- term: decision_part
   kind: concept
   definition: >-
-    One of six parts of a controller's decision in which a class 1 cause can
-    lie, labelled A to F. A is the responsibility, B the control algorithm, C
-    the beliefs, D the way a belief is updated or interpreted, E the mode or
-    state, and F the other inputs.
+    One of six parts of a controller's decision in which a controller_decision
+    cause can lie: the responsibility, the control_algorithm, the process_model
+    (the beliefs), the belief_update (the way a belief is updated or
+    interpreted), the controller_mode (the mode or state), and the other_inputs.
+    It is set for a controller_decision factor only.
   source: [Thomas course material]
   records: [CausalFactor]
-  values: [A, B, C, D, E, F]
+  values:
+    - responsibility
+    - control_algorithm
+    - process_model
+    - belief_update
+    - controller_mode
+    - other_inputs
 
 - term: actor
   kind: concept
@@ -1078,6 +1087,44 @@
     budget is spent.
   values: [incomplete]
 
+- term: "run adequacy: adequate"
+  kind: status_value
+  definition: >-
+    The run holds an agent under test, at least one action of it and at least
+    one loss scenario the handoff can offer.
+  values: [adequate]
+
+- term: "run adequacy: no_system_under_test"
+  kind: status_value
+  definition: >-
+    No entity is scoped as the AI agent under test, so no agent test can be
+    derived. The handoff is blocked.
+  values: [no_system_under_test]
+
+- term: "run adequacy: no_actions_under_test"
+  kind: status_value
+  definition: >-
+    The agent under test issues no control action, so there is nothing for an
+    agent test to exercise. The handoff is blocked.
+  values: [no_actions_under_test]
+
+- term: "run adequacy: process_model_missing"
+  kind: status_value
+  definition: >-
+    Stage 3 did not obtain the process model of an agent under test, so the
+    run cannot judge what that agent knows when it acts. The handoff is
+    blocked and the run never reports closed.
+  values: [process_model_missing]
+
+- term: "run adequacy: no_scenarios"
+  kind: status_value
+  definition: >-
+    The run holds an agent and its actions, but the handoff offers no loss
+    scenario that a test of the agent can realise. A run whose scenarios are
+    all downstream faults or all attacks that bypass the agent is no_scenarios
+    too. The handoff is blocked.
+  values: [no_scenarios]
+
 - term: "handoff status: complete"
   kind: status_value
   definition: >-
@@ -1095,7 +1142,8 @@
 - term: "handoff status: blocked"
   kind: status_value
   definition: >-
-    The run is incomplete and no loss scenario can be offered.
+    The run is incomplete and no loss scenario can be offered, or the run
+    adequacy is not adequate.
   values: [blocked]
 
 # ---- Values of enums: causal factor origins ----
@@ -1111,8 +1159,18 @@
   kind: status_value
   definition: >-
     The AI agent itself errs, with no hostile actor involved: a misreading, a
-    wrong decision or an unreliable output.
+    wrong decision or an unreliable output. It fits only where the agent is at
+    fault: the agent, its responsibilities, beliefs, belief updates and control
+    actions.
   values: [agent_flaw]
+
+- term: "causal factor origin: software_flaw"
+  kind: status_value
+  definition: >-
+    Software that is not the AI agent errs, with no hostile actor involved: a
+    backend, a tool or a service that fails, returns a wrong result or behaves
+    other than specified.
+  values: [software_flaw]
 
 - term: "causal factor origin: human_flaw"
   kind: status_value

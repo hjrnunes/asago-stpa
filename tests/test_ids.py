@@ -10,6 +10,8 @@ from asago_stpa.ids import PREFIXES, constraint_id, id_prefix, next_ids, prefix_
 
 EXPECTED_PREFIXES = {
     "Span": "SP",
+    "EntityScope": "ES",
+    "ActionScope": "AS",
     "ToolElement": "TL",
     "Scope": "SCO",
     "Stakeholder": "ST",
@@ -40,7 +42,6 @@ EXPECTED_PREFIXES = {
     "ContextTable": "CT",
     "RegionJudgement": "RJ",
     "FunctionJudgement": "FJ",
-    "CellAssessment": "CEL",
     "UCA": "UCA",
     "ControlConflict": "CTC",
     "ControllerConstraint": "CC",
@@ -49,6 +50,8 @@ EXPECTED_PREFIXES = {
     "Actor": "A",
     "AdversaryAssumption": "ADV",
     "CausalFactor": "FAC",
+    "CategoryDisposition": "CD",
+    "RiskAttribution": "RAT",
     "LossScenario": "LS",
     "Requirement": "REQ",
     "ObservabilityAssessment": "OBS",

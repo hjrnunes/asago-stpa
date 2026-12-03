@@ -10,7 +10,7 @@ import json
 import re
 from pathlib import Path
 
-from helpers import FakeAcquirer, budgets, stage_idle
+from helpers import FakeAcquirer, budgets, scoped, stage_idle
 
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.pipeline.dag import run_pipeline
@@ -28,7 +28,9 @@ PROCESS_MODELS = (
 
 
 def recorded() -> tuple[Snapshot, dict[str, list[str]]]:
-    snap = Snapshot.model_validate_json((DATA / "s3_r2_snapshot.json").read_text())
+    snap = scoped(
+        Snapshot.model_validate_json((DATA / "s3_r2_snapshot.json").read_text())
+    )
     return snap, json.loads((DATA / "s3_r2_replies.json").read_text())
 
 

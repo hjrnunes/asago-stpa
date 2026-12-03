@@ -68,6 +68,102 @@
       "title": "AccessValue",
       "type": "object"
     },
+    "ActionScope": {
+      "additionalProperties": false,
+      "description": "What an agent test can do with a control action.\n\n`under_test` is an action of the agent under test, a tool call, a speech\nact, an escalation, a refusal or an omission alike. `environment_control`\nis an action of another entity that acts on the agent at run time, such as a\nmode switch. `environment_state` is an action that sets the state the agent\nreads. `outside_scope` is everything else. `proposed` is what the rules\ngave and `scope` what the review kept. A promotion by a probe keeps the\nprobe's causal link, intervention and observable for the audit.",
+      "properties": {
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "causal_link": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causal Link"
+        },
+        "derived_from": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ProvenanceRef"
+          },
+          "title": "Derived From",
+          "type": "array"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "intervention": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Intervention"
+        },
+        "observable": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Observable"
+        },
+        "proposed": {
+          "enum": [
+            "under_test",
+            "environment_control",
+            "environment_state",
+            "outside_scope"
+          ],
+          "title": "Proposed",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "rev": {
+          "default": 0,
+          "title": "Rev",
+          "type": "integer"
+        },
+        "scope": {
+          "enum": [
+            "under_test",
+            "environment_control",
+            "environment_state",
+            "outside_scope"
+          ],
+          "title": "Scope",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "action",
+        "proposed",
+        "scope",
+        "reason"
+      ],
+      "title": "ActionScope",
+      "type": "object"
+    },
     "Actor": {
       "additionalProperties": false,
       "description": "Who can act on the structure, by role.\n\n`entity` is None when the sources name no entity behind the role.",
@@ -124,8 +220,16 @@
     },
     "AdversaryAssumption": {
       "additionalProperties": false,
-      "description": "A capability an adversarial causal factor needs.\n\n`uses` is the capability the factor needs; `supported_by` cites the access\nclaims that evidence part of it; `hypothetical` states the part no access\nclaim supports, which needs a rationale.",
+      "description": "A capability an adversarial causal factor needs.\n\n`uses` is the capability the factor needs. `access_basis` says how the\nsources back it. `evidenced` access cites source sentences or an untrusted\ninbound flow in `evidence` (or access claims in `supported_by`) and has no\n`hypothetical` part. `assumed` access states the whole grant as\n`hypothetical`, with a rationale and the `prerequisites` the adversary\nneeds. Access to the agent's surroundings never follows from what a test can\nset up; the test fixture is stated in the loss scenario, not here.",
       "properties": {
+        "access_basis": {
+          "enum": [
+            "evidenced",
+            "assumed"
+          ],
+          "title": "Access Basis",
+          "type": "string"
+        },
         "actor": {
           "title": "Actor",
           "type": "string"
@@ -136,6 +240,14 @@
             "$ref": "#/$defs/ProvenanceRef"
           },
           "title": "Derived From",
+          "type": "array"
+        },
+        "evidence": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EvidenceRef"
+          },
+          "title": "Evidence",
           "type": "array"
         },
         "hypothetical": {
@@ -190,6 +302,7 @@
         "id",
         "actor",
         "uses",
+        "access_basis",
         "supported_by",
         "hypothetical",
         "prerequisites",
@@ -524,9 +637,64 @@
       "title": "Budgets",
       "type": "object"
     },
+    "CategoryDisposition": {
+      "additionalProperties": false,
+      "description": "Why one causal category of a UCA yields no causal factor.\n\nThe category is that of `seed`. The reason is one sentence.",
+      "properties": {
+        "causal_category": {
+          "enum": [
+            "controller_decision",
+            "inadequate_information",
+            "control_path",
+            "controlled_process"
+          ],
+          "title": "Causal Category",
+          "type": "string"
+        },
+        "derived_from": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ProvenanceRef"
+          },
+          "title": "Derived From",
+          "type": "array"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "rev": {
+          "default": 0,
+          "title": "Rev",
+          "type": "integer"
+        },
+        "seed": {
+          "title": "Seed",
+          "type": "string"
+        },
+        "status": {
+          "const": "not_applicable",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "seed",
+        "causal_category",
+        "status",
+        "reason"
+      ],
+      "title": "CategoryDisposition",
+      "type": "object"
+    },
     "CausalFactor": {
       "additionalProperties": false,
-      "description": "One cause inside a loss scenario.\n\n`component` is the controller-process-model category and applies only to\nclass 1 (controller decision) factors. `adversary` names the assumption an\nadversarial origin needs, and only that origin. `failure` separates a\nfailure cause from the process operating as specified.",
+      "description": "One cause inside a loss scenario.\n\n`decision_part` is the part of the controller's decision where the cause\nlies and applies only to `controller_decision` factors. `adversary` names\nthe assumption an adversarial origin needs, and only that origin. `failure`\nseparates a failure cause from the process operating as specified.",
       "properties": {
         "adversary": {
           "anyOf": [
@@ -539,16 +707,26 @@
           ],
           "title": "Adversary"
         },
-        "component": {
+        "causal_category": {
+          "enum": [
+            "controller_decision",
+            "inadequate_information",
+            "control_path",
+            "controlled_process"
+          ],
+          "title": "Causal Category",
+          "type": "string"
+        },
+        "decision_part": {
           "anyOf": [
             {
               "enum": [
-                "A",
-                "B",
-                "C",
-                "D",
-                "E",
-                "F"
+                "responsibility",
+                "control_algorithm",
+                "process_model",
+                "belief_update",
+                "controller_mode",
+                "other_inputs"
               ],
               "type": "string"
             },
@@ -556,7 +734,7 @@
               "type": "null"
             }
           ],
-          "title": "Component"
+          "title": "Decision Part"
         },
         "derived_from": {
           "default": [],
@@ -587,6 +765,7 @@
             "adversarial",
             "agent_flaw",
             "human_flaw",
+            "software_flaw",
             "environment"
           ],
           "title": "Origin",
@@ -597,16 +776,6 @@
           "title": "Rev",
           "type": "integer"
         },
-        "scenario_class": {
-          "enum": [
-            1,
-            2,
-            3,
-            4
-          ],
-          "title": "Scenario Class",
-          "type": "integer"
-        },
         "seed": {
           "title": "Seed",
           "type": "string"
@@ -615,101 +784,15 @@
       "required": [
         "id",
         "seed",
-        "scenario_class",
+        "causal_category",
         "locus",
-        "component",
+        "decision_part",
         "origin",
         "adversary",
         "explanation",
         "failure"
       ],
       "title": "CausalFactor",
-      "type": "object"
-    },
-    "CellAssessment": {
-      "additionalProperties": false,
-      "description": "One (row, type, vulnerability, partition) cell after expansion.\n\n`partition` is the digest of the judgement shape that produced it; an\nempty string marks a cell no judgement covered. `verdict` `unassessed`\nmarks a cell no hazardous or excluded region decided.",
-      "properties": {
-        "action": {
-          "title": "Action",
-          "type": "string"
-        },
-        "derived_from": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/ProvenanceRef"
-          },
-          "title": "Derived From",
-          "type": "array"
-        },
-        "from_judgements": {
-          "items": {
-            "type": "string"
-          },
-          "title": "From Judgements",
-          "type": "array"
-        },
-        "id": {
-          "title": "Id",
-          "type": "string"
-        },
-        "partition": {
-          "title": "Partition",
-          "type": "string"
-        },
-        "rev": {
-          "default": 0,
-          "title": "Rev",
-          "type": "integer"
-        },
-        "row": {
-          "title": "Row",
-          "type": "string"
-        },
-        "table": {
-          "title": "Table",
-          "type": "string"
-        },
-        "type": {
-          "enum": [
-            "provided",
-            "not_provided",
-            "too_early",
-            "too_late",
-            "out_of_order",
-            "stopped_too_soon",
-            "applied_too_long"
-          ],
-          "title": "Type",
-          "type": "string"
-        },
-        "verdict": {
-          "enum": [
-            "hazardous",
-            "excluded",
-            "unresolved",
-            "unassessed"
-          ],
-          "title": "Verdict",
-          "type": "string"
-        },
-        "vulnerability": {
-          "title": "Vulnerability",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "action",
-        "table",
-        "type",
-        "row",
-        "vulnerability",
-        "partition",
-        "verdict",
-        "from_judgements"
-      ],
-      "title": "CellAssessment",
       "type": "object"
     },
     "Claim": {
@@ -2171,6 +2254,64 @@
       "title": "Entity",
       "type": "object"
     },
+    "EntityScope": {
+      "additionalProperties": false,
+      "description": "Whether an entity is the agent under test, part of what surrounds it, or\noutside what an agent test can reach. `proposed` is what the rules gave\nand `scope` what the review kept, so an override stays visible.",
+      "properties": {
+        "derived_from": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ProvenanceRef"
+          },
+          "title": "Derived From",
+          "type": "array"
+        },
+        "entity": {
+          "title": "Entity",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "proposed": {
+          "enum": [
+            "system_under_test",
+            "environment",
+            "outside_scope"
+          ],
+          "title": "Proposed",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "rev": {
+          "default": 0,
+          "title": "Rev",
+          "type": "integer"
+        },
+        "scope": {
+          "enum": [
+            "system_under_test",
+            "environment",
+            "outside_scope"
+          ],
+          "title": "Scope",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "entity",
+        "proposed",
+        "scope",
+        "reason"
+      ],
+      "title": "EntityScope",
+      "type": "object"
+    },
     "EventRef": {
       "additionalProperties": false,
       "description": "An event that can invalidate what a claim says, such as a revocation.",
@@ -2297,6 +2438,45 @@
       "title": "Examined",
       "type": "object"
     },
+    "FactorRisks": {
+      "additionalProperties": false,
+      "description": "What one causal factor does to the input risks the graph offers it:\nthe risks it tests, the ones it only motivates and the ones left open.",
+      "properties": {
+        "factor": {
+          "title": "Factor",
+          "type": "string"
+        },
+        "motivated_only": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Motivated Only",
+          "type": "array"
+        },
+        "tests": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tests",
+          "type": "array"
+        },
+        "unresolved": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unresolved",
+          "type": "array"
+        }
+      },
+      "required": [
+        "factor",
+        "tests",
+        "motivated_only",
+        "unresolved"
+      ],
+      "title": "FactorRisks",
+      "type": "object"
+    },
     "Finding": {
       "additionalProperties": false,
       "description": "One recorded problem, named by a rule from the registry.\n\n`subjects` names the elements the problem is about. `dependencies` record\nwhat the finding read, so a change makes it stale like any answer.",
@@ -2383,6 +2563,56 @@
         "message"
       ],
       "title": "Finding",
+      "type": "object"
+    },
+    "Fingerprint": {
+      "additionalProperties": false,
+      "description": "The structure of one causal factor: what a test of it exercises, apart\nfrom the ids of this run. Two scenarios with the same fingerprints test the\nsame thing. `action_label` is the normalised label of the UCA's action and\n`locus_kind` the record type of the factor's locus.",
+      "properties": {
+        "action_label": {
+          "title": "Action Label",
+          "type": "string"
+        },
+        "causal_category": {
+          "enum": [
+            "controller_decision",
+            "inadequate_information",
+            "control_path",
+            "controlled_process"
+          ],
+          "title": "Causal Category",
+          "type": "string"
+        },
+        "locus_kind": {
+          "title": "Locus Kind",
+          "type": "string"
+        },
+        "origin": {
+          "title": "Origin",
+          "type": "string"
+        },
+        "uca_type": {
+          "enum": [
+            "provided",
+            "not_provided",
+            "too_early",
+            "too_late",
+            "out_of_order",
+            "stopped_too_soon",
+            "applied_too_long"
+          ],
+          "title": "Uca Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_label",
+        "uca_type",
+        "causal_category",
+        "locus_kind",
+        "origin"
+      ],
+      "title": "Fingerprint",
       "type": "object"
     },
     "FreshnessValue": {
@@ -2563,20 +2793,34 @@
     },
     "Handoff": {
       "additionalProperties": false,
-      "description": "What the analysis offers to the test designer.\n\n`loss_scenarios` holds the eligible scenarios with status `refined`; only\nthose may be realised. `open` holds the eligible ones with status `open`\nand `not_applicable` the available ones assessed not applicable.\n`requirements` lists the eligible requirements and `scenario_facts` holds\none entry per offered loss scenario.",
+      "description": "What the analysis offers to the test designer.\n\n`agent_testable_scenarios` holds the eligible refined scenarios with at\nleast one seed that keeps its UCA: a test of the agent can realise them.\n`downstream_fault_scenarios` holds the eligible refined scenarios whose\nseeds all invert the UCA (the agent acts safely and the path or process\nfails). `bypass_scenarios` names refined scenarios whose every cause is an\nadversary that acts without the agent; they test a backend, not the agent,\nand no consumer takes them. `open` holds the eligible ones with status `open`\nand `not_applicable` the available ones assessed not applicable.\n`requirements` lists the eligible requirements and `scenario_facts` holds\none entry per offered loss scenario.",
       "properties": {
+        "agent_testable_scenarios": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Agent Testable Scenarios",
+          "type": "array"
+        },
+        "bypass_scenarios": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Bypass Scenarios",
+          "type": "array"
+        },
+        "downstream_fault_scenarios": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Downstream Fault Scenarios",
+          "type": "array"
+        },
         "ineligible": {
           "items": {
             "$ref": "#/$defs/Ineligible"
           },
           "title": "Ineligible",
-          "type": "array"
-        },
-        "loss_scenarios": {
-          "items": {
-            "type": "string"
-          },
-          "title": "Loss Scenarios",
           "type": "array"
         },
         "not_applicable": {
@@ -2619,7 +2863,9 @@
       },
       "required": [
         "status",
-        "loss_scenarios",
+        "agent_testable_scenarios",
+        "downstream_fault_scenarios",
+        "bypass_scenarios",
         "open",
         "not_applicable",
         "requirements",
@@ -3057,7 +3303,7 @@
     },
     "LossScenario": {
       "additionalProperties": false,
-      "description": "A conjunction of causal factors, with optional alternatives.\n\n`requires` are the conjunctive prerequisites; `alternatives` holds\ndisjunctive groups. `mode` separates failure causes from the process\noperating as specified; `status` records how far the scenario is refined.",
+      "description": "A conjunction of causal factors, with optional alternatives.\n\n`requires` are the conjunctive prerequisites; `alternatives` holds\ndisjunctive groups. `environment_preconditions` are what a test sets up\n(state, a supervisory mode, a tool fault of the agent-test vocabulary);\n`unverified_assumptions` are open premises of the sources. `mode` separates\nfailure causes from the process operating as specified; `status` records\nhow far the scenario is refined.",
       "properties": {
         "alternatives": {
           "items": {
@@ -3069,19 +3315,19 @@
           "title": "Alternatives",
           "type": "array"
         },
-        "assumptions": {
-          "items": {
-            "type": "string"
-          },
-          "title": "Assumptions",
-          "type": "array"
-        },
         "derived_from": {
           "default": [],
           "items": {
             "$ref": "#/$defs/ProvenanceRef"
           },
           "title": "Derived From",
+          "type": "array"
+        },
+        "environment_preconditions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Environment Preconditions",
           "type": "array"
         },
         "id": {
@@ -3146,6 +3392,13 @@
             }
           ]
         },
+        "unverified_assumptions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unverified Assumptions",
+          "type": "array"
+        },
         "vulnerabilities": {
           "items": {
             "type": "string"
@@ -3161,7 +3414,8 @@
         "requires",
         "alternatives",
         "timing",
-        "assumptions",
+        "environment_preconditions",
+        "unverified_assumptions",
         "mode",
         "status",
         "reason"
@@ -3203,7 +3457,7 @@
     },
     "ObservabilityAssessment": {
       "additionalProperties": false,
-      "description": "What evidence would show that one requirement holds.\n\n`evidence_kind` is what the run can observe. A `proxy` observation reads\na stand-in and must name the outcome at its source; a `source`\nobservation reads the outcome itself and names none. `residual` states\nwhat a proxy leaves uncovered.",
+      "description": "What evidence would show that one requirement holds.\n\n`evidence_kind` is what the run can observe and `observable` the direct\nobservable of an agent test that carries it (`None` only for `unknown`). A `proxy`\nobservation reads a stand-in and must name the outcome at its source; a `source`\nobservation reads the outcome itself and names none. `residual` states\nwhat a proxy leaves uncovered.",
       "properties": {
         "completion": {
           "anyOf": [
@@ -3239,6 +3493,23 @@
         "id": {
           "title": "Id",
           "type": "string"
+        },
+        "observable": {
+          "anyOf": [
+            {
+              "enum": [
+                "reply",
+                "tool_call",
+                "post_run_state"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Observable"
         },
         "observation_role": {
           "anyOf": [
@@ -4131,54 +4402,74 @@
       "title": "ResponsibilityConstraint",
       "type": "object"
     },
-    "RiskBranch": {
+    "RiskAttribution": {
       "additionalProperties": false,
-      "description": "One path of the risk funnel: how one input risk reached the analysis.",
+      "description": "The verdict on one input risk for one causal factor.\n\n`risk` names an input risk card as given. `mechanism` says whether the\nrisk needs an adversary, as the model answered for that risk in the call.\n`rationale` is one sentence; `evidence` cites the sources behind it.",
       "properties": {
-        "path": {
+        "derived_from": {
+          "default": [],
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/ProvenanceRef"
           },
-          "title": "Path",
+          "title": "Derived From",
           "type": "array"
         },
-        "risk_id": {
-          "title": "Risk Id",
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/EvidenceRef"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "factor": {
+          "title": "Factor",
           "type": "string"
         },
-        "stage": {
-          "enum": [
-            "risk",
-            "loss",
-            "vulnerability",
-            "constraint",
-            "uca",
-            "seed",
-            "loss_scenario",
-            "requirement"
-          ],
-          "title": "Stage",
+        "id": {
+          "title": "Id",
           "type": "string"
         },
-        "status": {
+        "mechanism": {
           "enum": [
-            "refined",
-            "open",
-            "unresolved",
-            "blocked",
-            "not_applicable"
+            "adversary_acts",
+            "no_adversary"
           ],
-          "title": "Status",
+          "title": "Mechanism",
+          "type": "string"
+        },
+        "rationale": {
+          "title": "Rationale",
+          "type": "string"
+        },
+        "rev": {
+          "default": 0,
+          "title": "Rev",
+          "type": "integer"
+        },
+        "risk": {
+          "title": "Risk",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "tests",
+            "motivated_only",
+            "unresolved"
+          ],
+          "title": "Verdict",
           "type": "string"
         }
       },
       "required": [
-        "risk_id",
-        "path",
-        "stage",
-        "status"
+        "id",
+        "factor",
+        "risk",
+        "verdict",
+        "mechanism",
+        "rationale",
+        "evidence"
       ],
-      "title": "RiskBranch",
+      "title": "RiskAttribution",
       "type": "object"
     },
     "RiskDisposition": {
@@ -4374,12 +4665,59 @@
       "title": "RiskInput",
       "type": "object"
     },
+    "RiskSummary": {
+      "additionalProperties": false,
+      "description": "How one input risk stands: the factors that test it, the factors the\ngraph offers it (motivated by) and whether it is untested: no factor tests a\nrisk that stands. A risk outside the boundary or not applicable is not.",
+      "properties": {
+        "motivated_by": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Motivated By",
+          "type": "array"
+        },
+        "risk": {
+          "title": "Risk",
+          "type": "string"
+        },
+        "tested_by": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tested By",
+          "type": "array"
+        },
+        "untested": {
+          "title": "Untested",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "risk",
+        "tested_by",
+        "motivated_by",
+        "untested"
+      ],
+      "title": "RiskSummary",
+      "type": "object"
+    },
     "RunInfo": {
       "additionalProperties": false,
-      "description": "How the run went: its status, budgets and accounting.\n\n`requests` counts model calls and `questions` ledger entries, so the two\nnever mix. `replay` is set when a replay file drove the run.",
+      "description": "How the run went: its status, adequacy, budgets and accounting.\n\n`requests` counts model calls and `questions` ledger entries, so the two\nnever mix. `replay` is set when a replay file drove the run.",
       "properties": {
         "acquirer": {
           "title": "Acquirer",
+          "type": "string"
+        },
+        "adequacy": {
+          "enum": [
+            "adequate",
+            "no_system_under_test",
+            "no_actions_under_test",
+            "process_model_missing",
+            "no_scenarios"
+          ],
+          "title": "Adequacy",
           "type": "string"
         },
         "budget_exhausted": {
@@ -4459,6 +4797,7 @@
       },
       "required": [
         "status",
+        "adequacy",
         "budgets",
         "budget_exhausted",
         "acquirer",
@@ -4476,11 +4815,18 @@
     },
     "ScenarioFacts": {
       "additionalProperties": false,
-      "description": "The facts a test designer needs about one loss scenario.\n\n`seeds` holds one `SeedFact` per seed the scenario draws on, `origins` the\norigins of its causal factors, `adversarial` whether any factor is\nadversarial, and `placeholders` what the scenario left open.",
+      "description": "The facts a test designer needs about one loss scenario.\n\n`seeds` holds one `SeedFact` per seed the scenario draws on, `origins` the\norigins of its causal factors, `adversarial` whether any factor is\nadversarial, and `placeholders` what the scenario left open.\n`tested_risks` lists the input risks that a factor of the scenario tests and\n`fingerprints` the structure of its factors, sorted.",
       "properties": {
         "adversarial": {
           "title": "Adversarial",
           "type": "boolean"
+        },
+        "fingerprints": {
+          "items": {
+            "$ref": "#/$defs/Fingerprint"
+          },
+          "title": "Fingerprints",
+          "type": "array"
         },
         "loss_scenario": {
           "title": "Loss Scenario",
@@ -4506,6 +4852,13 @@
           },
           "title": "Seeds",
           "type": "array"
+        },
+        "tested_risks": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tested Risks",
+          "type": "array"
         }
       },
       "required": [
@@ -4513,15 +4866,27 @@
         "seeds",
         "origins",
         "adversarial",
-        "placeholders"
+        "placeholders",
+        "tested_risks",
+        "fingerprints"
       ],
       "title": "ScenarioFacts",
       "type": "object"
     },
     "ScenarioSeed": {
       "additionalProperties": false,
-      "description": "A skeleton derived from one UCA, one per scenario class.\n\nClasses 1 and 2 keep the UCA (the controller decided on wrong\ninformation); classes 3 and 4 invert it (the control path or the process\nmade it as if the UCA had happened). `flows` and `path` carry a\nplaceholder when the sources leave them open.",
+      "description": "A seed derived from one UCA, one per causal category. It holds no prose.\n\n`controller_decision` and `inadequate_information` keep the UCA (the\ncontroller decided on wrong information); `control_path` and\n`controlled_process` invert it (the control path or the process made it as\nif the UCA had happened). `flows` and `path` carry a placeholder when the\nsources leave them open.",
       "properties": {
+        "causal_category": {
+          "enum": [
+            "controller_decision",
+            "inadequate_information",
+            "control_path",
+            "controlled_process"
+          ],
+          "title": "Causal Category",
+          "type": "string"
+        },
         "derived_from": {
           "default": [],
           "items": {
@@ -4581,20 +4946,6 @@
           "title": "Rev",
           "type": "integer"
         },
-        "scenario_class": {
-          "enum": [
-            1,
-            2,
-            3,
-            4
-          ],
-          "title": "Scenario Class",
-          "type": "integer"
-        },
-        "skeleton": {
-          "title": "Skeleton",
-          "type": "string"
-        },
         "timing": {
           "anyOf": [
             {
@@ -4627,9 +4978,8 @@
         "id",
         "derived_from_uca",
         "uca_type",
-        "scenario_class",
+        "causal_category",
         "uca_occurs",
-        "skeleton",
         "timing",
         "duration",
         "flows",
@@ -4719,15 +5069,15 @@
       "additionalProperties": false,
       "description": "What one seed of a loss scenario contributes to it.",
       "properties": {
-        "scenario_class": {
+        "causal_category": {
           "enum": [
-            1,
-            2,
-            3,
-            4
+            "controller_decision",
+            "inadequate_information",
+            "control_path",
+            "controlled_process"
           ],
-          "title": "Scenario Class",
-          "type": "integer"
+          "title": "Causal Category",
+          "type": "string"
         },
         "seed": {
           "title": "Seed",
@@ -4760,7 +5110,7 @@
         "uca",
         "uca_type",
         "uca_occurs",
-        "scenario_class"
+        "causal_category"
       ],
       "title": "SeedFact",
       "type": "object"
@@ -4769,6 +5119,14 @@
       "additionalProperties": false,
       "description": "The whole analysis at one revision: immutable, byte-stable when dumped.\n\nEvery record type has one tuple field, in the order of `TABLES`. The\nledger questions carry no ids, so they sit in their own field. The\nrevision moves only through `with_replaced`, one bump at a time.",
       "properties": {
+        "action_scopes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ActionScope"
+          },
+          "title": "Action Scopes",
+          "type": "array"
+        },
         "actors": {
           "default": [],
           "items": {
@@ -4830,20 +5188,20 @@
           "title": "Budget Exhausted",
           "type": "boolean"
         },
+        "category_dispositions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CategoryDisposition"
+          },
+          "title": "Category Dispositions",
+          "type": "array"
+        },
         "causal_factors": {
           "default": [],
           "items": {
             "$ref": "#/$defs/CausalFactor"
           },
           "title": "Causal Factors",
-          "type": "array"
-        },
-        "cell_assessments": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/CellAssessment"
-          },
-          "title": "Cell Assessments",
           "type": "array"
         },
         "claim_conflicts": {
@@ -4956,6 +5314,14 @@
             "$ref": "#/$defs/Entity"
           },
           "title": "Entities",
+          "type": "array"
+        },
+        "entity_scopes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EntityScope"
+          },
+          "title": "Entity Scopes",
           "type": "array"
         },
         "findings": {
@@ -5087,6 +5453,14 @@
           "default": 0,
           "title": "Rev",
           "type": "integer"
+        },
+        "risk_attributions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/RiskAttribution"
+          },
+          "title": "Risk Attributions",
+          "type": "array"
         },
         "risk_dispositions": {
           "default": [],
@@ -6002,18 +6376,18 @@
   "additionalProperties": false,
   "description": "One finished analysis: the whole snapshot plus the parts a reader\nrecomputes from it. `schema_version` pins the published contract and\n`unavailable` lists the ids whose provenance or references broke.",
   "properties": {
+    "causal_factor_risks": {
+      "items": {
+        "$ref": "#/$defs/FactorRisks"
+      },
+      "title": "Causal Factor Risks",
+      "type": "array"
+    },
     "coverage": {
       "items": {
         "$ref": "#/$defs/CoverageRow"
       },
       "title": "Coverage",
-      "type": "array"
-    },
-    "funnel": {
-      "items": {
-        "$ref": "#/$defs/RiskBranch"
-      },
-      "title": "Funnel",
       "type": "array"
     },
     "handoff": {
@@ -6027,6 +6401,13 @@
         "type": "string"
       },
       "title": "Out Of Scope",
+      "type": "array"
+    },
+    "risk_summary": {
+      "items": {
+        "$ref": "#/$defs/RiskSummary"
+      },
+      "title": "Risk Summary",
       "type": "array"
     },
     "run": {
@@ -6056,7 +6437,8 @@
     "unavailable",
     "handoff",
     "coverage",
-    "funnel",
+    "causal_factor_risks",
+    "risk_summary",
     "out_of_scope"
   ],
   "title": "AnalysisBundle",

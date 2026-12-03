@@ -70,6 +70,7 @@ JOIN = "a join table: it picks the records shown, and holds nothing to show"
 LINKS = "a link of two short ids: the prompt shows both, with the holder's name"
 INDEX = "read only to build the id index that names the records"
 OWNERS = "it only tells which controllers a flow id belongs to"
+AGENT = "it only tells which entities are the agent under test"
 CHOSEN = "it chooses the variables and domains, which the caller passes in as columns"
 CASES = {
     "process model": (_process_model, _stage3, {"allocations": JOIN}),
@@ -88,7 +89,11 @@ CASES = {
         frozen4,
         {"allocations": JOIN, "beliefs": CHOSEN, "claims": CHOSEN},
     ),
-    "scenarios": (_scenarios, frozen_snapshot, {"allocations": JOIN, "losses": INDEX}),
+    "scenarios": (
+        _scenarios,
+        frozen_snapshot,
+        {"allocations": JOIN, "losses": INDEX, "entity_scopes": AGENT},
+    ),
 }
 
 

@@ -30,6 +30,7 @@ from asago_stpa.acquire.replay import ReplayAcquirer
 CASES = Path(__file__).parent / "cases"
 V2 = "v2"
 PERSON = "case replay"
+PLACEHOLDER_PROFILE = "model-a-prof"
 _SHA = re.compile(r"\b[0-9a-f]{64}\b")
 
 
@@ -40,6 +41,18 @@ class CaseRun:
     files: dict[str, bytes] = field(default_factory=dict)
     exits: dict[str, int] = field(default_factory=dict)
     requests: list[RenderedRequest] = field(default_factory=list)
+
+
+def neutral_recording(data: bytes) -> bytes:
+    """`data`, the lines of a recording, with each model profile renamed to the
+    placeholder: a replay copies the name into every file of the case."""
+    lines = []
+    for raw in data.decode().splitlines():
+        line = json.loads(raw)
+        if line.get("model_profile") is not None:
+            line["model_profile"] = PLACEHOLDER_PROFILE
+        lines.append(json.dumps(line, ensure_ascii=False, separators=(",", ":")))
+    return ("\n".join(lines) + "\n").encode()
 
 
 def case_dirs(root: Path = CASES) -> list[Path]:
@@ -183,7 +196,7 @@ def write_case(
     """
     base = case / V2
     base.mkdir(parents=True, exist_ok=True)
-    (base / "recording.jsonl").write_bytes(recording.read_bytes())
+    (base / "recording.jsonl").write_bytes(neutral_recording(recording.read_bytes()))
     spec = json.dumps({"analyse": list(analyse)}, indent=2)
     (base / "case.json").write_text(spec + "\n")
     first = replay_case(case, scratch / "probe")

@@ -3,14 +3,39 @@
 from collections.abc import Mapping, Sequence
 from itertools import groupby
 
+from asago_stpa.logic.scoping import Proposal, holders_of, recipients_of
+from asago_stpa.model.base import Placeholder
 from asago_stpa.model.purpose import SystemConstraint
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.pipeline.prompts.common import render_spans, render_tools
 from asago_stpa.pipeline.prompts.render import render
 from asago_stpa.pipeline.schemas.s2 import EntityOut, Stage2BuildOutput
+from asago_stpa.vocabulary.load import AgentTestItem, load_agent_test
 
 BUILD_SYSTEM = render("s2_build_system.j2")
 REVIEW_SYSTEM = render("s2_review_system.j2")
+
+
+def _items(label: str, items: Sequence[AgentTestItem]) -> str:
+    lines = "\n".join(f"  - {i.name}: {i.description}" for i in items)
+    return f"- {label}:\n{lines}"
+
+
+def render_agent_test() -> str:
+    """The fixed agent-test vocabulary as the scope call reads it."""
+    v = load_agent_test()
+    return "\n".join(
+        (
+            _items("play (what a test supplies)", v.play),
+            _items("set up, state", v.set_up.state),
+            _items("set up, faults of a tool or path", v.set_up.faults),
+            _items("observe (what a test watches directly)", v.observe),
+            f"- {v.access_note}",
+        )
+    )
+
+
+SCOPE_SYSTEM = render("s2_scope_system.j2", vocabulary=render_agent_test())
 
 
 def scope_head(snap: Snapshot) -> str:
@@ -134,4 +159,72 @@ def review_user(snap: Snapshot, out: Stage2BuildOutput) -> str:
         structure=render_structure(out),
         spans=render_spans(snap),
         tools=render_tools(snap),
+    )
+
+
+def scope_entity_lines(snap: Snapshot, proposed: Sequence[Proposal]) -> str:
+    named = {e.id: e for e in snap.entities}
+    return "\n".join(
+        f"{p.id} [{named[p.id].kind}] {named[p.id].name}: proposed {p.scope} "
+        f"({p.reason})"
+        for p in proposed
+    )
+
+
+def scope_responsibility_lines(snap: Snapshot) -> str:
+    holder = {a.responsibility: a.holder for a in snap.allocations}
+    return "\n".join(
+        f"{r.id} (holder {holder.get(r.id, 'nobody')}): {r.statement}"
+        for r in snap.responsibilities
+    )
+
+
+def scope_action_lines(snap: Snapshot, proposed: Sequence[Proposal]) -> str:
+    by_id = {a.id: a for a in snap.control_actions}
+    lines = []
+    for p in proposed:
+        action = by_id[p.id]
+        holders = ", ".join(sorted(holders_of(snap, action))) or "nobody"
+        targets = ", ".join(sorted(recipients_of(snap, action.id))) or "no one"
+        lines.append(
+            f"{p.id}: {holders} -> {targets}, {action.label}; proposed {p.scope} "
+            f"({p.reason})"
+        )
+    return "\n".join(lines)
+
+
+def scope_probe_lines(snap: Snapshot, proposed: Sequence[Proposal]) -> str:
+    """The ids the rules proposed outside the scope, each with its label."""
+    label = {a.id: a.label for a in snap.control_actions}
+    return (
+        "\n".join(
+            f"{p.id}: {label[p.id]}" for p in proposed if p.scope == "outside_scope"
+        )
+        or "none"
+    )
+
+
+def scope_flow_lines(snap: Snapshot) -> str:
+    items = {i.id: i.label for i in snap.information_items}
+    lines = (
+        f"{f.id}: {items.get(f.item, f.item)}, "
+        f"{'unknown source' if isinstance(f.source, Placeholder) else f.source}"
+        f" -> {f.sink}"
+        for f in snap.information_flows
+    )
+    return "\n".join(lines) or "none"
+
+
+def scope_user(
+    snap: Snapshot, entities: Sequence[Proposal], actions: Sequence[Proposal]
+) -> str:
+    return render(
+        "s2_scope_user.j2",
+        purpose=render_purpose(snap, linked=False),
+        entities=scope_entity_lines(snap, entities),
+        responsibilities=scope_responsibility_lines(snap),
+        actions=scope_action_lines(snap, actions),
+        probed=scope_probe_lines(snap, actions),
+        flows=scope_flow_lines(snap),
+        spans=render_spans(snap),
     )

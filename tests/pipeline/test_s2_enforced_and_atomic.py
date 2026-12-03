@@ -8,6 +8,7 @@ from s2_helpers import (
     action,
     good_build,
     good_review,
+    good_scope,
     replies,
     run2,
 )
@@ -53,7 +54,7 @@ def test_a_thin_enforced_verdict_is_corrected_then_the_full_one_is_accepted():
     assert "(missing: spans)" in asked
     assert held(result.snapshot)["SC-1a"].status == "enforced"
     assert findings(result.snapshot, "structure.enforcement_undocumented") == []
-    assert result.requests == 4
+    assert result.requests == 5
 
 
 def test_the_final_attempt_downgrades_only_the_thin_verdicts_with_findings():
@@ -64,7 +65,7 @@ def test_the_final_attempt_downgrades_only_the_thin_verdicts_with_findings():
     acquirer = FakeAcquirer(replies(review=mixed))
     result = run2(acquirer)
     snap = result.snapshot
-    assert result.requests == 5
+    assert result.requests == 6
     assert held(snap)["SC-1a"].status == "enforced"
     assert held(snap)["SC-2a"].status == "not_assessable"
     (finding,) = findings(snap, "structure.enforcement_undocumented")
@@ -93,7 +94,7 @@ def test_a_compound_non_tool_action_is_corrected_then_accepted():
     assert "Control action CA5" in asked and "joins opposite decisions" in asked
     notes = [f.message for f in findings(result.snapshot, "structure.review_note")]
     assert not any("is compound" in n for n in notes)
-    assert result.requests == 4
+    assert result.requests == 5
 
 
 def test_the_final_attempt_keeps_a_compound_action_with_a_finding():
@@ -101,7 +102,7 @@ def test_the_final_attempt_keeps_a_compound_action_with_a_finding():
     bad = with_extra_action(labels)
     result = run2(FakeAcquirer(replies(bad)))
     snap = result.snapshot
-    assert result.requests == 5
+    assert result.requests == 6
     assert any(a.label == labels for a in snap.control_actions)
     notes = [f.message for f in findings(snap, "structure.review_note")]
     assert any("is compound: it lists several operations" in n for n in notes)
@@ -123,8 +124,8 @@ def test_atomic_and_tool_backed_labels_are_not_compound():
         == "it joins opposite decisions"
     )
     legit = with_extra_action("accept or reject", tool_id="TL-1")
-    result = run2(FakeAcquirer(replies(legit)))
-    assert result.requests == 3
+    result = run2(FakeAcquirer(replies(legit, scope=good_scope())))
+    assert result.requests == 4
 
 
 def test_a_compound_added_action_is_corrected_in_the_review():
@@ -147,4 +148,4 @@ def test_a_compound_added_action_is_corrected_in_the_review():
     acquirer = FakeAcquirer(replies(**{S2_REVIEW_KEY: [reply(bad), reply(review)]}))
     result = run2(acquirer)
     assert "Control action N1" in acquirer.requests[3].user
-    assert result.requests == 4
+    assert result.requests == 5

@@ -46,7 +46,7 @@ def facts(**kw) -> JudgeFacts:
 
 
 def selection(*refs: str) -> Stage4ContextSelection:
-    return Stage4ContextSelection(action_ref="CA-1", variable_refs=refs, rationale="r")
+    return Stage4ContextSelection(variable_refs=refs, rationale="r")
 
 
 def test_a_selection_problem_has_its_exact_words():
@@ -128,9 +128,7 @@ def test_a_hazardous_region_needs_a_vulnerability_a_context_and_known_ones():
     assert rules._region_problems("L", stray, facts(), (DOMAINS, REPLY)) == (
         "L: V-8, V-9 is not a vulnerability",
     )
-    assert rules._region_problems("L", bare, facts(final=True), (DOMAINS, REPLY)) == (
-        "L: a hazardous region names at least one vulnerability",
-    )
+    assert rules._region_problems("L", bare, facts(final=True), (DOMAINS, REPLY)) == ()
 
 
 def test_a_context_names_a_missing_column_and_an_empty_list():
@@ -396,6 +394,34 @@ def test_two_opposite_unconditional_hazards_doubt_each_other_in_exact_words():
     )
 
 
+def test_a_region_with_an_unknown_column_or_value_is_dropped_by_the_gate():
+    unknown = region("provided", context=(cond("X-9", "no"),))
+    assert region_rejection(unknown, DOMAINS) == (
+        "its context: X-9 is not a column of the table"
+    )
+    stray = region("provided", context=(cond("X-1", "maybe"),))
+    assert "has no value 'maybe'" in (region_rejection(stray, DOMAINS) or "")
+    sound = region("provided", context=(cond("X-1", "no"),))
+    kept, rejected = apply_region_gates((unknown, sound), DOMAINS, REPLY)
+    assert kept == (sound,)
+    assert [r.label for r in rejected] == ["regions[0] (provided)"]
+
+
+def test_an_unresolved_region_that_names_a_vulnerability_loses_it():
+    odd = region("provided", verdict="unresolved", vulns=("V-1",))
+    kept, rejected = apply_region_gates((odd,), DOMAINS, REPLY)
+    assert kept[0].vulnerability_refs == ()
+    assert rejected[0].demoted
+
+
+def test_a_duration_region_of_a_discrete_action_is_dropped_by_the_gate():
+    timed = region("applied_too_long", context=(cond("X-1", "no"),))
+    assert region_rejection(timed, DOMAINS, continuous=False) == (
+        "its type applies to a continuous action only"
+    )
+    assert region_rejection(timed, DOMAINS, continuous=True) == "it gives no duration"
+
+
 def test_only_the_first_rationale_problem_of_a_region_is_noted():
     domains = {"X-1": ("pending", "approved", "closed")}
     odd = region(
@@ -406,3 +432,27 @@ def test_only_the_first_rationale_problem_of_a_region_is_noted():
     assert len(rejected) == 1
     assert rejected[0].kept
     assert kept[0].verdict == "unresolved"
+
+
+def test_a_hazardous_region_without_a_vulnerability_is_kept_as_unresolved():
+    bare = region("provided", context=(cond("X-1", "no"),), vulns=())
+    assert region_rejection(bare, DOMAINS) is None
+    kept, rejected = apply_region_gates((bare,), DOMAINS, REPLY)
+    assert (kept[0].verdict, kept[0].vulnerability_refs) == ("unresolved", ())
+    (note,) = rejected
+    assert (note.reason, note.kept, note.demoted) == (
+        "it names no vulnerability",
+        True,
+        True,
+    )
+    cited = region("provided", context=(cond("X-1", "no"),), vulns=("V-1",))
+    assert region_rejection(cited, DOMAINS) is None
+    quiet = region("provided", verdict="unresolved", vulns=())
+    assert region_rejection(quiet, DOMAINS) is None
+
+
+def test_a_gate_region_that_names_the_vulnerability_the_action_would_realise_stands():
+    gate = region("provided", context=(cond("X-1", "no"),), vulns=("V-1",))
+    kept, rejected = apply_region_gates((gate,), DOMAINS, REPLY)
+    assert kept == (gate,) and rejected == ()
+    assert (kept[0].verdict, kept[0].vulnerability_refs) == ("hazardous", ("V-1",))

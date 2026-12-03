@@ -15,6 +15,7 @@ from typing import Literal
 from asago_stpa.ids import id_prefix
 from asago_stpa.logic.context_table import build_table
 from asago_stpa.logic.judgements import (
+    CellAssessment,
     contradictions,
     control_conflicts,
     derive_uca_drafts,
@@ -33,6 +34,7 @@ from asago_stpa.model.base import (
 from asago_stpa.model.claims import EventRef
 from asago_stpa.model.findings import RULES, Finding, FindingKind
 from asago_stpa.model.ledger import DeterministicRun
+from asago_stpa.model.scenarios import CAUSAL_CATEGORIES
 from asago_stpa.model.snapshot import Snapshot, find, with_added
 from asago_stpa.model.structure import (
     Belief,
@@ -45,7 +47,6 @@ from asago_stpa.model.structure import (
 )
 from asago_stpa.model.ucas import (
     UCA,
-    CellAssessment,
     ContextTable,
     ControlConflict,
     ControllerConstraint,
@@ -76,7 +77,6 @@ from asago_stpa.pipeline.validators.s4 import (
 )
 
 RUN_ACTION = "stage4_derive_ucas"
-SEED_CLASSES = 4
 SEVERITY: dict[FindingKind, Literal["error", "warning", "info"]] = {
     "document_error": "error",
     "system_deficiency": "error",
@@ -285,18 +285,13 @@ def read_as_safe(
     )
 
 
-def add_cells(
-    snap: Snapshot,
-    table: ContextTable,
-    judgements: tuple[RegionJudgement, ...],
-    run: ProvenanceRef,
-) -> tuple[Snapshot, tuple[CellAssessment, ...]]:
-    """The cells of the table, one per row, type, vulnerability and partition."""
+def cells_of(
+    table: ContextTable, judgements: tuple[RegionJudgement, ...]
+) -> tuple[CellAssessment, ...]:
+    """The cells of the table, one per row, type, vulnerability and partition.
+    They are worked out again for each run and not stored."""
     named = tuple(sorted({v for j in judgements for v in j.vulnerabilities}))
-    cells = renumbered(
-        snap, "CellAssessment", expand_cells(table, judgements, named), run
-    )
-    return with_added(snap, *cells), cells
+    return expand_cells(table, judgements, named)
 
 
 def add_conflicts(
@@ -476,7 +471,7 @@ def add_seeds(
             names_for(snap, uca, action, named),
             flows_for(snap, uca, action),
             path,
-            start + SEED_CLASSES * k,
+            start + len(CAUSAL_CATEGORIES) * k,
         )
     )
     return with_added(snap, *seeds)
@@ -488,6 +483,8 @@ def add_seeds(
 def _outcome(r: Rejection) -> str:
     if r.doubted:
         return "kept as given, but doubted"
+    if r.demoted:
+        return "kept as unresolved, to leave the cell an open question"
     return "kept as unresolved, not trusted as excluded" if r.kept else "dropped"
 
 
@@ -697,6 +694,7 @@ def write_action(snap: Snapshot, w: Written) -> Snapshot:
     run = ProvenanceRef(kind="deterministic", ref=run_id, rev=0)
     reply = Reply(
         action=w.action.id,
+        continuous=w.action.temporality == "continuous",
         parameters=tuple(p.name for p in w.action.params),
         regions=w.judgement.regions,
         needs=w.judgement.function_needs,
@@ -705,7 +703,7 @@ def write_action(snap: Snapshot, w: Written) -> Snapshot:
     snap, table = add_table(snap, w)
     snap, held, functions = add_judgements(snap, w, table, kept)
     read = read_as_safe(held)
-    snap, cells = add_cells(snap, table, read, run)
+    cells = cells_of(table, read)
     snap, conflicts = add_conflicts(snap, table, cells, functions, run)
     drafts = derive_uca_drafts(table, cells, held)
     kept_ucas, dropped = cap_unspecified(dedup_ucas(drafts))

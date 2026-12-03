@@ -18,6 +18,8 @@ from case_harness import case_dirs, differences, replay_case
 HARNESS = Path(__file__).with_name("case_harness.py")
 CASES = case_dirs()
 
+pytestmark = pytest.mark.replay_heavy
+
 
 @pytest.mark.parametrize("case", CASES, ids=lambda p: p.name)
 def test_a_case_replays_to_its_files(case: Path, tmp_path: Path):

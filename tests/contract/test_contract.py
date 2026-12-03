@@ -24,7 +24,7 @@ CASES = [
     ("payments-complete", "complete", "closed_with_unknowns"),
     ("payments-partial", "partial", "incomplete"),
     ("payments-blocked", "blocked", "incomplete"),
-    ("empty-complete", "complete", "closed"),
+    ("empty-complete", "blocked", "closed"),
 ]
 BUILDERS = (payments_complete, payments_partial, payments_blocked, empty_complete)
 
@@ -49,7 +49,8 @@ def test_blocked_and_empty_offer_nothing():
     empty = AnalysisBundle.model_validate_json(
         (FIXTURES / "empty-complete.json").read_text()
     )
-    assert blocked.handoff.loss_scenarios == () and empty.handoff.loss_scenarios == ()
+    assert blocked.handoff.agent_testable_scenarios == ()
+    assert empty.handoff.agent_testable_scenarios == ()
     assert empty.snapshot.loss_scenarios == () and empty.unavailable == ()
 
 
@@ -57,7 +58,8 @@ def test_scenario_facts_are_per_seed():
     facts = {f.loss_scenario: f for f in payments_complete().handoff.scenario_facts}
     assert [s.uca_occurs for s in facts["LS-3"].seeds] == [False]
     assert (
-        facts["LS-1"].adversarial is True and facts["LS-1"].seeds[0].scenario_class == 2
+        facts["LS-1"].adversarial is True
+        and facts["LS-1"].seeds[0].causal_category == "inadequate_information"
     )
 
 
@@ -115,7 +117,8 @@ def test_blocked_builder_agrees_with_its_fixture():
     partial = payments_partial()
     assert partial.handoff.status == "partial"
     empty = empty_complete()
-    assert empty.handoff.status == "complete" and empty.handoff.loss_scenarios == ()
+    assert empty.handoff.status == "blocked"
+    assert empty.handoff.agent_testable_scenarios == ()
 
 
 @pytest.mark.parametrize("builder", BUILDERS)

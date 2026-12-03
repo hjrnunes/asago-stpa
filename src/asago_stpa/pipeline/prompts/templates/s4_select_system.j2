@@ -16,4 +16,7 @@ Choose the context variables that decide whether this action is safe:
 - Take first the variables that the listed constraints, responsibilities or
   vulnerabilities name or depend on (an approval, a threshold, an identity
   check the action needs). Then add variables that connect to the vulnerabilities.
+- A variable that another entity sets on the agent while it runs (a mode or a gate,
+  such as whether its tools are enabled) is a candidate even when no constraint
+  names it: it is a candidate for any action it governs.
 Reply with one JSON object and nothing else.

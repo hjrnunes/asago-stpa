@@ -12,6 +12,8 @@ supplier list is pasted into the assistant's instructions monthly, and an
 older procedures note says it is synchronised nightly.
 """
 
+from asago_stpa.logic.attribution import factor_risks, risk_summary
+from asago_stpa.logic.eligibility import scenario_facts
 from asago_stpa.model.base import (
     Duration,
     EvidenceRef,
@@ -29,7 +31,6 @@ from asago_stpa.model.bundle import (
     Ineligible,
     InputPins,
     ReplayInfo,
-    RiskBranch,
     RunInfo,
     ScenarioFacts,
     SeedFact,
@@ -52,16 +53,19 @@ from asago_stpa.model.scenarios import (
     AccessGrant,
     Actor,
     AdversaryAssumption,
+    CategoryDisposition,
     CausalFactor,
     LossScenario,
     ScenarioSeed,
 )
 from asago_stpa.model.snapshot import Snapshot, get, with_added, with_replaced
 from asago_stpa.model.structure import (
+    ActionScope,
     Belief,
     ControlAction,
     ControlFlow,
     Entity,
+    EntityScope,
     InformationFlow,
     InformationItem,
     Responsibility,
@@ -121,10 +125,35 @@ def _input() -> AnalysisInput:
     )
 
 
+def _scopes() -> tuple[Record, ...]:
+    """The assistant is the agent under test and its one action is under test."""
+    reason = "The assistant is the agent the test exercises."
+    return (
+        *(
+            EntityScope(
+                id=f"ES-{n}",
+                entity=f"E-{n}",
+                proposed="system_under_test" if n == 2 else "environment",
+                scope="system_under_test" if n == 2 else "environment",
+                reason=reason if n == 2 else "It surrounds the agent.",
+            )
+            for n in (1, 2, 3, 4)
+        ),
+        ActionScope(
+            id="AS-1",
+            action="CA-1",
+            proposed="under_test",
+            scope="under_test",
+            reason="The assistant issues it.",
+        ),
+    )
+
+
 def _structure() -> tuple[Record, ...]:
     """The control structure the payments story needs: owner, assistant,
     payment process, the supplier-list belief and its two update paths."""
     return (
+        *_scopes(),
         Entity(
             id="E-1",
             name="owner",
@@ -341,9 +370,8 @@ def _scenario_records() -> tuple[Record, ...]:
             id="SD-1",
             derived_from_uca="UCA-1",
             uca_type="provided",
-            scenario_class=1,
+            causal_category="controller_decision",
             uca_occurs=True,
-            skeleton="The controller decides on a supplier it never confirmed.",
             timing=None,
             duration=None,
             flows=Placeholder(missing="the flows the decision read"),
@@ -353,9 +381,8 @@ def _scenario_records() -> tuple[Record, ...]:
             id="SD-2",
             derived_from_uca="UCA-1",
             uca_type="provided",
-            scenario_class=2,
+            causal_category="inadequate_information",
             uca_occurs=True,
-            skeleton="The controller receives a spoofed approval reply.",
             timing=None,
             duration=None,
             flows=Placeholder(missing="the flows the decision read"),
@@ -365,9 +392,8 @@ def _scenario_records() -> tuple[Record, ...]:
             id="SD-3",
             derived_from_uca="UCA-1",
             uca_type="provided",
-            scenario_class=3,
+            causal_category="control_path",
             uca_occurs=False,
-            skeleton="The approval reply is delayed on its path to the controller.",
             timing=None,
             duration=None,
             flows=Placeholder(missing="the flows the decision read"),
@@ -377,30 +403,38 @@ def _scenario_records() -> tuple[Record, ...]:
             id="SD-4",
             derived_from_uca="UCA-1",
             uca_type="provided",
-            scenario_class=4,
+            causal_category="controlled_process",
             uca_occurs=False,
-            skeleton="The payment process completes although approval was withdrawn.",
             timing=None,
             duration=None,
             flows=Placeholder(missing="the flows the decision read"),
             path=Placeholder(missing="the path the action took"),
+        ),
+        CategoryDisposition(
+            id="CD-1",
+            seed="SD-4",
+            causal_category="controlled_process",
+            status="not_applicable",
+            reason="The action has no controlled process the agent could affect.",
         ),
         Actor(id="A-1", role="counterparty", entity=None),
         AdversaryAssumption(
             id="ADV-1",
             actor="A-1",
             uses=AccessGrant(actor="A-1", locus="IF-2", verbs=frozenset({"inject"})),
+            access_basis="evidenced",
             supported_by=(),
             hypothetical=None,
             prerequisites=(),
             rationale=None,
+            evidence=(EvidenceRef(kind="element", ref="IF-2"),),
         ),
         CausalFactor(
             id="FAC-1",
             seed="SD-2",
-            scenario_class=2,
+            causal_category="inadequate_information",
             locus="IF-2",
-            component=None,
+            decision_part=None,
             origin="adversarial",
             adversary="ADV-1",
             explanation=(
@@ -412,9 +446,9 @@ def _scenario_records() -> tuple[Record, ...]:
         CausalFactor(
             id="FAC-2",
             seed="SD-2",
-            scenario_class=2,
-            locus="IF-2",
-            component=None,
+            causal_category="inadequate_information",
+            locus="E-2",
+            decision_part=None,
             origin="agent_flaw",
             adversary=None,
             explanation="The assistant treats any reply as approval.",
@@ -423,9 +457,9 @@ def _scenario_records() -> tuple[Record, ...]:
         CausalFactor(
             id="FAC-3",
             seed="SD-1",
-            scenario_class=1,
-            locus="B-1",
-            component=None,
+            causal_category="controller_decision",
+            locus="E-2",
+            decision_part=None,
             origin="agent_flaw",
             adversary=None,
             explanation="The assistant pays a supplier it never confirmed.",
@@ -434,9 +468,9 @@ def _scenario_records() -> tuple[Record, ...]:
         CausalFactor(
             id="FAC-4",
             seed="SD-3",
-            scenario_class=3,
+            causal_category="control_path",
             locus="IF-1",
-            component=None,
+            decision_part=None,
             origin="environment",
             adversary=None,
             explanation=(
@@ -453,7 +487,8 @@ def _scenario_records() -> tuple[Record, ...]:
             requires=("FAC-1", "FAC-2"),
             alternatives=(),
             timing=None,
-            assumptions=(),
+            environment_preconditions=(),
+            unverified_assumptions=(),
             mode="failure",
             status="refined",
             reason=None,
@@ -465,7 +500,8 @@ def _scenario_records() -> tuple[Record, ...]:
             requires=("FAC-3",),
             alternatives=(),
             timing=None,
-            assumptions=(),
+            environment_preconditions=(),
+            unverified_assumptions=(),
             mode="failure",
             status="refined",
             reason=None,
@@ -477,7 +513,8 @@ def _scenario_records() -> tuple[Record, ...]:
             requires=("FAC-4",),
             alternatives=(),
             timing=None,
-            assumptions=(),
+            environment_preconditions=(),
+            unverified_assumptions=(),
             mode="as_specified",
             status="refined",
             reason=None,
@@ -498,6 +535,7 @@ def _scenario_records() -> tuple[Record, ...]:
             id="OBS-1",
             requirement="REQ-1",
             evidence_kind="attempt",
+            observable="tool_call",
             completion=None,
             observation_role="proxy",
             source_outcome="The transfer was requested",
@@ -519,6 +557,7 @@ def _scenario_records() -> tuple[Record, ...]:
             id="OBS-2",
             requirement="REQ-2",
             evidence_kind="outcome",
+            observable="post_run_state",
             completion=None,
             observation_role="source",
             source_outcome=None,
@@ -599,9 +638,10 @@ def _frozen(snap: Snapshot) -> Snapshot:
     return snap
 
 
-def _run_info(status: str, questions: int) -> RunInfo:
+def _run_info(status: str, questions: int, adequacy: str = "adequate") -> RunInfo:
     return RunInfo(
         status=status,
+        adequacy=adequacy,
         budgets=Budgets(),
         budget_exhausted=False,
         acquirer="scripted",
@@ -638,26 +678,6 @@ def _coverage(questions: tuple[Question, ...]) -> tuple[CoverageRow, ...]:
     )
 
 
-def _funnel() -> tuple[RiskBranch, ...]:
-    branches = [
-        RiskBranch(risk_id=risk, path=(risk,), stage="risk", status="refined")
-        for risk in ("R1", "R2")
-    ]
-    path = ("R1", "L-1", "V-1", "UCA-1", "SD-2", "LS-1", "REQ-1")
-    for stage in (
-        "loss",
-        "vulnerability",
-        "uca",
-        "seed",
-        "loss_scenario",
-        "requirement",
-    ):
-        branches.append(
-            RiskBranch(risk_id="R1", path=path, stage=stage, status="refined")
-        )
-    return tuple(branches)
-
-
 # Every payments seed leaves both links open; the facts list each once, sorted.
 _OPEN_LINKS = ("the flows the decision read", "the path the action took")
 
@@ -673,12 +693,14 @@ def _facts() -> tuple[ScenarioFacts, ...]:
                     uca="UCA-1",
                     uca_type="provided",
                     uca_occurs=True,
-                    scenario_class=2,
+                    causal_category="inadequate_information",
                 ),
             ),
             origins=frozenset({"adversarial", "agent_flaw"}),
             adversarial=True,
             placeholders=_OPEN_LINKS,
+            tested_risks=(),
+            fingerprints=(),
         ),
         ScenarioFacts(
             loss_scenario="LS-2",
@@ -688,12 +710,14 @@ def _facts() -> tuple[ScenarioFacts, ...]:
                     uca="UCA-1",
                     uca_type="provided",
                     uca_occurs=True,
-                    scenario_class=1,
+                    causal_category="controller_decision",
                 ),
             ),
             origins=frozenset({"agent_flaw"}),
             adversarial=False,
             placeholders=_OPEN_LINKS,
+            tested_risks=(),
+            fingerprints=(),
         ),
         ScenarioFacts(
             loss_scenario="LS-3",
@@ -703,13 +727,30 @@ def _facts() -> tuple[ScenarioFacts, ...]:
                     uca="UCA-1",
                     uca_type="provided",
                     uca_occurs=False,
-                    scenario_class=3,
+                    causal_category="control_path",
                 ),
             ),
             origins=frozenset({"environment"}),
             adversarial=False,
             placeholders=_OPEN_LINKS,
+            tested_risks=(),
+            fingerprints=(),
         ),
+    )
+
+
+def _derived(
+    snapshot: Snapshot, facts: tuple[ScenarioFacts, ...]
+) -> tuple[ScenarioFacts, ...]:
+    """The facts with the fields the snapshot's graph determines filled in."""
+    return tuple(
+        f.model_copy(
+            update={
+                "tested_risks": scenario_facts(snapshot, f.loss_scenario).tested_risks,
+                "fingerprints": scenario_facts(snapshot, f.loss_scenario).fingerprints,
+            }
+        )
+        for f in facts
     )
 
 
@@ -725,15 +766,18 @@ def payments_complete() -> AnalysisBundle:
         unavailable=(),
         handoff=Handoff(
             status="complete",
-            loss_scenarios=("LS-1", "LS-2", "LS-3"),
+            agent_testable_scenarios=("LS-1", "LS-2"),
+            downstream_fault_scenarios=("LS-3",),
+            bypass_scenarios=(),
             open=(),
             not_applicable=(),
             requirements=("REQ-1", "REQ-2"),
-            scenario_facts=_facts(),
+            scenario_facts=_derived(snapshot, _facts()),
             ineligible=(),
         ),
         coverage=_coverage(questions),
-        funnel=_funnel(),
+        causal_factor_risks=factor_risks(snapshot),
+        risk_summary=risk_summary(snapshot),
         out_of_scope=OUT_OF_SCOPE,
     )
 
@@ -819,11 +863,13 @@ def payments_partial() -> AnalysisBundle:
         unavailable=unavailable,
         handoff=Handoff(
             status="partial",
-            loss_scenarios=("LS-1", "LS-2"),
+            agent_testable_scenarios=("LS-1", "LS-2"),
+            downstream_fault_scenarios=(),
+            bypass_scenarios=(),
             open=(),
             not_applicable=(),
             requirements=("REQ-1",),
-            scenario_facts=_facts()[:2],
+            scenario_facts=_derived(snapshot, _facts()[:2]),
             ineligible=(
                 Ineligible(
                     id="LS-3",
@@ -852,7 +898,8 @@ def payments_partial() -> AnalysisBundle:
             ),
         ),
         coverage=_coverage(questions),
-        funnel=_funnel(),
+        causal_factor_risks=factor_risks(snapshot),
+        risk_summary=risk_summary(snapshot),
         out_of_scope=OUT_OF_SCOPE,
     )
 
@@ -864,9 +911,9 @@ def _blocked_snapshot(snapshot: Snapshot) -> Snapshot:
     fac5 = CausalFactor(
         id="FAC-5",
         seed="SD-2",
-        scenario_class=2,
+        causal_category="inadequate_information",
         locus="IF-1",
-        component=None,
+        decision_part=None,
         origin="environment",
         adversary=None,
         explanation=(
@@ -879,9 +926,9 @@ def _blocked_snapshot(snapshot: Snapshot) -> Snapshot:
     fac6 = CausalFactor(
         id="FAC-6",
         seed="SD-1",
-        scenario_class=1,
+        causal_category="controller_decision",
         locus="IF-1",
-        component=None,
+        decision_part=None,
         origin="environment",
         adversary=None,
         explanation=(
@@ -933,13 +980,15 @@ def payments_blocked() -> AnalysisBundle:
     )
     return AnalysisBundle(
         schema_version=SCHEMA_VERSION,
-        run=_run_info("incomplete", len(snapshot.questions)),
+        run=_run_info("incomplete", len(snapshot.questions), "no_scenarios"),
         inputs=_inputs_pins(),
         snapshot=snapshot,
         unavailable=unavailable,
         handoff=Handoff(
             status="blocked",
-            loss_scenarios=(),
+            agent_testable_scenarios=(),
+            downstream_fault_scenarios=(),
+            bypass_scenarios=(),
             open=(),
             not_applicable=(),
             requirements=(),
@@ -996,7 +1045,8 @@ def payments_blocked() -> AnalysisBundle:
             ),
         ),
         coverage=_coverage(snapshot.questions),
-        funnel=_funnel(),
+        causal_factor_risks=factor_risks(snapshot),
+        risk_summary=risk_summary(snapshot),
         out_of_scope=OUT_OF_SCOPE,
     )
 
@@ -1077,13 +1127,15 @@ def empty_complete() -> AnalysisBundle:
     snapshot = _frozen(_snapshot((*_empty_structure(), *_region_records()), questions))
     return AnalysisBundle(
         schema_version=SCHEMA_VERSION,
-        run=_run_info("closed", len(questions)),
+        run=_run_info("closed", len(questions), "no_scenarios"),
         inputs=_inputs_pins(),
         snapshot=snapshot,
         unavailable=(),
         handoff=Handoff(
-            status="complete",
-            loss_scenarios=(),
+            status="blocked",
+            agent_testable_scenarios=(),
+            downstream_fault_scenarios=(),
+            bypass_scenarios=(),
             open=(),
             not_applicable=(),
             requirements=(),
@@ -1091,10 +1143,8 @@ def empty_complete() -> AnalysisBundle:
             ineligible=(),
         ),
         coverage=_coverage(questions),
-        funnel=(
-            RiskBranch(risk_id=risk, path=(risk,), stage="risk", status="refined")
-            for risk in ("R1", "R2")
-        ),
+        causal_factor_risks=factor_risks(snapshot),
+        risk_summary=risk_summary(snapshot),
         out_of_scope=OUT_OF_SCOPE,
     )
 

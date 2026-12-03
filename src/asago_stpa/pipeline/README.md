@@ -153,10 +153,11 @@ existing ones where they fit (`structure.feedback_undocumented`,
 
 ## Notes on the schemas
 
-- There are eight call families, not ten: `stage1_purpose`,
-  `stage2_build_structure`, `stage2_review_structure`, `stage3_process_model`,
+- There are ten call families: `stage1_purpose`,
+  `stage2_build_structure`, `stage2_review_structure`, `stage2_scope_structure`,
+  `stage3_process_model`,
   `stage3_coordination`, `stage4_select_context`, `stage4_judge_action`,
-  `stage5_uca_analysis`. Corrections reuse the schema of their call.
+  `stage5_uca_analysis`, `stage5_risk_attribution`. Corrections reuse the schema of their call.
 - A reference field (`RefStr`) names a temp id of the same reply or the canonical
   id of a frozen record. The stage maps temp ids to canonical ids.
 - Fields the model needs beyond the stage outputs are added: `BeliefOut.category`,

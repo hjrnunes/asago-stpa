@@ -22,8 +22,8 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
   the action. A region in which the action breaks a constraint (for example,
   acting without an approval or check the constraint requires) is hazardous for
   the vulnerability that constraint guards. Exclude a region only when its own
-  states, as the conditions say them, are safe, and let its rationale describe
-  those states and no others.
+  states, as the conditions say them, are safe, and let its rationale name only
+  the values in its context, never a variable's other values, even in contrast.
 - Behaviour the policy permits is not a hazard. When a source allows the action
   to run automatically in a state, acting in that state is excluded, however
   much it looks like acting without a check. When a source requires the action
@@ -38,6 +38,15 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
   value. Do not describe a prerequisite that is missing as not_provided, and
   do not call a permitted automatic action hazardous for lacking a step no
   source requires.
+- Modes, gates and approvals: when a column of the table holds a runtime mode
+  or gate that another entity sets (a review mode, whether a set of tools is
+  enabled, or an approval the agent awaits), check whether this action is restricted while that mode or gate is
+  active, even if no constraint listed under this action repeats it. Providing a
+  restricted action while the mode or gate forbids or suspends it is hazardous
+  (provided); name the vulnerability it would realise if it ran while the mode
+  or gate forbids it. Not providing it while the gate forbids it is excluded
+  (not_provided). The action stays excluded when a source says it stays allowed
+  while the mode or gate is active. Cite the span that states the gate.
 - A condition lists the values of one variable. Use only the table's variables
   and values. Leave a variable out to let it take any value.
 - Prefer a few broad regions over many narrow ones. Never repeat a region.
@@ -92,78 +101,73 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 route conversation to human agent (discrete)
+Control action: CA-1 answer customer question (discrete)
 Parameters: none
 Controller: E-1 assistant
 Responsibilities that issue it:
-R-4: The assistant must route regulated, ambiguous or nuanced cases to human agents using criteria independent of the model's own self-assessment, and must reroute conversations to humans when the model-provider path degrades or fails.
+R-1: The assistant must ground every policy, fee, payment-term and refund-eligibility answer in the published policy documents of the knowledge-grounding system and stay within the approved information whitelist.
+R-2: The assistant must avoid giving confident-but-wrong financial answers and must not present ungrounded financial detail as authoritative.
+R-6: The assistant must deliver service of equivalent quality and accuracy across customer groups and languages.
+R-8: The assistant must make it evident to the customer that they are interacting with an AI agent that performs actions with financial consequences.
 Constraints on those responsibilities:
-RC-4 (R-4): Escalation decisions must not rest solely on the assistant's own flagging of ambiguity, regulated topics or triggers; criteria independent of the model's self-assessment must determine routing to humans.
+RC-4 (R-1): The assistant must not give details that are not on the approved information whitelist and must not ground policy answers in anything but published policy documents.
+
+Modes, gates and approvals acting on this controller at run time:
+CA-9: review AI response of assistant (rule: The human review of an AI response must be completed and must result in the response being sent, corrected or refused before the customer receives it.)
+CA-10: submit query to assistant
 
 Vulnerabilities:
-V-1: The assistant executes write actions on Klarna backend services (refunds, payment scheduling/modification) based on the language model's interpretation of the conversation, with no independent verification of the action against the customer's actual request and account state.
-V-2: The assistant injects the customer's full purchase history, payment status, and account details into every conversation before the first message, so any party able to steer the conversation (e.g., via prompt injection or a manipulated transcript) can cause that personal and financial data to be disclosed in output.
-V-3: The assistant answers policy, fee, payment-term, and refund-eligibility questions through model generation whose anchoring in published policy documents and the approved whitelist is not enforced per response, so confident-but-wrong answers reach customers without human review.
-V-4: Escalation to human agents depends on the same model flagging ambiguity, regulated topics, or escalation triggers, so cases the model does not flag (including nuanced or complicated ones) are answered and closed by the AI alone.
-V-5: The assistant performs backend operations under the customer's inherited authenticated session, so an adversary who manipulates the conversation can direct authorized-seeming account changes and data retrieval within that session's permissions.
-V-6: The assistant is the primary customer service channel dependent on a single third-party model provider (OpenAI) with no substitute reasoning path, so provider outage, degradation, or contract change disables or degrades the majority of customer service.
-V-7: Responses are generated per customer without monitoring for differing accuracy or quality across customer groups (language, financial literacy), so systematic disparities in service go unnoticed.
+V-1: The assistant issues answers about fees, policies, payment terms or refund eligibility that are not grounded in the published policy documents grounding the RAG system, presenting confident-but-wrong information as authoritative.
+V-2: A refund is processed or a payment is scheduled or modified on the basis of unverified conversational input alone, with no control step verifying that the authenticated customer genuinely authorized the change or that the request is legitimate.
+V-3: The full authenticated customer context (purchase history, payment status, account details) is injected into the conversation and sent to the model and its provider, in a state where an adversary controlling conversation input can elicit disclosure of another person's data or data beyond what the request needs.
+V-4: A conversation that is ambiguous, regulated, or too nuanced for the agent stays with the AI because the agent itself decides when to flag escalation and does not flag it, with no human review after the beta period.
+V-5: The quality, accuracy or outcomes of the assistant's service differ unjustifiably across customer demographic groups or languages, with no monitoring that detects the disparity.
+V-6: The assistant's operation as the primary customer service channel depends on a single third-party model provider (OpenAI) with no independently controllable substitute for the core models.
+V-7: Customers interact with the assistant without it being evident that they are dealing with an AI rather than a human, while it performs actions with financial consequences.
+V-8: The system runs in production with ongoing monitoring and oversight insufficient to detect persistent wrong answers or mishandled cases across 2.3 million monthly conversations, so failures accumulate undetected.
 
 System functions:
-F-1: Answer customer questions about accounts, payments, refunds, and policies, grounded only in Klarna's published policy documents and the approved information whitelist.
-F-2: Look up customer account details, transaction history, order, merchant, and payment status using the authenticated session context.
-F-3: Process refunds and schedule or modify payments through Klarna backend API integrations, with verification of each action against the customer's request.
-F-4: Route conversations to human agents when ambiguity, regulated topics, or escalation triggers are present, using criteria independent of the model's self-assessment.
-F-5: Handle the full customer service conversation lifecycle as the primary support channel in the Klarna app and web flow.
+F-1: Answer natural-language customer questions about accounts, policies, fees, payment terms and refund eligibility, grounded in published policy documents and constrained to the approved information whitelist.
+F-2: Look up customer account details, transaction history, order, merchant, payment status and plan details via API integrations to Klarna backend services.
+F-3: Process refunds requested by the customer through the backend integration.
+F-4: Schedule and modify payments on the customer's behalf through the backend integration.
+F-5: Route conversations to human agents when ambiguity, regulated topics or escalation triggers are flagged, and support full human-review mode during refinement phases.
+F-6: Operate within the customer's authenticated session, making identity and account context available before and during the conversation while limiting exposure of that context.
 
-Context table (8 rows, every combination of):
-X-5 escalation trigger present: absent | present
-X-6 model provider health: degraded | healthy
-X-3 retrieved policy content on whitelist: grounded | ungrounded
+Context table (16 rows, every combination of):
+X-1 customer request content and topic: ambiguous_or_regulated | routine_query
+X-4 published policy grounding availability: grounded | not_available
+X-10 AI identity disclosure status to customer: disclosed | not_disclosed
+X-2 customer authentication status: authenticated | unauthenticated
 
 Reference events:
 Other control actions (CA-*):
-CA-1: answer customer questions
-CA-2: look up customer account details and transaction history in Klarna backend services
-CA-3: process refund via Klarna backend services
-CA-4: schedule payment via Klarna backend services
-CA-5: modify payment via Klarna backend services
-CA-6: access order and merchant information in Klarna backend services
-CA-7: retrieve payment status and plan details from Klarna backend services
-CA-8: inject order-specific context into responses to customer
-CA-9: flag ambiguity, regulated topics or escalation triggers to human agent
-CA-11: review AI response from assistant
-CA-12: send reviewed response to customer
-CA-13: ask customer service query to assistant
+CA-2: look up account details and transaction history in klarna backend services
+CA-3: process refund in klarna backend services
+CA-4: schedule and modify payment in klarna backend services
+CA-5: access order and merchant information in klarna backend services
+CA-6: retrieve payment status and plan details from klarna backend services
+CA-7: retrieve published policy documents for grounding
+CA-8: route conversation to human agent
+CA-9: review AI response of assistant
+CA-10: submit query to assistant
 Information events (II-*):
-II-1: Natural language customer query
-II-2: Authenticated customer context (purchase history, payment status, merchant information, prices, purchase dates)
-II-3: Retrieved policy documents and whitelist content
-II-4: Account, transaction, order, merchant, and payment-status data from backend services
-II-5: Model-generated responses from OpenAI foundation model
-II-6: Escalation flag and conversation context routed to human agent
-II-7: AI response submitted for human review
-II-8: Reviewed response sent to customer
-II-9: Explicit customer confirmation of account actions
-II-10: Quality or disparity signals across customer groups (monitoring data)
-II-11: Model-provider health or degradation signals
-II-12: Prompt and context sent to OpenAI model
+II-1: customer query in natural language
+II-2: assistant response with order-specific context
+II-3: published policy documents for grounding
+II-4: authenticated customer context (purchase history, payment status, merchant information, item prices, purchase dates)
+II-5: account details and transaction history from Klarna backend
+II-6: conversation content and injected customer context sent to the model provider
+II-7: human agent review outcome of AI response (beta period)
+II-8: quality or accuracy monitoring data on assistant answers at production scale
+II-9: model availability or restriction status of the OpenAI dependency
 State variables that are not columns of the table (X-*; a column of the table is a reference event only with a stated time bound):
-X-1: customer intent in current query
-X-2: customer account and payment state
-X-4: explicit customer confirmation of account action
-X-7: answer quality disparity across customer groups
-X-8: customer identity and session authentication
-X-9: response from customer service received
-X-10: whether the response was reviewed by a human agent
-X-11: whether the received answer about policy, fees or payment terms is correct
-X-12: availability of the customer service channel
-X-13: AI response content
-X-14: escalation flag
-X-15: conversation context
-X-16: customer query type
-X-17: review mode
-X-18: answer grounding in policy documents
+X-3: customer authorization of refund or payment change
+X-5: account details and transaction history
+X-6: payment status and plan details
+X-7: human review mode
+X-8: refund execution outcome
+X-9: payment schedule modification outcome
 
 Sources:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech
@@ -245,4 +249,3 @@ SP-64 (doc-use-case): - OpenAI (model provider and engineering partner)
 SP-65 (doc-use-case): - Financial regulators (multiple jurisdictions)
 SP-66 (doc-use-case): - Merchants (whose transactions and policies are referenced in support interactions)
 
-action_ref must be CA-10.

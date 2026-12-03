@@ -19,7 +19,7 @@ from asago_stpa.pipeline.stage import DEFAULT_LIMITS
 from asago_stpa.pipeline.stages.s5_scenarios import STAGE
 
 # The loci of the stage 4 fixture: it has no information flow and one entity.
-LOCI = {"E-3": "E-1"}
+LOCI = {"E-3": "E-1", "E-2": "E-1"}
 
 
 def stage_five_replies(snap) -> dict[str, list[str]]:

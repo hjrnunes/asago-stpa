@@ -4,6 +4,7 @@ Both prompts state the Handbook step they serve (UCAs, STPA Handbook step 3) and
 the rules the validators enforce, so the model rarely needs a correction.
 """
 
+from asago_stpa.logic.scoping import recipients_of
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import ControlAction
 from asago_stpa.pipeline.prompts.common import render_spans
@@ -24,6 +25,31 @@ def _rules(snap: Snapshot, action: ControlAction) -> str:
             if c.responsibility in action.issuers
         )
     )
+
+
+def _supervisory_gates(snap: Snapshot, action: ControlAction) -> str:
+    """The actions of other entities that act on the controller of `action` at run
+    time (scope `environment_control`), each with the constraints on its issuers."""
+    controller = controller_of(snap, action)
+    if controller is None:
+        return "none"
+    scoped = {s.action: s.scope for s in snap.action_scopes}
+    gates = tuple(
+        a
+        for a in snap.control_actions
+        if scoped.get(a.id) == "environment_control"
+        and controller.id in recipients_of(snap, a.id)
+    )
+    return _lines(tuple(_gate_line(snap, g) for g in gates))
+
+
+def _gate_line(snap: Snapshot, gate: ControlAction) -> str:
+    rules = "; ".join(
+        c.statement
+        for c in snap.responsibility_constraints
+        if c.responsibility in gate.issuers
+    )
+    return f"{gate.id}: {gate.label}" + (f" (rule: {rules})" if rules else "")
 
 
 def _action_block(snap: Snapshot, action: ControlAction) -> str:
@@ -103,7 +129,6 @@ def select_messages(
         action_block=_action_block(snap, action),
         vulnerabilities=_vulnerabilities(snap),
         domains=_domains(candidates, names),
-        action_id=action.id,
     )
     return select_system(max_vars, max_rows), user
 
@@ -175,6 +200,7 @@ def judge_messages(
     user = render(
         "s4_judge_user.j2",
         action_block=_action_block(snap, action),
+        supervisory_gates=_supervisory_gates(snap, action),
         vulnerabilities=_vulnerabilities(snap),
         functions=_lines(
             tuple(f"{f.id}: {f.statement}" for f in snap.system_functions)
@@ -184,7 +210,6 @@ def judge_messages(
         no_columns=not columns,
         event_groups=_event_groups(snap, action, columns, events),
         sources=render_spans(snap),
-        action_id=action.id,
     )
     continuous = action.temporality == "continuous"
     system = judge_system(expected_types(continuous), continuous, not columns)

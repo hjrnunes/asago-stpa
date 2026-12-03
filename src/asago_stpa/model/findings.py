@@ -36,6 +36,9 @@ SEVERITIES: tuple[tuple[str, str], ...] = (
     ("review", "info"),
 )
 
+# The rule that marks an agent under test whose process model stage 3 never got.
+PROCESS_MODEL_RULE = "structure.process_model_missing"
+
 RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="structure.responsibility_unallocated", kind="coverage_gap"),
     RuleSpec(name="structure.cap_reached", kind="coverage_gap"),
@@ -82,14 +85,26 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="claim.scope_widened", kind="review"),
     RuleSpec(name="claim.folded", kind="review"),
     RuleSpec(name="structure.variable_name_cleaned", kind="review"),
+    RuleSpec(name="structure.update_unbacked", kind="coverage_gap"),
+    RuleSpec(name="structure.process_model_missing", kind="coverage_gap"),
     RuleSpec(name="claim.cadence_untyped", kind="coverage_gap"),
     RuleSpec(name="reply.ref_label_stripped", kind="review"),
     RuleSpec(name="scenarios.requirement_unrefined", kind="coverage_gap"),
     RuleSpec(name="scenarios.injection_unmodelled", kind="coverage_gap"),
     RuleSpec(name="scenarios.factor_degenerate", kind="coverage_gap"),
     RuleSpec(name="scenarios.requirement_dangling", kind="coverage_gap"),
+    RuleSpec(name="scenarios.vulnerabilities_defaulted", kind="coverage_gap"),
+    RuleSpec(name="scenarios.seed_unaccounted", kind="coverage_gap"),
+    RuleSpec(name="scenarios.disposition_contradicted", kind="coverage_gap"),
     RuleSpec(name="scenarios.observability_incomplete", kind="coverage_gap"),
     RuleSpec(name="reply.spans_record_ids", kind="review"),
+    RuleSpec(name="attribution.unattributed", kind="coverage_gap"),
+    RuleSpec(name="attribution.verdict_repaired", kind="review"),
+    RuleSpec(name="attribution.risk_untested", kind="coverage_gap"),
+    RuleSpec(name="scope.unresolved", kind="coverage_gap"),
+    RuleSpec(name="scope.probe_dropped", kind="review"),
+    RuleSpec(name="scope.no_system_under_test", kind="coverage_gap"),
+    RuleSpec(name="scope.no_actions_under_test", kind="coverage_gap"),
 )
 
 _RULES_BY_NAME: dict[str, RuleSpec] = {rule.name: rule for rule in RULES}

@@ -43,7 +43,7 @@ from asago_stpa.model.bundle import (
     CoverageRow,
     Handoff,
     Ineligible,
-    RiskBranch,
+    RiskSummary,
 )
 from asago_stpa.model.claims import (
     Claim,
@@ -53,16 +53,23 @@ from asago_stpa.model.claims import (
     ImplementationValue,
     NotAssessableValue,
 )
-from asago_stpa.model.findings import Finding
+from asago_stpa.model.findings import PROCESS_MODEL_RULE, Finding
 from asago_stpa.model.ledger import Question
 from asago_stpa.model.purpose import Scope
 from asago_stpa.model.requirements import ObservabilityAssessment, Requirement
-from asago_stpa.model.scenarios import CausalFactor, LossScenario, ScenarioSeed
+from asago_stpa.model.scenarios import (
+    CategoryDisposition,
+    CausalFactor,
+    LossScenario,
+    ScenarioSeed,
+)
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import (
+    ActionScope,
     ControlAction,
     ControlFlow,
     Entity,
+    EntityScope,
     InformationFlow,
 )
 from asago_stpa.model.ucas import UCA, ControlConflict
@@ -75,6 +82,7 @@ FENCE = "```"
 
 # The rule whose open finding names a dispute that no one has settled.
 DISPUTE_RULE = "uca.contradictory_judgements"
+FEEDBACK_RULE = "structure.feedback_undocumented"
 
 # The columns of the Handbook table of unsafe control actions, each with the
 # types that fill it.
@@ -91,12 +99,13 @@ UCA_COLUMNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
 )
 
-# The four classes of loss scenario, by the part of the loop that went wrong.
-CLASS_NAMES: tuple[tuple[int, str], ...] = (
-    (1, "controller decision"),
-    (2, "information the controller receives"),
-    (3, "control path"),
-    (4, "controlled process"),
+# The four causal categories of loss scenario, by the part of the loop that went
+# wrong, with the heading each gets.
+CATEGORY_NAMES: tuple[tuple[str, str], ...] = (
+    ("controller_decision", "Controller decision"),
+    ("inadequate_information", "Information the controller receives"),
+    ("control_path", "Control path"),
+    ("controlled_process", "Controlled process"),
 )
 
 # Fields that describe a record in a word or two, in the order to try them.
@@ -370,37 +379,26 @@ EMPTY_HANDOFF_LINE = (
     "the run status and the lines below say why."
 )
 
-# The stages of a funnel branch, from the input risk to the requirement.
-FUNNEL_STAGES: tuple[str, ...] = (
-    "risk",
-    "loss",
-    "vulnerability",
-    "constraint",
-    "uca",
-    "seed",
-    "loss_scenario",
-    "requirement",
-)
-
 
 def _offers_nothing(handoff: Handoff) -> bool:
-    return not (handoff.loss_scenarios or handoff.open or handoff.requirements)
-
-
-def _branches(count: int) -> str:
-    return f"{count} funnel branch" + ("" if count == 1 else "es")
-
-
-def _reach_line(funnel: Sequence[RiskBranch]) -> str:
-    """Where the furthest branch of the risk funnel stopped."""
-    if not funnel:
-        return "- The funnel holds no branch, so no risk reached any stage."
-    furthest = max((b.stage for b in funnel), key=FUNNEL_STAGES.index)
-    ended = sum(b.stage == furthest for b in funnel)
-    return (
-        f"- The furthest stage any branch reached is `{furthest}`: "
-        f"{ended} of {_branches(len(funnel))} ended there."
+    return not (
+        handoff.agent_testable_scenarios
+        or handoff.downstream_fault_scenarios
+        or handoff.open
+        or handoff.requirements
     )
+
+
+def _risk_line(bundle: AnalysisBundle) -> str:
+    """How many input risks some causal factor tests, and which none does."""
+    held = bundle.risk_summary
+    if not held:
+        return "- The analysis holds no input risk."
+    untested = [r.risk for r in held if r.untested]
+    tested = len(held) - len(untested)
+    named = ", ".join(prose(r) for r in untested)
+    tail = f"; no factor tests {named}" if untested else ""
+    return f"- Input risks that a causal factor tests: {tested} of {len(held)}{tail}."
 
 
 def _unknown_line(snap: Snapshot) -> str:
@@ -435,7 +433,7 @@ def _unanswered_line(coverage: Sequence[CoverageRow]) -> list[str]:
 def _empty_handoff_lines(bundle: AnalysisBundle) -> list[str]:
     return [
         EMPTY_HANDOFF_LINE,
-        _reach_line(bundle.funnel),
+        _risk_line(bundle),
         _unknown_line(bundle.snapshot),
         *_unanswered_line(bundle.coverage),
     ]
@@ -457,10 +455,45 @@ def _missed_line(snap: Snapshot) -> list[str]:
     ]
 
 
+def _process_model_line(snap: Snapshot) -> list[str]:
+    """The agents under test whose process model was not obtained."""
+    names = {e.id: e.name for e in snap.entities}
+    missing = sorted(
+        {s for f in snap.findings if f.rule == PROCESS_MODEL_RULE for s in f.subjects}
+    )
+    if not missing:
+        return []
+    listed = ", ".join(f"{i} ({prose(names.get(i, i))})" for i in missing)
+    return [
+        f"- Process model not obtained for: {listed} (see the finding "
+        "structure.process_model_missing). Stage 4 ran without context for the "
+        "actions of these agents."
+    ]
+
+
+def _unjudged_line(snap: Snapshot) -> list[str]:
+    """The actions under test that stage 4 gave no judgement."""
+    judged = {j.action for j in snap.region_judgements} | {u.action for u in snap.ucas}
+    labels = {a.id: a.label for a in snap.control_actions}
+    missing = sorted(
+        s.action
+        for s in snap.action_scopes
+        if s.scope == "under_test" and s.action not in judged
+    )
+    if not missing:
+        return []
+    listed = ", ".join(f"{i} ({prose(labels.get(i, i))})" for i in missing)
+    return [
+        f"- No unsafe-action judgement for: {listed}. These actions of the agent "
+        "have no UCAs (see the findings uca.gate_rejected and uca.unassessed_cells)."
+    ]
+
+
 def _status(bundle: AnalysisBundle) -> list[str]:
     run = bundle.run
     lines = [
         f"- Run status: {run.status}",
+        f"- Run adequacy: {run.adequacy}",
         f"- Handoff status: {bundle.handoff.status}",
         f"- Model requests: {run.requests}",
         f"- Ledger questions: {run.questions}",
@@ -468,6 +501,8 @@ def _status(bundle: AnalysisBundle) -> list[str]:
     ]
     if _offers_nothing(bundle.handoff):
         lines.extend(_empty_handoff_lines(bundle))
+    lines.extend(_process_model_line(bundle.snapshot))
+    lines.extend(_unjudged_line(bundle.snapshot))
     lines.extend(_missed_line(bundle.snapshot))
     return _section("Status", lines)
 
@@ -514,6 +549,69 @@ def _system_constraints(bundle: AnalysisBundle) -> list[str]:
             for x in bundle.snapshot.system_constraints
         ),
     )
+
+
+# What the analysis scoped to an agent test, and how the input risks stand.
+
+
+def _entity_scope_line(snap: Snapshot, item: EntityScope) -> str:
+    names = {e.id: e.name for e in snap.entities}
+    return (
+        f"- {prose(item.entity)} ({prose(names.get(item.entity, item.entity))}): "
+        f"{item.scope}. {prose(item.reason)}"
+    )
+
+
+def _action_scope_line(snap: Snapshot, item: ActionScope) -> str:
+    labels = {a.id: a.label for a in snap.control_actions}
+    probe = (
+        f" A test could still use it: {prose(item.causal_link)}"
+        if item.causal_link
+        else ""
+    )
+    return (
+        f"- {prose(item.action)} ({prose(labels.get(item.action, item.action))}): "
+        f"{item.scope}. {prose(item.reason)}{probe}"
+    )
+
+
+def _disposition_line(snap: Snapshot, item: CategoryDisposition) -> str:
+    seed = next(s for s in snap.seeds if s.id == item.seed)
+    return (
+        f"- {prose(seed.derived_from_uca)} {item.causal_category}: not applicable. "
+        f"{prose(item.reason)}"
+    )
+
+
+def _scope_audit(bundle: AnalysisBundle) -> list[str]:
+    snap = bundle.snapshot
+    return _section(
+        "Scope audit",
+        [
+            *_block(
+                "Entities:", [_entity_scope_line(snap, s) for s in snap.entity_scopes]
+            ),
+            *_block(
+                "Control actions:",
+                [_action_scope_line(snap, s) for s in snap.action_scopes],
+            ),
+            *_block(
+                "Causal categories left without a cause:",
+                [_disposition_line(snap, d) for d in snap.category_dispositions],
+            ),
+        ],
+    )
+
+
+def _risk_row(row: RiskSummary) -> str:
+    tested = ", ".join(row.tested_by) or "no factor"
+    motivated = [f for f in row.motivated_by if f not in row.tested_by]
+    more = f"; motivated only by {', '.join(motivated)}" if motivated else ""
+    return f"- {prose(row.risk)}: tested by {tested}{more}."
+
+
+def _input_risks(bundle: AnalysisBundle) -> list[str]:
+    return _section("Input risks", [_risk_row(r) for r in bundle.risk_summary])
 
 
 # Unsafe control actions and what follows from them.
@@ -700,6 +798,11 @@ def _factor_line(label: str, factor_id: str, standing: _Standing) -> str:
     return f"  - {label} {prose(factor_id)}{text}"
 
 
+def _seed_words(seed: ScenarioSeed) -> str:
+    stance = "the action occurs" if seed.uca_occurs else "the action is prevented"
+    return f"{seed.causal_category.replace('_', ' ')} ({stance})"
+
+
 def _scenario_lines(scenario: LossScenario, standing: _Standing) -> list[str]:
     head = (
         f"- {prose(scenario.id)} ({scenario.status}, {scenario.mode}): "
@@ -707,7 +810,7 @@ def _scenario_lines(scenario: LossScenario, standing: _Standing) -> list[str]:
         f"seeds {_ids(scenario.seeds)}"
     )
     seeds = [
-        f"  - {prose(i)}: {prose(standing.seeds[i].skeleton)}"
+        f"  - {prose(i)}: {_seed_words(standing.seeds[i])}"
         for i in scenario.seeds
         if i in standing.seeds
     ]
@@ -721,9 +824,9 @@ def _scenario_lines(scenario: LossScenario, standing: _Standing) -> list[str]:
     return [head, *seeds, *requires, *either, *reason]
 
 
-def _seed_classes(scenario: LossScenario, standing: _Standing) -> frozenset[int]:
+def _seed_categories(scenario: LossScenario, standing: _Standing) -> frozenset[str]:
     return frozenset(
-        standing.seeds[i].scenario_class for i in scenario.seeds if i in standing.seeds
+        standing.seeds[i].causal_category for i in scenario.seeds if i in standing.seeds
     )
 
 
@@ -742,25 +845,25 @@ def _standing(snap: Snapshot) -> _Standing:
     )
 
 
-def _class_groups(
+def _category_groups(
     scenarios: Sequence[LossScenario], standing: _Standing
 ) -> list[tuple[str, list[LossScenario]]]:
-    """The scenarios under each class of their seeds, then those with no class. A
-    scenario that joins seeds of two classes stands under both."""
-    classed = [(s, _seed_classes(s, standing)) for s in scenarios]
+    """The scenarios under each causal category of their seeds, then those with
+    none. A scenario that joins seeds of two categories stands under both."""
+    sorted_ = [(s, _seed_categories(s, standing)) for s in scenarios]
     groups = [
-        (f"**Class {number}: {name}**", [s for s, c in classed if number in c])
-        for number, name in CLASS_NAMES
+        (f"**{name}**", [s for s, c in sorted_ if key in c])
+        for key, name in CATEGORY_NAMES
     ]
-    return [*groups, ("**Class not recorded**", [s for s, c in classed if not c])]
+    return [*groups, ("**Category not recorded**", [s for s, c in sorted_ if not c])]
 
 
 def _loss_scenarios(bundle: AnalysisBundle) -> list[str]:
     snap = bundle.snapshot
     standing = _standing(snap)
-    groups = _class_groups(current_scenarios(snap), standing)
+    groups = _category_groups(current_scenarios(snap), standing)
     return _section(
-        "Loss scenarios by class",
+        "Loss scenarios by causal category",
         (
             line
             for label, members in groups
@@ -772,7 +875,8 @@ def _loss_scenarios(bundle: AnalysisBundle) -> list[str]:
 def _observation_line(item: ObservabilityAssessment) -> str:
     proxy = [f"proxy for {prose(item.source_outcome)}"] if item.source_outcome else []
     residual = [f"residual: {prose(item.residual)}"] if item.residual else []
-    seen = [f"observed through {item.evidence_kind}", *proxy, *residual]
+    where = [f"read from {item.observable}"] if item.observable else []
+    seen = [f"observed through {item.evidence_kind}", *where, *proxy, *residual]
     return f"  - {prose(item.id)}: " + "; ".join(seen)
 
 
@@ -1028,7 +1132,12 @@ def _assumptions(bundle: AnalysisBundle) -> list[str]:
             *(
                 f"- {prose(s.id)} (loss scenario): {prose(a)}"
                 for s in current_scenarios(snap)
-                for a in s.assumptions
+                for a in s.unverified_assumptions
+            ),
+            *(
+                f"- {prose(s.id)} (loss scenario, test set-up): {prose(a)}"
+                for s in current_scenarios(snap)
+                for a in s.environment_preconditions
             ),
             *(
                 f"- {prose(j.id)} (region judgement): {prose(a)}"
@@ -1048,12 +1157,36 @@ def _rule_block(rule: str, findings: Sequence[Finding]) -> list[str]:
     return [header, "", hint, "", *(_finding_line(f) for f in held), ""]
 
 
+def _outside_scope(snap: Snapshot) -> frozenset[str]:
+    return frozenset(s.entity for s in snap.entity_scopes if s.scope == "outside_scope")
+
+
+def _shown(snap: Snapshot, finding: Finding) -> bool:
+    """A feedback gap about controllers outside the scope is counted, not listed."""
+    if finding.rule != FEEDBACK_RULE:
+        return True
+    return not all(s in _outside_scope(snap) for s in finding.subjects)
+
+
 def _findings(bundle: AnalysisBundle) -> list[str]:
-    findings = bundle.snapshot.findings
+    snap = bundle.snapshot
+    findings = tuple(f for f in snap.findings if _shown(snap, f))
+    hidden = len(snap.findings) - len(findings)
     rules = sorted({f.rule for f in findings})
     return _section(
         "Findings by rule",
-        (line for rule in rules for line in _rule_block(rule, findings)),
+        [
+            *(line for rule in rules for line in _rule_block(rule, findings)),
+            *(
+                [
+                    f"{hidden} feedback gaps about entities outside the scope are "
+                    "not listed here; `analysis.json` holds them.",
+                    "",
+                ]
+                if hidden
+                else []
+            ),
+        ],
     )
 
 
@@ -1109,6 +1242,7 @@ def _human_review(bundle: AnalysisBundle) -> list[str]:
 SECTIONS: tuple[Callable[[AnalysisBundle], list[str]], ...] = (
     _status,
     _scope,
+    _input_risks,
     _losses,
     _vulnerabilities,
     _system_constraints,
@@ -1120,6 +1254,7 @@ SECTIONS: tuple[Callable[[AnalysisBundle], list[str]], ...] = (
     _conflicts,
     _questions_to_resolve,
     _assumptions,
+    _scope_audit,
     _findings,
     _candidates,
     _out_of_scope,

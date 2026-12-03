@@ -42,7 +42,8 @@ def test_every_uca_gets_one_call_and_its_records():
     snap = result.snapshot
     assert result.stopped == "done" and completed_stages(snap) == frozenset({5})
     assert len(acquirer.requests) == 3
-    assert [q.status for q in snap.questions] == ["answered"] * 3
+    asked = [q for q in snap.questions if q.key.action == "stage5_uca_analysis"]
+    assert [q.status for q in asked] == ["answered"] * 3
     assert len(snap.causal_factors) == 12
     assert len(snap.loss_scenarios) == 6
     assert len(snap.requirements) == 6 and len(snap.observability) == 6
@@ -97,6 +98,7 @@ def test_the_requirement_embeds_its_observability():
     reply = reply_dict("UCA-1")
     reply["requirements"][0]["observability"] = {
         "evidence_kind": "attempt",
+        "observable": "tool_call",
         "observation_role": "proxy",
         "completion": "Whether the payment settled.",
         "source_outcome": "The payment process settled the transfer.",
@@ -112,16 +114,16 @@ def test_the_requirement_embeds_its_observability():
     assert {o.requirement for o in snap.observability} == {"REQ-1", "REQ-2"}
 
 
-def test_a_correction_repairs_a_reply_that_names_no_such_seed():
+def test_a_correction_repairs_a_reply_that_names_no_such_locus():
     bad = reply_dict("UCA-1")
-    bad["causal_factors"][0]["seed_ref"] = "SD-99"
+    bad["causal_factors"][0]["locus_ref"] = "E-99"
     replies = replies_for(frozen_snapshot(1))
     replies[KEY.format("UCA-1")] = [json.dumps(bad), reply_json("UCA-1")]
     acquirer = FakeAcquirer(replies)
     snap = run(acquirer, frozen_snapshot(1)).snapshot
     assert len(acquirer.requests) == 2
     assert (
-        "SD-99" in acquirer.requests[1].user and "rejected" in acquirer.requests[1].user
+        "E-99" in acquirer.requests[1].user and "rejected" in acquirer.requests[1].user
     )
     assert snap.questions[0].status == "answered" and snap.questions[0].attempts == 1
 
@@ -170,7 +172,8 @@ def test_the_prompt_holds_only_the_slice_of_its_uca():
     acquirer = FakeAcquirer(replies_for(frozen_snapshot()))
     run(acquirer)
     first = next(r for r in acquirer.requests if r.children[0] == KEY.format("UCA-1"))
-    assert "SD-1 class 1" in first.user and "SD-5" not in first.user
+    assert "controller_decision (the UCA occurs)" in first.user
+    assert "SD-" not in first.user and "SD-" not in acquirer.requests[0].system
     assert "UCA-2" not in first.user and "B-1" in first.user and "IF-1" in first.user
     for word in ("prompt injection", "spoofed", "replay"):
         assert word in first.system
@@ -198,7 +201,8 @@ def test_the_eligibility_run_lists_what_the_handoff_offers():
 def test_the_request_count_is_one_per_uca(count):
     snap = frozen_snapshot(count)
     acquirer = FakeAcquirer(replies_for(snap))
-    assert run(acquirer, snap).requests == count
+    result = run(acquirer, snap)
+    assert result.requests == count + len(acquirer.risk_requests)
 
 
 def findings_of(snap, rule):

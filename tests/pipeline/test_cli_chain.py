@@ -23,7 +23,9 @@ from asago_stpa.contract import validate_bundle
 from asago_stpa.model.bundle import AnalysisBundle
 
 INPUTS = Path(__file__).parents[1] / "cases" / "payments-tools" / "inputs"
-ACTIONS = ("CA-1", "CA-2", "CA-3", "CA-4")
+# CA-4 is the owner's action on the agent: scoped as environment control, so
+# stage 4 never judges it.
+ACTIONS = ("CA-1", "CA-2", "CA-3")
 
 
 class ChainQueues(dict):
@@ -34,10 +36,7 @@ class ChainQueues(dict):
         assert key.startswith("stage5_uca_analysis|"), f"unscripted request {key}"
         uca_id = key.split("|")[1]
         reply = s5_helpers.reply_dict(uca_id)
-        # UCA-n judges CA-n here: the owner's action reads X-1, the rest X-2.
-        reply["context_knowledge"][0]["variable_ref"] = (
-            "X-1" if uca_id == "UCA-4" else "X-2"
-        )
+        reply["context_knowledge"][0]["variable_ref"] = "X-1"
         self[key] = [json.dumps(reply)]
         return self[key]
 
@@ -46,11 +45,9 @@ def chain_replies() -> ChainQueues:
     after_two = s2_helpers.run2(FakeAcquirer(s2_helpers.replies())).snapshot
     queues = ChainQueues(s2_helpers.replies())
     queues.update(s3_helpers.replies(after_two))
-    owner = s3_helpers.owner_reply().replace('"R-3"', '"R-4"')
-    queues[s3_helpers.KEYS["owner"]] = [owner]
     for action in ACTIONS:
-        context = ("X-1",) if action == "CA-4" else ("X-2", "X-3")
-        first = "genuine" if action == "CA-4" else "known supplier"
+        context = ("X-1", "X-2")
+        first = "known supplier"
         hazard = s4_helpers.region(
             "not_provided", (s4_helpers.cond(context[0], first),)
         )

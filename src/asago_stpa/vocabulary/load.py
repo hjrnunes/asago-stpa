@@ -18,14 +18,16 @@ import yaml
 from pydantic import BaseModel
 
 import asago_stpa.model as model_package
+from asago_stpa.logic.judgements import CellAssessment
 from asago_stpa.model.base import Basis, Frozen, Implementation, Role
-from asago_stpa.model.bundle import HandoffStatus
+from asago_stpa.model.bundle import Adequacy, HandoffStatus
 from asago_stpa.model.claims import CLAIM_ATTRIBUTES
 from asago_stpa.model.ledger import RunStatus
 from asago_stpa.model.scenarios import CausalFactor
-from asago_stpa.model.ucas import CellAssessment, FunctionJudgement, RegionJudgement
+from asago_stpa.model.ucas import FunctionJudgement, RegionJudgement
 
 TERMS_FILE = Path(__file__).with_name("terms.yaml")
+AGENT_TEST_FILE = Path(__file__).with_name("agent_test.yaml")
 
 
 class Term(Frozen):
@@ -46,6 +48,60 @@ class Term(Frozen):
     avoid: tuple[str, ...] = ()
     not_to_confuse_with: tuple[tuple[str, str], ...] = ()
     example: str = ""
+
+
+class AgentTestItem(Frozen):
+    """One thing an agent test can play, set up or observe."""
+
+    name: str
+    description: str
+    evidence_kinds: tuple[str, ...] = ()
+
+
+class SetUp(Frozen):
+    """What a test configures before the run: states and tool or path faults."""
+
+    state: tuple[AgentTestItem, ...]
+    faults: tuple[AgentTestItem, ...]
+
+
+class AgentTestVocabulary(Frozen):
+    """What an agent test can manipulate and observe.
+
+    `play` holds the inputs a test supplies, `set_up` the state and faults it
+    configures, and `observe` the direct observables. `access_note` states that
+    fixture control never implies adversary access.
+    """
+
+    play: tuple[AgentTestItem, ...]
+    set_up: SetUp
+    observe: tuple[AgentTestItem, ...]
+    access_note: str
+
+
+@cache
+def load_agent_test() -> AgentTestVocabulary:
+    """The packaged agent-test vocabulary."""
+    raw = yaml.safe_load(AGENT_TEST_FILE.read_text(encoding="utf-8"))
+    return AgentTestVocabulary.model_validate(raw)
+
+
+def observables_for(evidence_kind: str) -> tuple[str, ...]:
+    """The direct observables that can carry `evidence_kind`, in file order. A
+    kind that nothing carries, such as `unknown`, has none."""
+    return tuple(
+        o.name for o in load_agent_test().observe if evidence_kind in o.evidence_kinds
+    )
+
+
+def render_observables() -> str:
+    """Each evidence kind with the observables that can carry it, one per line."""
+    kinds = dict.fromkeys(
+        k for o in load_agent_test().observe for k in o.evidence_kinds
+    )
+    return "\n".join(
+        f"  - {kind}: {', '.join(observables_for(kind))}" for kind in kinds
+    )
 
 
 @cache
@@ -87,6 +143,7 @@ def enum_values() -> tuple[tuple[str, str], ...]:
         ("implementation", get_args(Implementation)),
         ("region verdict", region_verdicts()),
         ("run status", get_args(RunStatus)),
+        ("run adequacy", get_args(Adequacy)),
         ("handoff status", get_args(HandoffStatus)),
         ("causal factor origin", literal_values(CausalFactor, "origin")),
         ("claim attribute", CLAIM_ATTRIBUTES),

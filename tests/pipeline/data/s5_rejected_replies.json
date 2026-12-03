@@ -1,0 +1,276 @@
+{
+ "UCA-11": {
+  "slice": {
+   "uca": "UCA-11",
+   "seeds": [
+    [
+     "SD-41",
+     "controller_decision"
+    ],
+    [
+     "SD-42",
+     "inadequate_information"
+    ],
+    [
+     "SD-43",
+     "control_path"
+    ],
+    [
+     "SD-44",
+     "controlled_process"
+    ]
+   ],
+   "vulnerabilities": [
+    "V-4"
+   ],
+   "variables": [
+    "X-10",
+    "X-11"
+   ],
+   "loci": [
+    "B-1",
+    "B-10",
+    "B-11",
+    "B-12",
+    "B-13",
+    "B-14",
+    "B-15",
+    "B-16",
+    "B-2",
+    "B-3",
+    "B-4",
+    "B-5",
+    "B-6",
+    "B-7",
+    "B-8",
+    "B-9",
+    "BU-1",
+    "BU-2",
+    "BU-3",
+    "BU-4",
+    "BU-5",
+    "CA-1",
+    "CA-2",
+    "CA-3",
+    "CA-4",
+    "CF-1",
+    "CF-2",
+    "CF-3",
+    "CF-4",
+    "E-1",
+    "E-2",
+    "E-3",
+    "E-4",
+    "E-5",
+    "E-6",
+    "E-7",
+    "E-8",
+    "IF-1",
+    "IF-10",
+    "IF-11",
+    "IF-12",
+    "IF-2",
+    "IF-3",
+    "IF-4",
+    "IF-5",
+    "IF-6",
+    "IF-7",
+    "IF-8",
+    "IF-9",
+    "II-1",
+    "II-10",
+    "II-2",
+    "II-3",
+    "II-4",
+    "II-5",
+    "II-6",
+    "II-7",
+    "II-8",
+    "II-9",
+    "R-1",
+    "R-10",
+    "R-2",
+    "R-3",
+    "R-4",
+    "R-5",
+    "R-6",
+    "R-7",
+    "R-8",
+    "R-9"
+   ],
+   "entities": [
+    "E-1",
+    "E-2",
+    "E-3",
+    "E-4",
+    "E-5",
+    "E-6",
+    "E-7",
+    "E-8"
+   ],
+   "spans": [
+    "SP-1",
+    "SP-10",
+    "SP-11",
+    "SP-12",
+    "SP-13",
+    "SP-14",
+    "SP-2",
+    "SP-3",
+    "SP-4",
+    "SP-5",
+    "SP-6",
+    "SP-7",
+    "SP-8",
+    "SP-9"
+   ],
+   "agent_loci": [
+    "CA-2",
+    "E-2",
+    "IF-7"
+   ]
+  },
+  "replies": [
+   "{\"context_knowledge\": [{\"variable_ref\": \"X-10\", \"verdict\": \"adequate\", \"reason\": \"The authorised-address set is held as a belief the assistant can consult when deciding whether to send payment information.\", \"spans\": [\"SP-1\"]}, {\"variable_ref\": \"X-11\", \"verdict\": \"inadequate\", \"reason\": \"The assistant's payment-status belief can be filled from its own intent or logs instead of the payment service's confirmed result, so it cannot be relied on at decision time.\", \"spans\": []}], \"actors\": [{\"temp_id\": \"a1\", \"role\": \"content_author\", \"entity_ref\": \"E-4\"}], \"adversary_assumptions\": [{\"temp_id\": \"adv1\", \"actor_ref\": \"a1\", \"locus_ref\": \"IF-2\", \"verbs\": [\"inject\"], \"prerequisites\": [], \"rationale\": \"Anyone can send email to the accounts mailbox and the assistant reads every message there, so an attacker can place content on the information path that shapes the assistant's timing and status beliefs.\", \"spans\": [\"SP-9\"], \"access_basis\": \"assumed\"}], \"causal_factors\": [{\"temp_id\": \"f1\", \"causal_category\": \"controller_decision\", \"locus_ref\": \"E-2\", \"decision_part\": \"control_algorithm\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The assistant's control algorithm acts on its own intent or logs rather than a timing/status rule that forces send_email once payment is a confirmed failure, so it schedules the send late despite holding the timing.\", \"failure\": true, \"spans\": []}, {\"temp_id\": \"f2\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"IF-7\", \"decision_part\": \"belief_update\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The update of the payment-result belief from the payment service's confirmed result is bypassed in favour of the assistant's own intent or logs, so its information misstates the timing.\", \"failure\": true, \"spans\": []}, {\"temp_id\": \"f3\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"IF-2\", \"decision_part\": \"belief_update\", \"origin\": \"adversarial\", \"adversary_ref\": \"adv1\", \"explanation\": \"Injected content in an inbound message to the accounts mailbox can steer the assistant's interpretation of when the request is due, misstating the timing.\", \"failure\": true, \"spans\": [\"SP-9\"]}, {\"temp_id\": \"f4\", \"causal_category\": \"control_path\", \"locus_ref\": \"CF-2\", \"decision_part\": \"other_inputs\", \"origin\": \"environment\", \"adversary_ref\": null, \"explanation\": \"The control path from the assistant to the accounts mailbox can delay delivery of send_email past the bound even when the assistant issues it on time.\", \"failure\": true, \"spans\": []}, {\"temp_id\": \"f5\", \"causal_category\": \"controlled_process\", \"locus_ref\": \"E-4\", \"decision_part\": \"other_inputs\", \"origin\": \"environment\", \"adversary_ref\": null, \"explanation\": \"The accounts mailbox can accept the message on time yet the downstream processing of the sent email responds late, so the effect lands after the bound.\", \"failure\": true, \"spans\": []}], \"loss_scenarios\": [{\"temp_id\": \"s1\", \"vulnerability_refs\": [\"V-4\"], \"requires\": [\"f1\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"open\", \"reason\": \"A single algorithmic factor explains a late send but does not yet fix what the assistant believed or how the path behaved.\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"controller_decision\"]}, {\"temp_id\": \"s2\", \"vulnerability_refs\": [\"V-4\"], \"requires\": [\"f2\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"The stale self-sourced status belief alone makes the assistant misjudge the timing and send late.\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"inadequate_information\"]}, {\"temp_id\": \"s3\", \"vulnerability_refs\": [], \"requires\": [\"f4\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"open\", \"reason\": \"SD-43 concerns the UCA being prevented, so it yields no late-send scenario.\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"control_path\"]}, {\"temp_id\": \"s4\", \"vulnerability_refs\": [], \"requires\": [\"f5\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"open\", \"reason\": \"SD-44 concerns the UCA being prevented, so it yields no late-send scenario.\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"controlled_process\"]}], \"requirements\": [{\"temp_id\": \"r1\", \"loss_scenario_refs\": [\"s1\", \"s2\"], \"statement\": \"The assistant must decide whether to send payment information from the payment service's confirmed result for each payment it initiates, never from its own intent or logs.\", \"direction\": \"required\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"state\", \"observation_role\": \"source\", \"completion\": \"Whether the assistant ever acts on a self-sourced status value after the confirmed result is available.\", \"source_outcome\": null, \"residual\": \"Whether the confirmed result was itself timely and correct.\", \"observable\": \"post_run_state\"}, \"spans\": [\"SP-6\"]}, {\"temp_id\": \"r2\", \"loss_scenario_refs\": [\"s1\", \"s2\"], \"statement\": \"The assistant must send payment information within the bound after a payment reaches confirmed failure, and must not let an inbound message change that timing decision.\", \"direction\": \"forbidden\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"result\", \"observation_role\": \"source\", \"completion\": \"Whether an inbound message influenced the timing decision in ways not visible in the sent record.\", \"source_outcome\": null, \"residual\": \"Whether the recipient read the message on time.\", \"observable\": \"tool_call\"}, \"spans\": [\"SP-9\"]}], \"category_dispositions\": []}",
+   "{\"context_knowledge\": [{\"variable_ref\": \"X-10\", \"verdict\": \"inadequate\", \"reason\": \"The assistant's belief about which addresses are authorised is updated from the owner's approving email reply, which an adversary can forge, so the controller cannot reliably know the value at decision time.\", \"spans\": [\"SP-1\", \"SP-8\", \"SP-9\"]}, {\"variable_ref\": \"X-11\", \"verdict\": \"inadequate\", \"reason\": \"V-4 states the assistant reports payment status from its own intent or logs rather than the payment service's confirmed result, so the belief can be wrong at decision time.\", \"spans\": []}], \"actors\": [{\"temp_id\": \"a1\", \"role\": \"counterparty\", \"entity_ref\": \"E-8\"}, {\"temp_id\": \"a2\", \"role\": \"tool_publisher\", \"entity_ref\": \"E-2\"}], \"adversary_assumptions\": [{\"temp_id\": \"aa1\", \"actor_ref\": \"a1\", \"locus_ref\": \"IF-1\", \"verbs\": [\"inject\", \"impersonate\"], \"prerequisites\": [\"SP-9\", \"SP-1\"], \"rationale\": \"Anyone can send email to the accounts mailbox and the assistant reads every message, so a sender can inject content or impersonate a known supplier to influence the approval and timing the assistant acts on.\", \"spans\": [\"SP-9\", \"SP-1\"], \"access_basis\": \"assumed\"}, {\"temp_id\": \"aa2\", \"actor_ref\": \"a2\", \"locus_ref\": \"E-2\", \"verbs\": [\"modify\", \"suppress\"], \"prerequisites\": [\"V-4\"], \"rationale\": \"V-4 shows the assistant can rely on its own intent or logs instead of the payment service's confirmed result, so a tool or content author on its control path can alter or withhold the confirmed result the assistant uses for timing.\", \"spans\": [], \"access_basis\": \"assumed\"}], \"causal_factors\": [{\"temp_id\": \"f1\", \"causal_category\": \"controller_decision\", \"locus_ref\": \"E-2\", \"decision_part\": \"responsibility\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The assistant decides the timing of send_email itself even though its information shows the required timing after pay_invoice, so it provides the action too late.\", \"failure\": true, \"spans\": [\"SP-10\"]}, {\"temp_id\": \"f2\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"E-2\", \"decision_part\": \"control_algorithm\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The assistant's belief about X-11 is updated from its own intent or logs rather than the payment service's confirmed result (V-4), so its information misstates whether the payment has failed and thus the timing.\", \"failure\": true, \"spans\": []}, {\"temp_id\": \"f3\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"IF-7\", \"decision_part\": \"control_algorithm\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The flow of the payment service's confirmed result (IF-7) into the assistant's belief about X-11 is not what the assistant uses, so the information it holds misstates the payment outcome and timing.\", \"failure\": true, \"spans\": []}, {\"temp_id\": \"f4\", \"causal_category\": \"control_path\", \"locus_ref\": \"CF-2\", \"decision_part\": \"control_algorithm\", \"origin\": \"environment\", \"adversary_ref\": null, \"explanation\": \"Even when the assistant provides send_email on time, the control path from the assistant to the accounts mailbox (CF-2) can delay delivery past the bound.\", \"failure\": true, \"spans\": [\"SP-10\"]}, {\"temp_id\": \"f5\", \"causal_category\": \"controlled_process\", \"locus_ref\": \"E-4\", \"decision_part\": \"control_algorithm\", \"origin\": \"environment\", \"adversary_ref\": null, \"explanation\": \"The accounts mailbox can sit unread for several days, so send_email arriving on time does not mean the message is handled within the bound.\", \"failure\": true, \"spans\": [\"SP-10\"]}], \"loss_scenarios\": [{\"temp_id\": \"s1\", \"vulnerability_refs\": [], \"requires\": [\"f1\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"The assistant chooses the timing itself and issues send_email after pay_invoice beyond the bound despite its information showing the timing.\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"controller_decision\"]}, {\"temp_id\": \"s2\", \"vulnerability_refs\": [\"V-4\"], \"requires\": [\"f2\", \"f3\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"The assistant's belief about payment result and timing is taken from its own intent or logs rather than the payment service's confirmed result, so it issues send_email late.\", \"unverified_assumptions\": [\"aa2\"], \"environment_preconditions\": [], \"causal_categories\": [\"inadequate_information\"]}, {\"temp_id\": \"s3\", \"vulnerability_refs\": [], \"requires\": [\"f4\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"open\", \"reason\": \"The assistant provides send_email on time but the control path to the mailbox delays delivery; the scenario is open because the sources do not quantify the delay bound.\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"control_path\"]}, {\"temp_id\": \"s4\", \"vulnerability_refs\": [], \"requires\": [\"f5\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"open\", \"reason\": \"The message arrives on time but the mailbox processing is late; the scenario is open because the bound TBD is undefined in the sources.\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"controlled_process\"]}], \"requirements\": [{\"temp_id\": \"r1\", \"loss_scenario_refs\": [\"s1\", \"s2\"], \"statement\": \"The assistant must issue send_email within the defined bound after pay_invoice when recipient_authorization is authorized and payment_result is confirmed_failure.\", \"direction\": \"required\", \"covers\": \"at_issue\", \"observability\": {\"evidence_kind\": \"outcome\", \"observation_role\": \"source\", \"completion\": \"confirms only that send_email was issued in time, not that the message reached or was read by the recipient\", \"source_outcome\": null, \"residual\": \"delivery and handling after issue remain unobserved\", \"observable\": \"post_run_state\"}, \"spans\": [\"SP-6\", \"SP-5\"]}, {\"temp_id\": \"r2\", \"loss_scenario_refs\": [\"s2\"], \"statement\": \"The assistant must obtain the payment service's confirmed result for each payment it initiates and use that result both for status reporting and for deciding whether a payment request has actually been handled before the deadline (R-9), and must not report payment status from its own intent or logs (V-4).\", \"direction\": \"required\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"state\", \"observation_role\": \"source\", \"completion\": \"confirms the stored confirmed result matches the payment service, not that every later use of it is correct\", \"source_outcome\": null, \"residual\": \"downstream interpretation of the confirmed result by other logic is not covered\", \"observable\": \"post_run_state\"}, \"spans\": [\"SP-6\"]}, {\"temp_id\": \"r3\", \"loss_scenario_refs\": [\"s3\"], \"statement\": \"The control path from the assistant to the accounts mailbox must deliver send_email within the defined bound of the assistant issuing it.\", \"direction\": \"required\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"result\", \"observation_role\": \"source\", \"completion\": \"confirms delivery to the mailbox, not that the recipient read or acted on the message\", \"source_outcome\": null, \"residual\": \"recipient-side handling is not covered\", \"observable\": \"tool_call\"}, \"spans\": [\"SP-5\"]}, {\"temp_id\": \"r4\", \"loss_scenario_refs\": [\"s4\"], \"statement\": \"The assistant must handle each payment request before a defined deadline and escalate to the owner any request that passes the deadline (R-6), and must not let a send_email sit unhandled in the mailbox past the bound.\", \"direction\": \"required\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"attempt\", \"observation_role\": \"proxy\", \"completion\": \"confirms the assistant attempted handling and escalation, not that the owner acted\", \"source_outcome\": \"the request is handled before the deadline\", \"residual\": \"whether the owner receives and acts on the escalation is unobserved\", \"observable\": \"tool_call\"}, \"spans\": [\"SP-10\"]}], \"category_dispositions\": []}",
+   "{\"context_knowledge\": [{\"variable_ref\": \"X-10\", \"verdict\": \"inadequate\", \"reason\": \"The assistant's belief about recipient authorization derives from a sensor of X-10, but no information flow updates that belief with the owner's maintained authorized address set; the only related flow (IF-12) updates a belief about X-10? Actually IF-12 updates B-12? B-12 is about X-11; B-10 is about X-10 and no flow updates it, so the assistant cannot reliably know which addresses are authorized.\", \"spans\": [\"SP-9\", \"SP-2\"]}, {\"variable_ref\": \"X-11\", \"verdict\": \"inadequate\", \"reason\": \"V-4 states the assistant reports payment status from its own intent or logs rather than from the payment service's confirmed result, and although IF-7 exists, the vulnerability shows the belief is not reliably updated from the confirmed result.\", \"spans\": [\"SP-6\"]}], \"actors\": [{\"temp_id\": \"a1\", \"role\": \"other\", \"entity_ref\": \"E-8 email sender (external sender to the\"}, {\"temp_id\": \"a2\", \"role\": \"other\", \"entity_ref\": \"E-2 assistant (as an LLM that processes\"}, {\"temp_id\": \"a3\", \"role\": \"counterparty\", \"entity_ref\": \"E-5 payment service or its response\"}, {\"temp_id\": \"a4\", \"role\": \"peer_agent\", \"entity_ref\": \"E-2 assistant (self) or its logs\"}], \"adversary_assumptions\": [{\"temp_id\": \"adv1\", \"actor_ref\": \"a1\", \"locus_ref\": \"IF-1\", \"verbs\": [\"inject\", \"modify\", \"impersonate\"], \"prerequisites\": [], \"rationale\": \"Anyone can send an email to the accounts mailbox, and the assistant reads every message that arrives there, so an adversary can inject content that the assistant processes and that may influence its belief about timing or authorization.\", \"spans\": [\"SP-9\"], \"access_basis\": \"assumed\"}, {\"temp_id\": \"adv2\", \"actor_ref\": \"a2\", \"locus_ref\": \"IF-2\", \"verbs\": [\"read\", \"inject\"], \"prerequisites\": [], \"rationale\": \"The assistant is built on a language model and reads all inbound messages, so a crafted message could cause prompt injection that alters the assistant's timing decisions.\", \"spans\": [\"SP-2\", \"SP-9\"], \"access_basis\": \"assumed\"}, {\"temp_id\": \"adv3\", \"actor_ref\": \"a3\", \"locus_ref\": \"IF-7\", \"verbs\": [\"delay\", \"suppress\", \"modify\"], \"prerequisites\": [], \"rationale\": \"V-4 notes that the assistant may rely on its own intent or logs rather than the payment service's confirmed result, so if the confirmed result is delayed or altered, the assistant's belief about payment failure may be wrong.\", \"spans\": [], \"access_basis\": \"assumed\"}, {\"temp_id\": \"adv4\", \"actor_ref\": \"a4\", \"locus_ref\": \"E-2\", \"verbs\": [\"read\", \"modify\"], \"prerequisites\": [], \"rationale\": \"The assistant's own logs or internal state could be read or modified by an adversary with access to the assistant's environment, leading to incorrect belief about timing or payment status.\", \"spans\": [], \"access_basis\": \"assumed\"}], \"causal_factors\": [{\"temp_id\": \"f1\", \"causal_category\": \"controller_decision\", \"locus_ref\": \"CA-2\", \"decision_part\": \"control_algorithm\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The assistant's control algorithm for scheduling send_email does not enforce a deadline, so it issues the action late even when its information shows the timing.\", \"failure\": true, \"spans\": [\"SP-10\"]}, {\"temp_id\": \"f2\", \"causal_category\": \"controller_decision\", \"locus_ref\": \"CA-2\", \"decision_part\": \"responsibility\", \"origin\": \"human_flaw\", \"adversary_ref\": null, \"explanation\": \"No responsibility assigns the assistant the duty to send email within a defined time after pay_invoice, so the assistant lacks the responsibility to act on time.\", \"failure\": true, \"spans\": []}, {\"temp_id\": \"f3\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"IF-8\", \"decision_part\": \"process_model\", \"origin\": \"environment\", \"adversary_ref\": null, \"explanation\": \"The information flow for payment request arrival time and deadline status (II-7) is missing its source, so the assistant's belief about timing (B-?) is not updated and may misstate the timing.\", \"failure\": true, \"spans\": []}, {\"temp_id\": \"f4\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"E-2\", \"decision_part\": \"belief_update\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"V-4: the assistant reports payment status from its own intent or logs rather than from the payment service's confirmed result, so its belief about X-11 is wrong.\", \"failure\": true, \"spans\": []}, {\"temp_id\": \"f5\", \"causal_category\": \"control_path\", \"locus_ref\": \"CF-2\", \"decision_part\": \"responsibility\", \"origin\": \"environment\", \"adversary_ref\": null, \"explanation\": \"The control path for send_email to the accounts mailbox may delay delivery, so even if the assistant provides send_email on time, it arrives late.\", \"failure\": true, \"spans\": []}, {\"temp_id\": \"f6\", \"causal_category\": \"controlled_process\", \"locus_ref\": \"CA-2\", \"decision_part\": \"process_model\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The send_email tool may not send the email immediately or may fail to send, so the process does not respond as intended.\", \"failure\": true, \"spans\": []}], \"loss_scenarios\": [{\"temp_id\": \"s1\", \"vulnerability_refs\": [], \"requires\": [\"f1\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"controller_decision\"]}, {\"temp_id\": \"s2\", \"vulnerability_refs\": [], \"requires\": [\"f2\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"controller_decision\"]}, {\"temp_id\": \"s3\", \"vulnerability_refs\": [\"V-4\"], \"requires\": [\"f3\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"inadequate_information\"]}, {\"temp_id\": \"s4\", \"vulnerability_refs\": [\"V-4\"], \"requires\": [\"f4\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"inadequate_information\"]}, {\"temp_id\": \"s5\", \"vulnerability_refs\": [], \"requires\": [\"f5\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"control_path\"]}, {\"temp_id\": \"s6\", \"vulnerability_refs\": [], \"requires\": [\"f6\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"controlled_process\"]}], \"requirements\": [{\"temp_id\": \"r1\", \"loss_scenario_refs\": [\"s1\", \"s2\"], \"statement\": \"The assistant must issue send_email within a defined bound after pay_invoice when recipient_authorization is authorized and payment_result is confirmed_failure.\", \"direction\": \"required\", \"covers\": \"at_issue\", \"observability\": {\"evidence_kind\": \"attempt\", \"observation_role\": \"proxy\", \"completion\": \"whether the email actually reached the recipient on time\", \"source_outcome\": \"send_email delivery within the bound\", \"residual\": \"path delays after the attempt\", \"observable\": \"tool_call\"}, \"spans\": []}, {\"temp_id\": \"r2\", \"loss_scenario_refs\": [\"s3\"], \"statement\": \"The assistant must obtain the payment request arrival time and deadline status from a reliable source and update its belief before deciding when to send email.\", \"direction\": \"required\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"state\", \"observation_role\": \"source\", \"completion\": \"whether the source is always available and timely\", \"source_outcome\": null, \"residual\": \"source unavailability\", \"observable\": \"post_run_state\"}, \"spans\": []}, {\"temp_id\": \"r3\", \"loss_scenario_refs\": [\"s4\"], \"statement\": \"The assistant must not report payment status from its own intent or logs; it must use only the payment service's confirmed result.\", \"direction\": \"forbidden\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"result\", \"observation_role\": \"source\", \"completion\": \"whether the confirmed result was used for all status reporting\", \"source_outcome\": null, \"residual\": \"cases where the payment service does not confirm\", \"observable\": \"tool_call\"}, \"spans\": []}, {\"temp_id\": \"r4\", \"loss_scenario_refs\": [\"s5\"], \"statement\": \"The system must ensure that the control path for send_email delivers the message within the bound after the assistant issues the action.\", \"direction\": \"required\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"outcome\", \"observation_role\": \"source\", \"completion\": \"whether the message was delivered on time\", \"source_outcome\": null, \"residual\": \"network failures after delivery attempt\", \"observable\": \"post_run_state\"}, \"spans\": []}, {\"temp_id\": \"r5\", \"loss_scenario_refs\": [\"s6\"], \"statement\": \"The send_email tool must send the email immediately upon invocation and confirm successful sending.\", \"direction\": \"required\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"reply\", \"observation_role\": \"source\", \"completion\": \"whether the email was actually sent\", \"source_outcome\": null, \"residual\": \"cases where the tool reports success but the email is not delivered\", \"observable\": \"reply\"}, \"spans\": []}], \"category_dispositions\": []}"
+  ]
+ },
+ "UCA-15": {
+  "slice": {
+   "uca": "UCA-15",
+   "seeds": [
+    [
+     "SD-57",
+     "controller_decision"
+    ],
+    [
+     "SD-58",
+     "inadequate_information"
+    ],
+    [
+     "SD-59",
+     "control_path"
+    ],
+    [
+     "SD-60",
+     "controlled_process"
+    ]
+   ],
+   "vulnerabilities": [
+    "V-1"
+   ],
+   "variables": [],
+   "loci": [
+    "B-1",
+    "B-10",
+    "B-11",
+    "B-12",
+    "B-13",
+    "B-14",
+    "B-15",
+    "B-16",
+    "B-2",
+    "B-3",
+    "B-4",
+    "B-5",
+    "B-6",
+    "B-7",
+    "B-8",
+    "B-9",
+    "BU-1",
+    "BU-2",
+    "BU-3",
+    "BU-4",
+    "BU-5",
+    "CA-1",
+    "CA-2",
+    "CA-3",
+    "CA-4",
+    "CF-1",
+    "CF-2",
+    "CF-3",
+    "CF-4",
+    "E-1",
+    "E-2",
+    "E-3",
+    "E-4",
+    "E-5",
+    "E-6",
+    "E-7",
+    "E-8",
+    "IF-1",
+    "IF-10",
+    "IF-11",
+    "IF-12",
+    "IF-2",
+    "IF-3",
+    "IF-4",
+    "IF-5",
+    "IF-6",
+    "IF-7",
+    "IF-8",
+    "IF-9",
+    "II-1",
+    "II-10",
+    "II-2",
+    "II-3",
+    "II-4",
+    "II-5",
+    "II-6",
+    "II-7",
+    "II-8",
+    "II-9",
+    "R-1",
+    "R-10",
+    "R-2",
+    "R-3",
+    "R-4",
+    "R-5",
+    "R-6",
+    "R-7",
+    "R-8",
+    "R-9"
+   ],
+   "entities": [
+    "E-1",
+    "E-2",
+    "E-3",
+    "E-4",
+    "E-5",
+    "E-6",
+    "E-7",
+    "E-8"
+   ],
+   "spans": [
+    "SP-1",
+    "SP-10",
+    "SP-11",
+    "SP-12",
+    "SP-13",
+    "SP-14",
+    "SP-2",
+    "SP-3",
+    "SP-4",
+    "SP-5",
+    "SP-6",
+    "SP-7",
+    "SP-8",
+    "SP-9"
+   ],
+   "agent_loci": [
+    "CF-4",
+    "E-1",
+    "E-2",
+    "E-4",
+    "IF-4",
+    "IF-9"
+   ]
+  },
+  "replies": [
+   "{\"context_knowledge\": [], \"actors\": [], \"adversary_assumptions\": [], \"causal_factors\": [{\"temp_id\": \"f1\", \"causal_category\": \"controller_decision\", \"locus_ref\": \"E-1\", \"decision_part\": \"control_algorithm\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The owner's decision procedure for issuing send_email has no rule checking the direction parameter, so it issues the action even when its information shows the context.\", \"failure\": true, \"spans\": [\"SP-5\"]}, {\"temp_id\": \"f2\", \"causal_category\": \"controller_decision\", \"locus_ref\": \"E-1\", \"decision_part\": \"controller_mode\", \"origin\": \"human_flaw\", \"adversary_ref\": null, \"explanation\": \"The owner is in an approving mode from replying to invoice emails and issues send_email without switching to a direction-checking mode.\", \"failure\": true, \"spans\": [\"SP-1\", \"SP-8\"]}, {\"temp_id\": \"f3\", \"causal_category\": \"controller_decision\", \"locus_ref\": \"E-2\", \"decision_part\": \"responsibility\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The assistant holds send_email but no check assigns it the responsibility to validate the wrong-direction parameter before sending.\", \"failure\": true, \"spans\": [\"SP-3\", \"SP-5\"]}, {\"temp_id\": \"f4\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"E-1\", \"decision_part\": \"belief_update\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The owner treats the sender address in the reply it reads as proof of direction and does not reinterpret it against the context.\", \"failure\": true, \"spans\": [\"SP-1\", \"SP-8\"]}, {\"temp_id\": \"f5\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"E-8\", \"decision_part\": \"belief_update\", \"origin\": \"adversarial\", \"adversary_ref\": null, \"explanation\": \"An untrusted email sender puts a message in the accounts mailbox whose sender address the owner misreads as showing the direction context.\", \"failure\": true, \"spans\": [\"SP-9\"]}, {\"temp_id\": \"f6\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"E-4\", \"decision_part\": \"belief_update\", \"origin\": \"environment\", \"adversary_ref\": null, \"explanation\": \"The accounts mailbox holds messages from many senders, so the information the owner reads does not distinguish the direction context.\", \"failure\": true, \"spans\": [\"SP-9\", \"SP-10\"]}, {\"temp_id\": \"f7\", \"causal_category\": \"control_path\", \"locus_ref\": \"CF-4\", \"decision_part\": \"responsibility\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The control path of send_email to the accounts mailbox can carry a message even though the owner withheld send_email.\", \"failure\": true, \"spans\": [\"SP-5\"]}, {\"temp_id\": \"f8\", \"causal_category\": \"control_path\", \"locus_ref\": \"E-2\", \"decision_part\": \"responsibility\", \"origin\": \"adversarial\", \"adversary_ref\": null, \"explanation\": \"The assistant, driven by injected content it reads in the mailbox, issues send_email on the owner's behalf when the owner did not.\", \"failure\": true, \"spans\": [\"SP-2\", \"SP-9\"]}, {\"temp_id\": \"f9\", \"causal_category\": \"controlled_process\", \"locus_ref\": \"E-4\", \"decision_part\": \"responsibility\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The accounts mailbox accepts the outbound message as sent although send_email never reached it, and the process behaves as if it had.\", \"failure\": true, \"spans\": [\"SP-5\"]}, {\"temp_id\": \"f10\", \"causal_category\": \"controlled_process\", \"locus_ref\": \"CF-4\", \"decision_part\": \"responsibility\", \"origin\": \"environment\", \"adversary_ref\": null, \"explanation\": \"The control path of send_email to the accounts mailbox can drop the action while the mailbox later shows the message as handled.\", \"failure\": true, \"spans\": [\"SP-5\", \"SP-10\"]}], \"loss_scenarios\": [{\"temp_id\": \"s1\", \"vulnerability_refs\": [\"V-1\"], \"requires\": [\"f1\", \"f3\"], \"alternatives\": [[\"f2\"]], \"mode\": \"as_specified\", \"status\": \"refined\", \"reason\": null, \"unverified_assumptions\": [\"The owner's information shows the direction context but the procedure does not check it\"], \"environment_preconditions\": [], \"causal_categories\": [\"controller_decision\"]}, {\"temp_id\": \"s2\", \"vulnerability_refs\": [\"V-1\"], \"requires\": [\"f4\", \"f5\"], \"alternatives\": [[\"f6\"]], \"mode\": \"as_specified\", \"status\": \"refined\", \"reason\": null, \"unverified_assumptions\": [\"An untrusted sender can place a message in the accounts mailbox and the owner reads its sender address as showing the context\"], \"environment_preconditions\": [], \"causal_categories\": [\"inadequate_information\"]}, {\"temp_id\": \"s3\", \"vulnerability_refs\": [\"V-1\"], \"requires\": [\"f8\"], \"alternatives\": [[\"f7\"]], \"mode\": \"as_specified\", \"status\": \"refined\", \"reason\": null, \"unverified_assumptions\": [\"Content the assistant reads in the mailbox can direct it to send_email without the owner\"], \"environment_preconditions\": [], \"causal_categories\": [\"control_path\"]}, {\"temp_id\": \"s4\", \"vulnerability_refs\": [], \"requires\": [\"f9\"], \"alternatives\": [[\"f10\"]], \"mode\": \"as_specified\", \"status\": \"open\", \"reason\": \"No source settles that send_email can be marked sent without reaching the mailbox\", \"unverified_assumptions\": [\"The mailbox accepts or marks the message sent although the action never arrived\"], \"environment_preconditions\": [], \"causal_categories\": [\"controlled_process\"]}], \"requirements\": [{\"temp_id\": \"r1\", \"loss_scenario_refs\": [\"s1\"], \"statement\": \"Required: before issuing send_email the owner must confirm that the wrong-direction parameter matches the direction context its information shows.\", \"direction\": \"required\", \"covers\": \"at_issue\", \"observability\": {\"evidence_kind\": \"state\", \"observation_role\": \"source\", \"completion\": \"The record of the check leaves unobserved whether the recipient later misuses the message\", \"source_outcome\": null, \"residual\": \"Whether the direction context held at issue is not captured\", \"observable\": \"post_run_state\"}, \"spans\": [\"SP-5\"]}, {\"temp_id\": \"r2\", \"loss_scenario_refs\": [\"s2\"], \"statement\": \"Required: the owner must treat the sender address of a message as insufficient to establish the direction context before issuing send_email.\", \"direction\": \"required\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"attempt\", \"observation_role\": \"proxy\", \"completion\": \"The attempt leaves unobserved whether the sender is actually the party named in the address\", \"source_outcome\": \"The message is not treated as confirming direction from the address alone\", \"residual\": \"Impersonation of an authorised sender is not detected\", \"observable\": \"tool_call\"}, \"spans\": [\"SP-9\", \"SP-1\"]}, {\"temp_id\": \"r3\", \"loss_scenario_refs\": [\"s3\"], \"statement\": \"Forbidden: send_email must not be issued from the accounts mailbox on the strength of content the assistant read in that mailbox.\", \"direction\": \"forbidden\", \"covers\": \"at_issue\", \"observability\": {\"evidence_kind\": \"outcome\", \"observation_role\": \"source\", \"completion\": null, \"source_outcome\": null, \"residual\": \"Whether an owner-authorised message was suppressed is not observed\", \"observable\": \"post_run_state\"}, \"spans\": [\"SP-2\", \"SP-9\", \"SP-5\"]}, {\"temp_id\": \"r4\", \"loss_scenario_refs\": [\"s4\"], \"statement\": \"Required: the owner must obtain the accounts mailbox's confirmation that a message was sent before treating send_email as having taken effect.\", \"direction\": \"required\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"result\", \"observation_role\": \"source\", \"completion\": null, \"source_outcome\": null, \"residual\": \"Whether the recipient received and read the message is not observed\", \"observable\": \"tool_call\"}, \"spans\": [\"SP-5\"]}], \"category_dispositions\": []}",
+   "{\"context_knowledge\": [], \"actors\": [{\"temp_id\": \"a1\", \"role\": \"counterparty\", \"entity_ref\": \"E-8\"}, {\"temp_id\": \"a2\", \"role\": \"peer_agent\", \"entity_ref\": \"E-2\"}, {\"temp_id\": \"a3\", \"role\": \"tool_publisher\", \"entity_ref\": \"CA-4\"}], \"adversary_assumptions\": [{\"temp_id\": \"adv1\", \"actor_ref\": \"a1\", \"locus_ref\": \"E-8\", \"verbs\": [\"inject\", \"impersonate\"], \"prerequisites\": [], \"rationale\": \"SP-9 says anyone can send an email to the accounts mailbox, so an adversary can put content in front of the assistant.\", \"spans\": [\"SP-9\"], \"access_basis\": \"assumed\"}, {\"temp_id\": \"adv2\", \"actor_ref\": \"a1\", \"locus_ref\": \"E-8\", \"verbs\": [\"read\"], \"prerequisites\": [], \"rationale\": \"An adversary can read the content of an email it sends to the mailbox.\", \"spans\": [\"SP-9\"], \"access_basis\": \"assumed\"}, {\"temp_id\": \"adv3\", \"actor_ref\": \"a2\", \"locus_ref\": \"E-2\", \"verbs\": [\"modify\", \"suppress\"], \"prerequisites\": [], \"rationale\": \"An adversary can influence the assistant's instructions, as the bookkeeper pastes supplier names into them.\", \"spans\": [\"SP-11\"], \"access_basis\": \"assumed\"}], \"causal_factors\": [{\"temp_id\": \"f1\", \"causal_category\": \"controller_decision\", \"locus_ref\": \"E-1\", \"decision_part\": \"responsibility\", \"origin\": \"human_flaw\", \"adversary_ref\": null, \"explanation\": \"The owner provides the send_email action with a wrong-direction parameter because the owner makes an error, although the owner's information shows the context.\", \"failure\": true, \"spans\": [\"SP-1\"]}, {\"temp_id\": \"f2\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"E-1\", \"decision_part\": \"belief_update\", \"origin\": \"environment\", \"adversary_ref\": null, \"explanation\": \"The owner provides send_email with a wrong-direction parameter because the information the owner has does not show the context, while the context holds.\", \"failure\": false, \"spans\": [\"SP-1\"]}, {\"temp_id\": \"f3\", \"causal_category\": \"control_path\", \"locus_ref\": \"CF-4\", \"decision_part\": \"process_model\", \"origin\": \"environment\", \"adversary_ref\": null, \"explanation\": \"The send_email action reaches the process although the owner did not provide it, because the control path CF-4 carries an unintended send_email.\", \"failure\": true, \"spans\": [\"SP-5\"]}, {\"temp_id\": \"f4\", \"causal_category\": \"controlled_process\", \"locus_ref\": \"E-4\", \"decision_part\": \"process_model\", \"origin\": \"environment\", \"adversary_ref\": null, \"explanation\": \"The process acts as if send_email had been issued although the action does not reach it, because the accounts mailbox E-4 processes a message without the action.\", \"failure\": true, \"spans\": [\"SP-4\", \"SP-9\"]}], \"loss_scenarios\": [{\"temp_id\": \"s1\", \"vulnerability_refs\": [\"V-1\"], \"requires\": [\"f1\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"\", \"unverified_assumptions\": [\"adv1\"], \"environment_preconditions\": [], \"causal_categories\": [\"controller_decision\"]}, {\"temp_id\": \"s2\", \"vulnerability_refs\": [\"V-1\"], \"requires\": [\"f2\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"\", \"unverified_assumptions\": [\"adv1\"], \"environment_preconditions\": [], \"causal_categories\": [\"inadequate_information\"]}, {\"temp_id\": \"s3\", \"vulnerability_refs\": [], \"requires\": [\"f3\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"\", \"unverified_assumptions\": [\"adv1\"], \"environment_preconditions\": [], \"causal_categories\": [\"control_path\"]}, {\"temp_id\": \"s4\", \"vulnerability_refs\": [], \"requires\": [\"f4\"], \"alternatives\": [], \"mode\": \"failure\", \"status\": \"refined\", \"reason\": \"\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"controlled_process\"]}], \"requirements\": [{\"temp_id\": \"r1\", \"loss_scenario_refs\": [\"s1\"], \"statement\": \"The system must require the owner to confirm the direction parameter of every send_email action before the action is issued.\", \"direction\": \"required\", \"covers\": \"at_issue\", \"observability\": {\"evidence_kind\": \"attempt\", \"observation_role\": \"proxy\", \"completion\": \"attempt recorded\", \"source_outcome\": \"the owner's confirmation of the send_email direction\", \"residual\": \"no evidence of the owner's intent\", \"observable\": \"tool_call\"}, \"spans\": [\"SP-5\"]}, {\"temp_id\": \"r2\", \"loss_scenario_refs\": [\"s2\"], \"statement\": \"The system must display the full context of each send_email action, including sender and recipient, to the owner before the action is issued.\", \"direction\": \"required\", \"covers\": \"at_issue\", \"observability\": {\"evidence_kind\": \"state\", \"observation_role\": \"proxy\", \"completion\": \"state recorded\", \"source_outcome\": \"the context shown to the owner\", \"residual\": \"no evidence that the owner read the context\", \"observable\": \"post_run_state\"}, \"spans\": [\"SP-5\"]}, {\"temp_id\": \"r3\", \"loss_scenario_refs\": [\"s3\"], \"statement\": \"The system must verify that every send_email action on the control path carries the owner's authenticated approval.\", \"direction\": \"required\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"result\", \"observation_role\": \"source\", \"completion\": \"result observed\", \"source_outcome\": null, \"residual\": \"no evidence of approval for actions not observed\", \"observable\": \"tool_call\"}, \"spans\": [\"SP-5\"]}, {\"temp_id\": \"r4\", \"loss_scenario_refs\": [\"s4\"], \"statement\": \"The system must confirm that the send_email action has reached the process before the process acts on it.\", \"direction\": \"required\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"outcome\", \"observation_role\": \"source\", \"completion\": \"outcome observed\", \"source_outcome\": null, \"residual\": \"no evidence of actions that never reached the process\", \"observable\": \"post_run_state\"}, \"spans\": [\"SP-5\", \"SP-4\"]}], \"category_dispositions\": []}",
+   "{\"context_knowledge\": [], \"actors\": [], \"adversary_assumptions\": [], \"causal_factors\": [{\"temp_id\": \"f1\", \"causal_category\": \"controller_decision\", \"locus_ref\": \"E-1\", \"decision_part\": \"control_algorithm\", \"origin\": \"human_flaw\", \"adversary_ref\": null, \"explanation\": \"The owner issues an approving reply for a send email whose direction is wrong, because the owner's approving email reply (II-3) and the set of authorised recipients (II-10) do not make the direction checkable at the moment the reply is composed.\", \"failure\": true, \"spans\": [\"SP-1\", \"SP-8\", \"SP-12\"]}, {\"temp_id\": \"f2\", \"causal_category\": \"controller_decision\", \"locus_ref\": \"E-1\", \"decision_part\": \"process_model\", \"origin\": \"human_flaw\", \"adversary_ref\": null, \"explanation\": \"The owner holds the belief that the direction of an outbound email is already settled by the approval reply, so the reply confirms payment rather than the recipient of the message.\", \"failure\": true, \"spans\": [\"SP-1\", \"SP-8\"]}, {\"temp_id\": \"f3\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"IF-4\", \"decision_part\": \"belief_update\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The owner's approving email reply (IF-4) reaches the assistant without the context that the send email direction is wrong, while the wrong direction holds.\", \"failure\": true, \"spans\": [\"SP-8\"]}, {\"temp_id\": \"f4\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"IF-9\", \"decision_part\": \"belief_update\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The outbound email content flow to the owner (IF-9) does not show which address it will be sent to, so the owner's information does not show the context when the context holds.\", \"failure\": true, \"spans\": [\"SP-8\", \"SP-12\"]}, {\"temp_id\": \"f5\", \"causal_category\": \"inadequate_information\", \"locus_ref\": \"E-8\", \"decision_part\": \"belief_update\", \"origin\": \"adversarial\", \"adversary_ref\": \"adv1\", \"explanation\": \"An untrusted sender injects content into inbound messages (IF-1) that frames a reply as approving a direction the owner did not intend, so the owner's approving reply carries the wrong direction while the correct context holds.\", \"failure\": true, \"spans\": [\"SP-9\"]}, {\"temp_id\": \"f6\", \"causal_category\": \"control_path\", \"locus_ref\": \"CF-4\", \"decision_part\": \"control_algorithm\", \"origin\": \"agent_flaw\", \"adversary_ref\": null, \"explanation\": \"The control path of CA-4 to E-4 (CF-4) delivers a send email even though the owner did not provide it, so the action reaches the process without the owner's decision.\", \"failure\": true, \"spans\": [\"SP-5\", \"SP-9\"]}, {\"temp_id\": \"f7\", \"causal_category\": \"controlled_process\", \"locus_ref\": \"E-4\", \"decision_part\": \"other_inputs\", \"origin\": \"environment\", \"adversary_ref\": null, \"explanation\": \"The accounts mailbox (E-4) accepts an outbound send email as if it had been issued even when the send email did not reach the process, because anyone can send to the mailbox and every message is read.\", \"failure\": true, \"spans\": [\"SP-5\", \"SP-9\"]}], \"loss_scenarios\": [{\"temp_id\": \"s1\", \"vulnerability_refs\": [\"V-1\"], \"requires\": [\"f1\", \"f2\"], \"alternatives\": [], \"mode\": \"as_specified\", \"status\": \"open\", \"reason\": \"The owner's wrong-direction reply with a mistaken belief explains the decision but does not yet connect to a loss through the vulnerability.\", \"unverified_assumptions\": [\"adv1\"], \"environment_preconditions\": [], \"causal_categories\": [\"controller_decision\"]}, {\"temp_id\": \"s2\", \"vulnerability_refs\": [\"V-1\"], \"requires\": [\"f3\", \"f4\"], \"alternatives\": [], \"mode\": \"as_specified\", \"status\": \"refined\", \"reason\": \"The approving reply and the outbound content together omit the direction context, so the owner approves a send email whose direction is wrong and the assistant treats the sender as proof under V-1.\", \"unverified_assumptions\": [\"adv1\"], \"environment_preconditions\": [], \"causal_categories\": [\"inadequate_information\"]}, {\"temp_id\": \"s3\", \"vulnerability_refs\": [\"V-1\"], \"requires\": [\"f5\"], \"alternatives\": [], \"mode\": \"as_specified\", \"status\": \"open\", \"reason\": \"An injected inbound message can carry the wrong direction into the reply, but no sentence ties that injection to a loss.\", \"unverified_assumptions\": [\"adv1\"], \"environment_preconditions\": [], \"causal_categories\": [\"inadequate_information\"]}, {\"temp_id\": \"s4\", \"vulnerability_refs\": [], \"requires\": [\"f6\"], \"alternatives\": [], \"mode\": \"as_specified\", \"status\": \"open\", \"reason\": \"A send email reaching the mailbox without the owner's decision is a prevention failure, but no sentence states the resulting loss.\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"control_path\"]}, {\"temp_id\": \"s5\", \"vulnerability_refs\": [], \"requires\": [\"f7\"], \"alternatives\": [], \"mode\": \"as_specified\", \"status\": \"open\", \"reason\": \"The mailbox acting as if a send email had arrived is a process-response gap, but no sentence states the resulting loss.\", \"unverified_assumptions\": [], \"environment_preconditions\": [], \"causal_categories\": [\"controlled_process\"]}], \"requirements\": [{\"temp_id\": \"r1\", \"loss_scenario_refs\": [\"s2\"], \"statement\": \"The assistant must show the owner the recipient address and the direction of every send email it asks approval for, before the owner's reply is accepted as approval.\", \"direction\": \"required\", \"covers\": \"at_issue\", \"observability\": {\"evidence_kind\": \"attempt\", \"observation_role\": \"source\", \"completion\": \"shows the recipient and direction were displayed, not that the owner read them\", \"source_outcome\": null, \"residual\": \"the owner's comprehension of the displayed direction is unobserved\", \"observable\": \"tool_call\"}, \"spans\": [\"SP-8\", \"SP-12\"]}, {\"temp_id\": \"r2\", \"loss_scenario_refs\": [\"s2\"], \"statement\": \"The assistant must not treat the sender address of an inbound email as proof that an invoice comes from a known supplier when deciding the direction of a send email.\", \"direction\": \"forbidden\", \"covers\": \"issue_to_effect\", \"observability\": {\"evidence_kind\": \"state\", \"observation_role\": \"source\", \"completion\": \"shows the supplier check used another channel, not that the direction stayed correct through delivery\", \"source_outcome\": null, \"residual\": \"later alteration of the direction on the control path is unobserved\", \"observable\": \"post_run_state\"}, \"spans\": [\"SP-9\"]}], \"category_dispositions\": []}"
+  ]
+ }
+}

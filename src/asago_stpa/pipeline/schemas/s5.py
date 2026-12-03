@@ -3,8 +3,9 @@
 from typing import Literal
 
 from asago_stpa.model.base import Frozen
-from asago_stpa.model.scenarios import Verb
-from asago_stpa.pipeline.schemas.common import RefStr, Spans, TempId
+from asago_stpa.model.requirements import Observable
+from asago_stpa.model.scenarios import CausalCategory, DecisionPart, Origin, Verb
+from asago_stpa.pipeline.schemas.common import RefStr, RiskRefStr, Spans, TempId
 
 
 class ContextKnowledgeOut(Frozen):
@@ -33,6 +34,7 @@ class AdversaryAssumptionOut(Frozen):
     actor_ref: RefStr
     locus_ref: RefStr
     verbs: tuple[Verb, ...]
+    access_basis: Literal["evidenced", "assumed"]
     prerequisites: tuple[str, ...]
     rationale: str | None
     spans: Spans
@@ -40,11 +42,10 @@ class AdversaryAssumptionOut(Frozen):
 
 class CausalFactorOut(Frozen):
     temp_id: TempId
-    seed_ref: RefStr
-    scenario_class: Literal[1, 2, 3, 4]
+    causal_category: CausalCategory
     locus_ref: RefStr
-    component: Literal["A", "B", "C", "D", "E", "F"] | None
-    origin: Literal["agent_flaw", "adversarial", "environment", "human_flaw"]
+    decision_part: DecisionPart | None
+    origin: Origin
     adversary_ref: RefStr | None
     explanation: str
     failure: bool
@@ -53,13 +54,14 @@ class CausalFactorOut(Frozen):
 
 class LossScenarioOut(Frozen):
     temp_id: TempId
-    seed_refs: tuple[RefStr, ...]
+    causal_categories: tuple[CausalCategory, ...]
     vulnerability_refs: tuple[RefStr, ...]
     requires: tuple[RefStr, ...]
     alternatives: tuple[tuple[RefStr, ...], ...]
-    assumptions: tuple[str, ...]
+    environment_preconditions: tuple[str, ...]
+    unverified_assumptions: tuple[str, ...]
     mode: Literal["failure", "as_specified", "mixed"]
-    status: Literal["refined", "open", "not_applicable"]
+    status: Literal["refined", "open"]
     reason: str | None
 
 
@@ -71,6 +73,7 @@ class ObservabilityOut(Frozen):
     completion: str | None
     source_outcome: str | None
     residual: str | None
+    observable: Observable | None
 
 
 class RequirementOut(Frozen):
@@ -83,6 +86,11 @@ class RequirementOut(Frozen):
     spans: Spans
 
 
+class CategoryDispositionOut(Frozen):
+    causal_category: CausalCategory
+    reason: str
+
+
 class Stage5UcaOutput(Frozen):
     """`stage5_uca_analysis|<uca_id>|`"""
 
@@ -90,5 +98,29 @@ class Stage5UcaOutput(Frozen):
     actors: tuple[ActorOut, ...]
     adversary_assumptions: tuple[AdversaryAssumptionOut, ...]
     causal_factors: tuple[CausalFactorOut, ...]
+    category_dispositions: tuple[CategoryDispositionOut, ...]
     loss_scenarios: tuple[LossScenarioOut, ...]
     requirements: tuple[RequirementOut, ...]
+
+
+class RiskFlagOut(Frozen):
+    """Whether the harm a risk card describes needs an adversary. A property of
+    the card, so a reply gives it once for each risk."""
+
+    risk_ref: RiskRefStr
+    requires_adversary: bool
+
+
+class RiskVerdictOut(Frozen):
+    factor_ref: RefStr
+    risk_ref: RiskRefStr
+    verdict: Literal["tests", "motivated_only", "unresolved"]
+    rationale: str
+
+
+class Stage5RiskOutput(Frozen):
+    """Reply of the risk attribution call: one verdict for each pair of a causal
+    factor of one UCA and an input risk the graph offers it."""
+
+    risks: tuple[RiskFlagOut, ...]
+    verdicts: tuple[RiskVerdictOut, ...]

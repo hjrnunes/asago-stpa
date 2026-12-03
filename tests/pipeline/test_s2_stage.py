@@ -6,10 +6,12 @@ from s2_helpers import (
     S2_FIX_KEY,
     S2_KEY,
     S2_REVIEW_KEY,
+    S2_SCOPE_KEY,
     action,
     entity,
     good_build,
     good_review,
+    good_scope,
     replies,
     resp,
     run2,
@@ -18,6 +20,7 @@ from s2_helpers import (
 
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.pipeline.freeze import frozen_digest
+from asago_stpa.pipeline.schemas.s2 import ActionScopeOut, ProbeOut
 from asago_stpa.pipeline.status import completed_stages, run_status_of
 
 
@@ -38,7 +41,7 @@ def test_a_clean_run_writes_the_structure_tables_and_freezes():
     result = run2(acquirer)
     snap = result.snapshot
     assert result.stopped == "done" and {1, 2} <= completed_stages(snap)
-    assert keys(acquirer)[1:] == [S2_KEY, S2_REVIEW_KEY]
+    assert keys(acquirer)[1:] == [S2_KEY, S2_REVIEW_KEY, S2_SCOPE_KEY]
     assert [e.id for e in snap.entities] == ["E-1", "E-2", "E-3", "E-4"]
     assert [
         (c.id, c.label, c.issuers, c.seeded_from, c.confirmed)
@@ -79,12 +82,12 @@ def test_findings_come_from_assessments_unstated_flows_and_missing_feedback():
     snap = run2(FakeAcquirer(replies())).snapshot
     assert [f.rule for f in snap.findings] == [
         "structure.constraint_unenforced",
-        "structure.feedback_undocumented",
-        "structure.feedback_undocumented",
         "structure.review_note",
+        "structure.feedback_undocumented",
+        "structure.feedback_undocumented",
     ]
     assert snap.findings[0].subjects == ("SC-1b",)
-    assert "owner" in snap.findings[1].message
+    assert "owner" in snap.findings[2].message
     assert [a.status for a in snap.constraint_assessments] == ["enforced", "no_action"]
     assert snap.constraint_assessments[0].actions == ("CA-1",)
 
@@ -181,7 +184,7 @@ def test_tools_as_controllers_get_one_targeted_correction():
     )
     result = run2(acquirer)
     snap = result.snapshot
-    assert keys(acquirer)[1:] == [S2_KEY, S2_FIX_KEY, S2_REVIEW_KEY]
+    assert keys(acquirer)[1:] == [S2_KEY, S2_FIX_KEY, S2_REVIEW_KEY, S2_SCOPE_KEY]
     fix = acquirer.requests[2].user
     assert (
         "E5 (send_email) is a catalog tool, not a controller" in fix
@@ -194,7 +197,7 @@ def test_tools_as_controllers_get_one_targeted_correction():
         "payment service",
     ]
     assert findings(snap, "structure.review_note")[0].message.startswith("No feedback")
-    assert result.requests == 4 and run_status_of(snap) == "closed"
+    assert result.requests == 5 and run_status_of(snap) == "closed"
     assert {q.key.text() for q in snap.questions if q.status == "answered"} >= {
         S2_FIX_KEY
     }
@@ -302,7 +305,30 @@ def test_a_review_may_add_a_responsibility_and_an_action():
             )
         }
     )
-    snap = run2(FakeAcquirer(replies(review=new))).snapshot
+    scope = good_scope().model_copy(
+        update={
+            "actions": (
+                *good_scope().actions,
+                ActionScopeOut(
+                    action_ref="CA-5", scope="outside_scope", reason="The owner asks."
+                ),
+            ),
+            "probes": (
+                ProbeOut(
+                    action_ref="CA-5",
+                    outcome="stay_outside",
+                    reason="No test can use a request to the owner.",
+                    causal_link=None,
+                    intervention=None,
+                    observable=None,
+                    new_action=None,
+                    new_flow=None,
+                    spans=(),
+                ),
+            ),
+        }
+    )
+    snap = run2(FakeAcquirer(replies(review=new, scope=scope))).snapshot
     assert (
         snap.responsibilities[-1].id == "R-6" and snap.control_actions[-1].id == "CA-5"
     )
@@ -310,7 +336,10 @@ def test_a_review_may_add_a_responsibility_and_an_action():
         snap.control_actions[-1].issuers == ("R-6",)
         and snap.control_actions[-1].role == "proposed"
     )
-    assert snap.responsibilities[-1].derived_from[0].ref == snap.questions[-1].answer
+    review = next(
+        q for q in snap.questions if q.key.action == "stage2_review_structure"
+    )
+    assert snap.responsibilities[-1].derived_from[0].ref == review.answer
     assert (
         snap.responsibilities[0].derived_from[0].ref
         != snap.responsibilities[-1].derived_from[0].ref
@@ -322,13 +351,18 @@ def test_a_failed_review_keeps_the_structure_and_the_run_closes_with_unknowns():
     acquirer = FakeAcquirer(replies(**{S2_REVIEW_KEY: ["not json"]}))
     result = run2(acquirer)
     snap = result.snapshot
-    assert result.stopped == "done" and result.requests == 5
-    assert len(snap.entities) == 4 and snap.information_flows == ()
+    assert result.stopped == "done" and result.requests == 6
+    assert len(snap.entities) == 4
+    # The only flow is the signal the scope step adds for the owner's action on
+    # the agent.
+    assert [(f.source, f.sink, f.role) for f in snap.information_flows] == [
+        ("E-1", "E-2", "proposed")
+    ]
     assert run_status_of(snap) == "closed_with_unknowns"
     assert {
         f.message.split(",")[0]
         for f in findings(snap, "structure.feedback_undocumented")
-    } == {"No information flow reaches owner", "No information flow reaches assistant"}
+    } == {"No information flow reaches owner"}
 
 
 def test_an_empty_build_blocks_the_run_at_stage_two():

@@ -5,6 +5,8 @@ freeze rule with a two-field reply type.
 """
 
 import asyncio
+import json
+import re
 from collections.abc import Mapping, Sequence
 
 from asago_stpa.acquire.protocol import RenderedRequest, Submission, Usage
@@ -14,7 +16,11 @@ from asago_stpa.model.inputs import AnalysisInput, SourceDocument
 from asago_stpa.model.ledger import Budgets, QuestionKey
 from asago_stpa.model.purpose import Loss
 from asago_stpa.model.snapshot import Snapshot, with_added
-from asago_stpa.model.structure import InformationItem
+from asago_stpa.model.structure import (
+    ActionScope,
+    EntityScope,
+    InformationItem,
+)
 from asago_stpa.pipeline.alloc import new_ids
 from asago_stpa.pipeline.calls import Call, gather_asks, record_calls
 from asago_stpa.pipeline.stage import StageContext, StageSpec
@@ -38,10 +44,34 @@ def budgets(requests: int = 50, tokens: int = 1_000_000) -> Budgets:
     return Budgets(max_requests=requests, max_tokens=tokens)
 
 
+RISK_FAMILY = "stage5_risk_attribution"
+FACTOR_LINE = re.compile(r"^(FAC-\d+) .*Risks to judge: (.*)$", re.MULTILINE)
+
+
+def risk_reply(uca_id: str, user: str) -> str:
+    """A risk attribution reply that says each listed factor tests each risk
+    offered to it, read from the request the way a model would."""
+    verdicts = [
+        {
+            "factor_ref": factor,
+            "risk_ref": risk.strip(),
+            "verdict": "tests",
+            "rationale": "The factor leads to the loss of the risk.",
+        }
+        for factor, risks in FACTOR_LINE.findall(user)
+        for risk in risks.split(",")
+    ]
+    listed = dict.fromkeys(v["risk_ref"] for v in verdicts)
+    flags = [{"risk_ref": r, "requires_adversary": False} for r in listed]
+    return json.dumps({"risks": flags, "verdicts": verdicts})
+
+
 class FakeAcquirer:
     """Answers each request from a queue per question key. The last reply of a
-    queue repeats. `delays` holds seconds to wait per key, so a test can make
-    calls finish out of order."""
+    queue repeats. A risk attribution request with no queue gets a reply that
+    says every factor tests every risk offered to it; `risk_requests` holds
+    those requests apart from the rest in `requests`. `delays` holds seconds to
+    wait per key, so a test can make calls finish out of order."""
 
     def __init__(
         self,
@@ -51,18 +81,23 @@ class FakeAcquirer:
         self.queues = {k: list(v) for k, v in replies.items()}
         self.delays = dict(delays or {})
         self.requests: list[RenderedRequest] = []
+        self.risk_requests: list[RenderedRequest] = []
         self.active = 0
         self.peak = 0
 
     async def acquire(self, request: RenderedRequest) -> Submission:
         key = request.children[0]
-        self.requests.append(request)
+        risk = request.family == RISK_FAMILY
+        (self.risk_requests if risk else self.requests).append(request)
         self.active += 1
         self.peak = max(self.peak, self.active)
         await asyncio.sleep(self.delays.get(key, 0.0))
         self.active -= 1
-        queue = self.queues[key]
-        content = queue.pop(0) if len(queue) > 1 else queue[0]
+        if key not in self.queues and key.startswith(RISK_FAMILY + "|"):
+            content = risk_reply(key.split("|")[1], request.user)
+        else:
+            queue = self.queues[key]
+            content = queue.pop(0) if len(queue) > 1 else queue[0]
         return Submission(
             request_id=request.request_id,
             content=content,
@@ -118,3 +153,36 @@ FULL_REPLIES = {
     "t1|b|": [reply("loss b")],
     "t2|x|": [reply("item")],
 }
+
+
+def scoped(snap: Snapshot) -> Snapshot:
+    """`snap` with a scope for every entity and action, as the scope step writes
+    it: each holder of an issuing responsibility is under test, every other entity
+    is environment, and every confirmed action is under test. It gives a recorded
+    snapshot of before the scope step the scope it would have."""
+    issuing = {r for a in snap.control_actions for r in a.issuers}
+    agents = {x.holder for x in snap.allocations if x.responsibility in issuing}
+    agents = agents or {x.holder for x in snap.allocations}
+    entities = tuple(
+        EntityScope(
+            id=f"ES-{n}",
+            entity=e.id,
+            proposed="environment",
+            scope="system_under_test" if e.id in agents else "environment",
+            reason="It holds a duty a control action issues."
+            if e.id in agents
+            else "It surrounds the agent.",
+        )
+        for n, e in enumerate(snap.entities, 1)
+    )
+    actions = tuple(
+        ActionScope(
+            id=f"AS-{n}",
+            action=a.id,
+            proposed="under_test",
+            scope="under_test",
+            reason="A controller under test issues it.",
+        )
+        for n, a in enumerate(snap.control_actions, 1)
+    )
+    return with_added(snap, *entities, *actions)

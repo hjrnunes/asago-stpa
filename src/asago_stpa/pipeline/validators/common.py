@@ -18,6 +18,14 @@ def normalise(text: str) -> str:
     return _SPACES.sub(" ", _PUNCTUATION.sub(" ", text.lower())).strip()
 
 
+def blank_problems(
+    label: str, pairs: Iterable[tuple[str, str | None]]
+) -> tuple[str, ...]:
+    """One problem when any (id, text) pair has empty or white-space text."""
+    empty = tuple(item for item, text in pairs if not (text or "").strip())
+    return (f"{label}: is empty for {', '.join(empty)}",) if empty else ()
+
+
 def tokens(text: str) -> frozenset[str]:
     """The set of words of the normalised text."""
     return frozenset(normalise(text).split())

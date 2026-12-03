@@ -104,7 +104,7 @@ def test_an_exact_tool_name_in_tool_id_is_read_as_the_id_with_a_finding():
     acquirer = FakeAcquirer(replies(build))
     result = run2(acquirer)
     snap = result.snapshot
-    assert result.requests == 3 and {1, 2} <= completed_stages(snap)
+    assert result.requests == 4 and {1, 2} <= completed_stages(snap)
     assert {a.seeded_from for a in snap.control_actions} == {
         a.seeded_from for a in run2(FakeAcquirer(replies())).snapshot.control_actions
     }
@@ -121,7 +121,7 @@ def test_a_tool_name_that_is_not_in_the_catalog_gets_the_defined_ids():
     asked = acquirer.requests[2].user
     assert "control_actions.tool_id names wire_money" in asked
     assert "defined: TL-1, TL-2, TL-3" in asked
-    assert result.requests == 4
+    assert result.requests == 5
 
 
 def test_a_tool_name_in_an_added_action_is_read_as_the_id():

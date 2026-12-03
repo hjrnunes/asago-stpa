@@ -25,8 +25,9 @@ def test_the_prompt_shows_the_action_the_constraint_and_the_seeds():
     assert "UCA-1 [provided]" in text and "pay_invoice" in text
     assert "approval state" in text and "The assistant must not pay then." in text
     assert "V-1: The assistant pays an unapproved invoice." in text
-    assert "SD-1 class 1 (the UCA occurs)" in text
-    assert "SD-3 class 3 (the UCA is prevented)" in text
+    assert "controller_decision (the UCA occurs)" in text
+    assert "control_path (the UCA is prevented)" in text
+    assert "SD-" not in text
 
 
 def test_the_prompt_shows_the_controller_beliefs_flows_and_claims():
@@ -42,9 +43,21 @@ def test_the_prompt_lists_the_places_a_cause_can_sit():
     assert "E-2: assistant (" in text and "CA-1: pay_invoice" in text
     assert "CF-1: control path of pay_invoice (CA-1) to " in text
     assert "IF-1: approval reply (II-1) from " in text and "\nII-1:" not in text
-    assert "Listed above, also places: R-1, B-1, BU-1" in text
+    assert "Listed above, also places: [agent] R-1, B-1, BU-1" in text
     places = text.split("Places a cause")[1]
     assert "\nB-1:" not in places and "\nBU-1:" not in places
+
+
+def test_each_place_is_tagged_agent_or_external():
+    text = prompt(frozen_snapshot(2))
+    assert "E-2: assistant (llm_agent, inside boundary) [agent]" in text
+    snap = frozen_snapshot(2)
+    label = next(a.label for a in snap.control_actions if a.id == "CA-1")
+    target = next(e.name for e in snap.entities if e.id == "E-3")
+    assert f"CA-1: {label} [agent]" in text
+    assert "E-1: owner (human, inside boundary) [external]" in text
+    assert f"(CA-1) to {target} (E-3) [external]" in text
+    assert "marks a place the agent owns" in text
 
 
 def test_the_prompt_shows_only_the_sentences_the_records_cite():
@@ -67,11 +80,11 @@ def test_the_system_prompt_asks_for_the_adversaries_of_the_spec():
 
 def test_the_system_prompt_defines_the_fields_the_schema_strips():
     for phrase in (
-        "component is set for class 1 only",
+        "decision_part is set for controller_decision only",
         "never an E-n entity id",
         "prerequisites for what the adversary needs",
         'mode is "failure" when every factor',
-        "belongs to a seed that the scenario lists in seed_refs",
+        "belongs to a causal category that the scenario lists in causal_categories",
         '"issue_to_effect" when it must also hold',
         'observation_role is "source"',
     ):
@@ -106,7 +119,8 @@ def test_the_finished_snapshot_exports_a_valid_bundle():
     checked = check_document(document)
     assert not isinstance(checked, tuple), checked
     assert bundle.run.status == "closed" and bundle.handoff.status == "complete"
-    assert len(bundle.handoff.loss_scenarios) == 6
+    assert len(bundle.handoff.agent_testable_scenarios) == 3
+    assert len(bundle.handoff.downstream_fault_scenarios) == 3
     assert len(bundle.handoff.requirements) == 6
     assert bundle.unavailable == ()
 
@@ -126,4 +140,5 @@ def test_a_snapshot_with_an_unanalysed_uca_exports_a_valid_bundle():
     checked = check_document(document)
     assert not isinstance(checked, tuple), checked
     assert bundle.run.status == "closed_with_unknowns"
-    assert len(bundle.handoff.loss_scenarios) == 2
+    assert len(bundle.handoff.agent_testable_scenarios) == 1
+    assert len(bundle.handoff.downstream_fault_scenarios) == 1

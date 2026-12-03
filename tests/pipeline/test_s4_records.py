@@ -5,6 +5,7 @@ from s4_helpers import EVIDENCE, frozen, make_action
 from asago_stpa.model.base import Placeholder, cube
 from asago_stpa.model.snapshot import with_added
 from asago_stpa.model.structure import (
+    ActionScope,
     ControlFlow,
     Param,
     ResponsibilityConstraint,
@@ -320,3 +321,69 @@ def test_both_prompts_show_the_constraints_of_the_issuers_and_the_parameters():
     paid = action.model_copy(update={"params": (Param(name="amount", tool_arg=None),)})
     _, with_params = judge_messages(snap, paid, columns, event_ids(snap))
     assert "Parameters: amount" in with_params
+
+
+def _gated():
+    """The frozen snapshot plus a mode switch of another entity that acts on E-1."""
+    gate = make_action(3, "suspend_tools", "R-9")
+    scope = ActionScope(
+        id="AS-9",
+        action="CA-3",
+        proposed="environment_control",
+        scope="environment_control",
+        reason="The operator sets it.",
+    )
+    flow = ControlFlow(
+        id="CF-9",
+        action="CA-3",
+        recipient="E-1",
+        via=(),
+        role="descriptive",
+        basis="source",
+        evidence=EVIDENCE,
+    )
+    rule = ResponsibilityConstraint(
+        id="RC-9",
+        responsibility="R-9",
+        statement="Tools stay off while the mode is on",
+        basis="source",
+        evidence=EVIDENCE,
+    )
+    return with_added(frozen(), gate, scope, flow, rule)
+
+
+def test_the_judgement_prompt_lists_the_supervisory_gates_on_the_controller():
+    snap = _gated()
+    _, user = judge_messages(snap, snap.control_actions[0], (), ())
+    assert "Modes, gates and approvals acting on this controller at run time:" in user
+    assert "CA-3: suspend_tools (rule: Tools stay off while the mode is on)" in user
+
+
+def test_the_judgement_prompt_omits_gates_when_none_acts_on_the_controller():
+    snap = frozen()
+    _, user = judge_messages(snap, snap.control_actions[0], (), ())
+    assert "Modes, gates and approvals" not in user
+    ungated = _gated().model_copy(update={"action_scopes": ()})
+    _, user = judge_messages(ungated, ungated.control_actions[0], (), ())
+    assert "Modes, gates and approvals" not in user
+    nobody = make_action(4, "audit", "R-9")
+    _, user = judge_messages(snap, nobody, (), ())
+    assert "Modes, gates and approvals" not in user
+
+
+def test_a_gate_without_a_constraint_is_listed_without_a_rule():
+    snap = _gated().model_copy(update={"responsibility_constraints": ()})
+    _, user = judge_messages(snap, snap.control_actions[0], (), ())
+    assert "CA-3: suspend_tools\n" in user
+
+
+def test_the_judge_rule_names_modes_and_gates_in_any_column_of_the_table():
+    system, _ = judge_messages(frozen(), frozen().control_actions[0], (), ())
+    system = " ".join(system.split())
+    assert "- Modes, gates and approvals: when a column" in system
+    assert "Supervisory modes" not in system
+    assert "or an approval the agent awaits)" in system
+    assert "even if no constraint listed under this action repeats" in system
+    assert "name only the values in its context" in system
+    assert "name the vulnerability it would realise if it ran while" in system
+    assert "stays allowed while the mode or gate is active" in system

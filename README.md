@@ -24,7 +24,9 @@ tables of the stages before it and never changes them:
 4. Unsafe control actions: the context each action reads, then the judgement of
    every action type in every context.
 5. Scenarios and requirements: loss scenarios from the seeds of each unsafe
-   control action, then solution-neutral requirements.
+   control action, then solution-neutral requirements, then one verdict for
+   each pair of a causal factor and an input risk the graph offers it
+   (`tests`, `motivated_only` or `unresolved`).
 
 A stage ends in a freeze marker. After Stage 3, an open conflict between claims
 stops the run (the checkpoint): `analyse` writes an `incomplete` bundle with a
@@ -114,8 +116,8 @@ A handoff status of `complete` means the run built the handoff. It does not
 mean the analysis found loss scenarios or requirements. When the handoff offers
 none, the run status (for example `closed_with_unknowns`), the number of
 unknown questions and the `coverage` rows in `analysis.json` say why. The
-Status section of `report.md` then adds lines that name the furthest funnel
-stage any branch reached, how many questions ended `unknown` or
+Status section of `report.md` then adds lines that say how many input risks a
+causal factor tests and which none does, how many questions ended `unknown` or
 `not_assessable`, and the first call family none of whose questions got an
 answer.
 
@@ -333,6 +335,18 @@ pass their paths:
 scripts/crap.sh src/asago_stpa/example.py
 ```
 
+### What the bundle adds for risks
+
+`analysis.json` holds `causal_factor_risks` (the verdicts of each causal factor)
+and `risk_summary` (for each input risk: the factors that test it, the factors
+the graph offers it, and whether it is untested; a risk the analysis put outside
+the boundary or found not applicable is never untested). Each entry of
+`handoff.scenario_facts` carries `fingerprints` and `tested_risks`. The report
+adds the sections Input risks and Scope audit. `validate` checks the scope,
+the causal categories, the verdicts and the observables of the requirements and
+reports the codes `scopes.missing`, `categories.unaccounted`,
+`verdicts.inconsistent`, `verdicts.summary_mismatch` and `observables.mismatch`.
+
 ### Mutation gate
 
 The mutation gate mutates the critical modules and fails when a mutant
@@ -355,8 +369,8 @@ The mutation run selects tests with `-m "not replay_heavy"`
 marker now, because the v1 replay tests are gone. A mutant that survives needs a
 unit test, or a reviewed entry as equivalent.
 
-Run the 29 critical modules in batches: `scripts/mutation.sh <modules>` for each
-batch, then `scripts/mutation_gate.py` with no argument to judge all 29 modules
+Run the 34 critical modules in batches: `scripts/mutation.sh <modules>` for each
+batch, then `scripts/mutation_gate.py` with no argument to judge all 34 modules
 from the saved results. Set `MUTMUT_MAX_CHILDREN=5` on a shared machine. The
 result stays current until a commit touches `src`, `mutation`, `pyproject.toml`
 or `uv.lock`; rerun the modules that commit touches.

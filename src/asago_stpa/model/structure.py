@@ -3,6 +3,8 @@ flows, beliefs and the assessments that review them."""
 
 from typing import Literal
 
+from pydantic import field_validator, model_validator
+
 from asago_stpa.model.base import (
     Basis,
     BeliefId,
@@ -57,6 +59,63 @@ class Entity(Grounded):
     evidence: Evidence = ()
     # False marks a candidate that a later step has yet to confirm.
     confirmed: bool = True
+
+
+EntityScopeKind = Literal["system_under_test", "environment", "outside_scope"]
+ActionScopeKind = Literal[
+    "under_test", "environment_control", "environment_state", "outside_scope"
+]
+
+
+def _stated(reason: str) -> str:
+    if not reason.strip():
+        raise ValueError("a scope needs a reason")
+    return reason
+
+
+class EntityScope(Record):
+    """Whether an entity is the agent under test, part of what surrounds it, or
+    outside what an agent test can reach. `proposed` is what the rules gave
+    and `scope` what the review kept, so an override stays visible."""
+
+    entity: EntityId
+    proposed: EntityScopeKind
+    scope: EntityScopeKind
+    reason: str
+
+    _reason_stated = field_validator("reason")(_stated)
+
+
+class ActionScope(Record):
+    """What an agent test can do with a control action.
+
+    `under_test` is an action of the agent under test, a tool call, a speech
+    act, an escalation, a refusal or an omission alike. `environment_control`
+    is an action of another entity that acts on the agent at run time, such as a
+    mode switch. `environment_state` is an action that sets the state the agent
+    reads. `outside_scope` is everything else. `proposed` is what the rules
+    gave and `scope` what the review kept. A promotion by a probe keeps the
+    probe's causal link, intervention and observable for the audit.
+    """
+
+    action: CAId
+    proposed: ActionScopeKind
+    scope: ActionScopeKind
+    reason: str
+    causal_link: str | None = None
+    intervention: str | None = None
+    observable: str | None = None
+
+    _reason_stated = field_validator("reason")(_stated)
+
+    @model_validator(mode="after")
+    def _promotion_evidence_is_whole(self) -> "ActionScope":
+        given = (self.causal_link, self.intervention, self.observable)
+        if any(g is not None for g in given) and not all(g is not None for g in given):
+            raise ValueError(
+                "causal_link, intervention and observable are all set or all empty"
+            )
+        return self
 
 
 class Responsibility(Grounded):
@@ -121,6 +180,10 @@ class ControlAction(Grounded):
     evidence: Evidence = ()
     # False marks a candidate, such as one seeded from a tool.
     confirmed: bool = True
+    # The catalog tool the action is bound to. A run with a tool catalog sets it
+    # to the id of that tool, and only to one; a run without a catalog leaves it
+    # None and describes the action by function. A tool is never matched by a
+    # fuzzy comparison of names.
     seeded_from: ToolId | None = None
 
 

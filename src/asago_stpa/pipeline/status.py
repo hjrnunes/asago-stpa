@@ -9,6 +9,7 @@ from collections import Counter
 from typing import get_args
 
 from asago_stpa.logic.claim_state import open_conflicts
+from asago_stpa.logic.eligibility import lacks_process_model
 from asago_stpa.model.bundle import CoverageRow
 from asago_stpa.model.ledger import Budgets, Question, QuestionStatus, RunStatus
 from asago_stpa.model.snapshot import Snapshot
@@ -63,10 +64,11 @@ def has_work_left(snap: Snapshot) -> bool:
 def run_status_of(snap: Snapshot) -> RunStatus:
     """`incomplete` while a stage is missing, a question is unfinished, a claim
     conflict is open or a budget stopped the run; else `closed_with_unknowns`
-    when any question ended unknown; else `closed`."""
+    when any question ended unknown or an agent has no process model; else
+    `closed`."""
     if has_work_left(snap):
         return "incomplete"
-    if any(q.status in UNKNOWN for q in snap.questions):
+    if lacks_process_model(snap) or any(q.status in UNKNOWN for q in snap.questions):
         return "closed_with_unknowns"
     return "closed"
 

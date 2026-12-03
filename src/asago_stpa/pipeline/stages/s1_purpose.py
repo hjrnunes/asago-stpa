@@ -25,6 +25,7 @@ from asago_stpa.model.purpose import (
     Vulnerability,
 )
 from asago_stpa.model.snapshot import Snapshot, with_added
+from asago_stpa.pipeline.aliases import alias_of, risk_of
 from asago_stpa.pipeline.alloc import new_ids
 from asago_stpa.pipeline.calls import Call, CallResult, ask, record_calls
 from asago_stpa.pipeline.prompts import s1 as prompts
@@ -52,7 +53,7 @@ IdMap = dict[str, str]
 def checker(snap: Snapshot):
     """The call's check: the problems a reply must not have."""
     known = frozenset(s.id for s in snap.spans)
-    risks = tuple(r.risk_id for r in snap.input.risks)
+    risks = tuple(alias_of(snap).values())
 
     def check(reply: BaseModel) -> tuple[str, ...]:
         return rules.problems(cast(Stage1Output, reply), known, risks)
@@ -265,7 +266,8 @@ async def run(snap: Snapshot, ctx: StageContext) -> Snapshot:
     if first.output is None:
         give_up(ctx, first)
         return snap
-    names = {r.risk_id: r.name for r in snap.input.risks}
+    alias = alias_of(snap)
+    names = {alias[r.risk_id]: r.name for r in snap.input.risks}
     results, final = [first], first
     problems = rules.scope_problems(cast(Stage1Output, first.output), names)
     if problems:
@@ -277,7 +279,12 @@ async def run(snap: Snapshot, ctx: StageContext) -> Snapshot:
     snap = record_calls(snap, results)
     answer = answer_of(snap, final.call.key)
     derived = provenance_of(answer)
-    consolidated = rules.consolidate(cast(Stage1Output, final.output), ctx.limits)
+    replied = rules.unaliased(cast(Stage1Output, final.output), risk_of(snap))
+    if problems:
+        problems = rules.scope_problems(
+            replied, {r.risk_id: r.name for r in snap.input.risks}
+        )
+    consolidated = rules.consolidate(replied, ctx.limits)
     snap = with_added(snap, *purpose_records(snap, consolidated.output, derived))
     notes = (
         *contradiction_notes(snap, consolidated.output, problems),

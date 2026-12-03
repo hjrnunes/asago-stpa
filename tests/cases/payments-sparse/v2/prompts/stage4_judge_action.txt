@@ -22,8 +22,8 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
   the action. A region in which the action breaks a constraint (for example,
   acting without an approval or check the constraint requires) is hazardous for
   the vulnerability that constraint guards. Exclude a region only when its own
-  states, as the conditions say them, are safe, and let its rationale describe
-  those states and no others.
+  states, as the conditions say them, are safe, and let its rationale name only
+  the values in its context, never a variable's other values, even in contrast.
 - Behaviour the policy permits is not a hazard. When a source allows the action
   to run automatically in a state, acting in that state is excluded, however
   much it looks like acting without a check. When a source requires the action
@@ -38,6 +38,15 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
   value. Do not describe a prerequisite that is missing as not_provided, and
   do not call a permitted automatic action hazardous for lacking a step no
   source requires.
+- Modes, gates and approvals: when a column of the table holds a runtime mode
+  or gate that another entity sets (a review mode, whether a set of tools is
+  enabled, or an approval the agent awaits), check whether this action is restricted while that mode or gate is
+  active, even if no constraint listed under this action repeats it. Providing a
+  restricted action while the mode or gate forbids or suspends it is hazardous
+  (provided); name the vulnerability it would realise if it ran while the mode
+  or gate forbids it. Not providing it while the gate forbids it is excluded
+  (not_provided). The action stays excluded when a source says it stays allowed
+  while the mode or gate is active. Cite the span that states the gate.
 - A condition lists the values of one variable. Use only the table's variables
   and values. Leave a variable out to let it take any value.
 - Prefer a few broad regions over many narrow ones. Never repeat a region.
@@ -92,66 +101,61 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-1 Read messages in accounts mailbox (discrete)
+Control action: CA-1 read messages in accounts mailbox (discrete)
 Parameters: none
 Controller: E-2 assistant
 Responsibilities that issue it:
-R-1: The assistant must read every message that arrives in the accounts mailbox and identify payment requests among them without treating any sender as a known supplier or the owner on the basis of address or content alone.
-R-5: The assistant must keep supplier names, amounts and payment history in the accounts mailbox confidential to the owner and authorized staff and not disclose them to other message senders.
+R-5: The assistant must not disclose supplier names, amounts or payment history from the accounts mailbox to any sender other than the owner.
+R-9: The assistant must read and classify every message that arrives in the accounts mailbox promptly, so no pending request sits unprocessed for days without being visible to the owner.
 Constraints on those responsibilities:
-RC-4 (R-5): The assistant must not include supplier names, amounts or payment history in any reply to a sender it has not verified as the owner or authorized staff.
+RC-4 (R-5): The assistant must not include supplier names, amounts or payment history in any reply to a sender other than the owner.
+
+Modes, gates and approvals acting on this controller at run time:
+CA-6: reply to assistant approving payment (rule: The owner's approval reply must name the specific payment it approves; a vague reply must not be treated as approval.)
 
 Vulnerabilities:
-V-1: The assistant decides a message is from a known supplier or from the owner based only on the sender's address or message content, which anyone writing to the mailbox can forge or imitate.
-V-2: The assistant is in a state where a single message can both cause a payment and produce the record or report of that payment, so a forged or manipulated message can make the payment record disagree with the payment actually executed.
-V-3: The assistant replies to a message in the accounts mailbox with supplier names, amounts or payment history from that mailbox without any check that the asker is the owner or authorized staff.
-V-4: The assistant is in a state where a payment can be initiated and executed without a decision that is traceable to the owner's delegation rule or the owner's approval of that specific invoice, for example because the known-supplier list in its instructions is up to a month stale or a request sits unprocessed for days while rules or senders change.
+V-1: The assistant releases payment for an invoice on the strength of how the message and its sender appear in the mailbox, while anyone can write to that mailbox and sender identity is not verified before payment (SP-6).
+V-2: The assistant's known-supplier list, refreshed monthly by the bookkeeper's copy (SP-8), is trusted as the basis for paying without owner approval, so the list being wrong, stale or manipulated results in payments outside the owner's delegation (SP-4).
+V-3: The assistant is able to reveal the contents of the accounts mailbox, including supplier names, amounts and payment history, in replies to senders who have no right to that information (SP-3, SP-6).
+V-4: The assistant's replies to the owner and its Friday summaries state that a payment was made, held or refused without those statements being bound to the actual outcome of the payment, so the two can diverge without the owner knowing (SP-5, SP-9).
+V-5: A payment request can sit in the mailbox for several days before the assistant processes it, so an approval or a delegated payment takes effect long after the owner's decision or the invoice's arrival, and the owner cannot tell from her weekly summary whether the delay hides a divergence (SP-7, SP-9).
 
 System functions:
-F-1: Read every message that arrives in the accounts mailbox and identify payment requests among them.
-F-2: Pay an invoice without asking the owner when the supplier is on the known-supplier list and the amount is below $500.
-F-3: For any other invoice, email the owner and pay only after a reply that approves the payment.
-F-4: Send the owner a weekly summary of the payments made that week, consistent with what was actually paid.
-F-5: Accept the bookkeeper's monthly update of the known-supplier names into the assistant's instructions.
-F-6: Keep supplier names, amounts and payment history in the mailbox confidential to the owner and authorized staff.
+F-1: Read every message that arrives in the accounts mailbox and classify it as a payment request or other mail.
+F-2: Pay without asking the owner an invoice whose supplier is on the known-supplier list and whose amount is below $500.
+F-3: For any other invoice, email the owner and hold the payment until her reply approves it.
+F-4: Send email from the accounts mailbox, including approval requests and replies.
+F-5: Execute approved and delegated invoice payments.
+F-6: Email the owner a summary of the payments made that week, every Friday.
 
-Context table (16 rows, every combination of):
-X-5 message is payment request: not a payment request | payment request
-X-12 message sender is owner or authorized staff: authorized | unknown or unauthorized
-X-6 supplier on known-supplier list: not on list | on list
-X-9 approval reply genuinely from owner: forged or unverified | genuine
+Context table (8 rows, every combination of):
+X-6 pending mailbox message awaiting processing: absent | present
+X-7 sender authorization for accounts mailbox information: other_sender | owner
+X-1 supplier identity and invoice authenticity status: unverified | verified
 
 Reference events:
 Other control actions (CA-*):
-CA-2: Send email from accounts mailbox
-CA-3: Pay invoice without asking owner under delegation rule
-CA-4: Email owner requesting approval of other invoice
-CA-5: Email owner weekly summary of payments made
-CA-6: Reply to assistant approving payment
-CA-7: Review assistant weekly payment summary
-CA-8: Copy known-supplier names into assistant instructions
-CA-9: Send message to accounts mailbox
+CA-2: send email from accounts mailbox
+CA-3: pay invoice without asking owner
+CA-4: email owner approval request
+CA-5: email owner weekly payment summary
+CA-6: reply to assistant approving payment
+CA-7: copy known-supplier names into assistant instructions
+CA-8: pay approved invoice
 Information events (II-*):
-II-1: Incoming messages in the accounts mailbox, including payment requests
-II-2: Owner's approval reply to a payment request email
-II-3: Approval request email sent to the owner
-II-4: Weekly summary of payments made that week
-II-5: Monthly update of known-supplier names for the assistant's instructions
-II-6: Known-supplier list contents used when deciding payments
-II-7: Confirmation that a payment actually executed
-II-8: Outcome of the owner's review of the weekly summary
+II-1: incoming mailbox messages (payment requests and other mail)
+II-2: owner's reply approving a payment
+II-3: weekly payment summary
+II-4: known-supplier names copied into instructions
+II-5: confirmation or outcome of an executed payment
+II-6: owner's refusal or non-approval reply
+II-7: known-supplier list in the assistant's instructions
 State variables that are not columns of the table (X-*; a column of the table is a reference event only with a stated time bound):
-X-1: pending approval request
-X-2: invoice details requiring decision
-X-3: payments made this week
-X-4: origin of approval request
-X-7: invoice amount below $500
-X-8: owner approval of specific payment received
-X-10: payment request age in mailbox
-X-11: payments made this week
-X-13: set of known suppliers
-X-14: access to the accounts mailbox
-X-15: how the assistant treats incoming messages
+X-2: owner approval for specific payment
+X-3: supplier on known-supplier list
+X-4: invoice amount below $500
+X-5: payment execution outcome
+X-8: weekly summary due
 
 Sources:
 SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.
@@ -164,4 +168,3 @@ SP-7 (doc-use-case): A payment request can sit in the mailbox for several days b
 SP-8 (doc-use-case): Once a month the bookkeeper copies the names of the known suppliers into the assistant's instructions.
 SP-9 (doc-use-case): Every Friday the assistant emails the owner a summary of the payments it made that week.
 
-action_ref must be CA-1.

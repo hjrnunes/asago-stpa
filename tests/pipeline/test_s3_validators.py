@@ -28,8 +28,11 @@ from asago_stpa.pipeline.validators.s3 import (
     controllers_of,
     coordination_candidates,
     coordination_problems,
+    demoted,
     needs_coordination,
     process_model_problems,
+    unbacked_updates,
+    update_problems,
 )
 
 SPANS = frozenset(s.id for s in initial().spans)
@@ -406,3 +409,40 @@ def test_a_span_id_in_subject_refs_is_known_and_unowned():
     holders = controllers_by_ref(snap, ("E-1", "E-2"))
     known = {r.id for r in all_records(snap)}
     assert "SP-1" in known and holders["SP-1"] == frozenset()
+
+
+def unbacked(body: dict, flow: str | None = "IF-9", status: str = "evidenced") -> dict:
+    body["belief_updates"][0]["flow_ref"] = flow
+    body["belief_updates"][0]["evidence_status"] = status
+    return body
+
+
+def test_an_update_without_a_listed_flow_is_a_problem_until_the_final_attempt():
+    for status in ("evidenced", "inferred"):
+        body = unbacked(reply_dict(), status=status)
+        found = problems(body)
+        assert any(f"{status} needs flow_ref from the flow list" in p for p in found)
+        assert process_model_problems(parsed(body), FRAME, final=True) == ()
+
+
+def test_the_unbacked_updates_are_found_and_demoted_to_unstated():
+    body = unbacked(reply_dict())
+    out = parsed(body)
+    assert unbacked_updates(out, FRAME.flows) == ("u1",)
+    kept = demoted(out, FRAME.flows)
+    first = kept.belief_updates[0]
+    assert out.belief_updates[0].mechanism != ""
+    assert (first.evidence_status, first.flow_ref, first.mechanism) == (
+        "unstated",
+        None,
+        "",
+    )
+    assert kept.belief_updates[1:] == out.belief_updates[1:]
+    assert problems(kept.model_dump()) == ()
+    assert unbacked_updates(parsed(reply_dict()), FRAME.flows) == ()
+
+
+def test_update_problems_asks_for_a_flow_unless_told_it_is_the_final_attempt():
+    out = parsed(unbacked(reply_dict()))
+    assert update_problems(out, FRAME)
+    assert update_problems(out, FRAME, final=True) == ()

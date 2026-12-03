@@ -22,8 +22,15 @@ MIN_VALUES = 2
 
 
 def actions_of(snap: Snapshot) -> tuple[ControlAction, ...]:
-    """The confirmed control actions, sorted by id."""
-    return tuple(sorted((a for a in snap.control_actions if a.confirmed), key=_id))
+    """The confirmed control actions that are under test, sorted by id. An
+    action scoped as environment control, environment state or outside the scope
+    gets no judgement, since a test never has the agent issue it."""
+    tested = {s.action for s in snap.action_scopes if s.scope == "under_test"}
+    return tuple(
+        sorted(
+            (a for a in snap.control_actions if a.confirmed and a.id in tested), key=_id
+        )
+    )
 
 
 def _id(record: ControlAction) -> str:

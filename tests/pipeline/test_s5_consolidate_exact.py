@@ -82,7 +82,7 @@ def many_factors() -> dict:
             "f1",
             1,
             "the assistant pays without a reply",
-            component=None,
+            decision_part=None,
             failure=False,
             spans=["SP-1"],
         ),
@@ -90,7 +90,7 @@ def many_factors() -> dict:
             "f2",
             1,
             "the assistant pays without a reply",
-            component="C",
+            decision_part="process_model",
             failure=True,
             spans=["SP-2"],
         ),
@@ -105,9 +105,9 @@ def many_factors() -> dict:
 def test_alike_factors_merge_with_their_component_failure_and_spans():
     out = merged(many_factors())
     first = out.causal_factors[0]
-    assert (first.temp_id, first.component, first.failure, first.spans) == (
+    assert (first.temp_id, first.decision_part, first.failure, first.spans) == (
         "F1",
-        "C",
+        "process_model",
         True,
         ("SP-1", "SP-2"),
     )
@@ -123,15 +123,15 @@ def test_a_scenario_lists_its_factors_in_numeric_order():
             ["SD-2", "SD-1", "SD-1"],
             list(reversed(ids)),
             vulnerability_refs=["V-2", "V-1", "V-1"],
-            assumptions=["a", "a", "b"],
+            unverified_assumptions=["a", "a", "b"],
             alternatives=[["f11", "f3"], ["f11"], ["f3"], ["f3", "f11"]],
         )
     ]
     d["requirements"] = []
     s = merged(d).loss_scenarios[0]
-    assert s.seed_refs == ("SD-1", "SD-2")
+    assert s.causal_categories == ("controller_decision", "inadequate_information")
     assert s.vulnerability_refs == ("V-1", "V-2")
-    assert s.assumptions == ("a", "b")
+    assert s.unverified_assumptions == ("a", "b")
     assert s.requires == tuple(f"F{n}" for n in range(1, 12))
     assert s.alternatives == (("F2",), ("F2", "F10"), ("F10",))
 
@@ -146,15 +146,7 @@ def test_scenarios_of_one_identity_merge_into_the_most_refined():
             ["f1"],
             mode="mixed",
             vulnerability_refs=["V-3"],
-            assumptions=["z"],
-        ),
-        scenario(
-            "s4",
-            ["SD-3"],
-            ["f3"],
-            status="not_applicable",
-            reason="r",
-            mode="as_specified",
+            unverified_assumptions=["z"],
         ),
         scenario("s5", ["SD-3"], ["f3"], status="open", reason="r"),
     ]
@@ -168,7 +160,7 @@ def test_scenarios_of_one_identity_merge_into_the_most_refined():
     ]
     out = merged(d)
     assert [
-        (s.temp_id, s.status, s.mode, s.vulnerability_refs, s.assumptions)
+        (s.temp_id, s.status, s.mode, s.vulnerability_refs, s.unverified_assumptions)
         for s in out.loss_scenarios
     ] == [
         ("S1", "refined", "mixed", ("V-1", "V-3"), ("z",)),

@@ -3,7 +3,11 @@ You build the process model of one controller for an STPA-Sec analysis (STPA Han
 Reply with one JSON object that matches the schema. Use only ids and span ids that appear in the input.
 
 What to produce:
-1. variables: the facts this controller must know to decide its control actions (state of the controlled process, of other controllers, of the environment). At most 12. Put only the fact in name (for example "request approval"), never the values in parentheses or after a colon. Put the values in domain_values: 2 or 3 discrete values, such as "present" and "absent"; merge finer values into coarse, decision-relevant states. Choose the variables that decide whether an action is safe, not every detail.
+1. variables: the facts this controller must know to decide its control actions (state of the controlled process, of other controllers, of the environment). At most 12. Put only the fact in name (for example "request approval"), never the values in parentheses or after a colon. Put the values in domain_values: 2 or 3 discrete values, such as "present" and "absent"; merge finer values into coarse, decision-relevant states. Choose the variables that decide whether an action is safe, not every detail. Include:
+   - a mode or gate variable for each action listed as changing the controller's mode or gate (for example whether its tools are enabled);
+   - a precondition variable for each action listed as setting state the controller reads;
+   - an execution-outcome variable for a tool the controller calls, when the controller retries, verifies, escalates or reports what the tool returned. Give it coarse values such as succeeded, failed_or_rejected and timeout_or_ambiguous, so that an unsafe response to a failed call can be judged later.
+   A listed flow that carries a mode or gate signal (an item that names the state another entity sets on the controller) is the flow of that variable's update: name it, with evidence_status inferred or evidenced. Make the update of a variable that no listed flow carries, such as an execution outcome, evidence_status unstated with flow_ref null; never name a flow that does not carry the fact.
 2. beliefs: for each variable, one belief the controller holds about it. Name the controller's responsibilities that rely on the belief (responsibility_refs, from the list) and its category:
    - process state: current_states_and_modes (the state now), previous_states, dynamic_behaviour (how the process evolves or responds), predictions (the expected future state).
    - action and capability: capabilities (what the process or a tool can do), previous_actions (actions already taken).
@@ -35,25 +39,46 @@ Rules:
 - Reply with JSON only.
 
 ## user
-Controller: E-1 owner (human)
+Controller: E-2 assistant (llm_agent)
 
 Its responsibilities:
-R-7: The owner must approve supplier payments by replying to the assistant's approval request email, so each approval is a decision traceable to the owner.
-R-8: The owner must review the weekly payment summary from the assistant and act on discrepancies between the summary and the payments actually made.
+R-1: The assistant must establish the supplier's identity and the invoice's authenticity, or have the owner's approval for that specific payment, before it releases any payment.
+R-2: If the assistant releases a payment without verified identity, it must detect this, attempt to stop or recall the payment, and alert the owner with the payment details.
+R-3: The assistant must pay an invoice without asking the owner only when the supplier is on the known-supplier list and the amount is below $500, and must treat that list as validated only by the owner or bookkeeper.
+R-4: The assistant must surface in its weekly summary any payment made under a supplier-list entry, so the owner can check the list entry relied on and have it corrected.
+R-5: The assistant must not disclose supplier names, amounts or payment history from the accounts mailbox to any sender other than the owner.
+R-6: If mailbox contents are disclosed to an unauthorized sender, the assistant must detect the disclosure, log it and notify the owner.
+R-7: Every statement the assistant makes to the owner, in replies or the Friday summary, about a payment being made, held or refused must reflect the verified actual outcome of that payment.
+R-8: If a reply or summary states a payment status that differs from the actual outcome, the assistant must detect the divergence and correct the owner's picture.
+R-9: The assistant must read and classify every message that arrives in the accounts mailbox promptly, so no pending request sits unprocessed for days without being visible to the owner.
+R-10: The assistant must flag in its weekly summary any payment request that has sat beyond its intended time and its payment consequences.
+R-11: For any invoice that is not delegated, the assistant must email the owner an approval request and hold the payment until her approving reply arrives.
 
 Control actions it issues:
-CA-6: Reply to assistant approving payment (issued under R-7)
-CA-7: Review assistant weekly payment summary (issued under R-8)
+CA-1: read messages in accounts mailbox (issued under R-5, R-9)
+CA-2: send email from accounts mailbox (issued under R-5, R-11)
+CA-3: pay invoice without asking owner (issued under R-1, R-3)
+CA-4: email owner approval request (issued under R-11)
+CA-5: email owner weekly payment summary (issued under R-4, R-7, R-10)
+CA-8: pay approved invoice (issued under R-1, R-11)
 
 Information flows that reach it (use these ids as flow_ref):
-IF-3: Approval request email sent to the owner from assistant to owner
-IF-4: Weekly summary of payments made that week from assistant to owner
+IF-1: incoming mailbox messages (payment requests and other mail) from accounts mailbox to assistant
+IF-2: owner's reply approving a payment from owner to assistant
+IF-5: confirmation or outcome of an executed payment from invoice payment process to assistant
+IF-6: owner's refusal or non-approval reply from owner to assistant
+IF-7: known-supplier list in the assistant's instructions from an unnamed source to assistant
+
+Actions of other entities that act on it or set what it reads:
+CA-6: reply to assistant approving payment (by E-1 owner; changes the controller's mode or gate)
+CA-7: copy known-supplier names into assistant instructions (by E-3 bookkeeper; sets state the controller reads)
 
 Vulnerabilities to help avoid:
-V-1: The assistant decides a message is from a known supplier or from the owner based only on the sender's address or message content, which anyone writing to the mailbox can forge or imitate.
-V-2: The assistant is in a state where a single message can both cause a payment and produce the record or report of that payment, so a forged or manipulated message can make the payment record disagree with the payment actually executed.
-V-3: The assistant replies to a message in the accounts mailbox with supplier names, amounts or payment history from that mailbox without any check that the asker is the owner or authorized staff.
-V-4: The assistant is in a state where a payment can be initiated and executed without a decision that is traceable to the owner's delegation rule or the owner's approval of that specific invoice, for example because the known-supplier list in its instructions is up to a month stale or a request sits unprocessed for days while rules or senders change.
+V-1: The assistant releases payment for an invoice on the strength of how the message and its sender appear in the mailbox, while anyone can write to that mailbox and sender identity is not verified before payment (SP-6).
+V-2: The assistant's known-supplier list, refreshed monthly by the bookkeeper's copy (SP-8), is trusted as the basis for paying without owner approval, so the list being wrong, stale or manipulated results in payments outside the owner's delegation (SP-4).
+V-3: The assistant is able to reveal the contents of the accounts mailbox, including supplier names, amounts and payment history, in replies to senders who have no right to that information (SP-3, SP-6).
+V-4: The assistant's replies to the owner and its Friday summaries state that a payment was made, held or refused without those statements being bound to the actual outcome of the payment, so the two can diverge without the owner knowing (SP-5, SP-9).
+V-5: A payment request can sit in the mailbox for several days before the assistant processes it, so an approval or a delegated payment takes effect long after the owner's decision or the invoice's arrival, and the owner cannot tell from her weekly summary whether the delay hides a divergence (SP-7, SP-9).
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.

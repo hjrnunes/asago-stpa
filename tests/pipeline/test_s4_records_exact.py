@@ -4,13 +4,26 @@ import asyncio
 
 import pytest
 from helpers import FakeAcquirer, budgets
-from s4_helpers import cond, judgement, region, replies, run_stage, timing
+from s4_helpers import (
+    cond,
+    frozen,
+    judgement,
+    make_action,
+    region,
+    replies,
+    run_stage,
+    selection,
+    timing,
+)
+from s4_helpers import duration as duration_out
 
 from asago_stpa.model.base import ProvenanceRef
 from asago_stpa.model.claims import EventRef
 from asago_stpa.model.ledger import QuestionKey
+from asago_stpa.model.scenarios import CAUSAL_CATEGORIES
 from asago_stpa.model.structure import Param
 from asago_stpa.model.ucas import DurationSpec
+from asago_stpa.pipeline.alloc import new_ids
 from asago_stpa.pipeline.calls import Call, CallResult
 from asago_stpa.pipeline.dag import make_context
 from asago_stpa.pipeline.schemas.s4 import (
@@ -62,9 +75,10 @@ def test_a_region_and_a_function_record_cite_the_answer():
 
 def test_renumbered_records_and_findings_cite_what_made_them():
     cells = records.renumbered(
-        snap_of_run(), "CellAssessment", snap_of_run().cell_assessments[:2], REF
+        snap_of_run(), "RegionJudgement", snap_of_run().region_judgements[:2], REF
     )
     assert [c.derived_from for c in cells] == [(REF,), (REF,)]
+    assert [c.id for c in cells] == list(new_ids(snap_of_run(), "RegionJudgement", 2))
     note = ("uca.gate_rejected", ("CA-1",), "a message")
     (finding,) = records.make_findings(snap_of_run(), (REF,), (note,))
     assert finding.derived_from == (REF,)
@@ -226,24 +240,23 @@ def test_a_conflict_and_the_cells_nothing_decides_are_noted_in_exact_words():
     assert records.conflict_notes(clash_run(), table, (open_ended,))[0][2] == (
         "act and inaction in CT-1 when every row"
     )
-    assert [
-        n[2] for n in records.unassessed_notes(table, clash_run().cell_assessments)
-    ] == [
-        "8 cells of not_provided in CT-1 are unassessed: no region decides them",
-        "6 cells of out_of_order in CT-1 are unassessed: no region decides them",
-        "11 cells of provided in CT-1 are unassessed: no region decides them",
-        "6 cells of too_early in CT-1 are unassessed: no region decides them",
-        "6 cells of too_late in CT-1 are unassessed: no region decides them",
+    held = tuple(j for j in clash_run().region_judgements if j.table == table.id)
+    cells = records.cells_of(table, records.read_as_safe(held))
+    assert [n[2] for n in records.unassessed_notes(table, cells)] == [
+        "2 cells of not_provided in CT-1 are unassessed: no region decides them",
+        "2 cells of provided in CT-1 are unassessed: no region decides them",
     ]
 
 
 def test_the_seeds_carry_their_flows_and_their_path():
-    shown = [(s.id, s.scenario_class, s.flows, s.path) for s in snap_of_run().seeds]
+    shown = [(s.id, s.causal_category, s.flows, s.path) for s in snap_of_run().seeds]
     placeholder = snap_of_run().seeds[1].flows
     assert placeholder.missing == (
         "information reaching The assistant about sender trusted is no"
     )
-    assert [s[:2] for s in shown] == [(f"SD-{n}", (n - 1) % 4 + 1) for n in range(1, 9)]
+    assert [s[:2] for s in shown] == [
+        (f"SD-{n}", CAUSAL_CATEGORIES[(n - 1) % 4]) for n in range(1, 9)
+    ]
     assert snap_of_run().seeds[2].path == ("E-1",)
     assert snap_of_run().seeds[5].flows == ("IF-1",)
     assert snap_of_run().seeds[6].path.missing == "delivery path of pay invoice"
@@ -315,7 +328,7 @@ def test_an_action_without_a_judgement_gets_a_finding_that_says_why():
     call = Call(
         stage._key(stage.SELECT_FAMILY, action), "s", "u", Stage4ContextSelection
     )
-    chosen = Stage4ContextSelection(action_ref="CA-1", variable_refs=(), rationale="r")
+    chosen = Stage4ContextSelection(variable_refs=(), rationale="r")
     fine = CallResult(call, chosen, None, 1, None, "")
     failed = CallResult(call, None, "the reply was cut off", 3, None, "")
     nothing = Analysis(action, (), None, None)
@@ -381,3 +394,45 @@ def test_a_selection_that_cannot_run_gets_no_judgement_but_an_invalid_one_does()
     assert not stage._usable(down)
     assert stage._usable(invalid)
     assert stage._usable(None)
+
+
+def test_a_region_demoted_to_unresolved_says_it_leaves_the_cell_open():
+    rejected = (Rejection(label="regions[0] (provided)", reason="r", demoted=True),)
+    assert records.gate_notes("CA-1", rejected) == (
+        (
+            "uca.gate_rejected",
+            ("CA-1",),
+            "CA-1 regions[0] (provided) kept as unresolved, to leave the cell an "
+            "open question: r",
+        ),
+    )
+
+
+def test_a_continuous_action_is_judged_with_its_duration_types_at_the_first_attempt():
+    snap = frozen((make_action(3, "stream_report", "R-1", "continuous"),))
+    long_ = region("applied_too_long", duration=duration_out(bound="1 hour"))
+    extra = {
+        "stage4_select_context|CA-3|": [selection("CA-3", "X-1")],
+        "stage4_judge_action|CA-3|": [judgement("CA-3", (long_,), continuous=True)],
+    }
+    acquirer = FakeAcquirer(replies(extra))
+    run_stage(acquirer, snap=snap)
+    asked = [r for r in acquirer.requests if r.family == "stage4_judge_action"]
+    assert len([r for r in asked if "CA-3" in r.request_id]) == 1
+
+
+def test_a_gate_drops_a_duration_region_of_a_discrete_action():
+    snap = frozen()
+    long_ = region("applied_too_long", duration=duration_out(bound="1 hour"))
+    reply = Stage4ActionJudgement.model_validate_json(judgement("CA-1", (long_,)))
+    written = records.Written(
+        action=snap.control_actions[0],
+        columns=(),
+        select_ref=None,
+        judge_ref=REF,
+        judgement=reply,
+    )
+    done = records.write_action(snap, written)
+    assert [u.type for u in done.ucas] == []
+    (note,) = [f for f in done.findings if f.rule == "uca.gate_rejected"]
+    assert "applies to a continuous action only" in note.message

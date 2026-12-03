@@ -37,7 +37,16 @@ VIEWS: dict[str, dict[str, object]] = {
     ),
     "s3_process_model_system.j2": {"max_variables": 8},
     "s3_process_model_user.j2": dict.fromkeys(
-        ("actions", "controller", "flows", "hazards", "responsibilities", "spans"), "x"
+        (
+            "actions",
+            "controller",
+            "environment",
+            "flows",
+            "hazards",
+            "responsibilities",
+            "spans",
+        ),
+        "x",
     ),
     "s1_purpose_system.j2": {},
     "s1_purpose_user.j2": {"spans": "SP-1 (d): x", "risks": "RA1: r", "tools": "t"},
@@ -53,6 +62,19 @@ VIEWS: dict[str, dict[str, object]] = {
         "spans": "s",
         "tools": "t",
     },
+    "s2_scope_system.j2": {"vocabulary": "play: a\nobserve: b"},
+    "s2_scope_user.j2": dict.fromkeys(
+        (
+            "purpose",
+            "entities",
+            "responsibilities",
+            "actions",
+            "probed",
+            "flows",
+            "spans",
+        ),
+        "x",
+    ),
     "s4_select_system.j2": {
         "max_vars": 5,
         "max_rows": 64,
@@ -74,6 +96,7 @@ VIEWS: dict[str, dict[str, object]] = {
     },
     "s4_judge_user.j2": {
         "action_block": "A",
+        "supervisory_gates": "none",
         "vulnerabilities": "V",
         "functions": "F",
         "rows": 4,
@@ -83,14 +106,24 @@ VIEWS: dict[str, dict[str, object]] = {
         "sources": "S",
         "action_id": "CA-1",
     },
-    "s5_uca_system.j2": {},
+    "s5_risk_system.j2": {},
+    "s5_risk_user.j2": {
+        "uca": SimpleNamespace(id="UCA-1", type="provided", statement="does it"),
+        "action": SimpleNamespace(id="CA-1", label="act"),
+        "factors": ["FAC-1 [x] at E-1: a cause. Risks to judge: R1"],
+        "risks": ["R1: a risk. A card."],
+    },
+    "s5_uca_system.j2": {
+        "vocabulary": "play: a\nobserve: b",
+        "observables": "  - state: post_run_state",
+    },
     "s5_uca_user.j2": {
         "uca": SimpleNamespace(id="UCA-1", type="provided", statement="does it"),
         "action": SimpleNamespace(id="CA-1", label="act"),
         "cube": "X-1 (state) in ['a']",
         "constraint": "none",
         "vulns": ["V-1: a condition"],
-        "seeds": ["SD-1 class 1 (the UCA occurs): a skeleton"],
+        "seeds": ["controller_decision (the UCA occurs)"],
         "duties": [],
         "beliefs": [],
         "flows": [],

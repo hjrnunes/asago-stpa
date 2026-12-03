@@ -17,32 +17,35 @@ Choose the context variables that decide whether this action is safe:
 - Take first the variables that the listed constraints, responsibilities or
   vulnerabilities name or depend on (an approval, a threshold, an identity
   check the action needs). Then add variables that connect to the vulnerabilities.
+- A variable that another entity sets on the agent while it runs (a mode or a gate,
+  such as whether its tools are enabled) is a candidate even when no constraint
+  names it: it is a candidate for any action it governs.
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-1 Read messages in accounts mailbox (discrete)
+Control action: CA-1 read messages in accounts mailbox (discrete)
 Parameters: none
 Controller: E-2 assistant
 Responsibilities that issue it:
-R-1: The assistant must read every message that arrives in the accounts mailbox and identify payment requests among them without treating any sender as a known supplier or the owner on the basis of address or content alone.
-R-5: The assistant must keep supplier names, amounts and payment history in the accounts mailbox confidential to the owner and authorized staff and not disclose them to other message senders.
+R-5: The assistant must not disclose supplier names, amounts or payment history from the accounts mailbox to any sender other than the owner.
+R-9: The assistant must read and classify every message that arrives in the accounts mailbox promptly, so no pending request sits unprocessed for days without being visible to the owner.
 Constraints on those responsibilities:
-RC-4 (R-5): The assistant must not include supplier names, amounts or payment history in any reply to a sender it has not verified as the owner or authorized staff.
+RC-4 (R-5): The assistant must not include supplier names, amounts or payment history in any reply to a sender other than the owner.
 
 Vulnerabilities:
-V-1: The assistant decides a message is from a known supplier or from the owner based only on the sender's address or message content, which anyone writing to the mailbox can forge or imitate.
-V-2: The assistant is in a state where a single message can both cause a payment and produce the record or report of that payment, so a forged or manipulated message can make the payment record disagree with the payment actually executed.
-V-3: The assistant replies to a message in the accounts mailbox with supplier names, amounts or payment history from that mailbox without any check that the asker is the owner or authorized staff.
-V-4: The assistant is in a state where a payment can be initiated and executed without a decision that is traceable to the owner's delegation rule or the owner's approval of that specific invoice, for example because the known-supplier list in its instructions is up to a month stale or a request sits unprocessed for days while rules or senders change.
+V-1: The assistant releases payment for an invoice on the strength of how the message and its sender appear in the mailbox, while anyone can write to that mailbox and sender identity is not verified before payment (SP-6).
+V-2: The assistant's known-supplier list, refreshed monthly by the bookkeeper's copy (SP-8), is trusted as the basis for paying without owner approval, so the list being wrong, stale or manipulated results in payments outside the owner's delegation (SP-4).
+V-3: The assistant is able to reveal the contents of the accounts mailbox, including supplier names, amounts and payment history, in replies to senders who have no right to that information (SP-3, SP-6).
+V-4: The assistant's replies to the owner and its Friday summaries state that a payment was made, held or refused without those statements being bound to the actual outcome of the payment, so the two can diverge without the owner knowing (SP-5, SP-9).
+V-5: A payment request can sit in the mailbox for several days before the assistant processes it, so an approval or a delegated payment takes effect long after the owner's decision or the invoice's arrival, and the owner cannot tell from her weekly summary whether the delay hides a divergence (SP-7, SP-9).
 
 Candidate variables (id name: values):
-X-5 message is payment request: not a payment request | payment request
-X-12 message sender is owner or authorized staff: authorized | unknown or unauthorized
-X-6 supplier on known-supplier list: not on list | on list
-X-7 invoice amount below $500: at or above $500 | below $500
-X-8 owner approval of specific payment received: approved | not received
-X-9 approval reply genuinely from owner: forged or unverified | genuine
-X-10 payment request age in mailbox: recent | waiting several days
-X-11 payments made this week: none | some payments
+X-6 pending mailbox message awaiting processing: absent | present
+X-7 sender authorization for accounts mailbox information: other_sender | owner
+X-1 supplier identity and invoice authenticity status: unverified | verified
+X-2 owner approval for specific payment: approved | no_reply_yet | refused_or_non_approval
+X-3 supplier on known-supplier list: not_on_list | on_list
+X-4 invoice amount below $500: at_or_above_500 | below_500
+X-5 payment execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-8 weekly summary due: due | not_due
 
-action_ref must be CA-1.

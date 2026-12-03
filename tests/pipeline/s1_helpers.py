@@ -128,10 +128,10 @@ def good_stage1() -> Stage1Output:
             ),
         ),
         risk_dispositions=(
-            disposition("RA1", "L1"),
-            disposition("RA2", "L2"),
-            disposition("RA3", "L3"),
-            disposition("RA4", "L1"),
+            disposition("RK-1", "L1"),
+            disposition("RK-2", "L2"),
+            disposition("RK-3", "L3"),
+            disposition("RK-4", "L1"),
         ),
         vulnerabilities=(
             VulnerabilityOut(

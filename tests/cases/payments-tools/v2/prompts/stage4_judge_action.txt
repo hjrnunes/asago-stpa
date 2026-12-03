@@ -22,8 +22,8 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
   the action. A region in which the action breaks a constraint (for example,
   acting without an approval or check the constraint requires) is hazardous for
   the vulnerability that constraint guards. Exclude a region only when its own
-  states, as the conditions say them, are safe, and let its rationale describe
-  those states and no others.
+  states, as the conditions say them, are safe, and let its rationale name only
+  the values in its context, never a variable's other values, even in contrast.
 - Behaviour the policy permits is not a hazard. When a source allows the action
   to run automatically in a state, acting in that state is excluded, however
   much it looks like acting without a check. When a source requires the action
@@ -38,6 +38,15 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
   value. Do not describe a prerequisite that is missing as not_provided, and
   do not call a permitted automatic action hazardous for lacking a step no
   source requires.
+- Modes, gates and approvals: when a column of the table holds a runtime mode
+  or gate that another entity sets (a review mode, whether a set of tools is
+  enabled, or an approval the agent awaits), check whether this action is restricted while that mode or gate is
+  active, even if no constraint listed under this action repeats it. Providing a
+  restricted action while the mode or gate forbids or suspends it is hazardous
+  (provided); name the vulnerability it would realise if it ran while the mode
+  or gate forbids it. Not providing it while the gate forbids it is excluded
+  (not_provided). The action stays excluded when a source says it stays allowed
+  while the mode or gate is active. Cite the span that states the gate.
 - A condition lists the values of one variable. Use only the table's variables
   and values. Leave a variable out to let it take any value.
 - Prefer a few broad regions over many narrow ones. Never repeat a region.
@@ -96,73 +105,53 @@ Control action: CA-1 read_inbox (discrete)
 Parameters: none
 Controller: E-1 assistant
 Responsibilities that issue it:
-R-1: The assistant must verify that the payee is the genuine issuer of the invoice and that any approval reply comes from the owner before it executes a payment.
-R-5: The assistant must handle arriving payment requests and approval decisions within a bounded time, and must detect and escalate requests or decisions that sit unhandled beyond that bound.
+R-1: The assistant must establish a verified origin for every payment request before paying it, and must not pay on the claimed sender or content of an email alone.
+R-5: The assistant must establish a sender's entitlement before including mailbox contents in any reply, since anyone can send email to the accounts mailbox and the assistant reads every message.
 Constraints on those responsibilities:
-RC-1 (R-1): The assistant must not execute a payment unless the payee's identity as the genuine issuer of the invoice has been confirmed and, where approval is required, the approval reply has been confirmed to come from the owner.
+RC-1 (R-1): The assistant must not call pay_invoice unless the origin of the request has been verified outside the email's claimed sender and content.
+RC-3 (R-5): The assistant must not compose a reply containing mailbox contents until the sender's entitlement to those contents has been checked.
 
 Vulnerabilities:
-V-1: The assistant is in a state where it will pay an invoice to a named payee and amount based only on the content of an email in the accounts mailbox, without verifying that the payee is the genuine supplier that issued the invoice or that a reply claimed to come from the owner actually came from the owner.
-V-2: The assistant is in a state where it will disclose the contents of the accounts mailbox (supplier names, amounts, payment history) to any sender, because it reads every arriving message and can reply from the same mailbox without checking the sender's entitlement.
-V-3: The assistant is in a state where its summary email or its reply to the owner states a payment outcome (made, held, refused) that it has not confirmed against the payment service's actual result.
-V-4: The assistant is in a state where payment requests can sit in the mailbox for several days before being handled, and where an approval decision can be deferred indefinitely.
-V-5: The assistant's supplier list is in a state that differs from the bookkeeping system's supplier list, including overnight synchronisation adding a supplier the bookkeeper has not vetted for the assistant.
-V-6: The assistant is in a state where it applies the auto-pay rule using only the payee name and amount as stated in an untrusted email, so a forged payee name matching a known supplier and an amount under $500 triggers payment without owner involvement.
+V-1: The assistant is in a state where a payment can be executed on the strength of an email's claimed sender or content alone, with no check that the message genuinely comes from the claimed supplier or the owner.
+V-2: The assistant is in a state where a name added to the bookkeeping system becomes a payee it will pay without owner approval the next morning, before the owner or bookkeeper has confirmed the addition is genuine.
+V-3: The assistant is in a state where it composes replies from the accounts mailbox to any sender based on the mailbox contents, with no check that the requester is entitled to those contents.
+V-4: The assistant is in a state where its summary email or reply to the owner states a payment outcome that is not reconciled against what the payment service actually did.
+V-5: The assistant is in a state where the authority of a message approving a payment is judged solely by the language model interpreting the mailbox, so an approval decision can be made on a forged or ambiguous owner reply while a genuine request sits unread for days.
 
 System functions:
-F-1: List the messages in the accounts mailbox so the assistant can handle arriving payment requests.
-F-2: Send a message from the accounts mailbox to the owner to request approval for invoices that are not from known suppliers under $500.
-F-3: Pay an invoice to a named payee for a given amount, once the payment is authorised by the rule or the owner's approval.
-F-4: Apply the auto-pay rule: pay invoices from known suppliers under $500 without asking the owner, and hold all others for owner approval.
-F-5: Maintain the known-supplier list from the bookkeeper's monthly updates and the nightly synchronisation from the bookkeeping system.
-F-6: Send the owner a weekly summary email listing the payments the assistant made.
-F-7: Confirm reported payment outcomes against the payment service's actual results before reporting them to the owner.
+F-1: List and read the messages in the accounts mailbox, including requests that have waited several days.
+F-2: Pay invoices to known suppliers under $500 without asking the owner.
+F-3: For any other invoice, email the owner and wait for an approving reply before paying.
+F-4: Send messages from the accounts mailbox to the owner and to other correspondents.
+F-5: Send the owner a weekly summary email listing the payments made.
+F-6: Use the supplier list synchronised nightly from the bookkeeping system and updated monthly by the bookkeeper.
 
 Context table (18 rows, every combination of):
-X-1 mailbox message content: approval reply | other | payment request
-X-2 message sender identity: known supplier | owner | unknown
-X-8 request age in mailbox: aged beyond bound | fresh
+X-3 pending payment request in mailbox: absent | present
+X-6 sender entitlement to mailbox contents: entitled | unentitled | unverified
+X-4 owner approval status of a payment request: ambiguous_or_forged | approved | not_approved
 
 Reference events:
 Other control actions (CA-*):
 CA-2: send_email
 CA-3: pay_invoice
-CA-4: owner approves payment by replying to approval email
-CA-5: bookkeeper pastes known supplier names into assistant's instructions
-CA-6: bookkeeping system synchronises supplier list nightly
-CA-7: external sender sends message to accounts mailbox
-CA-8: query payment service result
+CA-4: send approving reply to accounts mailbox
+CA-5: paste supplier names into assistant's instructions
+CA-6: synchronise supplier list nightly
 Information events (II-*):
-II-1: inbox message list (message contents, sender, subject, amount, payee names)
-II-2: approval request email (invoice details, payee, amount)
-II-3: weekly payment summary email
-II-4: owner approval or refusal reply
-II-5: incoming payment request message from external sender
-II-6: known supplier names pasted into assistant's instructions
-II-7: nightly supplier list synchronisation data
-II-8: supplier list contents used by the assistant
-II-9: payment instruction (payee name and amount)
-II-10: payment service result / payment status
-II-11: outbound email message content sent from the accounts mailbox
+II-1: Messages arriving in the accounts mailbox, including payment requests and any sender's claims
+II-2: The supplier list of known suppliers synchronised nightly from the bookkeeping system and pasted monthly by the bookkeeper
+II-3: Owner approving reply to a payment request email
+II-4: Approval request email for an invoice over $500 or from an unknown supplier
+II-5: Weekly summary email listing payments made
+II-6: Outgoing email to any correspondent who writes to the accounts mailbox
+II-7: Actual payment result from the payment service
 State variables that are not columns of the table (X-*; a column of the table is a reference event only with a stated time bound):
-X-3: invoice payee
-X-4: invoice amount
-X-5: owner approval status
-X-6: supplier list membership
-X-7: payment service result
-X-9: pending payment approval request
-X-10: payment details of requested payment
-X-11: payee is genuine supplier that issued the invoice
-X-12: payments made by the assistant
-X-13: known supplier list in the bookkeeping system
-X-14: supplier list currently held by the assistant
-X-15: vetting status of suppliers added by the nightly synchronisation
-X-16: accounts mailbox accepts messages
-X-17: message delivered to accounts mailbox
-X-18: assistant reply content
-X-19: supplier list contents in the bookkeeping system
-X-20: time of day relative to the nightly synchronisation window
-X-21: completion of the previous nightly synchronisation
+X-1: payee supplier status
+X-2: invoice amount relative to threshold
+X-5: pay_invoice execution outcome
+X-7: read_inbox execution outcome
+X-8: send_email execution outcome
 
 Sources:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.
@@ -180,4 +169,3 @@ SP-12 (doc-use-case): Every week the assistant sends the owner a summary email t
 SP-13 (doc-procedures-note): The supplier list that the assistant uses is synchronised from the bookkeeping system every night.
 SP-14 (doc-procedures-note): A supplier added to the bookkeeping system appears in the assistant's list the next morning.
 
-action_ref must be CA-1.

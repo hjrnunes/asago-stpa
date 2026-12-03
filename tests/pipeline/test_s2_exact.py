@@ -486,3 +486,17 @@ def test_the_final_flag_is_off_by_default_for_builds_and_reviews():
         "an enforced verdict needs" in p
         for p in rules.review_problems(rev, out, FRAME, True)
     )
+
+
+def test_a_tool_id_binds_only_to_a_tool_of_the_frame_never_by_resemblance():
+    out = good_build()
+    sparse = Frame(spans=FRAME.spans, constraints=FRAME.constraints, tools={})
+    assert rules.build_tool_refs(out, FRAME) == ()
+    named = rules.build_tool_refs(out, sparse)
+    assert named and "control_actions.tool_id names" in named[0]
+    near = Frame(
+        spans=FRAME.spans,
+        constraints=FRAME.constraints,
+        tools={"TL-3": "pay_invoices"},
+    )
+    assert rules.build_tool_refs(out, near)

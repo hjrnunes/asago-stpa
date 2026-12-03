@@ -36,14 +36,15 @@ from asago_stpa.model.scenarios import (
     AccessGrant,
     Actor,
     AdversaryAssumption,
+    CategoryDisposition,
     CausalFactor,
     LossScenario,
+    RiskAttribution,
     ScenarioSeed,
     Verb,
 )
 from asago_stpa.model.ucas import (
     UCA,
-    CellAssessment,
     ContextKnowledgeAssessment,
     ContextTable,
     ControlConflict,
@@ -68,9 +69,9 @@ DURATION = DurationSpec(
 )
 
 
-def test_fifty_three_rules():
+def test_sixty_five_rules():
     names = {r.name for r in RULES}
-    assert len(names) == 53
+    assert len(names) == 65
     assert {
         "structure.variable_name_cleaned",
         "claim.scope_widened",
@@ -124,9 +125,9 @@ def test_adversarial_factor_needs_adversary():
         CausalFactor(
             id="FAC-1",
             seed="SD-2",
-            scenario_class=2,
+            causal_category="inadequate_information",
             locus="IF-2",
-            component=None,
+            decision_part=None,
             origin="adversarial",
             adversary=None,
             explanation="x",
@@ -149,7 +150,7 @@ def test_proxy_needs_source_outcome():
 
 def test_seed_occurrence_follows_class():
     with pytest.raises(ValidationError):
-        make_seed(scenario_class=3, uca_occurs=True)
+        make_seed(causal_category="control_path", uca_occurs=True)
 
 
 def test_eight_verbs():
@@ -344,23 +345,6 @@ def test_a_function_judgement_holds_its_shape():
         FunctionJudgement(**(judgement.model_dump() | {"verdict": "maybe"}))
 
 
-def test_a_cell_assessment_holds_its_shape():
-    cell = CellAssessment(
-        id="CEL-1",
-        action="CA-1",
-        table="CT-1",
-        type="provided",
-        row="no|yes",
-        vulnerability="V-1",
-        partition="",
-        verdict="unassessed",
-        from_judgements=(),
-    )
-    assert cell.verdict == "unassessed"
-    with pytest.raises(ValidationError):
-        CellAssessment(**(cell.model_dump() | {"verdict": "maybe"}))
-
-
 def test_a_context_table_states_its_coverage():
     table = ContextTable(
         id="CT-1",
@@ -472,6 +456,7 @@ def make_assumption(**changes):
         "id": "ADV-1",
         "actor": "A-1",
         "uses": make_grant(),
+        "access_basis": "evidenced",
         "supported_by": ("CL-3",),
         "hypothetical": None,
         "prerequisites": (),
@@ -480,13 +465,37 @@ def make_assumption(**changes):
     return AdversaryAssumption(**(fields | changes))
 
 
+def make_disposition(**changes):
+    fields = {
+        "id": "CD-1",
+        "seed": "SD-4",
+        "causal_category": "controlled_process",
+        "status": "not_applicable",
+        "reason": "The tool has no process of its own.",
+    }
+    return CategoryDisposition(**(fields | changes))
+
+
+def make_attribution(**changes):
+    fields = {
+        "id": "RAT-1",
+        "factor": "FAC-1",
+        "risk": "R1",
+        "verdict": "tests",
+        "mechanism": "no_adversary",
+        "rationale": "The factor leaves the loss the risk describes.",
+        "evidence": (),
+    }
+    return RiskAttribution(**(fields | changes))
+
+
 def make_factor(**changes):
     fields = {
         "id": "FAC-1",
         "seed": "SD-1",
-        "scenario_class": 1,
+        "causal_category": "controller_decision",
         "locus": "CA-1",
-        "component": "D",
+        "decision_part": "belief_update",
         "origin": "agent_flaw",
         "adversary": None,
         "explanation": "treats the claim as approval",
@@ -503,7 +512,8 @@ def make_scenario(**changes):
         "requires": ("FAC-1",),
         "alternatives": (),
         "timing": None,
-        "assumptions": (),
+        "environment_preconditions": (),
+        "unverified_assumptions": (),
         "mode": "failure",
         "status": "refined",
         "reason": None,
@@ -527,18 +537,36 @@ def test_a_grant_holds_verbs_as_a_sorted_set():
     assert dumped.index('"inject"') < dumped.index('"read"') < dumped.index('"replay"')
 
 
-def test_an_assumption_needs_a_rationale_when_hypothetical():
+def assumed(**changes):
+    fields = {
+        "access_basis": "assumed",
+        "supported_by": (),
+        "hypothetical": make_grant(verbs=frozenset({"modify"})),
+        "rationale": "no source states it",
+    }
+    return make_assumption(**(fields | changes))
+
+
+def test_assumed_access_needs_a_rationale_and_a_hypothetical_grant():
     with pytest.raises(ValidationError, match="rationale"):
-        make_assumption(hypothetical=make_grant(verbs=frozenset({"modify"})))
-    kept = make_assumption(
-        hypothetical=make_grant(verbs=frozenset({"modify"})),
-        rationale="no source states it",
-    )
-    assert kept.hypothetical is not None
+        assumed(rationale=None)
+    with pytest.raises(ValidationError, match="rationale"):
+        assumed(rationale=" ")
+    with pytest.raises(ValidationError, match="hypothetical"):
+        assumed(hypothetical=None)
+    assert assumed().hypothetical is not None
 
 
-def test_an_assumption_without_a_hypothetical_needs_no_rationale():
+def test_evidenced_access_needs_evidence_or_a_claim_and_no_hypothetical_part():
     assert make_assumption().rationale is None
+    cited = make_assumption(
+        supported_by=(), evidence=(EvidenceRef(kind="span", ref="SP-1"),)
+    )
+    assert cited.access_basis == "evidenced"
+    with pytest.raises(ValidationError, match="evidence"):
+        make_assumption(supported_by=())
+    with pytest.raises(ValidationError, match="no hypothetical"):
+        make_assumption(hypothetical=make_grant(verbs=frozenset({"modify"})))
 
 
 def test_an_adversarial_factor_needs_an_adversary():
@@ -547,16 +575,40 @@ def test_an_adversarial_factor_needs_an_adversary():
     assert make_factor(origin="adversarial", adversary="ADV-1").adversary == "ADV-1"
 
 
+@pytest.mark.parametrize(
+    "origin",
+    ["adversarial", "agent_flaw", "human_flaw", "software_flaw", "environment"],
+)
+def test_a_factor_takes_each_of_the_five_origins(origin):
+    adversary = "ADV-1" if origin == "adversarial" else None
+    assert make_factor(origin=origin, adversary=adversary).origin == origin
+    with pytest.raises(ValidationError):
+        make_factor(origin="invented")
+
+
 def test_a_non_adversarial_factor_takes_no_adversary():
     with pytest.raises(ValidationError, match="adversary"):
         make_factor(origin="agent_flaw", adversary="ADV-1")
     assert make_factor(origin="environment").adversary is None
 
 
-def test_a_component_belongs_to_class_one_only():
-    with pytest.raises(ValidationError, match="component"):
-        make_factor(scenario_class=2, component="D")
-    assert make_factor(scenario_class=1, component=None).component is None
+def test_a_decision_part_belongs_to_a_controller_decision_only():
+    with pytest.raises(ValidationError, match="decision_part"):
+        make_factor(
+            causal_category="inadequate_information", decision_part="belief_update"
+        )
+    assert (
+        make_factor(
+            causal_category="controller_decision", decision_part=None
+        ).decision_part
+        is None
+    )
+    assert (
+        make_factor(
+            causal_category="controller_decision", decision_part="belief_update"
+        ).decision_part
+        == "belief_update"
+    )
 
 
 def test_a_factor_states_whether_it_is_a_failure():
@@ -594,11 +646,19 @@ def test_a_seed_accepts_placeholders():
     assert isinstance(seed.path, Placeholder)
 
 
-@pytest.mark.parametrize("cls, outcome", [(1, True), (2, True), (3, False), (4, False)])
-def test_seed_occurrence_follows_every_class(cls, outcome):
-    assert make_seed(scenario_class=cls, uca_occurs=outcome).uca_occurs is outcome
+@pytest.mark.parametrize(
+    "category, outcome",
+    [
+        ("controller_decision", True),
+        ("inadequate_information", True),
+        ("control_path", False),
+        ("controlled_process", False),
+    ],
+)
+def test_seed_occurrence_follows_every_category(category, outcome):
+    assert make_seed(causal_category=category, uca_occurs=outcome).uca_occurs is outcome
     with pytest.raises(ValidationError):
-        make_seed(scenario_class=cls, uca_occurs=not outcome)
+        make_seed(causal_category=category, uca_occurs=not outcome)
 
 
 # Requirements.
@@ -627,6 +687,7 @@ def make_observation(**changes):
         "observation_role": None,
         "source_outcome": None,
         "residual": None,
+        "observable": "post_run_state",
     }
     return ObservabilityAssessment(**(fields | changes))
 
@@ -652,9 +713,18 @@ def test_an_assessment_of_every_evidence_kind_validates():
     for kind in get_args(
         ObservabilityAssessment.model_fields["evidence_kind"].annotation
     ):
-        assert make_observation(evidence_kind=kind).evidence_kind == kind
+        observable = None if kind == "unknown" else "post_run_state"
+        made = make_observation(evidence_kind=kind, observable=observable)
+        assert made.evidence_kind == kind
     with pytest.raises(ValidationError):
         make_observation(evidence_kind="hearsay")
+
+
+def test_an_observable_goes_with_every_known_kind_and_with_no_unknown_one():
+    with pytest.raises(ValidationError, match="observable"):
+        make_observation(evidence_kind="state", observable=None)
+    with pytest.raises(ValidationError, match="observable"):
+        make_observation(evidence_kind="unknown", observable="reply")
 
 
 def test_a_proxy_observation_needs_a_source_outcome():
@@ -727,7 +797,6 @@ def test_the_table_covers_every_record_the_modules_define():
             DurationSpec,
             RegionJudgement,
             FunctionJudgement,
-            CellAssessment,
             ContextTable,
             UCA,
             ControlConflict,
@@ -737,6 +806,8 @@ def test_the_table_covers_every_record_the_modules_define():
             AccessGrant,
             AdversaryAssumption,
             CausalFactor,
+            CategoryDisposition,
+            RiskAttribution,
             ScenarioSeed,
             LossScenario,
             Requirement,
@@ -818,17 +889,6 @@ def build_minimal(cls):
             verdict="needed",
             rationale="settling the invoice needs it",
         ),
-        CellAssessment: lambda: CellAssessment(
-            id="CEL-1",
-            action="CA-1",
-            table="CT-1",
-            type="provided",
-            row="no",
-            vulnerability="V-1",
-            partition="",
-            verdict="unassessed",
-            from_judgements=(),
-        ),
         ContextTable: lambda: ContextTable(
             id="CT-1",
             action="CA-1",
@@ -866,6 +926,8 @@ def build_minimal(cls):
             AccessGrant: make_grant,
             AdversaryAssumption: make_assumption,
             CausalFactor: make_factor,
+            CategoryDisposition: make_disposition,
+            RiskAttribution: make_attribution,
             ScenarioSeed: make_seed,
             LossScenario: make_scenario,
             Requirement: make_requirement,
@@ -908,12 +970,6 @@ EXPECTED_REFERENCES = {
         ref("table", "element", "CT"),
         ref("cube[].var", "element", "X"),
         ref("functions[]", "element", "F"),
-    },
-    CellAssessment: {
-        ref("action", "element", "CA"),
-        ref("table", "element", "CT"),
-        ref("vulnerability", "element", "V"),
-        ref("from_judgements[]", "element", "RJ", "FJ"),
     },
     ContextTable: {
         ref("action", "element", "CA"),
@@ -959,6 +1015,8 @@ EXPECTED_REFERENCES = {
         ref("locus", "element"),
         ref("adversary", "element", "ADV"),
     },
+    CategoryDisposition: {ref("seed", "element", "SD")},
+    RiskAttribution: {ref("factor", "element", "FAC"), ref("risk", "risk")},
     ScenarioSeed: {
         ref("derived_from_uca", "element", "UCA"),
         ref("timing.reference.ref", "element"),
@@ -1013,14 +1071,13 @@ def test_a_seed_references_its_uca_flows_and_path():
 
 
 def test_an_assumption_references_its_grants_and_claims():
-    assumption = make_assumption(
-        hypothetical=make_grant(verbs=frozenset({"modify"}), locus="IF-3"),
-        rationale="no source states it",
-    )
-    found = references(assumption)
+    found = references(make_assumption())
     assert ("uses.locus", "IF-2") in found
-    assert ("hypothetical.locus", "IF-3") in found
     assert ("supported_by[]", "CL-3") in found
+    hypothetical = references(
+        assumed(hypothetical=make_grant(verbs=frozenset({"modify"}), locus="IF-3"))
+    )
+    assert ("hypothetical.locus", "IF-3") in hypothetical
 
 
 def test_an_assumption_without_a_hypothetical_holds_no_grant_reference():

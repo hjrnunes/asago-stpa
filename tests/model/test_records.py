@@ -39,6 +39,7 @@ from asago_stpa.model.purpose import (
     Vulnerability,
 )
 from asago_stpa.model.structure import (
+    ActionScope,
     Belief,
     BeliefCategory,
     BeliefCondition,
@@ -50,6 +51,7 @@ from asago_stpa.model.structure import (
     CoordinationAssessment,
     DecisionCondition,
     Entity,
+    EntityScope,
     InformationFlow,
     InformationItem,
     InputCondition,
@@ -221,6 +223,20 @@ MINIMAL: dict[type[BaseModel], dict] = {
         "statement": "s",
     },
     SystemFunction: {"id": "F-1", "statement": "s", "from_goals": ("VAL-1",)},
+    EntityScope: {
+        "id": "ES-1",
+        "entity": "E-1",
+        "proposed": "environment",
+        "scope": "system_under_test",
+        "reason": "r",
+    },
+    ActionScope: {
+        "id": "AS-1",
+        "action": "CA-1",
+        "proposed": "outside_scope",
+        "scope": "under_test",
+        "reason": "r",
+    },
     Entity: {
         "id": "E-1",
         "name": "n",
@@ -423,6 +439,8 @@ def ref(path, namespace, *prefixes):
 
 # Every position typed with an ID alias. A record that is absent here has none.
 EXPECTED_REFERENCES = {
+    EntityScope: {ref("entity", "element", "E")},
+    ActionScope: {ref("action", "element", "CA")},
     Stakeholder: {ref("values[]", "element", "VAL")},
     Value: {ref("stakeholder", "element", "ST")},
     Loss: {ref("from_values[]", "element", "VAL"), ref("from_risks[]", "risk")},
@@ -721,3 +739,20 @@ def test_an_analysis_input_defaults_to_no_tools_and_no_supporting_sources():
     item = make(AnalysisInput)
     assert item.tools is None
     assert item.supporting_sources == ()
+
+
+def test_an_action_scope_keeps_its_promotion_evidence_whole():
+    base = {
+        "id": "CAS-1",
+        "rev": 0,
+        "derived_from": (),
+        "action": "CA-1",
+        "proposed": "outside_scope",
+        "scope": "environment_state",
+        "reason": "A test can set it up.",
+    }
+    whole = {"causal_link": "it sets x", "intervention": "play", "observable": "reply"}
+    assert ActionScope.model_validate({**base, **whole}).observable == "reply"
+    assert ActionScope.model_validate(base).causal_link is None
+    with pytest.raises(ValueError, match="all set or all empty"):
+        ActionScope.model_validate({**base, "causal_link": "it sets x"})

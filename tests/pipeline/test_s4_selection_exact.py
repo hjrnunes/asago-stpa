@@ -24,10 +24,8 @@ def snap_of_run():
     return run_stage(FakeAcquirer(replies())).snapshot
 
 
-def chosen(refs, action="CA-1") -> Stage4ContextSelection:
-    return Stage4ContextSelection(
-        action_ref=action, variable_refs=tuple(refs), rationale="r"
-    )
+def chosen(refs) -> Stage4ContextSelection:
+    return Stage4ContextSelection(variable_refs=tuple(refs), rationale="r")
 
 
 def test_every_thing_a_selection_set_aside_is_noted_in_exact_words():
@@ -83,13 +81,6 @@ def test_the_refs_read_and_the_refs_chosen_must_pair_one_to_one():
     with pytest.raises(ValueError):
         rules._stripped(("a", "b"), ("a",))
     assert rules._stripped(("X-1 a", "X-2"), ("X-1", "X-2")) == (("X-1 a", "X-1"),)
-
-
-def test_the_last_attempt_refuses_only_a_reply_for_another_action():
-    assert rules.check_selection_last(chosen(["X-9"]), FACTS) == ()
-    assert rules.check_selection_last(chosen(["X-1"], "CA-2"), FACTS) == (
-        "action_ref must be CA-1, not CA-2",
-    )
 
 
 def run_select(replied):

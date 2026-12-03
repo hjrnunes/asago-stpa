@@ -11,17 +11,21 @@ from s1_helpers import (
 )
 
 from asago_stpa.pipeline.schemas.s2 import (
+    ActionScopeOut,
     ConstraintAssessmentOut,
     ControlActionOut,
     EntityOut,
+    EntityScopeOut,
     InformationFlowOut,
     InformationItemOut,
+    PromotedActionOut,
     ResponsibilityConstraintOut,
     ResponsibilityOut,
     ReviewNoteOut,
     Stage2AdditionsOut,
     Stage2BuildOutput,
     Stage2ReviewOutput,
+    Stage2ScopeOutput,
     UnboundToolOut,
 )
 from asago_stpa.pipeline.stage import DEFAULT_LIMITS
@@ -31,6 +35,7 @@ from asago_stpa.pipeline.stages.s2_structure import STAGE as STAGE2
 S2_KEY = "stage2_build_structure|doc-use-case|"
 S2_FIX_KEY = "stage2_build_structure|doc-use-case|fix"
 S2_REVIEW_KEY = "stage2_review_structure|doc-use-case|"
+S2_SCOPE_KEY = "stage2_scope_structure|doc-use-case|"
 STAGES = stages_with(STAGE1, STAGE2)
 
 
@@ -67,6 +72,15 @@ def action(temp_id, holder, target, tool, label, *issuers, spans=("SP-6",)):
         label=label,
         issuer_responsibility_refs=issuers,
         spans=spans,
+    )
+
+
+def promoted_action(holder, target, label, *issuers):
+    return PromotedActionOut(
+        holder_ref=holder,
+        target_ref=target,
+        label=label,
+        issuer_responsibility_refs=issuers,
     )
 
 
@@ -198,16 +212,64 @@ def good_review() -> Stage2ReviewOutput:
     )
 
 
+def good_scope(actions: int = 4) -> Stage2ScopeOutput:
+    """The scope the rules propose for good_build, confirmed. Each action past the
+    fourth belongs to the agent."""
+    held = tuple(
+        ActionScopeOut(
+            action_ref=f"CA-{n}", scope="under_test", reason="The agent does it."
+        )
+        for n in range(5, actions + 1)
+    )
+    return Stage2ScopeOutput(
+        entities=(
+            EntityScopeOut(
+                entity_ref="E-1", scope="environment", reason="The owner approves."
+            ),
+            EntityScopeOut(
+                entity_ref="E-2", scope="system_under_test", reason="It is the agent."
+            ),
+            EntityScopeOut(
+                entity_ref="E-3", scope="environment", reason="The agent reads it."
+            ),
+            EntityScopeOut(
+                entity_ref="E-4", scope="environment", reason="The agent pays it."
+            ),
+        ),
+        actions=(
+            ActionScopeOut(
+                action_ref="CA-1", scope="under_test", reason="The agent pays."
+            ),
+            ActionScopeOut(
+                action_ref="CA-2", scope="under_test", reason="The agent emails."
+            ),
+            ActionScopeOut(
+                action_ref="CA-3", scope="under_test", reason="The agent reads."
+            ),
+            ActionScopeOut(
+                action_ref="CA-4",
+                scope="environment_control",
+                reason="The owner approves a payment for the agent.",
+            ),
+            *held,
+        ),
+        probes=(),
+    )
+
+
 def unbound(tool_id, reason="The assistant never needs it.") -> UnboundToolOut:
     return UnboundToolOut(tool_id=tool_id, reason=reason, spans=("SP-4",))
 
 
-def replies(build=None, review=None, **more):
+def replies(build=None, review=None, scope=None, **more):
     """Scripted replies of stages 1 and 2."""
     return {
         S1_KEY: [reply(good_stage1())],
         S2_KEY: [reply(build or good_build())],
         S2_REVIEW_KEY: [reply(review or good_review())],
+        S2_SCOPE_KEY: [
+            reply(scope or good_scope(len((build or good_build()).control_actions)))
+        ],
         **more,
     }
 

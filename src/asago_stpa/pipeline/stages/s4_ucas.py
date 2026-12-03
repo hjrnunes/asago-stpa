@@ -17,7 +17,14 @@ from asago_stpa.model.base import ProvenanceRef
 from asago_stpa.model.ledger import INVALID_AFTER_CORRECTIONS, QuestionKey
 from asago_stpa.model.snapshot import Snapshot, with_added
 from asago_stpa.model.structure import ControlAction
-from asago_stpa.pipeline.calls import Call, CallResult, Check, ask, record_calls
+from asago_stpa.pipeline.calls import (
+    Call,
+    CallResult,
+    Check,
+    ask,
+    no_problems,
+    record_calls,
+)
 from asago_stpa.pipeline.prompts.s4 import judge_messages, select_messages
 from asago_stpa.pipeline.schemas.s4 import Stage4ActionJudgement, Stage4ContextSelection
 from asago_stpa.pipeline.stage import StageContext, StageSpec
@@ -40,7 +47,6 @@ from asago_stpa.pipeline.validators.s4 import (
     SelectFacts,
     check_judgement,
     check_selection,
-    check_selection_last,
     fit_to_rows,
     read_selection,
 )
@@ -95,9 +101,6 @@ async def select_context(
     def check(output: BaseModel) -> Problems:
         return check_selection(cast(Stage4ContextSelection, output), facts)
 
-    def last(output: BaseModel) -> Problems:
-        return check_selection_last(cast(Stage4ContextSelection, output), facts)
-
     system, user = select_messages(
         snap, action, pool, limits.max_context_vars, limits.max_table_rows
     )
@@ -108,7 +111,9 @@ async def select_context(
         output=Stage4ContextSelection,
         subjects=(action.id,),
     )
-    return await ask(ctx, call, check, last)
+    # The last attempt takes the refs it can use; `read_selection` sets the rest
+    # aside with a finding.
+    return await ask(ctx, call, check, no_problems)
 
 
 async def judge_action(

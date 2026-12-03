@@ -81,10 +81,10 @@ Run these one at a time before a release:
 1. `scripts/quality.sh`: ruff, then the CRAP gate.
 2. `uv run --frozen python scripts/gen_contract.py --check`: the published schema
    and fixtures match their builders.
-3. The mutation gate over the 20 critical modules, in batches. Run
+3. The mutation gate over the 34 critical modules, in batches. Run
    `MUTMUT_MAX_CHILDREN=5 scripts/mutation.sh <modules>` once per batch, then run
    `uv run --frozen python scripts/mutation_gate.py` with no argument: it judges
-   all 20 modules from the saved results. Each batch runs for a long time, so
+   all 34 modules from the saved results. Each batch runs for a long time, so
    redirect its output to a file and run nothing else from the gate scripts
    meanwhile. The result is current while no commit after the batches touches
    `src`, `mutation`, `pyproject.toml` or `uv.lock`; after such a commit, rerun

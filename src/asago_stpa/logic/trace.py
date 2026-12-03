@@ -6,17 +6,19 @@ that name it, a loss to its vulnerabilities, a vulnerability to the constraints
 that prevent it and to the unsafe control actions (UCAs) that cite it, a UCA to
 its seeds, a seed to the loss scenarios built from it, and a scenario to the
 requirements that cover it. A scenario continues a branch only through a
-vulnerability it names. A seed of any class takes part, so a scenario from a
-class 3 or 4 seed is a scenario branch like any other.
+vulnerability it names. A seed of any causal category takes part, so a scenario
+from a control_path or controlled_process seed is a scenario branch like any other.
 
-Reachability never stands for coverage: `risk_branches` reports every maximal
-path with the stage it reached and its status, and a reader judges coverage from
-those, branch by branch.
+Reachability never stands for coverage: a factor the graph offers a risk is
+"motivated by" it, and only a verdict says that it tests it. `risk_branches`
+reports every maximal path with the stage it reached and its status, and a
+reader judges coverage from those, branch by branch.
 """
 
 from collections.abc import Callable, Iterable, Iterator
 from itertools import chain
 from operator import attrgetter
+from typing import Literal
 
 from asago_stpa.logic.availability import unavailable_ids
 from asago_stpa.logic.cubes import intersects
@@ -27,10 +29,28 @@ from asago_stpa.logic.current import (
     current_scenarios,
     current_ucas,
 )
-from asago_stpa.model.base import Record
-from asago_stpa.model.bundle import RiskBranch
+from asago_stpa.model.base import Frozen, Record
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.ucas import UCA
+
+
+class RiskBranch(Frozen):
+    """One path of the trace graph: how one input risk reaches the analysis."""
+
+    risk_id: str
+    path: tuple[str, ...]
+    stage: Literal[
+        "risk",
+        "loss",
+        "vulnerability",
+        "constraint",
+        "uca",
+        "seed",
+        "loss_scenario",
+        "requirement",
+    ]
+    status: Literal["refined", "open", "unresolved", "blocked", "not_applicable"]
+
 
 # A node of the graph: its stage, then its id. A walk is a path of nodes.
 Node = tuple[str, str]

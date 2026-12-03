@@ -23,11 +23,14 @@ from asago_stpa.model.requirements import ObservabilityAssessment, Requirement
 from asago_stpa.model.scenarios import (
     Actor,
     AdversaryAssumption,
+    CategoryDisposition,
     CausalFactor,
     LossScenario,
+    RiskAttribution,
     ScenarioSeed,
 )
 from asago_stpa.model.structure import (
+    ActionScope,
     Belief,
     BeliefUpdate,
     ConstraintActionAssessment,
@@ -36,6 +39,7 @@ from asago_stpa.model.structure import (
     ControlFlow,
     CoordinationAssessment,
     Entity,
+    EntityScope,
     InformationFlow,
     InformationItem,
     LoopConditionAssessment,
@@ -46,7 +50,6 @@ from asago_stpa.model.structure import (
 )
 from asago_stpa.model.ucas import (
     UCA,
-    CellAssessment,
     ContextKnowledgeAssessment,
     ContextTable,
     ControlConflict,
@@ -69,6 +72,8 @@ TABLES: tuple[tuple[str, type[Record]], ...] = (
     ("system_constraints", SystemConstraint),
     ("system_functions", SystemFunction),
     ("entities", Entity),
+    ("entity_scopes", EntityScope),
+    ("action_scopes", ActionScope),
     ("responsibilities", Responsibility),
     ("allocations", ResponsibilityAllocation),
     ("responsibility_constraints", ResponsibilityConstraint),
@@ -89,7 +94,6 @@ TABLES: tuple[tuple[str, type[Record]], ...] = (
     ("context_tables", ContextTable),
     ("region_judgements", RegionJudgement),
     ("function_judgements", FunctionJudgement),
-    ("cell_assessments", CellAssessment),
     ("ucas", UCA),
     ("control_conflicts", ControlConflict),
     ("controller_constraints", ControllerConstraint),
@@ -98,6 +102,8 @@ TABLES: tuple[tuple[str, type[Record]], ...] = (
     ("actors", Actor),
     ("adversary_assumptions", AdversaryAssumption),
     ("causal_factors", CausalFactor),
+    ("category_dispositions", CategoryDisposition),
+    ("risk_attributions", RiskAttribution),
     ("loss_scenarios", LossScenario),
     ("requirements", Requirement),
     ("observability", ObservabilityAssessment),
@@ -129,6 +135,8 @@ class Snapshot(Frozen):
     system_constraints: tuple[SystemConstraint, ...] = ()
     system_functions: tuple[SystemFunction, ...] = ()
     entities: tuple[Entity, ...] = ()
+    entity_scopes: tuple[EntityScope, ...] = ()
+    action_scopes: tuple[ActionScope, ...] = ()
     responsibilities: tuple[Responsibility, ...] = ()
     allocations: tuple[ResponsibilityAllocation, ...] = ()
     responsibility_constraints: tuple[ResponsibilityConstraint, ...] = ()
@@ -149,7 +157,6 @@ class Snapshot(Frozen):
     context_tables: tuple[ContextTable, ...] = ()
     region_judgements: tuple[RegionJudgement, ...] = ()
     function_judgements: tuple[FunctionJudgement, ...] = ()
-    cell_assessments: tuple[CellAssessment, ...] = ()
     ucas: tuple[UCA, ...] = ()
     control_conflicts: tuple[ControlConflict, ...] = ()
     controller_constraints: tuple[ControllerConstraint, ...] = ()
@@ -158,6 +165,8 @@ class Snapshot(Frozen):
     actors: tuple[Actor, ...] = ()
     adversary_assumptions: tuple[AdversaryAssumption, ...] = ()
     causal_factors: tuple[CausalFactor, ...] = ()
+    category_dispositions: tuple[CategoryDisposition, ...] = ()
+    risk_attributions: tuple[RiskAttribution, ...] = ()
     loss_scenarios: tuple[LossScenario, ...] = ()
     requirements: tuple[Requirement, ...] = ()
     observability: tuple[ObservabilityAssessment, ...] = ()

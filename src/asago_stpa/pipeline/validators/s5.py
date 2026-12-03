@@ -11,15 +11,19 @@ reply content gives the same records whatever order the model wrote it in.
 """
 
 import re
-from collections.abc import Callable, Hashable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from typing import Any, Protocol
 
+from asago_stpa.logic.ownership import agent_owned_loci
 from asago_stpa.model.base import Frozen, Record, SortedSet
+from asago_stpa.model.requirements import is_placeholder
+from asago_stpa.model.scenarios import CAUSAL_CATEGORIES
 from asago_stpa.model.snapshot import Snapshot, get
 from asago_stpa.model.structure import Belief, BeliefUpdate, InformationFlow
 from asago_stpa.model.ucas import UCA
 from asago_stpa.pipeline.schemas.s5 import (
     AdversaryAssumptionOut,
+    CategoryDispositionOut,
     CausalFactorOut,
     LossScenarioOut,
     ObservabilityOut,
@@ -27,12 +31,14 @@ from asago_stpa.pipeline.schemas.s5 import (
     Stage5UcaOutput,
 )
 from asago_stpa.pipeline.validators.common import (
+    blank_problems,
     cluster,
     normalise,
     repeated,
     union_ordered,
     unknown_refs,
 )
+from asago_stpa.vocabulary.load import observables_for
 
 # Words that carry no cause. Two factors that differ only in these count as the
 # same factor: plain token Jaccard gives 0.83 for one recorded pair
@@ -49,10 +55,12 @@ class Slice(Frozen):
     locus, an entity or a span."""
 
     uca: str
-    seeds: tuple[tuple[str, int], ...]
+    seeds: tuple[tuple[str, str], ...]
     vulnerabilities: tuple[str, ...]
     variables: tuple[str, ...]
     loci: SortedSet
+    # The loci where an agent_flaw cause may sit: the agent and what it owns.
+    agent_loci: SortedSet
     entities: SortedSet
     spans: SortedSet
     # Content words of the UCA and its constraint: a factor made of these only
@@ -136,7 +144,7 @@ def slice_of(snap: Snapshot, uca_id: str) -> Slice:
     uca = get(snap, uca_id)
     places = places_of(snap)
     seeds = (
-        (s.id, s.scenario_class) for s in snap.seeds if s.derived_from_uca == uca_id
+        (s.id, s.causal_category) for s in snap.seeds if s.derived_from_uca == uca_id
     )
     return Slice(
         uca=uca_id,
@@ -144,6 +152,7 @@ def slice_of(snap: Snapshot, uca_id: str) -> Slice:
         vulnerabilities=tuple(sorted(uca.vulnerabilities)),
         variables=tuple(entry.var for entry in uca.context),
         loci=frozenset(p.id for p in places),
+        agent_loci=agent_owned_loci(snap),
         entities=frozenset(e.id for e in snap.entities),
         spans=frozenset(s.id for s in snap.spans),
         restated=restated_words(snap, uca),
@@ -165,11 +174,6 @@ def _unknown(label: str, used: Iterable[str], known: Iterable[str]) -> tuple[str
 
 def _repeated(label: str, ids: Iterable[str]) -> tuple[str, ...]:
     return _says(label, "repeats the temp_id", repeated(ids))
-
-
-def _blank(label: str, pairs: Iterable[tuple[str, str | None]]) -> tuple[str, ...]:
-    empty = (i for i, text in pairs if not (text or "").strip())
-    return _says(label, "is empty for", empty)
 
 
 def _spans_of(out: Stage5UcaOutput) -> tuple[str, ...]:
@@ -206,20 +210,50 @@ def _check_actors(sl: Slice, out: Stage5UcaOutput) -> tuple[str, ...]:
     )
 
 
-def _adversary_content(out: Stage5UcaOutput) -> tuple[str, ...]:
+def _adversary_content(sl: Slice, out: Stage5UcaOutput) -> tuple[str, ...]:
     held = out.adversary_assumptions
     no_verbs = (a.temp_id for a in held if not a.verbs)
+    assumed = (a for a in held if a.access_basis == "assumed")
+    bare = (
+        a.temp_id
+        for a in held
+        if a.access_basis == "evidenced"
+        and not a.spans
+        and a.locus_ref not in sl.untrusted
+    )
     return (
         *_says("adversary_assumptions", "has no verbs:", no_verbs),
-        *_blank(
-            "adversary_assumptions.rationale", ((a.temp_id, a.rationale) for a in held)
+        *blank_problems(
+            "adversary_assumptions.rationale",
+            ((a.temp_id, a.rationale) for a in assumed),
         ),
+        *_says(
+            "adversary_assumptions",
+            "has access_basis evidenced with no cited sentence and no locus that "
+            "carries content an outsider writes (cite a sentence, or use assumed "
+            "with a rationale):",
+            bare,
+        ),
+    )
+
+
+def _placeholders(sl: Slice, out: Stage5UcaOutput) -> Iterator[str]:
+    """The assumptions with no verbs, a locus that is not one of the slice and an
+    actor that names no entity and acts in no other assumption."""
+    held = out.adversary_assumptions
+    anchored = {a.temp_id for a in out.actors if a.entity_ref} | {
+        a.actor_ref for a in held if a.verbs
+    }
+    return (
+        a.temp_id
+        for a in held
+        if not a.verbs and a.actor_ref not in anchored and a.locus_ref not in sl.loci
     )
 
 
 def _check_adversaries(sl: Slice, out: Stage5UcaOutput) -> tuple[str, ...]:
     held = out.adversary_assumptions
-    actors = (a.temp_id for a in out.actors)
+    actors = tuple(a.temp_id for a in out.actors)
     return (
         *_repeated("adversary_assumptions", (a.temp_id for a in held)),
         *_unknown(
@@ -228,32 +262,60 @@ def _check_adversaries(sl: Slice, out: Stage5UcaOutput) -> tuple[str, ...]:
         *_unknown(
             "adversary_assumptions.locus_ref", (a.locus_ref for a in held), sl.loci
         ),
-        *_adversary_content(out),
+        *_adversary_content(sl, out),
+        *_says(
+            "adversary_assumptions",
+            "looks like a placeholder (no verbs, and an actor and a locus that "
+            "name nothing); when no attack applies, return empty lists for actors "
+            "and adversary_assumptions:",
+            _placeholders(sl, out),
+        ),
     )
 
 
-def _wrong_class(
-    held: Sequence[CausalFactorOut], classes: dict[str, int]
-) -> Iterable[str]:
-    return (
-        f.temp_id
-        for f in held
-        if f.seed_ref in classes and classes[f.seed_ref] != f.scenario_class
-    )
+_RANK = {category: n for n, category in enumerate(CAUSAL_CATEGORIES)}
+
+
+def _category_rank(category: str) -> int:
+    return _RANK[category]
+
+
+def categories_of(sl: Slice) -> tuple[str, ...]:
+    """The causal categories the UCA has a seed for."""
+    return tuple(category for _, category in sl.seeds)
+
+
+def seed_of(sl: Slice) -> dict[str, str]:
+    """The seed id of each causal category of the UCA."""
+    return {category: seed for seed, category in sl.seeds}
 
 
 def _check_factor_refs(sl: Slice, out: Stage5UcaOutput) -> tuple[str, ...]:
     held = out.causal_factors
-    classes = dict(sl.seeds)
     return (
         *_repeated("causal_factors", (f.temp_id for f in held)),
-        *_unknown("causal_factors.seed_ref", (f.seed_ref for f in held), classes),
-        *_says(
-            "causal_factors",
-            "has a scenario_class that is not its seed's class:",
-            _wrong_class(held, classes),
+        *_unknown(
+            "causal_factors.causal_category",
+            (f.causal_category for f in held),
+            categories_of(sl),
         ),
         *_unknown("causal_factors.locus_ref", (f.locus_ref for f in held), sl.loci),
+    )
+
+
+def _check_agent_flaw_loci(sl: Slice, out: Stage5UcaOutput) -> tuple[str, ...]:
+    foreign = (
+        f.temp_id
+        for f in out.causal_factors
+        if f.origin == "agent_flaw" and f.locus_ref not in sl.agent_loci
+    )
+    return _says(
+        "causal_factors",
+        "has the origin agent_flaw at a locus the agent does not own (use "
+        "software_flaw for a backend or tool, environment, or adversarial; "
+        "agent_flaw fits only the agent, its responsibilities, beliefs, belief "
+        "updates and control actions):",
+        foreign,
     )
 
 
@@ -291,18 +353,22 @@ def _has_stray_adversary(f: CausalFactorOut) -> bool:
 
 
 def _members_of(out: Stage5UcaOutput, s: LossScenarioOut) -> frozenset[str]:
-    """The factors a scenario may use: those of its own seeds."""
-    return frozenset(f.temp_id for f in out.causal_factors if f.seed_ref in s.seed_refs)
+    """The factors a scenario may use: those of its own causal categories."""
+    return frozenset(
+        f.temp_id
+        for f in out.causal_factors
+        if f.causal_category in s.causal_categories
+    )
 
 
 def _status_problems(label: str, s: LossScenarioOut) -> tuple[str, ...]:
     if s.status == "refined":
-        ok = bool(s.seed_refs and (s.requires or any(s.alternatives)))
+        ok = bool(s.causal_categories and (s.requires or any(s.alternatives)))
         return (
             ()
             if ok
             else (
-                f"{label}: a refined scenario needs seed_refs and at least one "
+                f"{label}: a refined scenario needs causal_categories and at least one "
                 "factor in requires or alternatives",
             )
         )
@@ -319,7 +385,7 @@ def _scenario_problems(
     label = f"loss_scenarios[{s.temp_id}]"
     used = (*s.requires, *(f for group in s.alternatives for f in group))
     return (
-        *_unknown(f"{label}.seed_refs", s.seed_refs, (sd for sd, _ in sl.seeds)),
+        *_unknown(f"{label}.causal_categories", s.causal_categories, categories_of(sl)),
         *_unknown(
             f"{label}.vulnerability_refs", s.vulnerability_refs, sl.vulnerabilities
         ),
@@ -358,6 +424,9 @@ def _requirement_problems(r: RequirementOut, known: frozenset[str]) -> tuple[str
 OBSERVABILITY_RULE = "scenarios.observability_incomplete"
 _TBD_WORD = re.compile(r"\bTBD\b")
 _NEEDS_COMPLETION = frozenset({"attempt", "result", "reply"})
+# A kind that needs a completion unless its role already says so: only an outcome
+# read at its source may leave it null.
+_NEEDS_COMPLETION_UNLESS_PROXY = frozenset({"state"})
 
 
 def _empty(text: str | None) -> bool:
@@ -369,7 +438,13 @@ def _completion_problem(label: str, o: ObservabilityOut) -> tuple[str, ...]:
     whichever makes the model write it."""
     if not _empty(o.completion):
         return ()
-    if o.evidence_kind in _NEEDS_COMPLETION:
+    role = o.observation_role
+    by_kind = (
+        o.evidence_kind in _NEEDS_COMPLETION
+        or (o.evidence_kind in _NEEDS_COMPLETION_UNLESS_PROXY and role != "proxy")
+        or (o.evidence_kind == "outcome" and role is None)
+    )
+    if by_kind:
         return (
             f"{label}: evidence_kind={o.evidence_kind!r} needs a non-empty "
             "completion stating what this evidence leaves unobserved",
@@ -380,6 +455,46 @@ def _completion_problem(label: str, o: ObservabilityOut) -> tuple[str, ...]:
             "stating what this proxy leaves unobserved relative to source_outcome",
         )
     return ()
+
+
+def _observable_problems(label: str, o) -> tuple[str, ...]:
+    """The observable a test reads must be one that carries the evidence kind."""
+    if o.evidence_kind == "unknown":
+        return (
+            (f"{label}: observable is null when evidence_kind is unknown",)
+            if o.observable is not None
+            else ()
+        )
+    allowed = observables_for(o.evidence_kind)
+    if o.observable in allowed:
+        return ()
+    return (
+        f"{label}: observable {o.observable!r} cannot carry evidence_kind "
+        f"{o.evidence_kind}; use {' or '.join(allowed)}",
+    )
+
+
+def fill_observables(out: Stage5UcaOutput) -> Stage5UcaOutput:
+    """The reply with an observable that cannot carry the evidence kind, or none,
+    set to the first that can, and one that an unknown kind carries cleared. The
+    contract rejects any other observable, so the last attempt repairs it, and
+    `observability_notes` of the reply as given records the repair."""
+
+    def fixed(o):
+        if o.evidence_kind == "unknown":
+            return o.model_copy(update={"observable": None})
+        allowed = observables_for(o.evidence_kind)
+        return (
+            o
+            if o.observable in allowed
+            else o.model_copy(update={"observable": allowed[0]})
+        )
+
+    requirements = tuple(
+        r.model_copy(update={"observability": fixed(r.observability)})
+        for r in out.requirements
+    )
+    return out.model_copy(update={"requirements": requirements})
 
 
 def _obs_problems(r: RequirementOut) -> tuple[str, ...]:
@@ -401,6 +516,12 @@ def _obs_problems(r: RequirementOut) -> tuple[str, ...]:
             (f"{label}: non-unknown observability needs a non-empty residual",)
             if o.evidence_kind != "unknown" and _empty(o.residual)
             else ()
+        ),
+        *_observable_problems(label, o),
+        *(
+            f"{label}: {name} is the placeholder {text!r}; write a statement or null"
+            for name, text in (("completion", o.completion), ("residual", o.residual))
+            if is_placeholder(text)
         ),
     )
 
@@ -450,9 +571,7 @@ _SLICE_REFS = (
     ("context_knowledge", "variable_ref", "variables"),
     ("actors", "entity_ref", "entities"),
     ("adversary_assumptions", "locus_ref", "loci"),
-    ("causal_factors", "seed_ref", "seeds"),
     ("causal_factors", "locus_ref", "loci"),
-    ("loss_scenarios", "seed_refs", "seeds"),
     ("loss_scenarios", "vulnerability_refs", "vulnerabilities"),
 )
 
@@ -462,7 +581,6 @@ def _known_ids(sl: Slice) -> dict[str, frozenset[str]]:
         "variables": frozenset(sl.variables),
         "entities": frozenset(sl.entities),
         "loci": frozenset(sl.loci),
-        "seeds": frozenset(sd for sd, _ in sl.seeds),
         "vulnerabilities": frozenset(sl.vulnerabilities),
     }
 
@@ -682,14 +800,190 @@ def _covered(out: Stage5UcaOutput) -> set[str]:
     return {ref for r in out.requirements for ref in r.loss_scenario_refs}
 
 
-def _check_seeds_used(sl: Slice, out: Stage5UcaOutput) -> tuple[str, ...]:
-    used = {f.seed_ref for f in out.causal_factors}
-    used |= {sd for s in out.loss_scenarios for sd in s.seed_refs}
+def _check_seeds_accounted(sl: Slice, out: Stage5UcaOutput) -> tuple[str, ...]:
+    held = {f.causal_category for f in out.causal_factors}
+    held |= {d.causal_category for d in out.category_dispositions}
     return _says(
         "analysis",
-        "does not use the seed (give it a factor or a not_applicable scenario):",
-        (sd for sd, _ in sl.seeds if sd not in used),
+        "does not account for the causal category (give it a causal factor, or a "
+        "category_dispositions entry with one sentence of reason):",
+        (c for c in categories_of(sl) if c not in held),
     )
+
+
+def _contradicted(out: Stage5UcaOutput) -> tuple[str, ...]:
+    """The causal categories that have both a factor and a category disposition."""
+    factors = {f.causal_category for f in out.causal_factors}
+    return tuple(
+        sorted(
+            {
+                d.causal_category
+                for d in out.category_dispositions
+                if d.causal_category in factors
+            },
+            key=_category_rank,
+        )
+    )
+
+
+def _check_dispositions(
+    sl: Slice, out: Stage5UcaOutput, final: bool
+) -> tuple[str, ...]:
+    held = out.category_dispositions
+    return (
+        *_says(
+            "category_dispositions",
+            "repeats the causal_category",
+            repeated(d.causal_category for d in held),
+        ),
+        *_unknown(
+            "category_dispositions.causal_category",
+            (d.causal_category for d in held),
+            categories_of(sl),
+        ),
+        *blank_problems(
+            "category_dispositions.reason",
+            ((d.causal_category, d.reason) for d in held),
+        ),
+        *(
+            ()
+            if final
+            else _says(
+                "category_dispositions",
+                "gives a reason for a causal category that also has a causal factor "
+                "(keep one):",
+                _contradicted(out),
+            )
+        ),
+    )
+
+
+def _check_vulnerabilities(sl: Slice, out: Stage5UcaOutput) -> tuple[str, ...]:
+    if not sl.vulnerabilities:
+        return _says(
+            "loss_scenarios",
+            "is refined, but this UCA names no vulnerability; give it the status open:",
+            (s.temp_id for s in out.loss_scenarios if s.status == "refined"),
+        )
+    bare = (
+        s.temp_id
+        for s in out.loss_scenarios
+        if s.status == "refined" and not s.vulnerability_refs
+    )
+    return _says(
+        "loss_scenarios",
+        "is refined without a vulnerability_ref (name at least one of "
+        f"{', '.join(sl.vulnerabilities)}):",
+        bare,
+    )
+
+
+VULNERABILITIES_RULE = "scenarios.vulnerabilities_defaulted"
+UNACCOUNTED_RULE = "scenarios.seed_unaccounted"
+CONTRADICTED_RULE = "scenarios.disposition_contradicted"
+
+
+def drop_contradicted(out: Stage5UcaOutput) -> tuple[Stage5UcaOutput, tuple[Note, ...]]:
+    """Leave out the dispositions of categories that also have a causal factor: the
+    factor says more than the disposition. Each drop comes back as a note."""
+    gone = _contradicted(out)
+    kept = tuple(d for d in out.category_dispositions if d.causal_category not in gone)
+    notes = tuple(
+        (
+            CONTRADICTED_RULE,
+            f"category {c} has a causal factor, so its not-applicable reason is "
+            "left out",
+        )
+        for c in gone
+    )
+    return out.model_copy(update={"category_dispositions": kept}), notes
+
+
+def account_for_seeds(
+    sl: Slice, out: Stage5UcaOutput
+) -> tuple[Stage5UcaOutput, tuple[Note, ...]]:
+    """A disposition for each category left with no factor and no disposition,
+    because its factors were dropped as empty. Each one comes back as a note."""
+    held = {f.causal_category for f in out.causal_factors}
+    held |= {d.causal_category for d in out.category_dispositions}
+    bare = tuple(c for c in categories_of(sl) if c not in held)
+    added = tuple(
+        CategoryDispositionOut(
+            causal_category=c,
+            reason="no cause survived the checks of the reply",
+        )
+        for c in bare
+    )
+    notes = tuple(
+        (UNACCOUNTED_RULE, f"category {c} ended with no causal factor and no reason")
+        for c in bare
+    )
+    kept = (*out.category_dispositions, *added)
+    return out.model_copy(update={"category_dispositions": kept}), notes
+
+
+def _vulnerability_change(sl: Slice) -> tuple[dict[str, object], str]:
+    if sl.vulnerabilities:
+        return (
+            {"vulnerability_refs": sl.vulnerabilities},
+            "took the vulnerabilities of its UCA",
+        )
+    return (
+        {"status": "open", "reason": "its UCA has no vulnerability"},
+        "is left open: its UCA has no vulnerability",
+    )
+
+
+def default_vulnerabilities(
+    sl: Slice, out: Stage5UcaOutput
+) -> tuple[Stage5UcaOutput, tuple[Note, ...]]:
+    """Give a refined scenario with no vulnerability those of its UCA. A UCA with
+    none leaves the scenario open, and the requirements that covered only it go.
+    Each repair comes back as a note."""
+    bare = tuple(
+        s
+        for s in out.loss_scenarios
+        if s.status == "refined" and not s.vulnerability_refs
+    )
+    if not bare:
+        return out, ()
+    ids = {s.temp_id for s in bare}
+    change, say = _vulnerability_change(sl)
+    fixed = tuple(
+        s.model_copy(update=change) if s.temp_id in ids else s
+        for s in out.loss_scenarios
+    )
+    notes = tuple(
+        (VULNERABILITIES_RULE, f"scenario {s.temp_id} named no vulnerability and {say}")
+        for s in bare
+    )
+    reply = out.model_copy(update={"loss_scenarios": fixed})
+    if sl.vulnerabilities:
+        return reply, notes
+    trimmed, more = trim_requirements(reply)
+    return trimmed, (*notes, *more)
+
+
+def clear_placeholders(out: Stage5UcaOutput) -> Stage5UcaOutput:
+    """The reply with a placeholder in completion or residual read as no text."""
+
+    def clean(text: str | None) -> str | None:
+        return None if is_placeholder(text) else text
+
+    requirements = tuple(
+        r.model_copy(
+            update={
+                "observability": r.observability.model_copy(
+                    update={
+                        "completion": clean(r.observability.completion),
+                        "residual": clean(r.observability.residual),
+                    }
+                )
+            }
+        )
+        for r in out.requirements
+    )
+    return out.model_copy(update={"requirements": requirements})
 
 
 DEGENERATE_RULE = "scenarios.factor_degenerate"
@@ -806,10 +1100,13 @@ def check_output(
         *_check_factor_refs(sl, out),
         *(() if final else _check_explanations(sl, out)),
         *_check_factor_origin(out),
+        *_check_agent_flaw_loci(sl, out),
+        *_check_dispositions(sl, out, final),
         *_check_scenarios(sl, out),
+        *(() if final else _check_vulnerabilities(sl, out)),
         *_check_requirements(out),
         *(() if final else _check_observability(out)),
-        *_check_seeds_used(sl, out),
+        *(() if final else _check_seeds_accounted(sl, out)),
     )
 
 
@@ -887,9 +1184,12 @@ def _unite_adversary(
     members: Sequence[AdversaryAssumptionOut],
 ) -> AdversaryAssumptionOut:
     keeper = members[0]
+    evidenced = any(m.access_basis == "evidenced" for m in members)
     return keeper.model_copy(
         update={
             "verbs": _adversary_key(keeper)[2],
+            "access_basis": "evidenced" if evidenced else "assumed",
+            "rationale": next((m.rationale for m in members if m.rationale), None),
             "prerequisites": union_ordered(*(m.prerequisites for m in members)),
             "spans": union_ordered(*(m.spans for m in members)),
         }
@@ -922,23 +1222,22 @@ def _merge_adversaries(out: Stage5UcaOutput) -> Stage5UcaOutput:
     )
 
 
-def _factor_order(f: CausalFactorOut) -> tuple[int, str, str, str, str, str]:
+def _factor_order(f: CausalFactorOut) -> tuple[int, str, str, str, str]:
     return (
-        f.scenario_class,
+        _category_rank(f.causal_category),
         content_text(f.explanation),
         f.origin,
         f.locus_ref,
-        f.seed_ref,
         f.temp_id,
     )
 
 
 def _unite_factors(members: Sequence[CausalFactorOut], new_id: str) -> CausalFactorOut:
-    components = (m.component for m in members if m.component is not None)
+    parts = (m.decision_part for m in members if m.decision_part is not None)
     return members[0].model_copy(
         update={
             "temp_id": new_id,
-            "component": next(components, None),
+            "decision_part": next(parts, None),
             "failure": any(m.failure for m in members),
             "spans": union_ordered(*(m.spans for m in members)),
         }
@@ -953,11 +1252,14 @@ def _alternatives(groups: Iterable[Iterable[str]]) -> tuple[tuple[str, ...], ...
 def _remap_scenario(s: LossScenarioOut, mapping: dict[str, str]) -> LossScenarioOut:
     return s.model_copy(
         update={
-            "seed_refs": tuple(sorted(set(s.seed_refs))),
+            "causal_categories": tuple(
+                sorted(set(s.causal_categories), key=_category_rank)
+            ),
             "vulnerability_refs": tuple(sorted(set(s.vulnerability_refs))),
             "requires": _ranked(_remap(s.requires, mapping)),
             "alternatives": _alternatives(_remap(g, mapping) for g in s.alternatives),
-            "assumptions": union_ordered(s.assumptions),
+            "environment_preconditions": union_ordered(s.environment_preconditions),
+            "unverified_assumptions": union_ordered(s.unverified_assumptions),
         }
     )
 
@@ -966,7 +1268,7 @@ def _merge_factors(out: Stage5UcaOutput, threshold: float) -> Stage5UcaOutput:
     ordered = sorted(out.causal_factors, key=_factor_order)
     clusters = _groups(
         ordered,
-        lambda f: (f.scenario_class, f.origin),
+        lambda f: (f.causal_category, f.origin),
         lambda f: content_text(f.explanation),
         threshold,
     )
@@ -983,16 +1285,16 @@ def _merge_factors(out: Stage5UcaOutput, threshold: float) -> Stage5UcaOutput:
 
 def _scenario_identity(
     s: LossScenarioOut,
-) -> tuple[tuple[str, ...], tuple[int, ...], tuple[tuple[int, ...], ...]]:
+) -> tuple[tuple[int, ...], tuple[int, ...], tuple[tuple[int, ...], ...]]:
     return (
-        s.seed_refs,
+        tuple(map(_category_rank, s.causal_categories)),
         tuple(map(_rank, s.requires)),
         tuple(tuple(map(_rank, g)) for g in s.alternatives),
     )
 
 
 def _scenario_order(s: LossScenarioOut) -> tuple:
-    rank = {"refined": 0, "open": 1, "not_applicable": 2}[s.status]
+    rank = {"refined": 0, "open": 1}[s.status]
     return (*_scenario_identity(s), rank, s.mode, s.temp_id)
 
 
@@ -1005,7 +1307,12 @@ def _unite_scenarios(
             "vulnerability_refs": tuple(
                 sorted({v for m in members for v in m.vulnerability_refs})
             ),
-            "assumptions": union_ordered(*(m.assumptions for m in members)),
+            "environment_preconditions": union_ordered(
+                *(m.environment_preconditions for m in members)
+            ),
+            "unverified_assumptions": union_ordered(
+                *(m.unverified_assumptions for m in members)
+            ),
         }
     )
 
@@ -1068,12 +1375,22 @@ def _merge_requirements(
     )
 
 
+def _merge_dispositions(
+    held: Sequence[CategoryDispositionOut],
+) -> tuple[CategoryDispositionOut, ...]:
+    """One disposition for each category, the first by reason, in category order."""
+    first: dict[str, CategoryDispositionOut] = {}
+    for d in sorted(held, key=lambda d: (_category_rank(d.causal_category), d.reason)):
+        first.setdefault(d.causal_category, d)
+    return tuple(first.values())
+
+
 def consolidate(
     out: Stage5UcaOutput, factor_jaccard: float, requirement_jaccard: float
 ) -> Stage5UcaOutput:
     """The reply with duplicates merged and every list in canonical order.
 
-    Factors merge within one scenario class and origin at `factor_jaccard` on
+    Factors merge within one causal category and origin at `factor_jaccard` on
     content words; requirements merge within one direction and coverage at
     `requirement_jaccard`. Scenarios that join the same seeds and factors merge.
     """
@@ -1082,4 +1399,9 @@ def consolidate(
     out, mapping = _merge_scenarios(out)
     out = _merge_requirements(out, mapping, requirement_jaccard)
     knowledge = sorted(out.context_knowledge, key=lambda k: k.variable_ref)
-    return out.model_copy(update={"context_knowledge": tuple(knowledge)})
+    return out.model_copy(
+        update={
+            "context_knowledge": tuple(knowledge),
+            "category_dispositions": _merge_dispositions(out.category_dispositions),
+        }
+    )

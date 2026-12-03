@@ -23,6 +23,7 @@ from asago_stpa.pipeline.schemas.s4 import (
     TimingOut,
 )
 from asago_stpa.pipeline.validators.common import (
+    blank_problems,
     flatten,
     has_min_words,
     normalise,
@@ -51,6 +52,8 @@ TIMING_RELATIONS = {
 _NO_JUSTIFICATION = (
     "no context, and no justification that the action is unsafe in every state"
 )
+_NO_VULNERABILITY = "it names no vulnerability"
+_BAD_TYPE = "its type applies to a continuous action only"
 _NO_CONTEXT = "no context, and not unconditional, so it says nothing"
 
 
@@ -82,6 +85,7 @@ class Reply(Frozen):
     declares, and the other regions and function needs of the same reply."""
 
     action: str
+    continuous: bool = True
     parameters: tuple[str, ...] = ()
     regions: tuple[RegionOut, ...] = ()
     needs: tuple[FunctionNeedOut, ...] = ()
@@ -95,6 +99,7 @@ class Rejection(Frozen):
     reason: str
     kept: bool = False
     doubted: bool = False
+    demoted: bool = False
 
 
 # The context selection.
@@ -157,25 +162,11 @@ def check_selection(output: Stage4ContextSelection, facts: SelectFacts) -> Probl
     known = dict(facts.candidates)
     chosen = tuple(_bare(ref, known) for ref in output.variable_refs)
     problems = (
-        _wrong_action(output.action_ref, facts.action),
         _count_problem(len(chosen), facts.max_vars),
         _strays(chosen, tuple(known), "is not a candidate variable"),
         _repeats(chosen),
     )
     return tuple(p for p in problems if p)
-
-
-def check_selection_last(
-    output: Stage4ContextSelection, facts: SelectFacts
-) -> Problems:
-    """The last attempt takes the refs it can use: only a reply for another action
-    is refused. `read_selection` sets the rest aside with a finding."""
-    problem = _wrong_action(output.action_ref, facts.action)
-    return (problem,) if problem else ()
-
-
-def _wrong_action(given: str, expected: str) -> str:
-    return "" if given == expected else f"action_ref must be {expected}, not {given}"
 
 
 def _count_problem(count: int, limit: int) -> str:
@@ -238,11 +229,18 @@ def check_judgement(output: Stage4ActionJudgement, facts: JudgeFacts) -> Problem
         for i, need in enumerate(output.function_needs)
         for p in _need_problems(f"function_needs[{i}]", need, facts, domains)
     )
-    head = (
-        _wrong_action(output.action_ref, facts.action),
-        _coverage_problem(output, facts),
+    head = (_coverage_problem(output, facts),)
+    blank = (
+        *blank_problems(
+            "regions.rationale",
+            ((f"[{i}]", r.rationale) for i, r in enumerate(output.regions)),
+        ),
+        *blank_problems(
+            "function_needs.rationale",
+            ((f"[{i}]", n.rationale) for i, n in enumerate(output.function_needs)),
+        ),
     )
-    return (*(p for p in head if p), *regions, *needs)
+    return (*(p for p in head if p), *regions, *needs, *blank)
 
 
 def expected_types(continuous: bool) -> tuple[str, ...]:
@@ -251,6 +249,10 @@ def expected_types(continuous: bool) -> tuple[str, ...]:
 
 
 def _coverage_problem(output: Stage4ActionJudgement, facts: JudgeFacts) -> str:
+    """A type with no region is a problem. The last attempt asks only for some
+    region: the cells of a type left out end unassessed, with a finding."""
+    if facts.final and output.regions:
+        return ""
     given = {r.uca_type for r in output.regions}
     missing = [t for t in expected_types(facts.continuous) if t not in given]
     if not missing:
@@ -268,9 +270,12 @@ def _region_problems(
     beside: tuple[dict[str, tuple[str, ...]], Reply],
 ) -> Problems:
     domains, reply = beside
+    # The last attempt leaves a region with an unknown column or a type the
+    # action cannot have to the gates, which drop it with a finding.
+    asked = not facts.final
     parts = (
-        _type_problems(label, region, facts),
-        context_problems(label, region.context, domains),
+        _type_problems(label, region, facts) if asked else (),
+        context_problems(label, region.context, domains) if asked else (),
         _soft_problems(label, region, facts, (domains, reply)),
         _vulnerability_problems(label, region, facts),
         _context_problems(label, region, facts),
@@ -325,9 +330,11 @@ def _vulnerability_problems(
     named = region.vulnerability_refs
     if region.verdict == "unresolved":
         return (
-            (f"{label}: an unresolved region names no vulnerability",) if named else ()
+            (f"{label}: an unresolved region names no vulnerability",)
+            if named and not facts.final
+            else ()
         )
-    if not named and region.verdict == "hazardous":
+    if not named and region.verdict == "hazardous" and not facts.final:
         return (f"{label}: a hazardous region names at least one vulnerability",)
     stray = _strays(named, facts.vulnerabilities, "is not a vulnerability")
     return (f"{label}: {stray}",) if stray else ()
@@ -356,7 +363,9 @@ def _spec_problems(label: str, region: RegionOut, facts: JudgeFacts) -> Problems
         _misplaced(label, "timing", region.timing, kind in TIMING_TYPES),
         _misplaced(label, "duration", region.duration, kind in DURATION_TYPES),
         _parameter_problem(label, region),
-        _relation_problems(label, region),
+        # The last attempt leaves a relation that does not fit the type to the
+        # gate, which drops that region and keeps the others.
+        () if facts.final else _relation_problems(label, region),
         _bound_problems(label, region.timing, facts.events),
         _bound_problems(label, region.duration, facts.events),
     )
@@ -369,16 +378,22 @@ def _misplaced(label: str, name: str, spec: object, allowed: bool) -> Problems:
     return ()
 
 
-def _relation_problems(label: str, region: RegionOut) -> Problems:
+def _relation_text(region: RegionOut) -> str | None:
+    """How the timing of a region misfits its type, or None when it fits."""
     allowed = TIMING_RELATIONS.get(region.uca_type)
     if allowed is None or region.timing is None:
-        return ()
+        return None
     if region.timing.relation in allowed:
-        return ()
+        return None
     return (
-        f"{label}: a {region.uca_type} timing relates the action to its reference "
-        f"with {' or '.join(allowed)}, not {region.timing.relation}",
+        f"timing relates the action to its reference with {' or '.join(allowed)}, "
+        f"not {region.timing.relation}"
     )
+
+
+def _relation_problems(label: str, region: RegionOut) -> Problems:
+    found = _relation_text(region)
+    return () if found is None else (f"{label}: a {region.uca_type} {found}",)
 
 
 def _parameter_problem(label: str, region: RegionOut) -> Problems:
@@ -634,7 +649,9 @@ def effective_context(
 
 
 def region_rejection(
-    region: RegionOut, domains: dict[str, tuple[str, ...]]
+    region: RegionOut,
+    domains: dict[str, tuple[str, ...]],
+    continuous: bool = True,
 ) -> str | None:
     """Why a hazardous region may not stand, or None.
 
@@ -642,11 +659,25 @@ def region_rejection(
     a timing region needs a reference event; a duration needs a reference or a
     stated bound.
     """
+    unsound = _unsound(region, domains, continuous)
+    if unsound is not None:
+        return unsound
     if region.verdict == "unresolved":
         return None
     if region.verdict == "excluded":
         return None if _says_something(region) else _NO_CONTEXT
     return _empty_context(region, domains) or _spec_rejection(region)
+
+
+def _unsound(
+    region: RegionOut, domains: dict[str, tuple[str, ...]], continuous: bool
+) -> str | None:
+    """Why a region cannot be read at all: it names a column or a value the table
+    lacks, or a type the action cannot have."""
+    if region.uca_type in DURATION_TYPES and not continuous:
+        return _BAD_TYPE
+    found = context_problems("context", region.context, domains)
+    return f"its {found[0]}" if found else None
 
 
 def _empty_context(
@@ -664,6 +695,9 @@ def _spec_rejection(region: RegionOut) -> str | None:
         spec = region.timing
         if spec is None or spec.reference_ref is None:
             return "its timing names no reference event (TBD after TBD)"
+        misfit = _relation_text(region)
+        if misfit is not None:
+            return f"its {misfit}"
     if region.uca_type in DURATION_TYPES:
         return _duration_rejection(region.duration)
     return None
@@ -686,20 +720,39 @@ def apply_region_gates(
     unresolved. A region that fails a gate or one of the defects of
     `drop_reason` is dropped. An excluded region whose rationale describes other
     states stays, as unresolved with no vulnerability, so its verdict is not
-    trusted. Two unconditional hazards of opposite type both stand, each with a
-    note."""
+    trusted, and so does a hazardous region that names no vulnerability, so its
+    cell stays an open question. A region that names a column or a value the
+    table lacks, or a type its action cannot have, is dropped. Two unconditional
+    hazards of opposite type both stand, each with a note."""
     kept: list[RegionOut] = []
     rejected: list[Rejection] = []
     for i, region in enumerate(regions):
         label = f"regions[{i}] ({region.uca_type})"
-        why = drop_reason(region, reply) or region_rejection(region, domains)
+        why = drop_reason(region, reply) or region_rejection(
+            region, domains, reply.continuous
+        )
         if why is not None:
             rejected.append(Rejection(label=label, reason=why))
             continue
         doubts = mislabel_reasons(region, domains)
-        kept.append(_unresolved(region) if doubts else region)
+        demotion = _demotion(region)
+        kept.append(_unresolved(region) if doubts or demotion else region)
         rejected.extend(_doubts(label, region, doubts, reply))
+        if demotion and not doubts:
+            rejected.append(
+                Rejection(label=label, reason=demotion, kept=True, demoted=True)
+            )
     return tuple(kept), tuple(rejected)
+
+
+def _demotion(region: RegionOut) -> str | None:
+    """Why a region stands only as unresolved: a hazard with no vulnerability keeps
+    its cell as an open question, and an unresolved region names none."""
+    if region.verdict == "hazardous" and not region.vulnerability_refs:
+        return _NO_VULNERABILITY
+    if region.verdict == "unresolved" and region.vulnerability_refs:
+        return "an unresolved region names no vulnerability"
+    return None
 
 
 def _unresolved(region: RegionOut) -> RegionOut:

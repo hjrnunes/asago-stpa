@@ -107,9 +107,9 @@ def test_report_without_timeouts_has_no_timeout_list():
     assert report(((S, "killed"),), CUBES) == "killed: 1"
 
 
-def test_critical_modules_are_the_twenty_nine_reviewed_ones():
-    assert len(CRITICAL_MODULES) == 29
-    assert len(set(CRITICAL_MODULES)) == 29
+def test_critical_modules_are_the_thirty_four_reviewed_ones():
+    assert len(CRITICAL_MODULES) == 34
+    assert len(set(CRITICAL_MODULES)) == 34
     assert CRITICAL_MODULES == (
         "asago_stpa.logic.compatibility",
         "asago_stpa.logic.graph",
@@ -140,6 +140,11 @@ def test_critical_modules_are_the_twenty_nine_reviewed_ones():
         "asago_stpa.resolve",
         "asago_stpa.acquire.approval",
         "asago_stpa.logic.current",
+        "asago_stpa.pipeline.validators.s2_scope",
+        "asago_stpa.pipeline.stages.s2_scope",
+        "asago_stpa.logic.attribution",
+        "asago_stpa.pipeline.validators.s5_risk",
+        "asago_stpa.pipeline.stages.s5_risk",
     )
 
 

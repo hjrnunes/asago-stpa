@@ -30,6 +30,7 @@ def parse(data: dict) -> Stage5UcaOutput:
 def proxy(source_outcome):
     return {
         "evidence_kind": "outcome",
+        "observable": "post_run_state",
         "observation_role": "proxy",
         "completion": "what the proxy leaves unobserved",
         "source_outcome": source_outcome,
@@ -70,9 +71,7 @@ def test_every_kind_of_problem_has_its_label_and_words():
         {**adv, "verbs": ["inject"], "rationale": None},
     ]
     f = d["causal_factors"]
-    f[0]["seed_ref"] = "SD-99"
     f[0]["spans"] = ["SP-93"]
-    f[1]["scenario_class"] = 3
     f[2]["temp_id"] = "f2"
     f[2]["locus_ref"] = "L-8"
     f[3]["origin"] = "adversarial"
@@ -87,7 +86,7 @@ def test_every_kind_of_problem_has_its_label_and_words():
         )
     )
     d["loss_scenarios"] = [
-        scenario("s1", ["SD-98"], ["f9"], vulnerability_refs=["V-9"]),
+        scenario("s1", ["SD-1"], ["f9"], vulnerability_refs=["V-9"]),
         scenario("s1", [], [], status="open"),
         scenario("s3", ["SD-1"], []),
     ]
@@ -109,9 +108,10 @@ def test_every_kind_of_problem_has_its_label_and_words():
         "adversary_assumptions.locus_ref: names no such id: L-9",
         "adversary_assumptions: has no verbs: adv1",
         "adversary_assumptions.rationale: is empty for adv1, adv1",
+        "adversary_assumptions: looks like a placeholder (no verbs, and an actor "
+        "and a locus that name nothing); when no attack applies, return empty "
+        "lists for actors and adversary_assumptions: adv1",
         "causal_factors: repeats the temp_id f2",
-        "causal_factors.seed_ref: names no such id: SD-99",
-        "causal_factors: has a scenario_class that is not its seed's class: f2",
         "causal_factors.locus_ref: names no such id: L-8",
         "causal_factors: has an explanation that is empty or only restates the UCA "
         "(say how the cause arises, naming the element and what it does): f4",
@@ -121,12 +121,11 @@ def test_every_kind_of_problem_has_its_label_and_words():
         "causal_factors: has an adversary_ref but is not adversarial: f5",
         "causal_factors.adversary_ref: names no such id: adv7",
         "loss_scenarios: repeats the temp_id s1",
-        "loss_scenarios[s1].seed_refs: names no such id: SD-98",
         "loss_scenarios[s1].vulnerability_refs: names no such id: V-9",
         "loss_scenarios[s1] requires and alternatives: names no such id: f9",
         "loss_scenarios[s1]: status open needs a reason",
-        "loss_scenarios[s3]: a refined scenario needs seed_refs and at least one "
-        "factor in requires or alternatives",
+        "loss_scenarios[s3]: a refined scenario needs causal_categories and at "
+        "least one factor in requires or alternatives",
         "requirements: repeats the temp_id r1",
         "requirements[r1].loss_scenario_refs (loss_scenarios temp_ids): names no "
         "such id: s9",
@@ -147,7 +146,7 @@ def test_the_final_attempt_does_not_ask_for_explanations():
 def test_a_seed_that_a_factor_uses_is_used():
     d = reply_dict("UCA-1")
     d["loss_scenarios"] = [
-        scenario("s1", ["SD-1"], [], status="not_applicable", reason="none here")
+        scenario("s1", ["SD-1"], [], status="open", reason="none here")
     ]
     d["requirements"] = []
     assert check_output(SLICE, parse(d)) == ()
@@ -158,8 +157,9 @@ def test_a_seed_that_nothing_uses_is_named():
     d["causal_factors"] = d["causal_factors"][:3]
     d["loss_scenarios"][1] = scenario("s2", ["SD-3"], ["f3"], mode="mixed")
     assert check_output(SLICE, parse(d)) == (
-        "analysis: does not use the seed (give it a factor or a not_applicable "
-        "scenario): SD-4",
+        "analysis: does not account for the causal category (give it a causal "
+        "factor, or a category_dispositions entry with one sentence of reason): "
+        "controlled_process",
     )
 
 
@@ -190,6 +190,7 @@ def test_a_slice_that_reads_outsiders_asks_for_an_injection_in_exact_words():
         vulnerabilities=(),
         variables=(),
         loci=frozenset(),
+        agent_loci=frozenset(),
         entities=frozenset(),
         spans=frozenset(),
         untrusted=frozenset({"IF-2", "IF-1", "II-1", "E-4"}),
@@ -244,13 +245,14 @@ def test_a_flow_that_carries_an_outsiders_item_from_inside_is_untrusted_too():
 
 def test_labels_cut_from_a_tuple_field_stay_a_tuple():
     d = reply_dict("UCA-1")
-    d["loss_scenarios"][0]["seed_refs"] = ["SD-1 the first seed", "SD-2"]
+    d["loss_scenarios"][0]["vulnerability_refs"] = ["V-1 the first vulnerability"]
     out, notes = rules.strip_labels(SLICE, parse(d))
-    assert out.loss_scenarios[0].seed_refs == ("SD-1", "SD-2")
+    assert out.loss_scenarios[0].vulnerability_refs == ("V-1",)
     assert notes == (
         (
             "reply.ref_label_stripped",
-            "loss_scenarios.seed_refs: read 'SD-1 the first seed' as SD-1",
+            "loss_scenarios.vulnerability_refs: read 'V-1 the first vulnerability' "
+            "as V-1",
         ),
     )
 
@@ -259,7 +261,7 @@ def test_a_requirement_on_unrefined_scenarios_is_trimmed_with_exact_notes():
     d = reply_dict("UCA-1")
     d["loss_scenarios"] += [
         scenario("s3", ["SD-1"], ["f1"], status="open", reason=None),
-        scenario("s4", ["SD-2"], ["f2"], status="not_applicable", reason="why"),
+        scenario("s4", ["SD-2"], ["f2"], status="open", reason="why"),
     ]
     d["requirements"] = [
         requirement("r1", ["s1", "s3", "s4"], "keeps one"),
@@ -272,12 +274,12 @@ def test_a_requirement_on_unrefined_scenarios_is_trimmed_with_exact_notes():
         (
             "scenarios.requirement_unrefined",
             "requirement 'keeps one' cites scenarios that are not refined: "
-            "s3 (open: no reason), s4 (not_applicable: why); those refs are left out",
+            "s3 (open: no reason), s4 (open: why); those refs are left out",
         ),
         (
             "scenarios.requirement_unrefined",
             "requirement 'keeps none' cites scenarios that are not refined: "
-            "s3 (open: no reason), s4 (not_applicable: why); it is not kept",
+            "s3 (open: no reason), s4 (open: why); it is not kept",
         ),
     )
 
@@ -371,6 +373,7 @@ def test_dropping_a_factor_trims_the_groups_and_keeps_scenarios_with_others():
 def lacking(statement: str, **over) -> RequirementOut:
     seen = {
         "evidence_kind": "attempt",
+        "observable": "tool_call",
         "observation_role": "source",
         "completion": None,
         "source_outcome": None,
@@ -417,20 +420,26 @@ def test_a_renamed_scenario_lists_its_refs_and_assumptions_once_in_order():
     s = scenario_of(
         "s1",
         vulnerability_refs=["V-2", "V-1", "V-2"],
-        assumptions=["b", "a", "b"],
+        unverified_assumptions=["b", "a", "b"],
+        environment_preconditions=["y", "x", "y"],
     )
     mapped = rules._remap_scenario(s, {})
+    assert mapped.environment_preconditions == ("y", "x")
     assert mapped.vulnerability_refs == ("V-1", "V-2")
-    assert mapped.assumptions == ("b", "a")
+    assert mapped.unverified_assumptions == ("b", "a")
 
 
 def test_united_scenarios_union_their_vulnerabilities_and_assumptions():
-    one = scenario_of("s1", vulnerability_refs=["V-2"], assumptions=["b", "a"])
-    two = scenario_of("s2", vulnerability_refs=["V-1"], assumptions=["a", "c"])
+    one = scenario_of(
+        "s1", vulnerability_refs=["V-2"], unverified_assumptions=["b", "a"]
+    )
+    two = scenario_of(
+        "s2", vulnerability_refs=["V-1"], unverified_assumptions=["a", "c"]
+    )
     united = rules._unite_scenarios([one, two], "S1")
     assert united.temp_id == "S1"
     assert united.vulnerability_refs == ("V-1", "V-2")
-    assert united.assumptions == ("b", "a", "c")
+    assert united.unverified_assumptions == ("b", "a", "c")
 
 
 def test_a_proxy_without_a_completion_names_its_role_in_exact_words():

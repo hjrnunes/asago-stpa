@@ -148,6 +148,7 @@ def test_a_failed_controller_is_isolated():
     assert {v.subject for v in snap.variables} == {"E-2"}
     gap = [f for f in snap.findings if f.subjects == ("E-1",)]
     assert gap and "was not obtained" in gap[0].message
+    assert gap[0].rule == "structure.process_model_missing"
     assert result.stopped == "checkpoint"
 
 
@@ -510,3 +511,27 @@ def test_two_controllers_without_a_candidate_still_make_the_coordination_request
         coordination_candidates(result.snapshot, ("E-1", "E-2")).responsibilities == ()
     )
     assert COORDINATION in {r.children[0] for r in acquirer.requests}
+
+
+def unbacked_replies() -> dict[str, list[str]]:
+    body = json.loads(assistant_reply(initial()).strip("`").removeprefix("json\n"))
+    body["belief_updates"][1]["flow_ref"] = None
+    body["belief_updates"][1]["evidence_status"] = "inferred"
+    text = json.dumps(body)
+    return {**replies(initial()), KEYS["assistant"]: [text, text, text]}
+
+
+def test_a_process_model_with_an_unbacked_update_is_kept_with_a_finding():
+    result = run_stages(FakeAcquirer(unbacked_replies()))
+    snap = result.snapshot
+    assert any(v.subject == "E-2" for v in snap.variables)
+    (finding,) = [f for f in snap.findings if f.rule == "structure.update_unbacked"]
+    assert finding.subjects[0].startswith("B-")
+    assert "E-2" in finding.message
+    assert finding.message.endswith(
+        "so the update that tells it is recorded as unstated."
+    )
+    assert not any(
+        f.rule == "structure.feedback_undocumented" and "was not obtained" in f.message
+        for f in snap.findings
+    )

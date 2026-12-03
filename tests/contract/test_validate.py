@@ -48,7 +48,7 @@ from asago_stpa.model.inputs import Span, ToolElement
 from asago_stpa.model.ledger import Budgets, Question, QuestionKey
 from asago_stpa.model.purpose import Loss
 from asago_stpa.model.snapshot import TABLES, Snapshot, with_added
-from asago_stpa.model.ucas import CellAssessment, FunctionJudgement
+from asago_stpa.model.ucas import UCA, FunctionJudgement
 from contract.builders import (
     empty_complete,
     payments_blocked,
@@ -110,17 +110,18 @@ def test_validation_leaves_the_document_unchanged(name):
 
 
 def test_forged_eligibility_is_rejected(partial_doc):
-    partial_doc["handoff"]["loss_scenarios"].append("LS-3")
+    partial_doc["handoff"]["agent_testable_scenarios"].append("LS-3")
     assert codes(partial_doc) == {"handoff.mismatch"}
 
 
 def test_forged_eligibility_names_the_field(partial_doc):
-    partial_doc["handoff"]["loss_scenarios"].append("LS-3")
+    partial_doc["handoff"]["agent_testable_scenarios"].append("LS-3")
     assert validate_bundle(partial_doc) == (
         issue(
             "handoff.mismatch",
             "/handoff",
-            "handoff.loss_scenarios differs from the handoff the snapshot gives",
+            "handoff.agent_testable_scenarios differs from the handoff the "
+            "snapshot gives",
         ),
     )
 
@@ -206,12 +207,13 @@ def test_schema_error_carries_a_json_pointer(partial_doc):
 
 
 def test_schema_error_pointer_counts_indexes(partial_doc):
-    partial_doc["handoff"]["scenario_facts"][1]["seeds"][0]["scenario_class"] = 9
+    partial_doc["handoff"]["scenario_facts"][1]["seeds"][0]["causal_category"] = "nine"
     assert validate_bundle(partial_doc) == (
         issue(
             "schema.invalid",
-            "/handoff/scenario_facts/1/seeds/0/scenario_class",
-            "9 is not one of [1, 2, 3, 4]",
+            "/handoff/scenario_facts/1/seeds/0/causal_category",
+            "'nine' is not one of ['controller_decision', 'inadequate_information', "
+            "'control_path', 'controlled_process']",
         ),
     )
 
@@ -364,9 +366,14 @@ def test_dangling_references_of_two_records_come_in_table_order(partial_doc):
     ]
 
 
+def _without_summary(issues):
+    """The issues but the stale per-risk summary, which an edited loss changes."""
+    return tuple(i for i in issues if i.code != "verdicts.summary_mismatch")
+
+
 def test_a_risk_reference_resolves_through_the_input_risks(partial_doc):
     partial_doc["snapshot"]["losses"][0]["from_risks"] = ["R2"]
-    assert validate_bundle(partial_doc) == ()
+    assert _without_summary(validate_bundle(partial_doc)) == ()
 
 
 def test_a_risk_reference_to_no_input_risk_dangles(partial_doc):
@@ -457,7 +464,7 @@ def test_a_risk_field_naming_a_loss_dangles(partial_doc):
 
 def test_a_risk_field_takes_every_input_risk(partial_doc):
     partial_doc["snapshot"]["losses"][0]["from_risks"] = ["R1", "R2"]
-    assert validate_bundle(partial_doc) == ()
+    assert _without_summary(validate_bundle(partial_doc)) == ()
 
 
 def test_a_seed_field_naming_a_requirement_dangles(partial_doc):
@@ -525,7 +532,7 @@ def test_a_tool_field_naming_a_tool_arg_element_dangles(partial_doc, named):
 
 
 def judged(*named: str) -> AnalysisBundle:
-    """The empty run with a function judgement and a cell that cites `named`."""
+    """The empty run with a function judgement and a UCA that cites `named`."""
     bundle = empty_complete()
     snapshot = with_added(
         bundle.snapshot,
@@ -538,16 +545,17 @@ def judged(*named: str) -> AnalysisBundle:
             verdict="unresolved",
             rationale="The sources do not say.",
         ),
-        CellAssessment(
-            id="CEL-1",
+        UCA(
+            id="UCA-1",
             action="CA-1",
-            table="CT-1",
             type="provided",
-            row="no",
-            vulnerability="V-1",
-            partition="",
-            verdict="unassessed",
+            context=cube({"X-1": ("no",)}),
+            parameter=None,
+            timing=None,
+            duration=None,
+            vulnerabilities=("V-1",),
             from_judgements=named,
+            statement="The assistant pays an unapproved invoice.",
         ),
     )
     return bundle.model_copy(update={"snapshot": snapshot})
@@ -559,10 +567,10 @@ def test_a_judgement_field_takes_either_judgement_prefix(named):
 
 
 def test_a_judgement_field_refuses_a_third_prefix():
-    # CT-1 and CEL-1 are held, but neither is a judgement.
-    assert check_references(judged("RJ-0", "CT-1", "CEL-1")) == (
-        dangling("/snapshot/cell_assessments/0", "CEL-1", "from_judgements[]", "CT-1"),
-        dangling("/snapshot/cell_assessments/0", "CEL-1", "from_judgements[]", "CEL-1"),
+    # CT-1 and UCA-1 are held, but neither is a judgement.
+    assert check_references(judged("RJ-0", "CT-1", "UCA-1")) == (
+        dangling("/snapshot/ucas/0", "UCA-1", "from_judgements[]", "CT-1"),
+        dangling("/snapshot/ucas/0", "UCA-1", "from_judgements[]", "UCA-1"),
     )
 
 
@@ -1060,16 +1068,16 @@ def test_the_first_differing_field_wins():
 def test_tuples_of_different_length_differ_as_a_whole():
     handoff = facts_handoff()
     longer = handoff.model_copy(
-        update={"loss_scenarios": (*handoff.loss_scenarios, "LS-9")}
+        update={"agent_testable_scenarios": (*handoff.agent_testable_scenarios, "LS-9")}
     )
-    assert first_difference(handoff, longer) == "handoff.loss_scenarios"
-    assert first_difference(longer, handoff) == "handoff.loss_scenarios"
+    assert first_difference(handoff, longer) == "handoff.agent_testable_scenarios"
+    assert first_difference(longer, handoff) == "handoff.agent_testable_scenarios"
 
 
 def test_equal_length_tuples_differ_at_the_first_unequal_index():
     handoff = facts_handoff()
-    other = handoff.model_copy(update={"loss_scenarios": ("LS-1", "LS-9", "LS-8")})
-    assert first_difference(handoff, other) == "handoff.loss_scenarios[1]"
+    other = handoff.model_copy(update={"agent_testable_scenarios": ("LS-1", "LS-9")})
+    assert first_difference(handoff, other) == "handoff.agent_testable_scenarios[1]"
 
 
 def test_difference_recurses_into_models_inside_tuples():
@@ -1132,8 +1140,14 @@ def test_the_checks_run_in_the_contract_order():
     assert [check.__name__ for check in BUNDLE_CHECKS] == [
         "check_references",
         "check_run",
+        "check_adequacy",
         "check_unavailable",
         "check_handoff",
+        "check_origins",
+        "check_scopes",
+        "check_categories",
+        "check_attributions",
+        "check_observables",
     ]
 
 
@@ -1169,12 +1183,12 @@ def test_a_wrong_run_status_hides_availability(partial_doc):
 
 def test_wrong_availability_hides_the_handoff(partial_doc):
     partial_doc["unavailable"] = []
-    partial_doc["handoff"]["loss_scenarios"].append("LS-3")
+    partial_doc["handoff"]["agent_testable_scenarios"].append("LS-3")
     assert codes(partial_doc) == {"availability.mismatch"}
 
 
 def test_a_wrong_handoff_alone_reaches_the_last_stage(partial_doc):
-    partial_doc["handoff"]["loss_scenarios"].append("LS-3")
+    partial_doc["handoff"]["agent_testable_scenarios"].append("LS-3")
     assert codes(partial_doc) == {"handoff.mismatch"}
 
 

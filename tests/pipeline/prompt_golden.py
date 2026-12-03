@@ -16,6 +16,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
+from helpers import scoped
 from s2_helpers import good_build
 
 from asago_stpa.model.snapshot import Snapshot
@@ -31,7 +32,8 @@ GOLDEN = DATA / "prompt_golden"
 
 
 def load(case: str) -> Snapshot:
-    return Snapshot.model_validate_json((SNAPSHOTS / f"{case}.json").read_text())
+    snap = Snapshot.model_validate_json((SNAPSHOTS / f"{case}.json").read_text())
+    return scoped(snap)
 
 
 def cases() -> tuple[str, ...]:

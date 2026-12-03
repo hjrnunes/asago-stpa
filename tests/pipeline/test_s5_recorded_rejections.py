@@ -1,4 +1,5 @@
-"""The replies of the first live run (payments) that stage 5 rejected."""
+"""Replies that stage 5 rejected, in the shapes of a first live run and edited to
+the current reply schema."""
 
 import json
 from pathlib import Path
@@ -15,7 +16,9 @@ from asago_stpa.pipeline.validators.s5 import (
     repair,
 )
 
-RECORDED = json.loads((Path(__file__).parent / "data" / "s5_live1.json").read_text())
+RECORDED = json.loads(
+    (Path(__file__).parent / "data" / "s5_rejected_replies.json").read_text()
+)
 
 
 def recorded(uca: str, index: int) -> tuple[Slice, Stage5UcaOutput]:
@@ -34,7 +37,8 @@ def test_uca_11_replies_are_accepted(index):
     # Before: requirements citing an open scenario, and labelled ids such as
     # "E-2 assistant (as an LLM that processes", rejected all three attempts.
     problems, _, _ = accepted(*recorded("UCA-11", index))
-    assert problems == ()
+    # A scenario without a vulnerability is a later rule; the stage repairs it.
+    assert not [p for p in problems if "without a vulnerability_ref" not in p]
 
 
 def test_a_labelled_reply_is_rejected_without_the_repair():
@@ -63,7 +67,7 @@ def test_requirements_keep_only_refined_scenarios_and_say_so():
     assert all(set(r.loss_scenario_refs) <= refined for r in kept.requirements)
     unrefined = [m for rule, m in notes if rule == UNREFINED_RULE]
     assert len(unrefined) == len(reply.requirements) - len(repaired.requirements)
-    assert all("(open:" in m or "(not_applicable:" in m for m in unrefined)
+    assert all("(open:" in m for m in unrefined)
 
 
 def test_adversarial_factors_without_assumptions_are_told_what_to_add():

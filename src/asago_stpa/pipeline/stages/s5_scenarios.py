@@ -8,7 +8,7 @@ the records never depend on which call finished first.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable, Hashable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Hashable, Iterable, Mapping, Sequence
 from typing import Protocol, cast
 
 from pydantic import BaseModel
@@ -22,6 +22,7 @@ from asago_stpa.model.scenarios import (
     AccessGrant,
     Actor,
     AdversaryAssumption,
+    CategoryDisposition,
     CausalFactor,
     LossScenario,
 )
@@ -47,22 +48,32 @@ from asago_stpa.pipeline.schemas.s5 import (
     Stage5UcaOutput,
 )
 from asago_stpa.pipeline.stage import StageContext, StageSpec
+from asago_stpa.pipeline.stages.s5_risk import attribute_risks
 from asago_stpa.pipeline.validators.s5 import (
+    CONTRADICTED_RULE,
     DANGLING_RULE,
     DEGENERATE_RULE,
     INJECTION_RULE,
     LABEL_RULE,
     OBSERVABILITY_RULE,
+    UNACCOUNTED_RULE,
     UNREFINED_RULE,
+    VULNERABILITIES_RULE,
     Note,
     Slice,
+    account_for_seeds,
     check_output,
+    clear_placeholders,
     consolidate,
+    default_vulnerabilities,
+    drop_contradicted,
     drop_dangling,
     drop_degenerate,
+    fill_observables,
     injection_notes,
     observability_notes,
     repair,
+    seed_of,
     slice_of,
 )
 
@@ -210,8 +221,24 @@ def _add_actors(
     )
 
 
+def _adversary_evidence(
+    sl: Slice, a: AdversaryAssumptionOut
+) -> tuple[EvidenceRef, ...]:
+    """The sentences an evidenced assumption cites, and the flow it sits on when
+    that flow carries content an outsider writes. An assumed access has none: it
+    rests on its rationale, and evidence would read as proof of access."""
+    if a.access_basis == "assumed":
+        return ()
+    flow = (
+        (EvidenceRef(kind="element", ref=a.locus_ref),)
+        if a.locus_ref in sl.untrusted
+        else ()
+    )
+    return (*_span_evidence(a.spans), *flow)
+
+
 def _add_adversaries(
-    snap: Snapshot, out: Stage5UcaOutput, actors: Ids, cited: Cited
+    snap: Snapshot, out: Stage5UcaOutput, actors: Ids, cited: Cited, sl: Slice
 ) -> tuple[Snapshot, Ids]:
     def key_of(a: AdversaryAssumptionOut) -> Hashable:
         return (actors[a.actor_ref], a.locus_ref, tuple(sorted(a.verbs)))
@@ -229,10 +256,12 @@ def _add_adversaries(
             id=rid,
             actor=grant.actor,
             uses=grant,
+            access_basis=a.access_basis,
             supported_by=(),
-            hypothetical=grant,
+            hypothetical=grant if a.access_basis == "assumed" else None,
             prerequisites=a.prerequisites,
             rationale=a.rationale,
+            evidence=_adversary_evidence(sl, a),
             derived_from=cited,
         )
 
@@ -242,16 +271,22 @@ def _add_adversaries(
 
 
 def _add_factors(
-    snap: Snapshot, out: Stage5UcaOutput, adversaries: Ids, cited: Cited
+    snap: Snapshot,
+    out: Stage5UcaOutput,
+    adversaries: Ids,
+    cited: Cited,
+    seeds: Mapping[str, str],
 ) -> tuple[Snapshot, Ids]:
     def build(rid: str, f: CausalFactorOut) -> Record:
         adversary = adversaries[f.adversary_ref] if f.adversary_ref else None
         return CausalFactor(
             id=rid,
-            seed=f.seed_ref,
-            scenario_class=f.scenario_class,
+            seed=seeds[f.causal_category],
+            causal_category=f.causal_category,
             locus=f.locus_ref,
-            component=f.component if f.scenario_class == 1 else None,
+            decision_part=(
+                f.decision_part if f.causal_category == "controller_decision" else None
+            ),
             origin=f.origin,
             adversary=adversary,
             explanation=f.explanation,
@@ -264,18 +299,41 @@ def _add_factors(
     )
 
 
+def _add_dispositions(
+    snap: Snapshot, out: Stage5UcaOutput, cited: Cited, seeds: Mapping[str, str]
+) -> Snapshot:
+    ids = new_ids(snap, "CategoryDisposition", len(out.category_dispositions))
+    built = tuple(
+        CategoryDisposition(
+            id=rid,
+            seed=seeds[d.causal_category],
+            causal_category=d.causal_category,
+            status="not_applicable",
+            reason=d.reason,
+            derived_from=cited,
+        )
+        for rid, d in zip(ids, out.category_dispositions, strict=True)
+    )
+    return with_added(snap, *built)
+
+
 def _add_scenarios(
-    snap: Snapshot, out: Stage5UcaOutput, factors: Ids, cited: Cited
+    snap: Snapshot,
+    out: Stage5UcaOutput,
+    factors: Ids,
+    cited: Cited,
+    seeds: Mapping[str, str],
 ) -> tuple[Snapshot, Ids]:
     def build(rid: str, s: LossScenarioOut) -> Record:
         return LossScenario(
             id=rid,
-            seeds=s.seed_refs,
+            seeds=tuple(seeds[c] for c in s.causal_categories),
             vulnerabilities=s.vulnerability_refs,
             requires=tuple(factors[f] for f in s.requires),
             alternatives=tuple(tuple(factors[f] for f in g) for g in s.alternatives),
             timing=None,
-            assumptions=s.assumptions,
+            environment_preconditions=s.environment_preconditions,
+            unverified_assumptions=s.unverified_assumptions,
             mode=s.mode,
             status=s.status,
             reason=s.reason,
@@ -315,6 +373,7 @@ def _observability_record(
         observation_role=o.observation_role,
         source_outcome=o.source_outcome if proxy else None,
         residual=o.residual,
+        observable=o.observable,
         derived_from=cited,
     )
 
@@ -336,7 +395,9 @@ def _add_requirements(
     return with_added(snap, *assessed)
 
 
-def _analysed(snap: Snapshot, uca: UCA, out: Stage5UcaOutput, answer: str) -> Snapshot:
+def _analysed(
+    snap: Snapshot, uca: UCA, out: Stage5UcaOutput, answer: str, sl: Slice
+) -> Snapshot:
     """The records of one UCA's consolidated reply."""
     cited = (
         ProvenanceRef(kind="answer", ref=answer, rev=0),
@@ -344,9 +405,11 @@ def _analysed(snap: Snapshot, uca: UCA, out: Stage5UcaOutput, answer: str) -> Sn
     )
     snap = _add_knowledge(snap, uca, out, cited)
     snap, actors = _add_actors(snap, out, cited)
-    snap, adversaries = _add_adversaries(snap, out, actors, cited)
-    snap, factors = _add_factors(snap, out, adversaries, cited)
-    snap, scenarios = _add_scenarios(snap, out, factors, cited)
+    snap, adversaries = _add_adversaries(snap, out, actors, cited, sl)
+    seeds = seed_of(sl)
+    snap, factors = _add_factors(snap, out, adversaries, cited, seeds)
+    snap = _add_dispositions(snap, out, cited, seeds)
+    snap, scenarios = _add_scenarios(snap, out, factors, cited, seeds)
     return _add_requirements(snap, out, scenarios, cited)
 
 
@@ -379,6 +442,9 @@ _REPAIR_KINDS = {
     DEGENERATE_RULE: ("coverage_gap", "warning"),
     DANGLING_RULE: ("coverage_gap", "warning"),
     OBSERVABILITY_RULE: ("coverage_gap", "warning"),
+    VULNERABILITIES_RULE: ("coverage_gap", "warning"),
+    UNACCOUNTED_RULE: ("coverage_gap", "warning"),
+    CONTRADICTED_RULE: ("coverage_gap", "warning"),
 }
 
 
@@ -408,7 +474,11 @@ def _repairs(snap: Snapshot, uca: UCA, notes: Sequence[Note]) -> Snapshot:
 def _eligibility_run(snap: Snapshot) -> DeterministicRun:
     """The loss scenarios and requirements the handoff offers, as a durable run."""
     handoff = build_handoff(snap, "closed")
-    offered = (*handoff.loss_scenarios, *handoff.requirements)
+    offered = (
+        *handoff.agent_testable_scenarios,
+        *handoff.downstream_fault_scenarios,
+        *handoff.requirements,
+    )
     (rid,) = new_ids(snap, "DeterministicRun", 1)
     return DeterministicRun(
         id=rid,
@@ -446,14 +516,20 @@ def _apply(
     repaired, notes = repair(sl, result.output)
     linked, dangling = drop_dangling(repaired)
     kept, dropped = drop_degenerate(sl, linked)
-    out = consolidate(kept, *jaccards)
-    snap = _analysed(snap, uca, out, answers[result.call.key.text()])
+    plain, contradicted = drop_contradicted(kept)
+    sound, defaulted = default_vulnerabilities(sl, plain)
+    whole, unaccounted = account_for_seeds(sl, sound)
+    out = consolidate(fill_observables(clear_placeholders(whole)), *jaccards)
+    snap = _analysed(snap, uca, out, answers[result.call.key.text()], sl)
     found = (
         *notes,
         *dangling,
         *dropped,
-        *injection_notes(sl, kept),
-        *observability_notes(kept),
+        *contradicted,
+        *defaulted,
+        *unaccounted,
+        *injection_notes(sl, whole),
+        *observability_notes(whole),
     )
     return _repairs(snap, uca, found)
 
@@ -469,6 +545,7 @@ async def run(snap: Snapshot, ctx: StageContext) -> Snapshot:
     for result in results:
         sl = slices[result.call.subjects[0]]
         snap = _apply(snap, result, sl, jaccards, answers)
+    snap = await attribute_risks(ctx, snap)
     return with_added(snap, _eligibility_run(snap))
 
 

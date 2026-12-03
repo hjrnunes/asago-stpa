@@ -8,6 +8,7 @@ from typing import NamedTuple, cast
 
 from pydantic import BaseModel
 
+from asago_stpa.logic.ownership import agent_entities
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.pipeline.schemas.common import MAX_VALUES
 from asago_stpa.pipeline.schemas.s3 import (
@@ -22,6 +23,7 @@ from asago_stpa.pipeline.schemas.s3 import (
 )
 from asago_stpa.pipeline.stage import Limits
 from asago_stpa.pipeline.validators.common import (
+    blank_problems,
     check_spans,
     cluster,
     normalise,
@@ -48,12 +50,14 @@ class Frame:
 
 
 def controllers_of(snap: Snapshot) -> tuple[str, ...]:
-    """The entities that hold a responsibility some control action names as its
-    issuer, sorted; every holder of a responsibility when no action has an
-    issuer yet."""
+    """The entities under test that hold a responsibility some control action
+    names as its issuer, sorted; every holder of a responsibility when no action
+    has an issuer yet. Entities scoped as environment or outside are not
+    modelled: a test never plays their decisions."""
     issuing = {r for action in snap.control_actions for r in action.issuers}
     holders = {a.holder for a in snap.allocations if a.responsibility in issuing}
-    return tuple(sorted(holders or {a.holder for a in snap.allocations}))
+    holders = holders or {a.holder for a in snap.allocations}
+    return tuple(sorted(holders & agent_entities(snap)))
 
 
 def responsibilities_of(snap: Snapshot, controller: str) -> tuple[str, ...]:
@@ -108,8 +112,8 @@ def variable_problems(
         if len(out.variables) > frame.max_variables
         else ()
     )
-    blank = tuple(
-        f"variable {v.temp_id} has no name" for v in out.variables if not v.name.strip()
+    blank = blank_problems(
+        "variables.name", ((v.temp_id, v.name) for v in out.variables)
     )
     cited = tuple(
         p
@@ -201,14 +205,44 @@ def _claim_problems(update: BeliefUpdateOut, frame: Frame) -> tuple[str, ...]:
     return tuple(problems)
 
 
+def _is_unbacked(update: BeliefUpdateOut, flows: Collection[str]) -> bool:
+    """An update that claims a flow but names none of the listed ones."""
+    return update.evidence_status in FLOW_STATUSES and update.flow_ref not in flows
+
+
+def unbacked_updates(
+    out: Stage3ProcessModelOutput, flows: Collection[str]
+) -> tuple[str, ...]:
+    """The temp ids of the updates that claim a flow no listed flow backs."""
+    return tuple(u.temp_id for u in out.belief_updates if _is_unbacked(u, flows))
+
+
+def demoted(
+    out: Stage3ProcessModelOutput, flows: Collection[str]
+) -> Stage3ProcessModelOutput:
+    """The reply with each unbacked update read as unstated: the model named no
+    listed flow, so the sources and the flows give it no way to learn the fact."""
+    kept = tuple(
+        u.model_copy(
+            update={"evidence_status": "unstated", "flow_ref": None, "mechanism": ""}
+        )
+        if _is_unbacked(u, flows)
+        else u
+        for u in out.belief_updates
+    )
+    return out.model_copy(update={"belief_updates": kept})
+
+
 def _update_problems(
-    update: BeliefUpdateOut, beliefs: Collection[str], frame: Frame
+    update: BeliefUpdateOut, beliefs: Collection[str], frame: Frame, final: bool
 ) -> tuple[str, ...]:
     where = f"update {update.temp_id}"
     problems = []
     if update.belief_ref not in beliefs:
         problems.append(f"{where}: unknown belief {update.belief_ref}")
-    if update.evidence_status in FLOW_STATUSES:
+    if update.evidence_status in FLOW_STATUSES and not (
+        final and _is_unbacked(update, frame.flows)
+    ):
         if update.flow_ref not in frame.flows:
             problems.append(
                 f"{where}: {update.evidence_status} needs flow_ref from the flow "
@@ -217,10 +251,16 @@ def _update_problems(
         if not update.mechanism.strip():
             problems.append(f"{where}: describe the mechanism")
     problems.extend(check_spans(where, update.spans, frame.spans))
-    return (*problems, *_claim_problems(update, frame))
+    blank = blank_problems(
+        f"{where}: freshness_claims.statement",
+        ((str(n), c.statement) for n, c in enumerate(update.freshness_claims, 1)),
+    )
+    return (*problems, *blank, *_claim_problems(update, frame))
 
 
-def update_problems(out: Stage3ProcessModelOutput, frame: Frame) -> tuple[str, ...]:
+def update_problems(
+    out: Stage3ProcessModelOutput, frame: Frame, final: bool = False
+) -> tuple[str, ...]:
     beliefs = {b.temp_id for b in out.beliefs}
     loops = tuple(
         f"loop assessment: unknown belief {a.belief_ref}"
@@ -228,7 +268,9 @@ def update_problems(out: Stage3ProcessModelOutput, frame: Frame) -> tuple[str, .
         if a.belief_ref not in beliefs
     )
     updates = tuple(
-        p for u in out.belief_updates for p in _update_problems(u, beliefs, frame)
+        p
+        for u in out.belief_updates
+        for p in _update_problems(u, beliefs, frame, final)
     )
     return (*updates, *loops)
 
@@ -238,12 +280,13 @@ def process_model_problems(
 ) -> tuple[str, ...]:
     """Everything the model can fix in a process-model reply. On the final
     attempt readings with untyped cadences and variables with too many domain
-    values are not a problem: the stage keeps them and records them."""
+    values are not a problem, and nor is an update that names no listed flow:
+    the stage keeps them and records them."""
     return (
         *duplicate_problems(out),
         *variable_problems(out, frame, capped=not final),
         *belief_problems(out, frame),
-        *update_problems(out, frame),
+        *update_problems(out, frame, final),
         *(() if final else untyped_readings(out)),
     )
 

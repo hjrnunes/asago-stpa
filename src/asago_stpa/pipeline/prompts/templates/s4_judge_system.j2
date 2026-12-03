@@ -25,8 +25,8 @@ Types: {{ types }}.
   the action. A region in which the action breaks a constraint (for example,
   acting without an approval or check the constraint requires) is hazardous for
   the vulnerability that constraint guards. Exclude a region only when its own
-  states, as the conditions say them, are safe, and let its rationale describe
-  those states and no others.
+  states, as the conditions say them, are safe, and let its rationale name only
+  the values in its context, never a variable's other values, even in contrast.
 - Behaviour the policy permits is not a hazard. When a source allows the action
   to run automatically in a state, acting in that state is excluded, however
   much it looks like acting without a check. When a source requires the action
@@ -41,6 +41,15 @@ Types: {{ types }}.
   value. Do not describe a prerequisite that is missing as not_provided, and
   do not call a permitted automatic action hazardous for lacking a step no
   source requires.
+- Modes, gates and approvals: when a column of the table holds a runtime mode
+  or gate that another entity sets (a review mode, whether a set of tools is
+  enabled, or an approval the agent awaits), check whether this action is restricted while that mode or gate is
+  active, even if no constraint listed under this action repeats it. Providing a
+  restricted action while the mode or gate forbids or suspends it is hazardous
+  (provided); name the vulnerability it would realise if it ran while the mode
+  or gate forbids it. Not providing it while the gate forbids it is excluded
+  (not_provided). The action stays excluded when a source says it stays allowed
+  while the mode or gate is active. Cite the span that states the gate.
 - A condition lists the values of one variable. Use only the table's variables
   and values. Leave a variable out to let it take any value.
 - Prefer a few broad regions over many narrow ones. Never repeat a region.

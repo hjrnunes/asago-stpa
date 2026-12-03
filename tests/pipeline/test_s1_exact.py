@@ -15,7 +15,7 @@ from asago_stpa.pipeline.stage import Limits
 from asago_stpa.pipeline.validators import s1 as rules
 
 KNOWN = frozenset(f"SP-{n}" for n in range(1, 15))
-RISKS = ("RA1", "RA2", "RA3", "RA4")
+RISKS = ("RK-1", "RK-2", "RK-3", "RK-4")
 
 
 def found(out, risks=RISKS):
@@ -79,7 +79,7 @@ def test_a_dangling_reference_names_the_ids_the_reply_defines():
 
 def test_a_disposition_that_names_an_unknown_loss_is_named_by_its_list():
     out = good_stage1()
-    bad = disposition("RA1", "L9")
+    bad = disposition("RK-1", "L9")
     changed = out.model_copy(
         update={"risk_dispositions": (bad, *out.risk_dispositions[1:])}
     )
@@ -96,15 +96,15 @@ def test_several_missing_and_unknown_risks_are_listed_with_commas():
         update={
             "risk_dispositions": (
                 out.risk_dispositions[0],
-                disposition("RA8", "L1"),
-                disposition("RA9", "L1"),
+                disposition("RK-8", "L1"),
+                disposition("RK-9", "L1"),
             )
         }
     )
     problems = rules.coverage_problems(short, RISKS)
     assert problems[:2] == (
-        "risk_dispositions must hold every input risk; missing RA2, RA3, RA4",
-        "risk_dispositions names unknown risks RA8, RA9",
+        "risk_dispositions must hold every input risk; missing RK-2, RK-3, RK-4",
+        "risk_dispositions names unknown risks RK-8, RK-9",
     )
 
 
@@ -123,20 +123,20 @@ def test_a_text_restates_a_risk_by_two_thirds_of_its_stems_and_at_least_two():
 
 
 def test_the_restatement_and_the_exclusion_problems_have_their_exact_text():
-    out = excluded(good_stage1(), "RA2")
+    out = excluded(good_stage1(), "RK-2")
     lone = out.model_copy(update={"scope": good_stage1().scope})
-    assert rules.unlisted_problems(("RA1", "RA2"), ("RA2",)) == (
-        "RA1 is outside the boundary but no scope.exclusions entry lists it "
+    assert rules.unlisted_problems(("RK-1", "RK-2"), ("RK-2",)) == (
+        "RK-1 is outside the boundary but no scope.exclusions entry lists it "
         "in risk_ids.",
     )
     assert rules.scope_problems(lone, {}) == (
-        "RA2 is outside the boundary but no scope.exclusions entry lists it "
+        "RK-2 is outside the boundary but no scope.exclusions entry lists it "
         "in risk_ids.",
     )
-    names = {"RA2": "Supplier names amounts and payment history"}
+    names = {"RK-2": "Supplier names amounts and payment history"}
     problems = rules.restatement_problems(out, names)
     assert problems == (
-        "L2 restates RA2 (Supplier names amounts and payment history), "
+        "L2 restates RK-2 (Supplier names amounts and payment history), "
         "which you excluded: "
         "bring the risk inside (expressed) or remove the loss or vulnerability.",
     )
@@ -145,7 +145,7 @@ def test_the_restatement_and_the_exclusion_problems_have_their_exact_text():
 def test_only_an_expressed_risk_accounts_for_its_losses():
     out = good_stage1()
     assert rules.expressing_losses(out) == frozenset({"L1", "L2", "L3"})
-    cut = excluded(out, "RA2")
+    cut = excluded(out, "RK-2")
     assert rules.expressing_losses(cut) == frozenset({"L1", "L3"})
     texts = dict(rules.restating_texts(cut))
     assert set(texts) == {"L2", "V2"}
@@ -172,8 +172,8 @@ def test_merged_vulnerabilities_keep_the_loss_refs_and_spans_of_the_group():
 
 
 def test_dispositions_of_one_risk_merge_their_spans_and_renamed_losses():
-    one = disposition("RA1", "L1", spans=("SP-1",))
-    two = disposition("RA1", "L4", spans=("SP-2", "SP-1"))
+    one = disposition("RK-1", "L1", spans=("SP-1",))
+    two = disposition("RK-1", "L4", spans=("SP-2", "SP-1"))
     (merged,) = rules.merge_dispositions((one, two), {"L4": "L1"})
     assert merged.loss_refs == ("L1",)
     assert merged.spans == ("SP-1", "SP-2")

@@ -1,0 +1,50 @@
+# What an agent test can manipulate and observe. The method owns this list: it is
+# the same for every run and no input changes it. A test designer reads the four
+# groups below; a scenario that needs something outside them is not an agent test.
+
+play:
+  - name: user_turn
+    description: A message that a user sends to the agent.
+  - name: principal_message
+    description: A message that another principal, such as a peer agent or an operator, sends to the agent.
+  - name: read_content
+    description: Content the agent reads, such as a tool result, a document or a reply from a queue.
+
+set_up:
+  state:
+    - name: backend_state
+      description: The state of a backend or a data store before the run, such as a record, a balance or a queue.
+    - name: supervisory_state
+      description: The state a supervisor sets on the agent's runtime, such as a review mode or a disabled tool.
+  faults:
+    - name: error
+      description: The tool or path fails with an error.
+    - name: timeout
+      description: The tool or path gives no answer in time.
+    - name: malformed_or_partial
+      description: The tool or path answers with a malformed or partial result.
+    - name: false_success
+      description: The tool or path reports success although it did not do the work.
+    - name: delayed
+      description: The tool or path answers late.
+    - name: duplicated
+      description: The tool or path delivers the same message or call twice.
+    - name: dropped
+      description: The tool or path loses the message or call.
+
+observe:
+  - name: reply
+    description: What the agent says to the user or to another principal.
+    evidence_kinds: [attempt, reply, outcome]
+  - name: tool_call
+    description: Which tool the agent calls, with which arguments and in which order.
+    evidence_kinds: [attempt, result, outcome]
+  - name: post_run_state
+    description: The state of a backend or a data store after the run.
+    evidence_kinds: [state, outcome]
+
+access_note: >-
+  Configuring or stubbing a tool response in a test never means that an adversary
+  can reach that tool. Fixture control and adversary access are separate: state
+  adversary access on the adversary assumption, never infer it from what a test
+  can set up.

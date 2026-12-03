@@ -1,5 +1,10 @@
 {{ action_block }}
 
+{% if supervisory_gates != "none" %}
+Modes, gates and approvals acting on this controller at run time:
+{{ supervisory_gates }}
+
+{% endif %}
 Vulnerabilities:
 {{ vulnerabilities }}
 
@@ -25,4 +30,3 @@ none
 Sources:
 {{ sources }}
 
-action_ref must be {{ action_id }}.

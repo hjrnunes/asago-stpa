@@ -1,6 +1,8 @@
 """Stage 3 prompts: one process model per controller, and the coordination check."""
 
+from asago_stpa.logic.scoping import recipients_of
 from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.model.structure import ControlAction
 from asago_stpa.pipeline.prompts.common import render_spans
 from asago_stpa.pipeline.prompts.render import render
 from asago_stpa.pipeline.stage import Limits
@@ -69,6 +71,34 @@ def _flow_lines(snap: Snapshot, controller: str) -> str:
     )
 
 
+def _environment_lines(snap: Snapshot, controller: str) -> str:
+    """The actions of other entities that act on the controller or set what it
+    reads, as the scope step recorded them."""
+    held = {a.action: a.scope for a in snap.action_scopes}
+    effect = {
+        "environment_control": "changes the controller's mode or gate",
+        "environment_state": "sets state the controller reads",
+    }
+    return (
+        "\n".join(
+            f"{a.id}: {a.label} (by {_issuers(snap, a)}; {effect[held[a.id]]})"
+            for a in snap.control_actions
+            if held.get(a.id) in effect
+            and (
+                held[a.id] == "environment_state"
+                or controller in recipients_of(snap, a.id)
+            )
+        )
+        or "No other entity acts on this controller or sets what it reads."
+    )
+
+
+def _issuers(snap: Snapshot, action: ControlAction) -> str:
+    return (
+        "; ".join(sorted({_holders(snap, r) for r in action.issuers})) or "no one named"
+    )
+
+
 def _hazard_lines(snap: Snapshot) -> str:
     return "\n".join(f"{v.id}: {v.condition}" for v in snap.vulnerabilities)
 
@@ -84,6 +114,7 @@ def process_model_prompt(
         responsibilities=_responsibility_lines(snap, controller),
         actions=_action_lines(snap, controller),
         flows=_flow_lines(snap, controller),
+        environment=_environment_lines(snap, controller),
         hazards=_hazard_lines(snap),
         spans=render_spans(snap),
     )

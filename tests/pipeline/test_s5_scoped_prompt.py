@@ -136,8 +136,12 @@ def test_a_domain_claim_is_not_shown():
 
 
 def test_the_system_prompt_names_the_ids_a_spans_field_must_not_hold():
-    assert (
-        "A spans field accepts SP-n ids only; never UCA-1, SD-1, E-1, B-1, V-1."
-        in SYSTEM
-    )
+    assert "A spans field accepts SP-n ids only; never UCA-1, E-1, B-1, V-1." in SYSTEM
     assert "CL-3" not in SYSTEM
+
+
+def test_the_system_prompt_asks_for_empty_lists_not_a_placeholder_attack():
+    text = " ".join(SYSTEM.split())
+    assert "Return empty lists [] for actors and adversary_assumptions" in text
+    assert "never add a placeholder entry named 'none'" in text
+    assert "Add none when" not in text
