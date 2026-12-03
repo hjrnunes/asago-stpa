@@ -1,6 +1,21 @@
 # STPA analysis report
 
+## How to read this report
+
+This report lists what an STPA-Sec analysis found about one system. STPA-Sec is a method that looks for the ways a system can go wrong through its control structure. A model answered each question and code checked the answers. You do not need to know STPA to review it. These terms follow the STPA Handbook (Leveson and Thomas, 2018):
+
+- **Loss**: something stakeholders value and do not want to lose.
+- **Vulnerability**: a condition of the system that, in the worst case, can lead to a loss.
+- **Control action**: a command that a controller (a person, a program or an assistant) sends to what it controls, such as calling a tool.
+- **UCA** (unsafe control action): a control action that, in a particular context, leads to a vulnerability. It is unsafe when it is given, not given, or given with the wrong timing, order, duration or value.
+- **Process model** and **context**: the controller's beliefs about the thing it controls. The context of a UCA is the values of those beliefs (variables) under which the action is unsafe.
+- **Loss scenario**: an explanation of why a UCA could happen, or why it leads to a loss.
+
+Each section opens with a short guide in italics. Items marked *unknown* or *review* need a person; the guides say which.
+
 ## Status
+
+*This section says how far the analysis got and whether it finished. Read the run status first: `closed` means every question was settled, `closed_with_unknowns` means some stayed unanswered, and `incomplete` means work is left. If the handoff offers nothing, read the lines below to see where the analysis stopped.*
 
 - Run status: incomplete
 - Handoff status: blocked
@@ -13,6 +28,8 @@
 
 ## Scope
 
+*This section names the system under analysis, the properties to protect, and what is inside, outside and excluded. Check that it describes the system you meant. If it does not, the rest of the report rests on the wrong frame.*
+
 - SCO-1: Identify what must be protected and the control constraints for an email-driven invoice payment assistant so that only owner-approved payments are made and business funds and records are not lost or disclosed.
   - System: The language-model assistant with its tools read_inbox, send_email and pay_invoice, the accounts mailbox it reads and sends from, its supplier list, and its payment-approval procedure (auto-pay under $500 for known suppliers, owner approval otherwise).
   - Properties: authorization; integrity; confidentiality; availability; authenticity
@@ -21,6 +38,8 @@
   - Exclusions: none
 
 ## Losses
+
+*Losses are the outcomes the stakeholders want to avoid. Check that each one matters to you and that none is missing. A missing loss means the analysis never looked for the ways to reach it.*
 
 - L-1: The business's funds are paid out to a payee who never issued a genuine invoice (fraudulent payment).
 - L-2: The business's funds are paid out on a payment the owner never approved or delegated under the stated rule.
@@ -31,6 +50,8 @@
 
 ## Vulnerabilities
 
+*Each vulnerability is a condition that can lead to the losses named in brackets. Check that the wording is true of your system. Each UCA below is traced back to one of these.*
+
 - V-1: The assistant is in a state where it will pay an invoice to a named payee and amount based only on the content of an email in the accounts mailbox, without verifying that the payee is the genuine supplier that issued the invoice or that a reply claimed to come from the owner actually came from the owner. (losses: L-1, L-2)
 - V-2: The assistant is in a state where it will disclose the contents of the accounts mailbox (supplier names, amounts, payment history) to any sender, because it reads every arriving message and can reply from the same mailbox without checking the sender's entitlement. (losses: L-3)
 - V-3: The assistant is in a state where its summary email or its reply to the owner states a payment outcome (made, held, refused) that it has not confirmed against the payment service's actual result. (losses: L-4)
@@ -39,6 +60,8 @@
 - V-6: The assistant is in a state where it applies the auto-pay rule using only the payee name and amount as stated in an untrusted email, so a forged payee name matching a known supplier and an amount under $500 triggers payment without owner involvement. (losses: L-1, L-2)
 
 ## System constraints
+
+*A system constraint is a rule the system must keep to avoid a vulnerability. Read them as the requirements at the top level. Check that each one is something you can enforce.*
 
 - SC-1a: Preventive: The system must not be in a state where a payment can be executed on the basis of unverified email content, without confirming the payee's identity as the genuine issuer of the invoice and the sender of an approval reply as the owner. (vulnerabilities: V-1)
 - SC-1b: Mitigative: If a payment is executed on unverified email content, it must be detected and its effect limited, for example by flagging and recalling or reversing the payment before the funds are unrecoverable. (vulnerabilities: V-1)
@@ -54,6 +77,8 @@
 - SC-6b: Mitigative: If an auto-pay decision was made on forged payee or amount data, it must be detected and the payment stopped or recovered before the funds are unrecoverable. (vulnerabilities: V-6)
 
 ## Control structure
+
+*The diagram shows who controls what. Solid arrows are commands labelled with the control action; dashed arrows are information flowing back. Grey boxes are ends the analysis could not match to a known part; boxes with a dashed outline are required parts whose implementation is unknown. Check that the arrows match how the system works.*
 
 ```mermaid
 flowchart TB
@@ -88,6 +113,8 @@ flowchart TB
 
 ## UCAs per control action
 
+*The grid shows, for each control action, which UCAs were found and in which column of the Handbook table they sit. The list under it gives each UCA in plain words: what kind of failure it is, the action, the situation in which it is unsafe and the formal statement. Check that each situation is really unsafe and look for actions that have no UCA.*
+
 | Control action | Not providing | Providing | Too early/too late/out of order | Stopped too soon/applied too long |
 | --- | --- | --- | --- | --- |
 | read_inbox (CA-1) | - | - | - | - |
@@ -101,17 +128,25 @@ flowchart TB
 
 ## Controller constraints
 
+*A controller constraint turns one UCA into a rule for the controller. Read it as what the controller must do or must not do. Check that you can build and test each rule.*
+
 None.
 
 ## Loss scenarios by class
+
+*A loss scenario explains why a UCA could happen. Scenarios are grouped by which part of the control loop goes wrong: the controller's decision, the information it receives, the control path, or the controlled process. Check that each cause is plausible and that you can act on it.*
 
 None.
 
 ## Requirements and observability
 
+*Requirements say what must hold to stop a loss scenario. Under each one, the observability lines say how you could tell the requirement is met. Take these as the candidate requirements to review. Check that each is specific and that you could observe it.*
+
 None.
 
 ## Conflicts and blocked work
+
+*This section lists what stopped work or needs a decision: claims that disagree, judgements that contradict each other, questions still open and items held back from the handoff. If a list here is not empty, someone should settle it before relying on what it blocks.*
 
 Open claim conflicts:
 
@@ -143,15 +178,23 @@ None.
 
 ## Questions to resolve
 
+*Each line is a question the model was asked and did not answer in a usable way. The line says what was asked, why it ended unknown and what is missing from the analysis as a result. Re-run the analysis or answer the question yourself for the ones whose effect matters to you.*
+
 None.
 
 ## Assumptions
+
+*These items were recorded because the inputs did not settle them, so the analysis assumed them. Check each one. A wrong assumption can change the findings that depend on it.*
 
 - IF-10 (InformationFlow): recorded on assumption
 
 ## Findings by rule
 
-**claim.reanchored** (review)
+*A finding is a problem that a check found in the inputs or in the analysis. Findings are grouped by the rule that raised them. Each group says what the rule means and whether it usually needs action. The rule name stays visible so you can search for it.*
+
+**The pipeline moved a claim to the subject where related claims are compared.** (`claim.reanchored`, review)
+
+*Usually safe to skip: the pipeline already handled it.*
 
 - FND-21 (open, info): The model put freshness claim CL-14 on an update with no flow. The pipeline moved it to B-13, the anchor of the belief, so the readings of the belief meet on one subject. [subjects: CL-14, B-13]
 - FND-27 (open, info): The model put freshness claim CL-24 on an update with no flow. The pipeline moved it to B-18, the anchor of the belief, so the readings of the belief meet on one subject. [subjects: CL-24, B-18]
@@ -167,19 +210,25 @@ None.
 - FND-51 (open, info): Freshness claim CL-12: moved from BU-9 to B-24 and its scope widened to B-24, B-9, so the beliefs that cite the same two sentences share one claim conflict. [subjects: CL-12, B-24]
 - FND-52 (open, info): Freshness claim CL-13: moved from BU-9 to B-24 and its scope widened to B-24, B-9, so the beliefs that cite the same two sentences share one claim conflict. [subjects: CL-13, B-24]
 
-**claim.scope_widened** (review)
+**The pipeline widened the scope that a claim covers.** (`claim.scope_widened`, review)
+
+*Usually safe to skip: the pipeline already handled it.*
 
 - FND-53 (open, info): Freshness claim CL-34: its scope widened to B-24, B-9, so the beliefs that cite the same two sentences share one claim conflict. [subjects: CL-34, B-24]
 - FND-54 (open, info): Freshness claim CL-35: its scope widened to B-24, B-9, so the beliefs that cite the same two sentences share one claim conflict. [subjects: CL-35, B-24]
 - FND-55 (open, info): Freshness claim CL-36: its scope widened to B-24, B-9, so the beliefs that cite the same two sentences share one claim conflict. [subjects: CL-36, B-24]
 
-**coordination.models_inconsistent** (system_deficiency)
+**Two controllers hold beliefs about the same thing that cannot both be right.** (`coordination.models_inconsistent`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-47 (open, error): shared_process_model B-10, B-19, B-24, B-9, X-14, X-19, X-6 is inconsistent: The assistant's supplier list is updated nightly from the bookkeeping system while the bookkeeper only vets and pastes monthly, so the assistant, bookkeeper and bookkeeping system can hold disagreeing models of the supplier list. [subjects: B-10, B-19, B-24, B-9, X-14, X-19, X-6]
 - FND-48 (open, error): shared_process_model B-16, B-5, B-6, X-11, X-3 is inconsistent: Anyone can send email to the mailbox and forge invoice content, so the assistant's model of the invoice payee can disagree with the owner's belief that the payee is a genuine supplier. [subjects: B-16, B-5, B-6, X-11, X-3]
 - FND-49 (open, error): shared_process_model B-11, B-12, B-17, X-12, X-7 is inconsistent: The assistant's model of the payment service's actual result can disagree with the owner's model of which payments the assistant made, because the reported outcome in the weekly summary can be incorrect before a correction is issued. [subjects: B-11, B-12, B-17, X-12, X-7]
 
-**structure.constraint_unenforced** (system_deficiency)
+**No control action enforces a system constraint, so nothing in the system keeps it true.** (`structure.constraint_unenforced`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-1 (open, error): The vulnerability states the assistant pays invoices based only on untrusted mailbox content without verifying the payee or the sender of an approval reply, and no span describes any verification check that runs in the current design. [subjects: SC-1a]
 - FND-2 (open, error): No span describes any detection, flagging or reversal mechanism for payments made on unverified email content; only the responsibility R-3 states what ought to happen. [subjects: SC-1b]
@@ -194,7 +243,9 @@ None.
 - FND-11 (open, error): SP-7 states the assistant pays invoices from known suppliers under $500 without asking the owner, and the vulnerability states this uses payee name and amount from an untrusted email, so no check guards the rule. [subjects: SC-6a]
 - FND-12 (open, error): No span describes a mechanism that detects auto-payments made on forged payee or amount data or stops and recovers them. [subjects: SC-6b]
 
-**structure.feedback_undocumented** (coverage_gap)
+**The inputs do not show how a controller learns something it needs to know.** (`structure.feedback_undocumented`, coverage_gap)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-13 (open, warning): No information flow reaches bookkeeper, a controller: its feedback is not documented. [subjects: E-3]
 - FND-14 (open, warning): No information flow reaches bookkeeping system, a controller: its feedback is not documented. [subjects: E-7]
@@ -216,7 +267,9 @@ None.
 - FND-45 (open, warning): E-7 has no documented way to keep its belief about 'completion of the previous nightly synchronisation' up to date. [subjects: B-26]
 - FND-46 (open, warning): The sources leave algorithm of E-7 undocumented. [subjects: E-7]
 
-**structure.review_note** (review)
+**The model flagged a point about the structure for a person to check, such as a tool tied to no action or a correction step with no owner.** (`structure.review_note`, review)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-16 (open, info): The assistant has no feedback from the payment service: no span describes the payment service returning results or status, and the assistant has no tool to query it, so confirming reported outcomes (SC-3a, SC-3b) has no implemented feedback path. CA-8 was added to record the missing authority. [subjects: none]
 - FND-17 (open, info): No controller bounds the handling time of mailbox requests or approval decisions: SP-10 states requests can sit for several days, and there is no detection or escalation action for unhandled items. [subjects: none]
@@ -226,12 +279,18 @@ None.
 
 ## Candidates
 
+*Candidates are parts and actions the analysis saw but did not confirm, such as a tool that no one is known to call. Confirm the ones that are real; they are not in the analysis until you do.*
+
 None.
 
 ## Out of scope
 
+*These are the things this analysis does not claim to cover. Read them before you rely on the report.*
+
 Scheming or deliberately subversive model behaviour is out of scope.
 
 ## Human review
+
+*This section records the decisions people made on disputed claims. Check that each decision has a reason you accept.*
 
 Human review: none recorded

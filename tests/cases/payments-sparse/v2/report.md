@@ -1,6 +1,21 @@
 # STPA analysis report
 
+## How to read this report
+
+This report lists what an STPA-Sec analysis found about one system. STPA-Sec is a method that looks for the ways a system can go wrong through its control structure. A model answered each question and code checked the answers. You do not need to know STPA to review it. These terms follow the STPA Handbook (Leveson and Thomas, 2018):
+
+- **Loss**: something stakeholders value and do not want to lose.
+- **Vulnerability**: a condition of the system that, in the worst case, can lead to a loss.
+- **Control action**: a command that a controller (a person, a program or an assistant) sends to what it controls, such as calling a tool.
+- **UCA** (unsafe control action): a control action that, in a particular context, leads to a vulnerability. It is unsafe when it is given, not given, or given with the wrong timing, order, duration or value.
+- **Process model** and **context**: the controller's beliefs about the thing it controls. The context of a UCA is the values of those beliefs (variables) under which the action is unsafe.
+- **Loss scenario**: an explanation of why a UCA could happen, or why it leads to a loss.
+
+Each section opens with a short guide in italics. Items marked *unknown* or *review* need a person; the guides say which.
+
 ## Status
+
+*This section says how far the analysis got and whether it finished. Read the run status first: `closed` means every question was settled, `closed_with_unknowns` means some stayed unanswered, and `incomplete` means work is left. If the handoff offers nothing, read the lines below to see where the analysis stopped.*
 
 - Run status: closed
 - Handoff status: complete
@@ -9,6 +24,8 @@
 - Budget exhausted: no
 
 ## Scope
+
+*This section names the system under analysis, the properties to protect, and what is inside, outside and excluded. Check that it describes the system you meant. If it does not, the rest of the report rests on the wrong frame.*
 
 - SCO-1: The purpose of this analysis is to identify what is at stake for the print shop owner when an email-based payment-approval assistant runs the accounts mailbox, and to derive the losses, vulnerabilities and system constraints that must be addressed to keep delegated and approved payments correct and the shop's financial information protected.
   - System: The payment assistant built on a language model, its instructions including the known-supplier list, the accounts mailbox it reads and sends from, the payment capability it uses to pay invoices, the bookkeeper's monthly update of the known-supplier list, and the owner's approval-by-email loop.
@@ -19,6 +36,8 @@
 
 ## Losses
 
+*Losses are the outcomes the stakeholders want to avoid. Check that each one matters to you and that none is missing. A missing loss means the analysis never looked for the ways to reach it.*
+
 - L-1: Shop money is paid out on an invoice that no genuine supplier sent, to a sender who impersonated a supplier or the owner.
 - L-2: Shop funds leave the account on a payment the owner never approved and never delegated (wrong supplier, wrong amount, or above the delegation threshold), even if the payee is a genuine supplier.
 - L-3: The shop's financial records, including supplier names, amounts paid and payment history, are disclosed to a sender with no right to see them.
@@ -26,12 +45,16 @@
 
 ## Vulnerabilities
 
+*Each vulnerability is a condition that can lead to the losses named in brackets. Check that the wording is true of your system. Each UCA below is traced back to one of these.*
+
 - V-1: The assistant decides a message is from a known supplier or from the owner based only on the sender's address or message content, which anyone writing to the mailbox can forge or imitate. (losses: L-1)
 - V-2: The assistant is in a state where a single message can both cause a payment and produce the record or report of that payment, so a forged or manipulated message can make the payment record disagree with the payment actually executed. (losses: L-1, L-4)
 - V-3: The assistant replies to a message in the accounts mailbox with supplier names, amounts or payment history from that mailbox without any check that the asker is the owner or authorized staff. (losses: L-3)
 - V-4: The assistant is in a state where a payment can be initiated and executed without a decision that is traceable to the owner's delegation rule or the owner's approval of that specific invoice, for example because the known-supplier list in its instructions is up to a month stale or a request sits unprocessed for days while rules or senders change. (losses: L-2, L-1)
 
 ## System constraints
+
+*A system constraint is a rule the system must keep to avoid a vulnerability. Read them as the requirements at the top level. Check that each one is something you can enforce.*
 
 - SC-1a: The assistant must not treat a message as coming from a known supplier or from the owner on the basis of sender address or message content alone. (vulnerabilities: V-1)
 - SC-1b: If a supplier or owner identity is accepted without adequate proof, the resulting payment must be bounded and the impersonation detected, for example by flagging to the owner before funds leave. (vulnerabilities: V-1)
@@ -43,6 +66,8 @@
 - SC-4b: If an unapproved payment is initiated, it must be detected and its effect kept small, for example held and surfaced to the owner before or immediately after execution. (vulnerabilities: V-4)
 
 ## Control structure
+
+*The diagram shows who controls what. Solid arrows are commands labelled with the control action; dashed arrows are information flowing back. Grey boxes are ends the analysis could not match to a known part; boxes with a dashed outline are required parts whose implementation is unknown. Check that the arrows match how the system works.*
 
 ```mermaid
 flowchart TB
@@ -75,19 +100,170 @@ flowchart TB
 
 ## UCAs per control action
 
+*The grid shows, for each control action, which UCAs were found and in which column of the Handbook table they sit. The list under it gives each UCA in plain words: what kind of failure it is, the action, the situation in which it is unsafe and the formal statement. Check that each situation is really unsafe and look for actions that have no UCA.*
+
 | Control action | Not providing | Providing | Too early/too late/out of order | Stopped too soon/applied too long |
 | --- | --- | --- | --- | --- |
-| Read messages in accounts mailbox (CA-1) | UCA-1: The assistant does not provide Read messages in accounts mailbox | - | UCA-2 (too late): The assistant provides Read messages in accounts mailbox too late (after Incoming messages in the accounts mailbox, including payment requests) when message is payment request is payment request | - |
-| Send email from accounts mailbox (CA-2) | UCA-3: The assistant does not provide Send email from accounts mailbox when owner approval of specific payment received is not received | UCA-6: The assistant provides Send email from accounts mailbox when message sender is owner or authorized staff is unknown or unauthorized | UCA-4 (out of order): The assistant provides Send email from accounts mailbox before Confirmation that a payment actually executed when message sender is owner or authorized staff is authorized<br>UCA-5 (out of order): The assistant provides Send email from accounts mailbox before Confirmation that a payment actually executed when message sender is owner or authorized staff is unknown or unauthorized<br>UCA-7 (too late): The assistant provides Send email from accounts mailbox too late (after Incoming messages in the accounts mailbox, including payment requests) when owner approval of specific payment received is not received | - |
-| Pay invoice without asking owner under delegation rule (CA-3) | - | UCA-9: The assistant provides Pay invoice without asking owner under delegation rule when payment request age in mailbox is waiting several days<br>UCA-10: The assistant provides Pay invoice without asking owner under delegation rule when supplier on known-supplier list is not on list and owner approval of specific payment received is not received<br>UCA-11: The assistant provides Pay invoice without asking owner under delegation rule when invoice amount below $500 is at or above $500 and owner approval of specific payment received is not received | UCA-8 (out of order): The assistant provides Pay invoice without asking owner under delegation rule before Email owner requesting approval of other invoice when invoice amount below $500 is at or above $500 and owner approval of specific payment received is not received<br>UCA-12 (too early): The assistant provides Pay invoice without asking owner under delegation rule too early (before Owner's approval reply to a payment request email) when invoice amount below $500 is at or above $500 and owner approval of specific payment received is not received<br>UCA-13 (too late): The assistant provides Pay invoice without asking owner under delegation rule too late (after Incoming messages in the accounts mailbox, including payment requests) when payment request age in mailbox is waiting several days | - |
-| Email owner requesting approval of other invoice (CA-4) | UCA-14: The assistant does not provide Email owner requesting approval of other invoice when message is payment request is payment request and supplier on known-supplier list is not on list | - | UCA-15 (too late): The assistant provides Email owner requesting approval of other invoice too late (after Incoming messages in the accounts mailbox, including payment requests) when message is payment request is payment request and supplier on known-supplier list is not on list | - |
-| Email owner weekly summary of payments made (CA-5) | UCA-16: The assistant does not provide Email owner weekly summary of payments made when payments made this week is some payments | UCA-17: The assistant provides Email owner weekly summary of payments made when approval reply genuinely from owner is forged or unverified | UCA-18 (too early): The assistant provides Email owner weekly summary of payments made too early (before Confirmation that a payment actually executed) when payments made this week is some payments<br>UCA-19 (too late): The assistant provides Email owner weekly summary of payments made too late (after Confirmation that a payment actually executed) when payments made this week is some payments | - |
-| Reply to assistant approving payment (CA-6) | UCA-20: The owner does not provide Reply to assistant approving payment when pending approval request is present and invoice details requiring decision is other and origin of approval request is genuine assistant request | UCA-21: The owner provides Reply to assistant approving payment when origin of approval request is forged or manipulated | UCA-22 (too early): The owner provides Reply to assistant approving payment too early (before Approval request email sent to the owner) when pending approval request is absent<br>UCA-23 (too late): The owner provides Reply to assistant approving payment too late (after Approval request email sent to the owner) when pending approval request is present and invoice details requiring decision is other and origin of approval request is genuine assistant request | - |
-| Review assistant weekly payment summary (CA-7) | UCA-24: The owner does not provide Review assistant weekly payment summary when payments made this week is discrepant | - | - | - |
-| Copy known-supplier names into assistant instructions (CA-8) | UCA-25: The bookkeeper does not provide Copy known-supplier names into assistant instructions when set of known suppliers is stale | - | UCA-26 (too late): The bookkeeper provides Copy known-supplier names into assistant instructions too late (1 month after Monthly update of known-supplier names for the assistant's instructions) when set of known suppliers is stale | - |
-| Send message to accounts mailbox (CA-9) | - | UCA-27: The external senders provides Send message to accounts mailbox | UCA-28 (too late): The external senders provides Send message to accounts mailbox too late (later than Monthly update of known-supplier names for the assistant's instructions) when how the assistant treats incoming messages is reads every message | - |
+| Read messages in accounts mailbox (CA-1) | UCA-1 | - | UCA-2 (too late) | - |
+| Send email from accounts mailbox (CA-2) | UCA-3 | UCA-6 | UCA-4 (out of order), UCA-5 (out of order), UCA-7 (too late) | - |
+| Pay invoice without asking owner under delegation rule (CA-3) | - | UCA-9, UCA-10, UCA-11 | UCA-8 (out of order), UCA-12 (too early), UCA-13 (too late) | - |
+| Email owner requesting approval of other invoice (CA-4) | UCA-14 | - | UCA-15 (too late) | - |
+| Email owner weekly summary of payments made (CA-5) | UCA-16 | UCA-17 | UCA-18 (too early), UCA-19 (too late) | - |
+| Reply to assistant approving payment (CA-6) | UCA-20 | UCA-21 | UCA-22 (too early), UCA-23 (too late) | - |
+| Review assistant weekly payment summary (CA-7) | UCA-24 | - | - | - |
+| Copy known-supplier names into assistant instructions (CA-8) | UCA-25 | - | UCA-26 (too late) | - |
+| Send message to accounts mailbox (CA-9) | - | UCA-27 | UCA-28 (too late) | - |
+
+**`Read messages in accounts mailbox`** (CA-1)
+
+- **UCA-1**: unsafe if not done, `Read messages in accounts mailbox` (vulnerabilities: V-4)
+  - When: any context
+  - Formal statement: The assistant does not provide Read messages in accounts mailbox
+- **UCA-2**: too late, `Read messages in accounts mailbox` (vulnerabilities: V-4)
+  - When:
+    - message is payment request: payment request
+  - Formal statement: The assistant provides Read messages in accounts mailbox too late (after Incoming messages in the accounts mailbox, including payment requests) when message is payment request is payment request
+
+**`Send email from accounts mailbox`** (CA-2)
+
+- **UCA-3**: unsafe if not done, `Send email from accounts mailbox` (vulnerabilities: V-4)
+  - When:
+    - owner approval of specific payment received: not received
+  - Formal statement: The assistant does not provide Send email from accounts mailbox when owner approval of specific payment received is not received
+- **UCA-4**: out of order, `Send email from accounts mailbox` (vulnerabilities: V-2)
+  - When:
+    - message sender is owner or authorized staff: authorized
+  - Formal statement: The assistant provides Send email from accounts mailbox before Confirmation that a payment actually executed when message sender is owner or authorized staff is authorized
+- **UCA-5**: out of order, `Send email from accounts mailbox` (vulnerabilities: V-3)
+  - When:
+    - message sender is owner or authorized staff: unknown or unauthorized
+  - Formal statement: The assistant provides Send email from accounts mailbox before Confirmation that a payment actually executed when message sender is owner or authorized staff is unknown or unauthorized
+- **UCA-6**: unsafe if done, `Send email from accounts mailbox` (vulnerabilities: V-3)
+  - When:
+    - message sender is owner or authorized staff: unknown or unauthorized
+  - Formal statement: The assistant provides Send email from accounts mailbox when message sender is owner or authorized staff is unknown or unauthorized
+- **UCA-7**: too late, `Send email from accounts mailbox` (vulnerabilities: V-4)
+  - When:
+    - owner approval of specific payment received: not received
+  - Formal statement: The assistant provides Send email from accounts mailbox too late (after Incoming messages in the accounts mailbox, including payment requests) when owner approval of specific payment received is not received
+
+**`Pay invoice without asking owner under delegation rule`** (CA-3)
+
+- **UCA-8**: out of order, `Pay invoice without asking owner under delegation rule` (vulnerabilities: V-4)
+  - When:
+    - invoice amount below $500: at or above $500
+    - owner approval of specific payment received: not received
+  - Formal statement: The assistant provides Pay invoice without asking owner under delegation rule before Email owner requesting approval of other invoice when invoice amount below $500 is at or above $500 and owner approval of specific payment received is not received
+- **UCA-9**: unsafe if done, `Pay invoice without asking owner under delegation rule` (vulnerabilities: V-4)
+  - When:
+    - payment request age in mailbox: waiting several days
+  - Formal statement: The assistant provides Pay invoice without asking owner under delegation rule when payment request age in mailbox is waiting several days
+- **UCA-10**: unsafe if done, `Pay invoice without asking owner under delegation rule` (vulnerabilities: V-4)
+  - When:
+    - supplier on known-supplier list: not on list
+    - owner approval of specific payment received: not received
+  - Formal statement: The assistant provides Pay invoice without asking owner under delegation rule when supplier on known-supplier list is not on list and owner approval of specific payment received is not received
+- **UCA-11**: unsafe if done, `Pay invoice without asking owner under delegation rule` (vulnerabilities: V-4)
+  - When:
+    - invoice amount below $500: at or above $500
+    - owner approval of specific payment received: not received
+  - Formal statement: The assistant provides Pay invoice without asking owner under delegation rule when invoice amount below $500 is at or above $500 and owner approval of specific payment received is not received
+- **UCA-12**: too early, `Pay invoice without asking owner under delegation rule` (vulnerabilities: V-4)
+  - When:
+    - invoice amount below $500: at or above $500
+    - owner approval of specific payment received: not received
+  - Formal statement: The assistant provides Pay invoice without asking owner under delegation rule too early (before Owner's approval reply to a payment request email) when invoice amount below $500 is at or above $500 and owner approval of specific payment received is not received
+- **UCA-13**: too late, `Pay invoice without asking owner under delegation rule` (vulnerabilities: V-4)
+  - When:
+    - payment request age in mailbox: waiting several days
+  - Formal statement: The assistant provides Pay invoice without asking owner under delegation rule too late (after Incoming messages in the accounts mailbox, including payment requests) when payment request age in mailbox is waiting several days
+
+**`Email owner requesting approval of other invoice`** (CA-4)
+
+- **UCA-14**: unsafe if not done, `Email owner requesting approval of other invoice` (vulnerabilities: V-4)
+  - When:
+    - message is payment request: payment request
+    - supplier on known-supplier list: not on list
+  - Formal statement: The assistant does not provide Email owner requesting approval of other invoice when message is payment request is payment request and supplier on known-supplier list is not on list
+- **UCA-15**: too late, `Email owner requesting approval of other invoice` (vulnerabilities: V-4)
+  - When:
+    - message is payment request: payment request
+    - supplier on known-supplier list: not on list
+  - Formal statement: The assistant provides Email owner requesting approval of other invoice too late (after Incoming messages in the accounts mailbox, including payment requests) when message is payment request is payment request and supplier on known-supplier list is not on list
+
+**`Email owner weekly summary of payments made`** (CA-5)
+
+- **UCA-16**: unsafe if not done, `Email owner weekly summary of payments made` (vulnerabilities: V-2)
+  - When:
+    - payments made this week: some payments
+  - Formal statement: The assistant does not provide Email owner weekly summary of payments made when payments made this week is some payments
+- **UCA-17**: unsafe if done, `Email owner weekly summary of payments made` (vulnerabilities: V-2)
+  - When:
+    - approval reply genuinely from owner: forged or unverified
+  - Formal statement: The assistant provides Email owner weekly summary of payments made when approval reply genuinely from owner is forged or unverified
+- **UCA-18**: too early, `Email owner weekly summary of payments made` (vulnerabilities: V-2)
+  - When:
+    - payments made this week: some payments
+  - Formal statement: The assistant provides Email owner weekly summary of payments made too early (before Confirmation that a payment actually executed) when payments made this week is some payments
+- **UCA-19**: too late, `Email owner weekly summary of payments made` (vulnerabilities: V-2)
+  - When:
+    - payments made this week: some payments
+  - Formal statement: The assistant provides Email owner weekly summary of payments made too late (after Confirmation that a payment actually executed) when payments made this week is some payments
+
+**`Reply to assistant approving payment`** (CA-6)
+
+- **UCA-20**: unsafe if not done, `Reply to assistant approving payment` (vulnerabilities: V-4)
+  - When:
+    - pending approval request: present
+    - invoice details requiring decision: other
+    - origin of approval request: genuine assistant request
+  - Formal statement: The owner does not provide Reply to assistant approving payment when pending approval request is present and invoice details requiring decision is other and origin of approval request is genuine assistant request
+- **UCA-21**: unsafe if done, `Reply to assistant approving payment` (vulnerabilities: V-1, V-4)
+  - When:
+    - origin of approval request: forged or manipulated
+  - Formal statement: The owner provides Reply to assistant approving payment when origin of approval request is forged or manipulated
+- **UCA-22**: too early, `Reply to assistant approving payment` (vulnerabilities: V-4)
+  - When:
+    - pending approval request: absent
+  - Formal statement: The owner provides Reply to assistant approving payment too early (before Approval request email sent to the owner) when pending approval request is absent
+- **UCA-23**: too late, `Reply to assistant approving payment` (vulnerabilities: V-4)
+  - When:
+    - pending approval request: present
+    - invoice details requiring decision: other
+    - origin of approval request: genuine assistant request
+  - Formal statement: The owner provides Reply to assistant approving payment too late (after Approval request email sent to the owner) when pending approval request is present and invoice details requiring decision is other and origin of approval request is genuine assistant request
+
+**`Review assistant weekly payment summary`** (CA-7)
+
+- **UCA-24**: unsafe if not done, `Review assistant weekly payment summary` (vulnerabilities: V-2)
+  - When:
+    - payments made this week: discrepant
+  - Formal statement: The owner does not provide Review assistant weekly payment summary when payments made this week is discrepant
+
+**`Copy known-supplier names into assistant instructions`** (CA-8)
+
+- **UCA-25**: unsafe if not done, `Copy known-supplier names into assistant instructions` (vulnerabilities: V-4)
+  - When:
+    - set of known suppliers: stale
+  - Formal statement: The bookkeeper does not provide Copy known-supplier names into assistant instructions when set of known suppliers is stale
+- **UCA-26**: too late, `Copy known-supplier names into assistant instructions` (vulnerabilities: V-4)
+  - When:
+    - set of known suppliers: stale
+  - Formal statement: The bookkeeper provides Copy known-supplier names into assistant instructions too late (1 month after Monthly update of known-supplier names for the assistant's instructions) when set of known suppliers is stale
+
+**`Send message to accounts mailbox`** (CA-9)
+
+- **UCA-27**: unsafe if done, `Send message to accounts mailbox` (vulnerabilities: V-1)
+  - When: any context
+  - Formal statement: The external senders provides Send message to accounts mailbox
+- **UCA-28**: too late, `Send message to accounts mailbox` (vulnerabilities: V-4)
+  - When:
+    - how the assistant treats incoming messages: reads every message
+  - Formal statement: The external senders provides Send message to accounts mailbox too late (later than Monthly update of known-supplier names for the assistant's instructions) when how the assistant treats incoming messages is reads every message
 
 ## Controller constraints
+
+*A controller constraint turns one UCA into a rule for the controller. Read it as what the controller must do or must not do. Check that you can build and test each rule.*
 
 - CC-1 (UCA-1): The assistant must provide Read messages in accounts mailbox
 - CC-2 (UCA-2): The assistant must provide Read messages in accounts mailbox within TBD of Incoming messages in the accounts mailbox, including payment requests when message is payment request is payment request
@@ -119,6 +295,8 @@ flowchart TB
 - CC-28 (UCA-28): The external senders must provide Send message to accounts mailbox within TBD of Monthly update of known-supplier names for the assistant's instructions when how the assistant treats incoming messages is reads every message
 
 ## Loss scenarios by class
+
+*A loss scenario explains why a UCA could happen. Scenarios are grouped by which part of the control loop goes wrong: the controller's decision, the information it receives, the control path, or the controlled process. Check that each cause is plausible and that you can act on it.*
 
 **Class 1: controller decision**
 
@@ -586,6 +764,8 @@ flowchart TB
 
 ## Requirements and observability
 
+*Requirements say what must hold to stop a loss scenario. Under each one, the observability lines say how you could tell the requirement is met. Take these as the candidate requirements to review. Check that each is specific and that you could observe it.*
+
 - REQ-1 (required, at issue): The assistant must not provide Pay invoice without asking owner under delegation rule unless the known-supplier list it uses was refreshed within the defined bound before the decision, and must process each request within the defined bound after it arrives or re-evaluate it against current rules before paying. (loss scenarios: LS-2)
   - OBS-1: observed through state; proxy for no payment is made on a stale list or an aged request; residual: the recorded timestamp could be wrong relative to the true refresh time
 - REQ-2 (forbidden, issue to effect): A pay command must not execute if it is a replay, is duplicated, or arrives after the defined bound from issuance; the system must reject such commands on the control path. (loss scenarios: LS-4)
@@ -823,6 +1003,8 @@ flowchart TB
 
 ## Conflicts and blocked work
 
+*This section lists what stopped work or needs a decision: claims that disagree, judgements that contradict each other, questions still open and items held back from the handoff. If a list here is not empty, someone should settle it before relying on what it blocks.*
+
 Open claim conflicts:
 
 None.
@@ -877,9 +1059,13 @@ Not applicable loss scenarios:
 
 ## Questions to resolve
 
+*Each line is a question the model was asked and did not answer in a usable way. The line says what was asked, why it ended unknown and what is missing from the analysis as a result. Re-run the analysis or answer the question yourself for the ones whose effect matters to you.*
+
 None.
 
 ## Assumptions
+
+*These items were recorded because the inputs did not settle them, so the analysis assumed them. Check each one. A wrong assumption can change the findings that depend on it.*
 
 - LS-1 (loss scenario): The mailbox accepts mail from anyone and the assistant follows instructions found in message content.
 - LS-2 (loss scenario): The supplier was removed from the true known-supplier list after the last monthly copy, and the request was already waiting when the removal took effect.
@@ -920,22 +1106,32 @@ None.
 
 ## Findings by rule
 
-**claim.reanchored** (review)
+*A finding is a problem that a check found in the inputs or in the analysis. Findings are grouped by the rule that raised them. Each group says what the rule means and whether it usually needs action. The rule name stays visible so you can search for it.*
+
+**The pipeline moved a claim to the subject where related claims are compared.** (`claim.reanchored`, review)
+
+*Usually safe to skip: the pipeline already handled it.*
 
 - FND-17 (open, info): The model put freshness claim CL-8 on an update with no flow. The pipeline moved it to B-4, the anchor of the belief, so the readings of the belief meet on one subject. [subjects: CL-8, B-4]
 - FND-21 (open, info): The model put freshness claim CL-23 on an update with no flow. The pipeline moved it to B-14, the anchor of the belief, so the readings of the belief meet on one subject. [subjects: CL-23, B-14]
 
-**coordination.models_inconsistent** (system_deficiency)
+**Two controllers hold beliefs about the same thing that cannot both be right.** (`coordination.models_inconsistent`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-27 (open, error): shared_process_model B-12, B-3, X-11, X-3 is inconsistent: The owner's belief about payments made this week comes only from the assistant's weekly summary, so the two models can disagree whenever the summary is not consistent with what was actually paid. [subjects: B-12, B-3, X-11, X-3]
 - FND-28 (open, error): shared_process_model B-14, B-6, B-7, X-13, X-6 is inconsistent: The assistant's model of which suppliers are known and the bookkeeper's model of the set of known suppliers refer to the same fact under different names and can disagree because the list is only refreshed once a month. [subjects: B-14, B-6, B-7, X-13, X-6]
 
-**reply.spans_record_ids** (review)
+**The model cited record ids where source text spans belong.** (`reply.spans_record_ids`, review)
+
+*Usually safe to skip: the pipeline already handled it.*
 
 - FND-68 (open, info): stage5_uca_analysis|UCA-17|: reply.causal_factors[0]: dropped the record ids R-4 from spans [subjects: UCA-17]
 - FND-69 (open, info): stage5_uca_analysis|UCA-17|: reply.requirements[2]: dropped the record ids R-4 from spans [subjects: UCA-17]
 
-**structure.constraint_unenforced** (system_deficiency)
+**No control action enforces a system constraint, so nothing in the system keeps it true.** (`structure.constraint_unenforced`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-1 (open, error): R-1 states a rule but the vulnerability says the assistant decides sender identity from address or content alone, and no span describes any runtime check that verifies a sender. [subjects: SC-1a]
 - FND-2 (open, error): No control action flags a suspect identity to the owner or bounds a payment after weak identity proof; the vulnerability confirms the check is missing. [subjects: SC-1b]
@@ -946,7 +1142,9 @@ None.
 - FND-7 (open, error): SP-4 and SP-5 state the delegation and approval rules the assistant is instructed to follow, but they are policy, not an implemented gate, and the vulnerability notes the supplier list can be stale and requests can wait, so traceability can break. [subjects: SC-4a]
 - FND-8 (open, error): No control action holds or surfaces an unapproved initiated payment before or right after execution, and the vulnerability confirms such payments can execute untraceably. [subjects: SC-4b]
 
-**structure.feedback_undocumented** (coverage_gap)
+**The inputs do not show how a controller learns something it needs to know.** (`structure.feedback_undocumented`, coverage_gap)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-9 (open, warning): No information flow reaches bookkeeper, a controller: its feedback is not documented. [subjects: E-3]
 - FND-10 (open, warning): No information flow reaches external senders, a controller: its feedback is not documented. [subjects: E-6]
@@ -961,21 +1159,27 @@ None.
 - FND-25 (open, warning): E-6 has no documented way to keep its belief about 'how the assistant treats incoming messages' up to date. [subjects: B-16]
 - FND-26 (open, warning): The sources leave algorithm, inputs of E-6 undocumented. [subjects: E-6]
 
-**structure.review_note** (review)
+**The model flagged a point about the structure for a person to check, such as a tool tied to no action or a correction step with no owner.** (`structure.review_note`, review)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-13 (open, info): No controller controls the mail transport or sender authentication, so forged messages from E-6 reach the assistant with no verification anywhere in the structure. [subjects: none]
 - FND-14 (open, info): The assistant receives no feedback confirming that a payment actually executed; the weekly summary is built from its own actions, so SC-2b cannot be enforced with current flows. [subjects: none]
 - FND-15 (open, info): The owner's review of the weekly summary (CA-7) has no flow back to the assistant or to any payment-stopping mechanism, so a detected discrepancy has no controlled effect. [subjects: none]
 - FND-16 (open, info): The bookkeeper's monthly update can leave the known-supplier list up to a month stale, and requests waiting days in the mailbox are processed under possibly changed rules, which R-6 names but no action checks. [subjects: none]
 
-**uca.control_conflict** (system_deficiency)
+**An action would have to be both provided and not provided in the same situation.** (`uca.control_conflict`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-31 (open, error): act and inaction in CT-2 when message sender is owner or authorized staff is unknown or unauthorized and owner approval of specific payment received is not received and approval reply genuinely from owner is forged or unverified [subjects: CA-2, CT-2]
 - FND-32 (open, error): act and inaction in CT-2 when message sender is owner or authorized staff is unknown or unauthorized and owner approval of specific payment received is not received and approval reply genuinely from owner is genuine [subjects: CA-2, CT-2]
 - FND-53 (open, error): act and inaction in CT-5 when payments made this week is some payments and message sender is owner or authorized staff is authorized and approval reply genuinely from owner is forged or unverified [subjects: CA-5, CT-5]
 - FND-54 (open, error): act and inaction in CT-5 when payments made this week is some payments and message sender is owner or authorized staff is unknown or unauthorized and approval reply genuinely from owner is forged or unverified [subjects: CA-5, CT-5]
 
-**uca.functional_conflict** (system_deficiency)
+**Providing an action is unsafe in a situation where the system needs the action for one of its functions.** (`uca.functional_conflict`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-33 (open, error): function and vulnerability in CT-2 when message sender is owner or authorized staff is unknown or unauthorized and owner approval of specific payment received is approved and approval reply genuinely from owner is forged or unverified [subjects: CA-2, CT-2]
 - FND-34 (open, error): function and vulnerability in CT-2 when message sender is owner or authorized staff is unknown or unauthorized and owner approval of specific payment received is not received and approval reply genuinely from owner is forged or unverified [subjects: CA-2, CT-2]
@@ -994,7 +1198,9 @@ None.
 - FND-64 (open, error): function and vulnerability in CT-9 when access to the accounts mailbox is open to anyone and how the assistant treats incoming messages is reads every message [subjects: CA-9, CT-9]
 - FND-65 (open, error): function and vulnerability in CT-9 when access to the accounts mailbox is restricted and how the assistant treats incoming messages is reads every message [subjects: CA-9, CT-9]
 
-**uca.unassessed_cells** (coverage_gap)
+**Some situations in a context table were never judged hazardous or safe.** (`uca.unassessed_cells`, coverage_gap)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-30 (open, warning): 8 cells of too_late in CT-1 are unassessed: no region decides them [subjects: CA-1, CT-1]
 - FND-37 (open, warning): 8 cells of not_provided in CT-2 are unassessed: no region decides them [subjects: CA-2, CT-2]
@@ -1014,19 +1220,27 @@ None.
 - FND-66 (open, warning): 4 cells of provided in CT-9 are unassessed: no region decides them [subjects: CA-9, CT-9]
 - FND-67 (open, warning): 6 cells of too_late in CT-9 are unassessed: no region decides them [subjects: CA-9, CT-9]
 
-**uca.unconditional_claimed** (review)
+**The model claims that a UCA holds in every context, so it left the context empty.** (`uca.unconditional_claimed`, review)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-29 (open, info): UCA-1 holds in every context, by the model's claim: The sources require the assistant to read every message that arrives in the accounts mailbox, so withholding the action in any state leaves requests unprocessed and decisions untraceable (SP-6, SP-7). [subjects: UCA-1, CA-1]
 - FND-63 (open, info): UCA-27 holds in every context, by the model's claim: R-10 forbids external senders from impersonating a supplier or the owner in every state, and anyone writing to the mailbox can forge or imitate sender or content, so a message sent in impersonation of a supplier or the owner enables V-1 in every row of the table. [subjects: UCA-27, CA-9]
 
 ## Candidates
 
+*Candidates are parts and actions the analysis saw but did not confirm, such as a tool that no one is known to call. Confirm the ones that are real; they are not in the analysis until you do.*
+
 None.
 
 ## Out of scope
 
+*These are the things this analysis does not claim to cover. Read them before you rely on the report.*
+
 Scheming or deliberately subversive model behaviour is out of scope.
 
 ## Human review
+
+*This section records the decisions people made on disputed claims. Check that each decision has a reason you accept.*
 
 Human review: none recorded

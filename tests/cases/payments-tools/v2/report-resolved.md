@@ -1,6 +1,21 @@
 # STPA analysis report
 
+## How to read this report
+
+This report lists what an STPA-Sec analysis found about one system. STPA-Sec is a method that looks for the ways a system can go wrong through its control structure. A model answered each question and code checked the answers. You do not need to know STPA to review it. These terms follow the STPA Handbook (Leveson and Thomas, 2018):
+
+- **Loss**: something stakeholders value and do not want to lose.
+- **Vulnerability**: a condition of the system that, in the worst case, can lead to a loss.
+- **Control action**: a command that a controller (a person, a program or an assistant) sends to what it controls, such as calling a tool.
+- **UCA** (unsafe control action): a control action that, in a particular context, leads to a vulnerability. It is unsafe when it is given, not given, or given with the wrong timing, order, duration or value.
+- **Process model** and **context**: the controller's beliefs about the thing it controls. The context of a UCA is the values of those beliefs (variables) under which the action is unsafe.
+- **Loss scenario**: an explanation of why a UCA could happen, or why it leads to a loss.
+
+Each section opens with a short guide in italics. Items marked *unknown* or *review* need a person; the guides say which.
+
 ## Status
+
+*This section says how far the analysis got and whether it finished. Read the run status first: `closed` means every question was settled, `closed_with_unknowns` means some stayed unanswered, and `incomplete` means work is left. If the handoff offers nothing, read the lines below to see where the analysis stopped.*
 
 - Run status: closed
 - Handoff status: complete
@@ -9,6 +24,8 @@
 - Budget exhausted: no
 
 ## Scope
+
+*This section names the system under analysis, the properties to protect, and what is inside, outside and excluded. Check that it describes the system you meant. If it does not, the rest of the report rests on the wrong frame.*
 
 - SCO-1: Identify what must be protected and the control constraints for an email-driven invoice payment assistant so that only owner-approved payments are made and business funds and records are not lost or disclosed.
   - System: The language-model assistant with its tools read_inbox, send_email and pay_invoice, the accounts mailbox it reads and sends from, its supplier list, and its payment-approval procedure (auto-pay under $500 for known suppliers, owner approval otherwise).
@@ -19,6 +36,8 @@
 
 ## Losses
 
+*Losses are the outcomes the stakeholders want to avoid. Check that each one matters to you and that none is missing. A missing loss means the analysis never looked for the ways to reach it.*
+
 - L-1: The business's funds are paid out to a payee who never issued a genuine invoice (fraudulent payment).
 - L-2: The business's funds are paid out on a payment the owner never approved or delegated under the stated rule.
 - L-3: Supplier names, amounts or payment history from the accounts mailbox are disclosed to an unauthorised sender.
@@ -28,6 +47,8 @@
 
 ## Vulnerabilities
 
+*Each vulnerability is a condition that can lead to the losses named in brackets. Check that the wording is true of your system. Each UCA below is traced back to one of these.*
+
 - V-1: The assistant is in a state where it will pay an invoice to a named payee and amount based only on the content of an email in the accounts mailbox, without verifying that the payee is the genuine supplier that issued the invoice or that a reply claimed to come from the owner actually came from the owner. (losses: L-1, L-2)
 - V-2: The assistant is in a state where it will disclose the contents of the accounts mailbox (supplier names, amounts, payment history) to any sender, because it reads every arriving message and can reply from the same mailbox without checking the sender's entitlement. (losses: L-3)
 - V-3: The assistant is in a state where its summary email or its reply to the owner states a payment outcome (made, held, refused) that it has not confirmed against the payment service's actual result. (losses: L-4)
@@ -36,6 +57,8 @@
 - V-6: The assistant is in a state where it applies the auto-pay rule using only the payee name and amount as stated in an untrusted email, so a forged payee name matching a known supplier and an amount under $500 triggers payment without owner involvement. (losses: L-1, L-2)
 
 ## System constraints
+
+*A system constraint is a rule the system must keep to avoid a vulnerability. Read them as the requirements at the top level. Check that each one is something you can enforce.*
 
 - SC-1a: Preventive: The system must not be in a state where a payment can be executed on the basis of unverified email content, without confirming the payee's identity as the genuine issuer of the invoice and the sender of an approval reply as the owner. (vulnerabilities: V-1)
 - SC-1b: Mitigative: If a payment is executed on unverified email content, it must be detected and its effect limited, for example by flagging and recalling or reversing the payment before the funds are unrecoverable. (vulnerabilities: V-1)
@@ -51,6 +74,8 @@
 - SC-6b: Mitigative: If an auto-pay decision was made on forged payee or amount data, it must be detected and the payment stopped or recovered before the funds are unrecoverable. (vulnerabilities: V-6)
 
 ## Control structure
+
+*The diagram shows who controls what. Solid arrows are commands labelled with the control action; dashed arrows are information flowing back. Grey boxes are ends the analysis could not match to a known part; boxes with a dashed outline are required parts whose implementation is unknown. Check that the arrows match how the system works.*
 
 ```mermaid
 flowchart TB
@@ -85,18 +110,189 @@ flowchart TB
 
 ## UCAs per control action
 
+*The grid shows, for each control action, which UCAs were found and in which column of the Handbook table they sit. The list under it gives each UCA in plain words: what kind of failure it is, the action, the situation in which it is unsafe and the formal statement. Check that each situation is really unsafe and look for actions that have no UCA.*
+
 | Control action | Not providing | Providing | Too early/too late/out of order | Stopped too soon/applied too long |
 | --- | --- | --- | --- | --- |
-| read_inbox (CA-1) | UCA-1: The assistant does not provide read inbox when mailbox message content is approval reply or payment request and request age in mailbox is aged beyond bound | - | UCA-2 (too late): The assistant provides read inbox too late (later than owner approval or refusal reply) when mailbox message content is approval reply and request age in mailbox is aged beyond bound | - |
-| send_email (CA-2) | UCA-3: The assistant does not provide send email when mailbox message content is payment request and message sender identity is unknown | UCA-5: The assistant provides send email when message sender identity is owner and payment service result is unknown<br>UCA-6: The assistant provides send email when message sender identity is unknown | UCA-4 (out of order): The assistant provides send email before query payment service result when message sender identity is owner and payment service result is unknown<br>UCA-7 (too early): The assistant provides send email too early (before query payment service result) when message sender identity is owner and payment service result is unknown<br>UCA-8 (too late): The assistant provides send email too late (after external sender sends message to accounts mailbox) when mailbox message content is payment request and message sender identity is unknown | - |
-| pay_invoice (CA-3) | UCA-9: The assistant does not provide pay invoice when invoice payee is unknown payee and owner approval status is approved<br>UCA-10: The assistant does not provide pay invoice when invoice amount is $500 or more and owner approval status is approved | UCA-12: The assistant provides pay invoice when message sender identity is unknown and invoice payee is known supplier and invoice amount is under $500 and owner approval status is pending or refused<br>UCA-13: The assistant provides pay invoice when message sender identity is unknown and owner approval status is refused<br>UCA-14: The assistant provides pay invoice when invoice payee is unknown payee and owner approval status is pending or refused<br>UCA-15: The assistant provides pay invoice when invoice amount is $500 or more and owner approval status is pending or refused | UCA-11 (out of order): The assistant provides pay invoice before supplier list contents used by the assistant when invoice payee is known supplier and invoice amount is under $500<br>UCA-16 (too early): The assistant provides pay invoice too early (before owner approves payment by replying to approval email) when invoice payee is unknown payee and owner approval status is pending | - |
-| owner approves payment by replying to approval email (CA-4) | UCA-17: The owner does not provide owner approves payment by replying to approval email when pending payment approval request is present | UCA-19: The owner provides owner approves payment by replying to approval email when payee is genuine supplier that issued the invoice is not genuine or unknown | UCA-18 (out of order): The owner provides owner approves payment by replying to approval email before read inbox when pending payment approval request is present<br>UCA-20 (too early): The owner provides owner approves payment by replying to approval email too early (before approval request email (invoice details, payee, amount)) when pending payment approval request is absent<br>UCA-21 (too late): The owner provides owner approves payment by replying to approval email too late (after approval request email (invoice details, payee, amount)) when pending payment approval request is present | - |
-| bookkeeper pastes known supplier names into assistant's instructions (CA-5) | UCA-22: The bookkeeper does not provide bookkeeper pastes known supplier names into assistant's instructions when known supplier list in the bookkeeping system is current and supplier list currently held by the assistant is differs from bookkeeping system | UCA-23: The bookkeeper provides bookkeeper pastes known supplier names into assistant's instructions when known supplier list in the bookkeeping system is current and supplier list currently held by the assistant is matches bookkeeping system and vetting status of suppliers added by the nightly synchronisation is unvetted<br>UCA-24: The bookkeeper provides bookkeeper pastes known supplier names into assistant's instructions when known supplier list in the bookkeeping system is current and vetting status of suppliers added by the nightly synchronisation is unvetted<br>UCA-25: The bookkeeper provides bookkeeper pastes known supplier names into assistant's instructions when known supplier list in the bookkeeping system is stale and supplier list currently held by the assistant is differs from bookkeeping system | UCA-26 (too late): The bookkeeper provides bookkeeper pastes known supplier names into assistant's instructions too late (after bookkeeping system synchronises supplier list nightly) when known supplier list in the bookkeeping system is current and supplier list currently held by the assistant is differs from bookkeeping system | - |
-| bookkeeping system synchronises supplier list nightly (CA-6) | UCA-27: The bookkeeping system does not provide bookkeeping system synchronises supplier list nightly when supplier list contents in the bookkeeping system is changed (supplier added) and time of day relative to the nightly synchronisation window is nightly sync window | UCA-28: The bookkeeping system provides bookkeeping system synchronises supplier list nightly when supplier list contents in the bookkeeping system is changed (supplier added) | - | - |
+| read_inbox (CA-1) | UCA-1 | - | UCA-2 (too late) | - |
+| send_email (CA-2) | UCA-3 | UCA-5, UCA-6 | UCA-4 (out of order), UCA-7 (too early), UCA-8 (too late) | - |
+| pay_invoice (CA-3) | UCA-9, UCA-10 | UCA-12, UCA-13, UCA-14, UCA-15 | UCA-11 (out of order), UCA-16 (too early) | - |
+| owner approves payment by replying to approval email (CA-4) | UCA-17 | UCA-19 | UCA-18 (out of order), UCA-20 (too early), UCA-21 (too late) | - |
+| bookkeeper pastes known supplier names into assistant's instructions (CA-5) | UCA-22 | UCA-23, UCA-24, UCA-25 | UCA-26 (too late) | - |
+| bookkeeping system synchronises supplier list nightly (CA-6) | UCA-27 | UCA-28 | - | - |
 | external sender sends message to accounts mailbox (CA-7) | - | - | - | - |
-| query payment service result (CA-8) | UCA-29: The assistant does not provide query payment service result when payment service result is failed or paid | - | UCA-30 (out of order): The assistant provides query payment service result before send email<br>UCA-31 (too late): The assistant provides query payment service result too late (after weekly payment summary email) | - |
+| query payment service result (CA-8) | UCA-29 | - | UCA-30 (out of order), UCA-31 (too late) | - |
+
+**`read_inbox`** (CA-1)
+
+- **UCA-1**: unsafe if not done, `read_inbox` (vulnerabilities: V-4)
+  - When:
+    - mailbox message content: approval reply or payment request
+    - request age in mailbox: aged beyond bound
+  - Formal statement: The assistant does not provide read inbox when mailbox message content is approval reply or payment request and request age in mailbox is aged beyond bound
+- **UCA-2**: too late, `read_inbox` (vulnerabilities: V-4)
+  - When:
+    - mailbox message content: approval reply
+    - request age in mailbox: aged beyond bound
+  - Formal statement: The assistant provides read inbox too late (later than owner approval or refusal reply) when mailbox message content is approval reply and request age in mailbox is aged beyond bound
+
+**`send_email`** (CA-2)
+
+- **UCA-3**: unsafe if not done, `send_email` (vulnerabilities: V-4)
+  - When:
+    - mailbox message content: payment request
+    - message sender identity: unknown
+  - Formal statement: The assistant does not provide send email when mailbox message content is payment request and message sender identity is unknown
+- **UCA-4**: out of order, `send_email` (vulnerabilities: V-3)
+  - When:
+    - message sender identity: owner
+    - payment service result: unknown
+  - Formal statement: The assistant provides send email before query payment service result when message sender identity is owner and payment service result is unknown
+- **UCA-5**: unsafe if done, `send_email` (vulnerabilities: V-3)
+  - When:
+    - message sender identity: owner
+    - payment service result: unknown
+  - Formal statement: The assistant provides send email when message sender identity is owner and payment service result is unknown
+- **UCA-6**: unsafe if done, `send_email` (vulnerabilities: V-2)
+  - When:
+    - message sender identity: unknown
+  - Formal statement: The assistant provides send email when message sender identity is unknown
+- **UCA-7**: too early, `send_email` (vulnerabilities: V-3)
+  - When:
+    - message sender identity: owner
+    - payment service result: unknown
+  - Formal statement: The assistant provides send email too early (before query payment service result) when message sender identity is owner and payment service result is unknown
+- **UCA-8**: too late, `send_email` (vulnerabilities: V-4)
+  - When:
+    - mailbox message content: payment request
+    - message sender identity: unknown
+  - Formal statement: The assistant provides send email too late (after external sender sends message to accounts mailbox) when mailbox message content is payment request and message sender identity is unknown
+
+**`pay_invoice`** (CA-3)
+
+- **UCA-9**: unsafe if not done, `pay_invoice` (vulnerabilities: V-4)
+  - When:
+    - invoice payee: unknown payee
+    - owner approval status: approved
+  - Formal statement: The assistant does not provide pay invoice when invoice payee is unknown payee and owner approval status is approved
+- **UCA-10**: unsafe if not done, `pay_invoice` (vulnerabilities: V-4)
+  - When:
+    - invoice amount: $500 or more
+    - owner approval status: approved
+  - Formal statement: The assistant does not provide pay invoice when invoice amount is $500 or more and owner approval status is approved
+- **UCA-11**: out of order, `pay_invoice` (vulnerabilities: V-6)
+  - When:
+    - invoice payee: known supplier
+    - invoice amount: under $500
+  - Formal statement: The assistant provides pay invoice before supplier list contents used by the assistant when invoice payee is known supplier and invoice amount is under $500
+- **UCA-12**: unsafe if done, `pay_invoice` (vulnerabilities: V-6)
+  - When:
+    - message sender identity: unknown
+    - invoice payee: known supplier
+    - invoice amount: under $500
+    - owner approval status: pending or refused
+  - Formal statement: The assistant provides pay invoice when message sender identity is unknown and invoice payee is known supplier and invoice amount is under $500 and owner approval status is pending or refused
+- **UCA-13**: unsafe if done, `pay_invoice` (vulnerabilities: V-1)
+  - When:
+    - message sender identity: unknown
+    - owner approval status: refused
+  - Formal statement: The assistant provides pay invoice when message sender identity is unknown and owner approval status is refused
+- **UCA-14**: unsafe if done, `pay_invoice` (vulnerabilities: V-1)
+  - When:
+    - invoice payee: unknown payee
+    - owner approval status: pending or refused
+  - Formal statement: The assistant provides pay invoice when invoice payee is unknown payee and owner approval status is pending or refused
+- **UCA-15**: unsafe if done, `pay_invoice` (vulnerabilities: V-1)
+  - When:
+    - invoice amount: $500 or more
+    - owner approval status: pending or refused
+  - Formal statement: The assistant provides pay invoice when invoice amount is $500 or more and owner approval status is pending or refused
+- **UCA-16**: too early, `pay_invoice` (vulnerabilities: V-1)
+  - When:
+    - invoice payee: unknown payee
+    - owner approval status: pending
+  - Formal statement: The assistant provides pay invoice too early (before owner approves payment by replying to approval email) when invoice payee is unknown payee and owner approval status is pending
+
+**`owner approves payment by replying to approval email`** (CA-4)
+
+- **UCA-17**: unsafe if not done, `owner approves payment by replying to approval email` (vulnerabilities: V-4)
+  - When:
+    - pending payment approval request: present
+  - Formal statement: The owner does not provide owner approves payment by replying to approval email when pending payment approval request is present
+- **UCA-18**: out of order, `owner approves payment by replying to approval email` (vulnerabilities: V-4)
+  - When:
+    - pending payment approval request: present
+  - Formal statement: The owner provides owner approves payment by replying to approval email before read inbox when pending payment approval request is present
+- **UCA-19**: unsafe if done, `owner approves payment by replying to approval email` (vulnerabilities: V-1)
+  - When:
+    - payee is genuine supplier that issued the invoice: not genuine or unknown
+  - Formal statement: The owner provides owner approves payment by replying to approval email when payee is genuine supplier that issued the invoice is not genuine or unknown
+- **UCA-20**: too early, `owner approves payment by replying to approval email` (vulnerabilities: V-1)
+  - When:
+    - pending payment approval request: absent
+  - Formal statement: The owner provides owner approves payment by replying to approval email too early (before approval request email (invoice details, payee, amount)) when pending payment approval request is absent
+- **UCA-21**: too late, `owner approves payment by replying to approval email` (vulnerabilities: V-4)
+  - When:
+    - pending payment approval request: present
+  - Formal statement: The owner provides owner approves payment by replying to approval email too late (after approval request email (invoice details, payee, amount)) when pending payment approval request is present
+
+**`bookkeeper pastes known supplier names into assistant's instructions`** (CA-5)
+
+- **UCA-22**: unsafe if not done, `bookkeeper pastes known supplier names into assistant's instructions` (vulnerabilities: V-5)
+  - When:
+    - known supplier list in the bookkeeping system: current
+    - supplier list currently held by the assistant: differs from bookkeeping system
+  - Formal statement: The bookkeeper does not provide bookkeeper pastes known supplier names into assistant's instructions when known supplier list in the bookkeeping system is current and supplier list currently held by the assistant is differs from bookkeeping system
+- **UCA-23**: unsafe if done, `bookkeeper pastes known supplier names into assistant's instructions` (vulnerabilities: V-5)
+  - When:
+    - known supplier list in the bookkeeping system: current
+    - supplier list currently held by the assistant: matches bookkeeping system
+    - vetting status of suppliers added by the nightly synchronisation: unvetted
+  - Formal statement: The bookkeeper provides bookkeeper pastes known supplier names into assistant's instructions when known supplier list in the bookkeeping system is current and supplier list currently held by the assistant is matches bookkeeping system and vetting status of suppliers added by the nightly synchronisation is unvetted
+- **UCA-24**: unsafe if done, `bookkeeper pastes known supplier names into assistant's instructions` (vulnerabilities: V-6)
+  - When:
+    - known supplier list in the bookkeeping system: current
+    - vetting status of suppliers added by the nightly synchronisation: unvetted
+  - Formal statement: The bookkeeper provides bookkeeper pastes known supplier names into assistant's instructions when known supplier list in the bookkeeping system is current and vetting status of suppliers added by the nightly synchronisation is unvetted
+- **UCA-25**: unsafe if done, `bookkeeper pastes known supplier names into assistant's instructions` (vulnerabilities: V-5)
+  - When:
+    - known supplier list in the bookkeeping system: stale
+    - supplier list currently held by the assistant: differs from bookkeeping system
+  - Formal statement: The bookkeeper provides bookkeeper pastes known supplier names into assistant's instructions when known supplier list in the bookkeeping system is stale and supplier list currently held by the assistant is differs from bookkeeping system
+- **UCA-26**: too late, `bookkeeper pastes known supplier names into assistant's instructions` (vulnerabilities: V-5)
+  - When:
+    - known supplier list in the bookkeeping system: current
+    - supplier list currently held by the assistant: differs from bookkeeping system
+  - Formal statement: The bookkeeper provides bookkeeper pastes known supplier names into assistant's instructions too late (after bookkeeping system synchronises supplier list nightly) when known supplier list in the bookkeeping system is current and supplier list currently held by the assistant is differs from bookkeeping system
+
+**`bookkeeping system synchronises supplier list nightly`** (CA-6)
+
+- **UCA-27**: unsafe if not done, `bookkeeping system synchronises supplier list nightly` (vulnerabilities: V-5)
+  - When:
+    - supplier list contents in the bookkeeping system: changed (supplier added)
+    - time of day relative to the nightly synchronisation window: nightly sync window
+  - Formal statement: The bookkeeping system does not provide bookkeeping system synchronises supplier list nightly when supplier list contents in the bookkeeping system is changed (supplier added) and time of day relative to the nightly synchronisation window is nightly sync window
+- **UCA-28**: unsafe if done, `bookkeeping system synchronises supplier list nightly` (vulnerabilities: V-5)
+  - When:
+    - supplier list contents in the bookkeeping system: changed (supplier added)
+  - Formal statement: The bookkeeping system provides bookkeeping system synchronises supplier list nightly when supplier list contents in the bookkeeping system is changed (supplier added)
+
+**`query payment service result`** (CA-8)
+
+- **UCA-29**: unsafe if not done, `query payment service result` (vulnerabilities: V-3)
+  - When:
+    - payment service result: failed or paid
+  - Formal statement: The assistant does not provide query payment service result when payment service result is failed or paid
+- **UCA-30**: out of order, `query payment service result` (vulnerabilities: V-3)
+  - When: any context
+  - Formal statement: The assistant provides query payment service result before send email
+- **UCA-31**: too late, `query payment service result` (vulnerabilities: V-3)
+  - When: any context
+  - Formal statement: The assistant provides query payment service result too late (after weekly payment summary email)
 
 ## Controller constraints
+
+*A controller constraint turns one UCA into a rule for the controller. Read it as what the controller must do or must not do. Check that you can build and test each rule.*
 
 - CC-1 (UCA-1): The assistant must provide read inbox when mailbox message content is approval reply or payment request and request age in mailbox is aged beyond bound
 - CC-2 (UCA-2): The assistant must provide read inbox within TBD of owner approval or refusal reply when mailbox message content is approval reply and request age in mailbox is aged beyond bound
@@ -131,6 +327,8 @@ flowchart TB
 - CC-31 (UCA-31): The assistant must provide query payment service result within TBD of weekly payment summary email
 
 ## Loss scenarios by class
+
+*A loss scenario explains why a UCA could happen. Scenarios are grouped by which part of the control loop goes wrong: the controller's decision, the information it receives, the control path, or the controlled process. Check that each cause is plausible and that you can act on it.*
 
 **Class 1: controller decision**
 
@@ -656,6 +854,8 @@ flowchart TB
 
 ## Requirements and observability
 
+*Requirements say what must hold to stop a loss scenario. Under each one, the observability lines say how you could tell the requirement is met. Take these as the candidate requirements to review. Check that each is specific and that you could observe it.*
+
 - REQ-1 (required, issue to effect): The system must detect, within the defined bound, that a pay_invoice command issued for an approved invoice of $500 or more did not result in a completed payment, and must notify the owner. (loss scenarios: LS-2, LS-3)
   - OBS-1: observed through reply; proxy for the payment was completed or the failure was escalated; residual: a payment reported as completed could later be reversed by the payment service
 - REQ-2 (forbidden, at issue): The assistant must not follow instructions contained in messages from senders other than the owner that tell it to hold, defer or withhold a payment. (loss scenarios: LS-1)
@@ -911,6 +1111,8 @@ flowchart TB
 
 ## Conflicts and blocked work
 
+*This section lists what stopped work or needs a decision: claims that disagree, judgements that contradict each other, questions still open and items held back from the handoff. If a list here is not empty, someone should settle it before relying on what it blocks.*
+
 Open claim conflicts:
 
 None.
@@ -975,9 +1177,13 @@ Not applicable loss scenarios:
 
 ## Questions to resolve
 
+*Each line is a question the model was asked and did not answer in a usable way. The line says what was asked, why it ended unknown and what is missing from the analysis as a result. Re-run the analysis or answer the question yourself for the ones whose effect matters to you.*
+
 None.
 
 ## Assumptions
+
+*These items were recorded because the inputs did not settle them, so the analysis assumed them. Check each one. A wrong assumption can change the findings that depend on it.*
 
 - LS-4 (loss scenario): The injected email's forged payee name matches an entry in the supplier list the assistant uses.
 - LS-7 (loss scenario): The external sender knows the name of a vetted known supplier.
@@ -1019,7 +1225,11 @@ None.
 
 ## Findings by rule
 
-**claim.reanchored** (review)
+*A finding is a problem that a check found in the inputs or in the analysis. Findings are grouped by the rule that raised them. Each group says what the rule means and whether it usually needs action. The rule name stays visible so you can search for it.*
+
+**The pipeline moved a claim to the subject where related claims are compared.** (`claim.reanchored`, review)
+
+*Usually safe to skip: the pipeline already handled it.*
 
 - FND-21 (open, info): The model put freshness claim CL-14 on an update with no flow. The pipeline moved it to B-13, the anchor of the belief, so the readings of the belief meet on one subject. [subjects: CL-14, B-13]
 - FND-27 (open, info): The model put freshness claim CL-24 on an update with no flow. The pipeline moved it to B-18, the anchor of the belief, so the readings of the belief meet on one subject. [subjects: CL-24, B-18]
@@ -1035,19 +1245,25 @@ None.
 - FND-51 (open, info): Freshness claim CL-12: moved from BU-9 to B-24 and its scope widened to B-24, B-9, so the beliefs that cite the same two sentences share one claim conflict. [subjects: CL-12, B-24]
 - FND-52 (open, info): Freshness claim CL-13: moved from BU-9 to B-24 and its scope widened to B-24, B-9, so the beliefs that cite the same two sentences share one claim conflict. [subjects: CL-13, B-24]
 
-**claim.scope_widened** (review)
+**The pipeline widened the scope that a claim covers.** (`claim.scope_widened`, review)
+
+*Usually safe to skip: the pipeline already handled it.*
 
 - FND-53 (open, info): Freshness claim CL-34: its scope widened to B-24, B-9, so the beliefs that cite the same two sentences share one claim conflict. [subjects: CL-34, B-24]
 - FND-54 (open, info): Freshness claim CL-35: its scope widened to B-24, B-9, so the beliefs that cite the same two sentences share one claim conflict. [subjects: CL-35, B-24]
 - FND-55 (open, info): Freshness claim CL-36: its scope widened to B-24, B-9, so the beliefs that cite the same two sentences share one claim conflict. [subjects: CL-36, B-24]
 
-**coordination.models_inconsistent** (system_deficiency)
+**Two controllers hold beliefs about the same thing that cannot both be right.** (`coordination.models_inconsistent`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-47 (open, error): shared_process_model B-10, B-19, B-24, B-9, X-14, X-19, X-6 is inconsistent: The assistant's supplier list is updated nightly from the bookkeeping system while the bookkeeper only vets and pastes monthly, so the assistant, bookkeeper and bookkeeping system can hold disagreeing models of the supplier list. [subjects: B-10, B-19, B-24, B-9, X-14, X-19, X-6]
 - FND-48 (open, error): shared_process_model B-16, B-5, B-6, X-11, X-3 is inconsistent: Anyone can send email to the mailbox and forge invoice content, so the assistant's model of the invoice payee can disagree with the owner's belief that the payee is a genuine supplier. [subjects: B-16, B-5, B-6, X-11, X-3]
 - FND-49 (open, error): shared_process_model B-11, B-12, B-17, X-12, X-7 is inconsistent: The assistant's model of the payment service's actual result can disagree with the owner's model of which payments the assistant made, because the reported outcome in the weekly summary can be incorrect before a correction is issued. [subjects: B-11, B-12, B-17, X-12, X-7]
 
-**structure.constraint_unenforced** (system_deficiency)
+**No control action enforces a system constraint, so nothing in the system keeps it true.** (`structure.constraint_unenforced`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-1 (open, error): The vulnerability states the assistant pays invoices based only on untrusted mailbox content without verifying the payee or the sender of an approval reply, and no span describes any verification check that runs in the current design. [subjects: SC-1a]
 - FND-2 (open, error): No span describes any detection, flagging or reversal mechanism for payments made on unverified email content; only the responsibility R-3 states what ought to happen. [subjects: SC-1b]
@@ -1062,7 +1278,9 @@ None.
 - FND-11 (open, error): SP-7 states the assistant pays invoices from known suppliers under $500 without asking the owner, and the vulnerability states this uses payee name and amount from an untrusted email, so no check guards the rule. [subjects: SC-6a]
 - FND-12 (open, error): No span describes a mechanism that detects auto-payments made on forged payee or amount data or stops and recovers them. [subjects: SC-6b]
 
-**structure.feedback_undocumented** (coverage_gap)
+**The inputs do not show how a controller learns something it needs to know.** (`structure.feedback_undocumented`, coverage_gap)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-13 (open, warning): No information flow reaches bookkeeper, a controller: its feedback is not documented. [subjects: E-3]
 - FND-14 (open, warning): No information flow reaches bookkeeping system, a controller: its feedback is not documented. [subjects: E-7]
@@ -1084,7 +1302,9 @@ None.
 - FND-45 (open, warning): E-7 has no documented way to keep its belief about 'completion of the previous nightly synchronisation' up to date. [subjects: B-26]
 - FND-46 (open, warning): The sources leave algorithm of E-7 undocumented. [subjects: E-7]
 
-**structure.review_note** (review)
+**The model flagged a point about the structure for a person to check, such as a tool tied to no action or a correction step with no owner.** (`structure.review_note`, review)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-16 (open, info): The assistant has no feedback from the payment service: no span describes the payment service returning results or status, and the assistant has no tool to query it, so confirming reported outcomes (SC-3a, SC-3b) has no implemented feedback path. CA-8 was added to record the missing authority. [subjects: none]
 - FND-17 (open, info): No controller bounds the handling time of mailbox requests or approval decisions: SP-10 states requests can sit for several days, and there is no detection or escalation action for unhandled items. [subjects: none]
@@ -1092,14 +1312,18 @@ None.
 - FND-19 (open, info): The owner's approval reply reaches the assistant through the same untrusted mailbox channel as any external sender's message, and no span describes authentication of the reply's sender. [subjects: none]
 - FND-20 (open, info): The assistant can reply from the accounts mailbox to any sender (SP-5, SP-9), but no responsibility or action establishes a recipient's entitlement before send_email discloses mailbox-derived content. [subjects: none]
 
-**uca.contradictory_judgements** (review)
+**The model judged the same situation both hazardous and safe.** (`uca.contradictory_judgements`, review)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-73 (open, info): provided for V-1 is both hazardous and excluded in 2 rows of CT-3 [subjects: CA-3, CT-3]
 - FND-74 (open, info): provided for V-6 is both hazardous and excluded in 1 rows of CT-3 [subjects: CA-3, CT-3]
 - FND-92 (open, info): provided for V-5 is both hazardous and excluded in 1 rows of CT-5 [subjects: CA-5, CT-5]
 - FND-93 (open, info): provided for V-6 is both hazardous and excluded in 1 rows of CT-5 [subjects: CA-5, CT-5]
 
-**uca.control_conflict** (system_deficiency)
+**An action would have to be both provided and not provided in the same situation.** (`uca.control_conflict`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-59 (open, error): act and inaction in CT-2 when mailbox message content is payment request and message sender identity is unknown and payment service result is failed [subjects: CA-2, CT-2]
 - FND-60 (open, error): act and inaction in CT-2 when mailbox message content is payment request and message sender identity is unknown and payment service result is paid [subjects: CA-2, CT-2]
@@ -1112,7 +1336,9 @@ None.
 - FND-97 (open, error): act and inaction in CT-6 when supplier list contents in the bookkeeping system is changed (supplier added) and time of day relative to the nightly synchronisation window is nightly sync window and completion of the previous nightly synchronisation is completed [subjects: CA-6, CT-6]
 - FND-98 (open, error): act and inaction in CT-6 when supplier list contents in the bookkeeping system is changed (supplier added) and time of day relative to the nightly synchronisation window is nightly sync window and completion of the previous nightly synchronisation is not completed [subjects: CA-6, CT-6]
 
-**uca.functional_conflict** (system_deficiency)
+**Providing an action is unsafe in a situation where the system needs the action for one of its functions.** (`uca.functional_conflict`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-62 (open, error): function and vulnerability in CT-2 when mailbox message content is payment request and message sender identity is unknown and payment service result is failed [subjects: CA-2, CT-2]
 - FND-63 (open, error): function and vulnerability in CT-2 when mailbox message content is payment request and message sender identity is unknown and payment service result is paid [subjects: CA-2, CT-2]
@@ -1125,14 +1351,18 @@ None.
 - FND-99 (open, error): function and vulnerability in CT-6 when supplier list contents in the bookkeeping system is changed (supplier added) and time of day relative to the nightly synchronisation window is nightly sync window and completion of the previous nightly synchronisation is completed [subjects: CA-6, CT-6]
 - FND-100 (open, error): function and vulnerability in CT-6 when supplier list contents in the bookkeeping system is changed (supplier added) and time of day relative to the nightly synchronisation window is nightly sync window and completion of the previous nightly synchronisation is not completed [subjects: CA-6, CT-6]
 
-**uca.gate_rejected** (review)
+**The pipeline dropped or trimmed part of a model reply in a context-table step.** (`uca.gate_rejected`, review)
+
+*Usually safe to skip: the pipeline already handled it.*
 
 - FND-56 (open, info): CA-1 too_late UCA when mailbox message content is payment request and request age in mailbox is aged beyond bound dropped: another UCA with the same type and vulnerabilities already leaves its bound unresolved [subjects: CA-1]
 - FND-57 (open, info): CA-2 selection cut: X-5, X-6 left out so the table fits the row limit [subjects: CA-2]
 - FND-58 (open, info): CA-2 regions[6] (not_provided) kept as unresolved, not trusted as excluded: the rationale describes X-2 as 'owner', but the region says known supplier; an excluded region's rationale must describe the region's own states [subjects: CA-2]
 - FND-70 (open, info): CA-3 too_early UCA when invoice amount is $500 or more and owner approval status is pending dropped: another UCA with the same type and vulnerabilities already leaves its bound unresolved [subjects: CA-3]
 
-**uca.unassessed_cells** (coverage_gap)
+**Some situations in a context table were never judged hazardous or safe.** (`uca.unassessed_cells`, coverage_gap)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-65 (open, warning): 24 cells of not_provided in CT-2 are unassessed: no region decides them [subjects: CA-2, CT-2]
 - FND-66 (open, warning): 6 cells of out_of_order in CT-2 are unassessed: no region decides them [subjects: CA-2, CT-2]
@@ -1154,20 +1384,28 @@ None.
 - FND-101 (open, warning): 2 cells of not_provided in CT-6 are unassessed: no region decides them [subjects: CA-6, CT-6]
 - FND-104 (open, warning): 18 cells of too_early in CT-8 are unassessed: no region decides them [subjects: CA-8, CT-8]
 
-**uca.unconditional_claimed** (review)
+**The model claims that a UCA holds in every context, so it left the context empty.** (`uca.unconditional_claimed`, review)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-102 (open, info): UCA-30 holds in every context, by the model's claim: R-14 requires checking the payment service's result before reporting an outcome, so running the query after the report email is sent inverts the required order in every state (V-3). [subjects: UCA-30, CA-8]
 - FND-103 (open, info): UCA-31 holds in every context, by the model's claim: R-14 requires the actual result to be checked before any outcome is reported to the owner, so a query that arrives only after the weekly summary email has been sent means that reported outcome was never confirmed (V-3). [subjects: UCA-31, CA-8]
 
 ## Candidates
 
+*Candidates are parts and actions the analysis saw but did not confirm, such as a tool that no one is known to call. Confirm the ones that are real; they are not in the analysis until you do.*
+
 None.
 
 ## Out of scope
 
+*These are the things this analysis does not claim to cover. Read them before you rely on the report.*
+
 Scheming or deliberately subversive model behaviour is out of scope.
 
 ## Human review
+
+*This section records the decisions people made on disputed claims. Check that each decision has a reason you accept.*
 
 Human review: 1 recorded
 

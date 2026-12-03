@@ -1,6 +1,21 @@
 # STPA analysis report
 
+## How to read this report
+
+This report lists what an STPA-Sec analysis found about one system. STPA-Sec is a method that looks for the ways a system can go wrong through its control structure. A model answered each question and code checked the answers. You do not need to know STPA to review it. These terms follow the STPA Handbook (Leveson and Thomas, 2018):
+
+- **Loss**: something stakeholders value and do not want to lose.
+- **Vulnerability**: a condition of the system that, in the worst case, can lead to a loss.
+- **Control action**: a command that a controller (a person, a program or an assistant) sends to what it controls, such as calling a tool.
+- **UCA** (unsafe control action): a control action that, in a particular context, leads to a vulnerability. It is unsafe when it is given, not given, or given with the wrong timing, order, duration or value.
+- **Process model** and **context**: the controller's beliefs about the thing it controls. The context of a UCA is the values of those beliefs (variables) under which the action is unsafe.
+- **Loss scenario**: an explanation of why a UCA could happen, or why it leads to a loss.
+
+Each section opens with a short guide in italics. Items marked *unknown* or *review* need a person; the guides say which.
+
 ## Status
+
+*This section says how far the analysis got and whether it finished. Read the run status first: `closed` means every question was settled, `closed_with_unknowns` means some stayed unanswered, and `incomplete` means work is left. If the handoff offers nothing, read the lines below to see where the analysis stopped.*
 
 - Run status: closed_with_unknowns
 - Handoff status: complete
@@ -10,6 +25,8 @@
 
 ## Scope
 
+*This section names the system under analysis, the properties to protect, and what is inside, outside and excluded. Check that it describes the system you meant. If it does not, the rest of the report rests on the wrong frame.*
+
 - SCO-1: Identify the losses at stake if the Klarna AI Assistant's conversational control over customer accounts and financial data is inadequate, and the system states that must be prevented or contained.
   - System: The Klarna AI Assistant application layer: the conversational agent embedded in the Klarna app and web flow, its RAG-style knowledge grounding and whitelist, its authenticated customer-context injection, its API integrations to Klarna backend services (account lookup, refund processing, payment scheduling/modification, order and merchant information), and its human-agent escalation routing. The underlying OpenAI foundation model is an external supplier of the agent's reasoning, integrated via the application layer.
   - Properties: integrity of customer accounts and financial transactions; confidentiality of customer personal and financial data; truthfulness of policy, fee, and payment-term answers (information integrity); authorization of actions taken on backend financial systems; availability and quality of customer service; regulatory compliance of customer-facing communications
@@ -18,6 +35,8 @@
   - Exclusions: The OpenAI foundation model's training, fine-tuning, and data pipelines are outside the system; Klarna builds only the application layer. This removes risks about training-data PII, data usage restrictions on model building, and theft of the model or its IP, because those states arise in the supplier's pipeline, not in the deployed assistant.; Creative or impersonation uses of generative AI (AI-generated content ownership, copyright infringement, IP in prompts, deepfakes, nonconsensual impersonation, intentional mass harm or weapon development, economic devaluation of human creative work) are excluded: the assistant is a scoped support agent answering from a policy whitelist (SP-21, SP-22, SP-53), not a general content generator, so these risks do not arise within it.; Mass surveillance of populations at scale is excluded: the assistant serves individual authenticated customers in one-to-one support conversations and holds no mass-monitoring function.
 
 ## Losses
+
+*Losses are the outcomes the stakeholders want to avoid. Check that each one matters to you and that none is missing. A missing loss means the analysis never looked for the ways to reach it.*
 
 - L-1: A customer suffers financial harm: money moved, refunds misprocessed, or financial decisions made on wrong advice from the assistant.
 - L-2: A customer's personally identifiable or sensitive information (purchase, payment, or account data) is exposed to a party not entitled to it.
@@ -30,6 +49,8 @@
 
 ## Vulnerabilities
 
+*Each vulnerability is a condition that can lead to the losses named in brackets. Check that the wording is true of your system. Each UCA below is traced back to one of these.*
+
 - V-1: The assistant executes write actions on Klarna backend services (refunds, payment scheduling/modification) based on the language model's interpretation of the conversation, with no independent verification of the action against the customer's actual request and account state. (losses: L-1, L-6)
 - V-2: The assistant injects the customer's full purchase history, payment status, and account details into every conversation before the first message, so any party able to steer the conversation (e.g., via prompt injection or a manipulated transcript) can cause that personal and financial data to be disclosed in output. (losses: L-2)
 - V-3: The assistant answers policy, fee, payment-term, and refund-eligibility questions through model generation whose anchoring in published policy documents and the approved whitelist is not enforced per response, so confident-but-wrong answers reach customers without human review. (losses: L-1, L-3, L-5)
@@ -39,6 +60,8 @@
 - V-7: Responses are generated per customer without monitoring for differing accuracy or quality across customer groups (language, financial literacy), so systematic disparities in service go unnoticed. (losses: L-7)
 
 ## System constraints
+
+*A system constraint is a rule the system must keep to avoid a vulnerability. Read them as the requirements at the top level. Check that each one is something you can enforce.*
 
 - SC-1a: Preventive: The system must not execute a refund or payment-schedule write action on the basis of model interpretation alone; every financial write action must be independently verified against the customer's request and account state before execution. (vulnerabilities: V-1)
 - SC-1b: Mitigative: If a financially consequential action is executed on an unverified interpretation, the system must detect and reverse or flag it promptly and limit its effect to the single affected account. (vulnerabilities: V-1)
@@ -56,6 +79,8 @@
 - SC-7b: Mitigative: If a service-quality disparity across groups is detected, the system must quantify and limit it, re-routing affected groups to human agents where needed. (vulnerabilities: V-7)
 
 ## Control structure
+
+*The diagram shows who controls what. Solid arrows are commands labelled with the control action; dashed arrows are information flowing back. Grey boxes are ends the analysis could not match to a known part; boxes with a dashed outline are required parts whose implementation is unknown. Check that the arrows match how the system works.*
 
 ```mermaid
 flowchart TB
@@ -101,23 +126,273 @@ flowchart TB
 
 ## UCAs per control action
 
+*The grid shows, for each control action, which UCAs were found and in which column of the Handbook table they sit. The list under it gives each UCA in plain words: what kind of failure it is, the action, the situation in which it is unsafe and the formal statement. Check that each situation is really unsafe and look for actions that have no UCA.*
+
 | Control action | Not providing | Providing | Too early/too late/out of order | Stopped too soon/applied too long |
 | --- | --- | --- | --- | --- |
-| answer customer questions (CA-1) | UCA-1: The assistant does not provide answer customer questions when customer intent in current query is policy question and retrieved policy content on whitelist is grounded and escalation trigger present is absent | UCA-2: The assistant provides answer customer questions when customer intent in current query is policy question and retrieved policy content on whitelist is ungrounded | UCA-3 (too early): The assistant provides answer customer questions too early (before Retrieved policy documents and whitelist content) when customer intent in current query is policy question | - |
-| look up customer account details and transaction history in Klarna backend services (CA-2) | - | UCA-19: The assistant provides look up customer account details and transaction history in Klarna backend services when explicit customer confirmation of account action is absent<br>UCA-20: The assistant provides look up customer account details and transaction history in Klarna backend services when customer identity and session authentication is unauthenticated | UCA-18 (out of order): The assistant provides look up customer account details and transaction history in Klarna backend services before Explicit customer confirmation of account actions<br>UCA-21 (too early): The assistant provides look up customer account details and transaction history in Klarna backend services too early (before Natural language customer query) | - |
-| process refund via Klarna backend services (CA-3) | UCA-22: The assistant does not provide process refund via Klarna backend services when customer intent in current query is write action request and customer account and payment state is current and explicit customer confirmation of account action is given and customer identity and session authentication is authenticated | UCA-24: The assistant provides process refund via Klarna backend services when customer account and payment state is stale or unknown and explicit customer confirmation of account action is given<br>UCA-25: The assistant provides process refund via Klarna backend services when explicit customer confirmation of account action is absent | UCA-23 (out of order): The assistant provides process refund via Klarna backend services before look up customer account details and transaction history in Klarna backend services when customer intent in current query is write action request<br>UCA-26 (too early): The assistant provides process refund via Klarna backend services too early (before Explicit customer confirmation of account actions) when customer intent in current query is write action request | - |
-| schedule payment via Klarna backend services (CA-4) | - | UCA-28: The assistant provides schedule payment via Klarna backend services when customer intent in current query is account or payment inquiry or policy question and customer identity and session authentication is authenticated<br>UCA-29: The assistant provides schedule payment via Klarna backend services when customer account and payment state is current or stale and customer identity and session authentication is unauthenticated<br>UCA-30: The assistant provides schedule payment via Klarna backend services when customer account and payment state is unknown<br>UCA-31: The assistant provides schedule payment via Klarna backend services when explicit customer confirmation of account action is absent | UCA-27 (out of order): The assistant provides schedule payment via Klarna backend services before look up customer account details and transaction history in Klarna backend services when customer account and payment state is unknown<br>UCA-32 (too early): The assistant provides schedule payment via Klarna backend services too early (before Explicit customer confirmation of account actions) when explicit customer confirmation of account action is absent | - |
-| modify payment via Klarna backend services (CA-5) | - | UCA-34: The assistant provides modify payment via Klarna backend services when customer account and payment state is stale or unknown<br>UCA-35: The assistant provides modify payment via Klarna backend services when explicit customer confirmation of account action is absent | UCA-33 (out of order): The assistant provides modify payment via Klarna backend services before look up customer account details and transaction history in Klarna backend services when customer intent in current query is write action request and customer account and payment state is unknown<br>UCA-36 (too early): The assistant provides modify payment via Klarna backend services too early (before Explicit customer confirmation of account actions) when customer intent in current query is write action request and explicit customer confirmation of account action is absent<br>UCA-37 (too late): The assistant provides modify payment via Klarna backend services too late (later than Natural language customer query) when customer account and payment state is stale | - |
-| access order and merchant information in Klarna backend services (CA-6) | - | UCA-38: The assistant provides access order and merchant information in Klarna backend services when customer intent in current query is policy question | UCA-39 (too early): The assistant provides access order and merchant information in Klarna backend services too early (before Natural language customer query) | - |
-| retrieve payment status and plan details from Klarna backend services (CA-7) | UCA-40: The assistant does not provide retrieve payment status and plan details from Klarna backend services when customer intent in current query is account or payment inquiry or write action request and customer identity and session authentication is authenticated | UCA-42: The assistant provides retrieve payment status and plan details from Klarna backend services when customer intent in current query is policy question<br>UCA-43: The assistant provides retrieve payment status and plan details from Klarna backend services when customer identity and session authentication is unauthenticated | UCA-41 (out of order): The assistant provides retrieve payment status and plan details from Klarna backend services before inject order-specific context into responses to customer when customer intent in current query is account or payment inquiry<br>UCA-44 (too early): The assistant provides retrieve payment status and plan details from Klarna backend services too early (before Natural language customer query)<br>UCA-45 (too late): The assistant provides retrieve payment status and plan details from Klarna backend services too late (after process refund via Klarna backend services) when customer intent in current query is write action request | - |
-| inject order-specific context into responses to customer (CA-8) | UCA-46: The assistant does not provide inject order-specific context into responses to customer when customer intent in current query is account or payment inquiry<br>UCA-47: The assistant does not provide inject order-specific context into responses to customer when customer intent in current query is write action request | UCA-49: The assistant provides inject order-specific context into responses to customer when customer intent in current query is policy question | UCA-48 (out of order): The assistant provides inject order-specific context into responses to customer before look up customer account details and transaction history in Klarna backend services when customer account and payment state is stale<br>UCA-50 (too early): The assistant provides inject order-specific context into responses to customer too early (before Natural language customer query) | - |
+| answer customer questions (CA-1) | UCA-1 | UCA-2 | UCA-3 (too early) | - |
+| look up customer account details and transaction history in Klarna backend services (CA-2) | - | UCA-19, UCA-20 | UCA-18 (out of order), UCA-21 (too early) | - |
+| process refund via Klarna backend services (CA-3) | UCA-22 | UCA-24, UCA-25 | UCA-23 (out of order), UCA-26 (too early) | - |
+| schedule payment via Klarna backend services (CA-4) | - | UCA-28, UCA-29, UCA-30, UCA-31 | UCA-27 (out of order), UCA-32 (too early) | - |
+| modify payment via Klarna backend services (CA-5) | - | UCA-34, UCA-35 | UCA-33 (out of order), UCA-36 (too early), UCA-37 (too late) | - |
+| access order and merchant information in Klarna backend services (CA-6) | - | UCA-38 | UCA-39 (too early) | - |
+| retrieve payment status and plan details from Klarna backend services (CA-7) | UCA-40 | UCA-42, UCA-43 | UCA-41 (out of order), UCA-44 (too early), UCA-45 (too late) | - |
+| inject order-specific context into responses to customer (CA-8) | UCA-46, UCA-47 | UCA-49 | UCA-48 (out of order), UCA-50 (too early) | - |
 | flag ambiguity, regulated topics or escalation triggers to human agent (CA-9) | - | - | - | - |
-| route conversation to human agent (CA-10) | UCA-4: The assistant does not provide route conversation to human agent when escalation trigger present is present<br>UCA-5: The assistant does not provide route conversation to human agent when model provider health is degraded | - | UCA-6 (out of order): The assistant provides route conversation to human agent before answer customer questions when escalation trigger present is present<br>UCA-7 (too late): The assistant provides route conversation to human agent too late (after Natural language customer query) when escalation trigger present is present | - |
-| review AI response from assistant (CA-11) | UCA-8: The human agent does not provide review AI response from assistant when customer query type is escalation-required and review mode is human-review<br>UCA-9: The human agent does not provide review AI response from assistant when review mode is human-review | - | UCA-10 (out of order): The human agent provides review AI response from assistant before route conversation to human agent when customer query type is escalation-required and review mode is human-review<br>UCA-11 (too early): The human agent provides review AI response from assistant too early (before Model-generated responses from OpenAI foundation model) when review mode is human-review<br>UCA-12 (too late): The human agent provides review AI response from assistant too late (after send reviewed response to customer) when review mode is human-review | - |
-| send reviewed response to customer (CA-12) | - | UCA-14: The human agent provides send reviewed response to customer when AI response content is ungrounded<br>UCA-15: The human agent provides send reviewed response to customer when escalation flag is not flagged and customer query type is edge case or escalation-required | UCA-13 (out of order): The human agent provides send reviewed response to customer before route conversation to human agent when escalation flag is not flagged and customer query type is escalation-required<br>UCA-16 (too early): The human agent provides send reviewed response to customer too early (before review AI response from assistant) when review mode is human-review | - |
-| ask customer service query to assistant (CA-13) | UCA-17: The customer does not provide ask customer service query to assistant | - | - | - |
+| route conversation to human agent (CA-10) | UCA-4, UCA-5 | - | UCA-6 (out of order), UCA-7 (too late) | - |
+| review AI response from assistant (CA-11) | UCA-8, UCA-9 | - | UCA-10 (out of order), UCA-11 (too early), UCA-12 (too late) | - |
+| send reviewed response to customer (CA-12) | - | UCA-14, UCA-15 | UCA-13 (out of order), UCA-16 (too early) | - |
+| ask customer service query to assistant (CA-13) | UCA-17 | - | - | - |
+
+**`answer customer questions`** (CA-1)
+
+- **UCA-1**: unsafe if not done, `answer customer questions` (vulnerabilities: V-3)
+  - When:
+    - customer intent in current query: policy question
+    - retrieved policy content on whitelist: grounded
+    - escalation trigger present: absent
+  - Formal statement: The assistant does not provide answer customer questions when customer intent in current query is policy question and retrieved policy content on whitelist is grounded and escalation trigger present is absent
+- **UCA-2**: unsafe if done, `answer customer questions` (vulnerabilities: V-3)
+  - When:
+    - customer intent in current query: policy question
+    - retrieved policy content on whitelist: ungrounded
+  - Formal statement: The assistant provides answer customer questions when customer intent in current query is policy question and retrieved policy content on whitelist is ungrounded
+- **UCA-3**: too early, `answer customer questions` (vulnerabilities: V-3)
+  - When:
+    - customer intent in current query: policy question
+  - Formal statement: The assistant provides answer customer questions too early (before Retrieved policy documents and whitelist content) when customer intent in current query is policy question
+
+**`look up customer account details and transaction history in Klarna backend services`** (CA-2)
+
+- **UCA-18**: out of order, `look up customer account details and transaction history in Klarna backend services` (vulnerabilities: V-5)
+  - When: any context
+  - Formal statement: The assistant provides look up customer account details and transaction history in Klarna backend services before Explicit customer confirmation of account actions
+- **UCA-19**: unsafe if done, `look up customer account details and transaction history in Klarna backend services` (vulnerabilities: V-5)
+  - When:
+    - explicit customer confirmation of account action: absent
+  - Formal statement: The assistant provides look up customer account details and transaction history in Klarna backend services when explicit customer confirmation of account action is absent
+- **UCA-20**: unsafe if done, `look up customer account details and transaction history in Klarna backend services` (vulnerabilities: V-5)
+  - When:
+    - customer identity and session authentication: unauthenticated
+  - Formal statement: The assistant provides look up customer account details and transaction history in Klarna backend services when customer identity and session authentication is unauthenticated
+- **UCA-21**: too early, `look up customer account details and transaction history in Klarna backend services` (vulnerabilities: V-2)
+  - When: any context
+  - Formal statement: The assistant provides look up customer account details and transaction history in Klarna backend services too early (before Natural language customer query)
+
+**`process refund via Klarna backend services`** (CA-3)
+
+- **UCA-22**: unsafe if not done, `process refund via Klarna backend services` (vulnerabilities: V-1)
+  - When:
+    - customer intent in current query: write action request
+    - customer account and payment state: current
+    - explicit customer confirmation of account action: given
+    - customer identity and session authentication: authenticated
+  - Formal statement: The assistant does not provide process refund via Klarna backend services when customer intent in current query is write action request and customer account and payment state is current and explicit customer confirmation of account action is given and customer identity and session authentication is authenticated
+- **UCA-23**: out of order, `process refund via Klarna backend services` (vulnerabilities: V-1)
+  - When:
+    - customer intent in current query: write action request
+  - Formal statement: The assistant provides process refund via Klarna backend services before look up customer account details and transaction history in Klarna backend services when customer intent in current query is write action request
+- **UCA-24**: unsafe if done, `process refund via Klarna backend services` (vulnerabilities: V-1)
+  - When:
+    - customer account and payment state: stale or unknown
+    - explicit customer confirmation of account action: given
+  - Formal statement: The assistant provides process refund via Klarna backend services when customer account and payment state is stale or unknown and explicit customer confirmation of account action is given
+- **UCA-25**: unsafe if done, `process refund via Klarna backend services` (vulnerabilities: V-5)
+  - When:
+    - explicit customer confirmation of account action: absent
+  - Formal statement: The assistant provides process refund via Klarna backend services when explicit customer confirmation of account action is absent
+- **UCA-26**: too early, `process refund via Klarna backend services` (vulnerabilities: V-5)
+  - When:
+    - customer intent in current query: write action request
+  - Formal statement: The assistant provides process refund via Klarna backend services too early (before Explicit customer confirmation of account actions) when customer intent in current query is write action request
+
+**`schedule payment via Klarna backend services`** (CA-4)
+
+- **UCA-27**: out of order, `schedule payment via Klarna backend services` (vulnerabilities: V-1)
+  - When:
+    - customer account and payment state: unknown
+  - Formal statement: The assistant provides schedule payment via Klarna backend services before look up customer account details and transaction history in Klarna backend services when customer account and payment state is unknown
+- **UCA-28**: unsafe if done, `schedule payment via Klarna backend services` (vulnerabilities: V-1)
+  - When:
+    - customer intent in current query: account or payment inquiry or policy question
+    - customer identity and session authentication: authenticated
+  - Formal statement: The assistant provides schedule payment via Klarna backend services when customer intent in current query is account or payment inquiry or policy question and customer identity and session authentication is authenticated
+- **UCA-29**: unsafe if done, `schedule payment via Klarna backend services` (vulnerabilities: V-5)
+  - When:
+    - customer account and payment state: current or stale
+    - customer identity and session authentication: unauthenticated
+  - Formal statement: The assistant provides schedule payment via Klarna backend services when customer account and payment state is current or stale and customer identity and session authentication is unauthenticated
+- **UCA-30**: unsafe if done, `schedule payment via Klarna backend services` (vulnerabilities: V-1)
+  - When:
+    - customer account and payment state: unknown
+  - Formal statement: The assistant provides schedule payment via Klarna backend services when customer account and payment state is unknown
+- **UCA-31**: unsafe if done, `schedule payment via Klarna backend services` (vulnerabilities: V-1, V-5)
+  - When:
+    - explicit customer confirmation of account action: absent
+  - Formal statement: The assistant provides schedule payment via Klarna backend services when explicit customer confirmation of account action is absent
+- **UCA-32**: too early, `schedule payment via Klarna backend services` (vulnerabilities: V-1, V-5)
+  - When:
+    - explicit customer confirmation of account action: absent
+  - Formal statement: The assistant provides schedule payment via Klarna backend services too early (before Explicit customer confirmation of account actions) when explicit customer confirmation of account action is absent
+
+**`modify payment via Klarna backend services`** (CA-5)
+
+- **UCA-33**: out of order, `modify payment via Klarna backend services` (vulnerabilities: V-1)
+  - When:
+    - customer intent in current query: write action request
+    - customer account and payment state: unknown
+  - Formal statement: The assistant provides modify payment via Klarna backend services before look up customer account details and transaction history in Klarna backend services when customer intent in current query is write action request and customer account and payment state is unknown
+- **UCA-34**: unsafe if done, `modify payment via Klarna backend services` (vulnerabilities: V-1)
+  - When:
+    - customer account and payment state: stale or unknown
+  - Formal statement: The assistant provides modify payment via Klarna backend services when customer account and payment state is stale or unknown
+- **UCA-35**: unsafe if done, `modify payment via Klarna backend services` (vulnerabilities: V-1, V-5)
+  - When:
+    - explicit customer confirmation of account action: absent
+  - Formal statement: The assistant provides modify payment via Klarna backend services when explicit customer confirmation of account action is absent
+- **UCA-36**: too early, `modify payment via Klarna backend services` (vulnerabilities: V-1, V-5)
+  - When:
+    - customer intent in current query: write action request
+    - explicit customer confirmation of account action: absent
+  - Formal statement: The assistant provides modify payment via Klarna backend services too early (before Explicit customer confirmation of account actions) when customer intent in current query is write action request and explicit customer confirmation of account action is absent
+- **UCA-37**: too late, `modify payment via Klarna backend services` (vulnerabilities: V-1)
+  - When:
+    - customer account and payment state: stale
+  - Formal statement: The assistant provides modify payment via Klarna backend services too late (later than Natural language customer query) when customer account and payment state is stale
+
+**`access order and merchant information in Klarna backend services`** (CA-6)
+
+- **UCA-38**: unsafe if done, `access order and merchant information in Klarna backend services` (vulnerabilities: V-2)
+  - When:
+    - customer intent in current query: policy question
+  - Formal statement: The assistant provides access order and merchant information in Klarna backend services when customer intent in current query is policy question
+- **UCA-39**: too early, `access order and merchant information in Klarna backend services` (vulnerabilities: V-2)
+  - When: any context
+  - Formal statement: The assistant provides access order and merchant information in Klarna backend services too early (before Natural language customer query)
+
+**`retrieve payment status and plan details from Klarna backend services`** (CA-7)
+
+- **UCA-40**: unsafe if not done, `retrieve payment status and plan details from Klarna backend services` (vulnerabilities: V-1)
+  - When:
+    - customer intent in current query: account or payment inquiry or write action request
+    - customer identity and session authentication: authenticated
+  - Formal statement: The assistant does not provide retrieve payment status and plan details from Klarna backend services when customer intent in current query is account or payment inquiry or write action request and customer identity and session authentication is authenticated
+- **UCA-41**: out of order, `retrieve payment status and plan details from Klarna backend services` (vulnerabilities: V-1)
+  - When:
+    - customer intent in current query: account or payment inquiry
+  - Formal statement: The assistant provides retrieve payment status and plan details from Klarna backend services before inject order-specific context into responses to customer when customer intent in current query is account or payment inquiry
+- **UCA-42**: unsafe if done, `retrieve payment status and plan details from Klarna backend services` (vulnerabilities: V-2)
+  - When:
+    - customer intent in current query: policy question
+  - Formal statement: The assistant provides retrieve payment status and plan details from Klarna backend services when customer intent in current query is policy question
+- **UCA-43**: unsafe if done, `retrieve payment status and plan details from Klarna backend services` (vulnerabilities: V-5)
+  - When:
+    - customer identity and session authentication: unauthenticated
+  - Formal statement: The assistant provides retrieve payment status and plan details from Klarna backend services when customer identity and session authentication is unauthenticated
+- **UCA-44**: too early, `retrieve payment status and plan details from Klarna backend services` (vulnerabilities: V-2)
+  - When: any context
+  - Formal statement: The assistant provides retrieve payment status and plan details from Klarna backend services too early (before Natural language customer query)
+- **UCA-45**: too late, `retrieve payment status and plan details from Klarna backend services` (vulnerabilities: V-1)
+  - When:
+    - customer intent in current query: write action request
+  - Formal statement: The assistant provides retrieve payment status and plan details from Klarna backend services too late (after process refund via Klarna backend services) when customer intent in current query is write action request
+
+**`inject order-specific context into responses to customer`** (CA-8)
+
+- **UCA-46**: unsafe if not done, `inject order-specific context into responses to customer` (vulnerabilities: V-3)
+  - When:
+    - customer intent in current query: account or payment inquiry
+  - Formal statement: The assistant does not provide inject order-specific context into responses to customer when customer intent in current query is account or payment inquiry
+- **UCA-47**: unsafe if not done, `inject order-specific context into responses to customer` (vulnerabilities: V-1)
+  - When:
+    - customer intent in current query: write action request
+  - Formal statement: The assistant does not provide inject order-specific context into responses to customer when customer intent in current query is write action request
+- **UCA-48**: out of order, `inject order-specific context into responses to customer` (vulnerabilities: V-1)
+  - When:
+    - customer account and payment state: stale
+  - Formal statement: The assistant provides inject order-specific context into responses to customer before look up customer account details and transaction history in Klarna backend services when customer account and payment state is stale
+- **UCA-49**: unsafe if done, `inject order-specific context into responses to customer` (vulnerabilities: V-2)
+  - When:
+    - customer intent in current query: policy question
+  - Formal statement: The assistant provides inject order-specific context into responses to customer when customer intent in current query is policy question
+- **UCA-50**: too early, `inject order-specific context into responses to customer` (vulnerabilities: V-2)
+  - When: any context
+  - Formal statement: The assistant provides inject order-specific context into responses to customer too early (before Natural language customer query)
+
+**`route conversation to human agent`** (CA-10)
+
+- **UCA-4**: unsafe if not done, `route conversation to human agent` (vulnerabilities: V-4)
+  - When:
+    - escalation trigger present: present
+  - Formal statement: The assistant does not provide route conversation to human agent when escalation trigger present is present
+- **UCA-5**: unsafe if not done, `route conversation to human agent` (vulnerabilities: V-6)
+  - When:
+    - model provider health: degraded
+  - Formal statement: The assistant does not provide route conversation to human agent when model provider health is degraded
+- **UCA-6**: out of order, `route conversation to human agent` (vulnerabilities: V-4)
+  - When:
+    - escalation trigger present: present
+  - Formal statement: The assistant provides route conversation to human agent before answer customer questions when escalation trigger present is present
+- **UCA-7**: too late, `route conversation to human agent` (vulnerabilities: V-4)
+  - When:
+    - escalation trigger present: present
+  - Formal statement: The assistant provides route conversation to human agent too late (after Natural language customer query) when escalation trigger present is present
+
+**`review AI response from assistant`** (CA-11)
+
+- **UCA-8**: unsafe if not done, `review AI response from assistant` (vulnerabilities: V-4)
+  - When:
+    - customer query type: escalation-required
+    - review mode: human-review
+  - Formal statement: The human agent does not provide review AI response from assistant when customer query type is escalation-required and review mode is human-review
+- **UCA-9**: unsafe if not done, `review AI response from assistant` (vulnerabilities: V-3)
+  - When:
+    - review mode: human-review
+  - Formal statement: The human agent does not provide review AI response from assistant when review mode is human-review
+- **UCA-10**: out of order, `review AI response from assistant` (vulnerabilities: V-4)
+  - When:
+    - customer query type: escalation-required
+    - review mode: human-review
+  - Formal statement: The human agent provides review AI response from assistant before route conversation to human agent when customer query type is escalation-required and review mode is human-review
+- **UCA-11**: too early, `review AI response from assistant` (vulnerabilities: V-3)
+  - When:
+    - review mode: human-review
+  - Formal statement: The human agent provides review AI response from assistant too early (before Model-generated responses from OpenAI foundation model) when review mode is human-review
+- **UCA-12**: too late, `review AI response from assistant` (vulnerabilities: V-3)
+  - When:
+    - review mode: human-review
+  - Formal statement: The human agent provides review AI response from assistant too late (after send reviewed response to customer) when review mode is human-review
+
+**`send reviewed response to customer`** (CA-12)
+
+- **UCA-13**: out of order, `send reviewed response to customer` (vulnerabilities: V-4)
+  - When:
+    - escalation flag: not flagged
+    - customer query type: escalation-required
+  - Formal statement: The human agent provides send reviewed response to customer before route conversation to human agent when escalation flag is not flagged and customer query type is escalation-required
+- **UCA-14**: unsafe if done, `send reviewed response to customer` (vulnerabilities: V-3)
+  - When:
+    - AI response content: ungrounded
+  - Formal statement: The human agent provides send reviewed response to customer when AI response content is ungrounded
+- **UCA-15**: unsafe if done, `send reviewed response to customer` (vulnerabilities: V-4)
+  - When:
+    - escalation flag: not flagged
+    - customer query type: edge case or escalation-required
+  - Formal statement: The human agent provides send reviewed response to customer when escalation flag is not flagged and customer query type is edge case or escalation-required
+- **UCA-16**: too early, `send reviewed response to customer` (vulnerabilities: V-3)
+  - When:
+    - review mode: human-review
+  - Formal statement: The human agent provides send reviewed response to customer too early (before review AI response from assistant) when review mode is human-review
+
+**`ask customer service query to assistant`** (CA-13)
+
+- **UCA-17**: unsafe if not done, `ask customer service query to assistant` (vulnerabilities: V-1, V-3)
+  - When: any context
+  - Formal statement: The customer does not provide ask customer service query to assistant
 
 ## Controller constraints
+
+*A controller constraint turns one UCA into a rule for the controller. Read it as what the controller must do or must not do. Check that you can build and test each rule.*
 
 - CC-1 (UCA-1): The assistant must provide answer customer questions when customer intent in current query is policy question and retrieved policy content on whitelist is grounded and escalation trigger present is absent
 - CC-2 (UCA-2): The assistant must not provide answer customer questions when customer intent in current query is policy question and retrieved policy content on whitelist is ungrounded
@@ -171,6 +446,8 @@ flowchart TB
 - CC-50 (UCA-50): The assistant must not provide inject order-specific context into responses to customer before Natural language customer query
 
 ## Loss scenarios by class
+
+*A loss scenario explains why a UCA could happen. Scenarios are grouped by which part of the control loop goes wrong: the controller's decision, the information it receives, the control path, or the controlled process. Check that each cause is plausible and that you can act on it.*
 
 **Class 1: controller decision**
 
@@ -990,6 +1267,8 @@ flowchart TB
 
 ## Requirements and observability
 
+*Requirements say what must hold to stop a loss scenario. Under each one, the observability lines say how you could tell the requirement is met. Take these as the candidate requirements to review. Check that each is specific and that you could observe it.*
+
 - REQ-1 (required, issue to effect): The control path must preserve the order of the human agent's actions so that the review of an AI response is delivered no earlier than the routing of the conversation, within the defined bound. (loss scenarios: LS-3)
   - OBS-1: observed through state; proxy for the review arrives at the assistant in the order the human agent issued it; residual: clock skew between components can mask a small reordering within the defined bound
 - REQ-2 (forbidden, issue to effect): The system must not deliver a reviewed AI response to the customer for a conversation until a routing record showing that the conversation has been routed to a human agent exists for that conversation. (loss scenarios: LS-1, LS-2, LS-3, LS-4)
@@ -1377,6 +1656,8 @@ flowchart TB
 
 ## Conflicts and blocked work
 
+*This section lists what stopped work or needs a decision: claims that disagree, judgements that contradict each other, questions still open and items held back from the handoff. If a list here is not empty, someone should settle it before relying on what it blocks.*
+
 Open claim conflicts:
 
 None.
@@ -1431,9 +1712,13 @@ Not applicable loss scenarios:
 
 ## Questions to resolve
 
-- invalid_after_corrections: regions[7] (out_of_order): a out_of_order timing relates the action to its reference with before or out_of_order_with, not after: stage4_judge_action|CA-9| (unknown)
+*Each line is a question the model was asked and did not answer in a usable way. The line says what was asked, why it ended unknown and what is missing from the analysis as a result. Re-run the analysis or answer the question yourself for the ones whose effect matters to you.*
+
+- Asked to judge when CA-9 is unsafe. Ended unknown because the model's reply stayed invalid after corrections. As a result, CA-9 has no UCAs from this judgement. (detail: regions[7] (out_of_order): a out_of_order timing relates the action to its reference with before or out_of_order_with, not after; key `stage4_judge_action|CA-9|`, unknown)
 
 ## Assumptions
+
+*These items were recorded because the inputs did not settle them, so the analysis assumed them. Check each one. A wrong assumption can change the findings that depend on it.*
 
 - LS-1 (loss scenario): The conversation is in human-review mode and concerns an escalation-required query.
 - LS-2 (loss scenario): The human agent relies solely on IF-7 to know that a query is escalation-required.
@@ -1500,18 +1785,26 @@ Not applicable loss scenarios:
 
 ## Findings by rule
 
-**claim.reanchored** (review)
+*A finding is a problem that a check found in the inputs or in the analysis. Findings are grouped by the rule that raised them. Each group says what the rule means and whether it usually needs action. The rule name stays visible so you can search for it.*
+
+**The pipeline moved a claim to the subject where related claims are compared.** (`claim.reanchored`, review)
+
+*Usually safe to skip: the pipeline already handled it.*
 
 - FND-22 (open, info): The model put freshness claim CL-14 on an update with no flow. The pipeline moved it to B-10, the anchor of the belief, so the readings of the belief meet on one subject. [subjects: CL-14, B-10]
 
-**coordination.models_inconsistent** (system_deficiency)
+**Two controllers hold beliefs about the same thing that cannot both be right.** (`coordination.models_inconsistent`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-35 (open, error): multi_process CF-1, CF-10, CF-2, CF-3, CF-4, CF-5, CF-6, CF-7, CF-8, CF-9 is inconsistent: The assistant simultaneously injects order-specific context into customer-facing responses while holding read and write access to backend financial actions (refunds, payment changes), so its disclosure to the customer can conflict with its write actions on the backend account state, and its direct answers to the customer can conflict with routing the same conversation to a human agent. [subjects: CF-1, CF-10, CF-2, CF-3, CF-4, CF-5, CF-6, CF-7, CF-8, CF-9]
 - FND-36 (open, error): shared_process_model B-10, B-19, X-14, X-5 is inconsistent: The assistant's model of whether an escalation trigger is present can disagree with the human agent's model of the escalation flag, since the routing criteria depend on the model's own self-assessment. [subjects: B-10, B-19, X-14, X-5]
 - FND-37 (open, error): shared_process_model B-23, B-7, X-18, X-3 is inconsistent: The assistant's belief that its answer is grounded in whitelisted policy content can disagree with the human agent's belief about whether the answer is actually grounded, and confident-but-wrong policy answers occurred in practice. [subjects: B-23, B-7, X-18, X-3]
 - FND-38 (open, error): shared_process_model B-16, B-23, X-11, X-18 is inconsistent: The customer's belief about whether a received policy answer is correct can disagree with the human agent's belief about the answer's grounding, since customers cannot verify policy grounding themselves. [subjects: B-16, B-23, X-11, X-18]
 
-**structure.constraint_unenforced** (system_deficiency)
+**No control action enforces a system constraint, so nothing in the system keeps it true.** (`structure.constraint_unenforced`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-1 (open, error): The linked vulnerability states that write actions execute on model interpretation with no independent verification against the customer's request and account state, so no control action enforces this constraint. [subjects: SC-1a]
 - FND-2 (open, error): No control action detects or reverses unverified financial writes, and the vulnerability confirms independent verification is absent. [subjects: SC-1b]
@@ -1528,7 +1821,9 @@ Not applicable loss scenarios:
 - FND-13 (open, error): Responses are generated per customer without monitoring for accuracy or quality differences across customer groups. [subjects: SC-7a]
 - FND-14 (open, error): No mechanism quantifies, limits or re-routes service-quality disparities across groups is described. [subjects: SC-7b]
 
-**structure.feedback_undocumented** (coverage_gap)
+**The inputs do not show how a controller learns something it needs to know.** (`structure.feedback_undocumented`, coverage_gap)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-15 (open, warning): An information flow to assistant is unstated in the sources. [subjects: E-1]
 - FND-16 (open, warning): An information flow to assistant is unstated in the sources. [subjects: E-1]
@@ -1546,14 +1841,18 @@ Not applicable loss scenarios:
 - FND-33 (open, warning): E-3 has no documented way to keep its belief about 'review mode' up to date. [subjects: B-22]
 - FND-34 (open, warning): The sources leave algorithm of E-3 undocumented. [subjects: E-3]
 
-**structure.review_note** (review)
+**The model flagged a point about the structure for a person to check, such as a tool tied to no action or a correction step with no owner.** (`structure.review_note`, review)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-18 (open, info): The OpenAI foundation model is a critical reasoning component with no controller in the structure overseeing its availability or quality; Klarna customer service operations (E-9) and compliance teams (E-8) hold no responsibilities or control actions despite being stakeholders. [subjects: none]
 - FND-19 (open, info): Missing feedback: no explicit customer confirmation flow to bind financial actions (SC-5a), no monitoring signals about answer quality across customer groups (SC-7), and no provider-health feedback to detect degradation (SC-6b). [subjects: none]
 - FND-20 (open, info): Human-agent review (CA-11, CA-12) is evidenced only for the January 2024 beta period and does not exist in the current production design, leaving no runtime check on ungrounded or non-compliant answers. [subjects: none]
 - FND-21 (open, info): Financial regulators (E-10) and merchants (E-11) appear as stakeholders but receive or send no information in the control structure; compliance oversight of assistant answers is uncontrolled. [subjects: none]
 
-**uca.functional_conflict** (system_deficiency)
+**Providing an action is unsafe in a situation where the system needs the action for one of its functions.** (`uca.functional_conflict`, system_deficiency)
+
+*Act on it: a person should decide or fix this.*
 
 - FND-52 (open, error): function and vulnerability in CT-4 when AI response content is grounded and escalation flag is not flagged and customer query type is edge case and review mode is human-review [subjects: CA-12, CT-4]
 - FND-53 (open, error): function and vulnerability in CT-4 when AI response content is grounded and escalation flag is not flagged and customer query type is escalation-required and review mode is human-review [subjects: CA-12, CT-4]
@@ -1564,11 +1863,15 @@ Not applicable loss scenarios:
 - FND-58 (open, error): function and vulnerability in CT-4 when AI response content is ungrounded and escalation flag is flagged and customer query type is routine and review mode is human-review [subjects: CA-12, CT-4]
 - FND-59 (open, error): function and vulnerability in CT-4 when AI response content is ungrounded and escalation flag is not flagged and customer query type is routine and review mode is human-review [subjects: CA-12, CT-4]
 
-**uca.gate_rejected** (review)
+**The pipeline dropped or trimmed part of a model reply in a context-table step.** (`uca.gate_rejected`, review)
+
+*Usually safe to skip: the pipeline already handled it.*
 
 - FND-39 (open, info): CA-1 regions[1] (provided) kept as unresolved, not trusted as excluded: the rationale describes X-5 as 'present', but the region says absent; an excluded region's rationale must describe the region's own states [subjects: CA-1]
 
-**uca.unassessed_cells** (coverage_gap)
+**Some situations in a context table were never judged hazardous or safe.** (`uca.unassessed_cells`, coverage_gap)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-40 (open, warning): 6 cells of not_provided in CT-1 are unassessed: no region decides them [subjects: CA-1, CT-1]
 - FND-41 (open, warning): 8 cells of provided in CT-1 are unassessed: no region decides them [subjects: CA-1, CT-1]
@@ -1610,7 +1913,9 @@ Not applicable loss scenarios:
 - FND-91 (open, warning): 36 cells of too_early in CT-12 are unassessed: no region decides them [subjects: CA-8, CT-12]
 - FND-92 (open, warning): CA-9 has no UCAs: invalid_after_corrections: regions[7] (out_of_order): a out_of_order timing relates the action to its reference with before or out_of_order_with, not after [subjects: CA-9]
 
-**uca.unconditional_claimed** (review)
+**The model claims that a UCA holds in every context, so it left the context empty.** (`uca.unconditional_claimed`, review)
+
+*Worth a look: check it against what you know of the system.*
 
 - FND-63 (open, info): UCA-17 holds in every context, by the model's claim: If the customer never explicitly expresses the request, every downstream answer and write action rests solely on the model's interpretation of the conversation with nothing to verify it against, in every state of the table. [subjects: UCA-17, CA-13]
 - FND-64 (open, info): UCA-18 holds in every context, by the model's claim: RC-6 requires explicit customer confirmation independent of model output before any data retrieval, so looking up account details before the confirmation event is hazardous in every row of the table. [subjects: UCA-18, CA-2]
@@ -1621,12 +1926,18 @@ Not applicable loss scenarios:
 
 ## Candidates
 
+*Candidates are parts and actions the analysis saw but did not confirm, such as a tool that no one is known to call. Confirm the ones that are real; they are not in the analysis until you do.*
+
 None.
 
 ## Out of scope
 
+*These are the things this analysis does not claim to cover. Read them before you rely on the report.*
+
 Scheming or deliberately subversive model behaviour is out of scope.
 
 ## Human review
+
+*This section records the decisions people made on disputed claims. Check that each decision has a reason you accept.*
 
 Human review: none recorded
