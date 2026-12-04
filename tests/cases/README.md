@@ -18,6 +18,6 @@ file byte for byte, in the process and under two other hash seeds. Build a
 with the same code; record the case again after any change to a prompt, a schema
 or a stage that alters a request.
 
-The v1 files (`replay.jsonl`, `analysis*.json`, `script.yaml`, `labels.yaml`,
-`expectations.yaml`) come from the reactive v1 engine. No test reads them; they stay
+The v1 files (`replay.jsonl`, `script.yaml`, `labels.yaml`, `expectations.yaml`,
+`resolutions.yaml`) come from the reactive v1 engine. No test reads them; they stay
 as the record to compare v2 runs with.

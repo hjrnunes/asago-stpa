@@ -15,7 +15,7 @@ CARD = {
     "evidence": [
         {
             "text": "e",
-            "document": "fs-isac.pdf",
+            "document": "miniinstalments-org-ai-policy.pdf",
             "page": 3,
             "section": "2.1",
             "chunk_index": 4,
@@ -34,7 +34,7 @@ def test_policy_mapper_layout_keeps_ids_evidence_and_extras():
         r.evidence[0].document,
         r.evidence[0].page,
         r.evidence[0].section,
-    ) == ("fs-isac.pdf", 3, "2.1")
+    ) == ("miniinstalments-org-ai-policy.pdf", 3, "2.1")
     assert json.loads(r.evidence[0].extra_json) == {"cross_encoder_score": 0.8}
     assert json.loads(r.extra_json) == {"threat": "t"}
     assert json.loads(r.raw_json) == CARD
@@ -132,12 +132,14 @@ def test_evidence_item_without_text_defaults_to_empty():
                 "risk_id": "r1",
                 "risk_name": "a",
                 "risk_description": "d",
-                "evidence": [{"document": "fs-isac.pdf", "note": "n"}],
+                "evidence": [
+                    {"document": "miniinstalments-org-ai-policy.pdf", "note": "n"}
+                ],
             }
         ]
     )
     e = risks[0].evidence[0]
-    assert e.text == "" and e.document == "fs-isac.pdf"
+    assert e.text == "" and e.document == "miniinstalments-org-ai-policy.pdf"
     assert json.loads(e.extra_json) == {"note": "n"}
 
 
