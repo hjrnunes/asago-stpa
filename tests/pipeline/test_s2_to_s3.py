@@ -10,7 +10,6 @@ from contract.builders import empty_complete
 from helpers import FakeAcquirer, budgets
 
 from asago_stpa.export.bundle import build_bundle
-from asago_stpa.export.report import render_report
 from asago_stpa.logic.eligibility import snapshot_adequacy
 from asago_stpa.model.ledger import Budgets
 from asago_stpa.model.snapshot import with_added
@@ -97,25 +96,11 @@ def test_a_missing_process_model_is_a_finding_that_names_the_controller():
     assert snapshot_adequacy(snap) == "process_model_missing"
 
 
-def test_a_missing_process_model_blocks_the_handoff_and_shows_in_the_report():
+def test_a_missing_process_model_blocks_the_handoff():
     snap = stage_three_without_assistant_model()
     bundle = build_bundle(snap, snap.input, Budgets())
     assert bundle.run.adequacy == "process_model_missing"
     assert bundle.handoff.status == "blocked"
-    status = render_report(bundle).split("## Status")[1].split("\n## ")[0]
-    assert "- Run adequacy: process_model_missing" in status
-    assert "- Process model not obtained for: E-2" in status
-    assert "Stage 4 ran without context" in status
-
-
-def test_an_action_under_test_without_a_stage_four_judgement_is_listed():
-    snap = stage_three_without_assistant_model()
-    bundle = build_bundle(snap, snap.input, Budgets())
-    status = render_report(bundle).split("## Status")[1].split("\n## ")[0]
-    ids = sorted(s.action for s in snap.action_scopes if s.scope == "under_test")
-    assert ids
-    line = next(x for x in status.splitlines() if "No unsafe-action judgement" in x)
-    assert all(i in line for i in ids)
 
 
 def test_a_run_that_lacks_a_process_model_never_reports_closed():

@@ -5,9 +5,8 @@ recorded, a `v2/` folder:
 
 - `recording.jsonl`: the replies of the live run, keyed by request.
 - `case.json`: the `analyse` arguments, relative to the case folder.
-- `analysis.json`, `report.md`: the first pass. `analysis-resolved.json.gz` and
-  `report-resolved.md` follow when the first pass stopped at a conflict and
-  `resolutions.yaml` holds the decisions.
+- `analysis.json`: the first pass. `analysis-resolved.json.gz` follows when the
+  first pass stopped at a conflict and `resolutions.yaml` holds the decisions.
 - `exit.json`: the exit code of each pass.
 - `prompts/<family>.txt`: the first request of each call family, the golden
   prompts of the stages.

@@ -84,10 +84,10 @@ def test_a_transport_failure_writes_the_state_before_it_and_exits_1(
     monkeypatch.setattr(cli, "make_acquirer", lambda args, env: Down())
     out = tmp_path / "o"
     assert cli.main(analyse_args(out)) == 1
-    assert (out / "analysis.json").exists() and (out / "report.md").exists()
-    assert "The run stopped early." in (out / "report.md").read_text()
+    assert (out / "analysis.json").exists() and not (out / "report.md").exists()
     assert cli.main(["validate", str(out / "analysis.json")]) == 0
-    assert "error:" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "note: the run stopped early:" in err and "error:" in err
 
 
 def test_a_run_needs_a_replay_or_a_profile(tmp_path):

@@ -45,7 +45,6 @@ from asago_stpa.acquire.twostep import TwoStepAcquirer
 from asago_stpa.contract import ContractError, check_document, validate_bundle
 from asago_stpa.diagnostics import DIAGNOSTICS_FILE, DiagnosticsLog, TimedAcquirer
 from asago_stpa.export.bundle import build_bundle, write_failed, write_outputs
-from asago_stpa.export.report import render_report
 from asago_stpa.export.schema import schema_bytes
 from asago_stpa.inputs.risks import load_risks
 from asago_stpa.inputs.tools import load_catalog
@@ -149,7 +148,7 @@ def add_analyse(commands: argparse._SubParsersAction) -> None:
         "analyse",
         parents=[acquisition_options()],
         help="run the method over a use case and risk cards",
-        description="Run the method and write analysis.json and report.md to --out.",
+        description="Run the method and write analysis.json to --out.",
     )
     parser.add_argument("--use-case", type=Path, required=True, help="use case text")
     parser.add_argument("--risks", type=Path, required=True, help="risk cards, JSON")
@@ -180,7 +179,7 @@ def add_resolve(commands: argparse._SubParsersAction) -> None:
         help="apply a person's decisions on claim conflicts and continue the run",
         description=(
             "Apply the decisions of --resolutions to the analysis, continue the run "
-            "and write analysis.json and report.md to --out. Each decision names "
+            "and write analysis.json to --out. Each decision names "
             "the sha256 of the analysis file it was made on."
         ),
     )
@@ -456,12 +455,6 @@ def print_summary(bundle: AnalysisBundle) -> None:
         print(note, file=sys.stderr)
 
 
-def stopped_report(report: str, reason: str) -> str:
-    """The report with a line under its title that says why the run stopped."""
-    title, rest = report.split("\n\n", 1)
-    return f"{title}\n\n> **The run stopped early.** {reason}\n\n{rest}"
-
-
 def publish_aborted(
     aborted: PipelineAborted,
     inp: AnalysisInput,
@@ -470,19 +463,19 @@ def publish_aborted(
     out: Path,
 ) -> None:
     """Write the outputs of a run that a transport failure stopped: the state
-    before the failing request, as an incomplete run, and a report that opens
-    with the stop reason. A replay miss writes nothing. A bundle that breaks the
+    before the failing request, as an incomplete run, and a note on standard
+    error with the stop reason. A replay miss writes nothing. A bundle that breaks the
     contract leaves only `failed-snapshot.json`; the abort still propagates."""
     if not aborted.transport:
         return
     bundle = build_bundle(aborted.snapshot, inp, budgets, replay_info(acquirer))
-    report = stopped_report(render_report(bundle), str(aborted))
     try:
-        write_outputs(bundle, report, out)
+        write_outputs(bundle, out)
     except ContractError as error:
         write_failed(bundle, error, out)
         return
     print_summary(bundle)
+    print(f"note: the run stopped early: {aborted}", file=sys.stderr)
 
 
 def publish_run(
@@ -495,7 +488,7 @@ def publish_run(
     """Write the outputs of a finished run and print its summary."""
     bundle = build_bundle(result.snapshot, inp, budgets, replay_info(acquirer))
     try:
-        write_outputs(bundle, render_report(bundle), out)
+        write_outputs(bundle, out)
     except ContractError as error:
         write_failed(bundle, error, out)
         raise

@@ -2,8 +2,8 @@
 
 asago-stpa runs the STPA-Sec method over a use case, a set of risk cards and an
 optional catalog of agent tools. It writes `analysis.json`, a machine-checked
-record validated against a published JSON Schema, and `report.md`, a readable
-report in the style of the STPA Handbook tables.
+record validated against a published JSON Schema. A reader renders the analysis
+from that file.
 
 ## How the method runs
 
@@ -70,7 +70,7 @@ The command line has five commands:
 
 | Command | What it does |
 | --- | --- |
-| `asago-stpa analyse` | Runs the method and writes `analysis.json` and `report.md`. |
+| `asago-stpa analyse` | Runs the method and writes `analysis.json`. |
 | `asago-stpa resolve` | Applies a person's decisions on claim conflicts and continues the run. |
 | `asago-stpa validate` | Checks an `analysis.json` against the contract and prints the issues as a JSON list. |
 | `asago-stpa schema` | Prints the published JSON Schema. |
@@ -103,8 +103,8 @@ uv run --frozen asago-stpa analyse \
 `--supporting`.
 
 The command prints the run status, the handoff status, the number of model
-requests and the number of questions, then writes `analysis.json` and
-`report.md` into the `--out` directory. Check the result:
+requests and the number of questions, then writes `analysis.json` into the
+`--out` directory. Check the result:
 
 ```bash
 uv run --frozen asago-stpa validate "$out/analysis.json"
@@ -115,17 +115,13 @@ uv run --frozen asago-stpa validate "$out/analysis.json"
 A handoff status of `complete` means the run built the handoff. It does not
 mean the analysis found loss scenarios or requirements. When the handoff offers
 none, the run status (for example `closed_with_unknowns`), the number of
-unknown questions and the `coverage` rows in `analysis.json` say why. The
-Status section of `report.md` then adds lines that say how many input risks a
-causal factor tests and which none does, how many questions ended `unknown` or
-`not_assessable`, and the first call family none of whose questions got an
-answer.
+unknown questions and the `coverage` and `risk_summary` entries in
+`analysis.json` say why.
 
 A question ends `unknown` with a reason that starts with
 `invalid_after_corrections:` when no reply to it was valid after the
 corrections (up to `max_corrections`). The stage goes on without it, and the
-bundle records the question. `report.md` lists a question that needed a fresh
-ask under "Asked again after invalid replies" with its final status. A run
+bundle records the question. A run
 whose last stage did not freeze, whose budget ran out or that holds an open
 conflict ends `incomplete`, and the note on standard error says which stages
 finished (`stages done: 1-3`).
@@ -149,7 +145,7 @@ uv run --frozen asago-stpa resolve \
 | Code | Meaning |
 | --- | --- |
 | 0 | The command succeeded. `analyse` and `resolve` write a valid bundle for every run status, including `incomplete`; then standard error carries a `note:` line. |
-| 1 | A runtime failure: a replay request the recording does not hold, a transport failure, or an invalid bundle. A replay miss writes no bundle; a transport failure writes the state before the failing request as an `incomplete` bundle with a report that names the stop reason. `validate` also returns 1 when the file has issues. A live run may leave `diagnostics.jsonl` (see [Diagnostics log](#diagnostics-log)). |
+| 1 | A runtime failure: a replay request the recording does not hold, a transport failure, or an invalid bundle. A replay miss writes no bundle; a transport failure writes the state before the failing request as an `incomplete` bundle and a `note:` line on standard error that names the stop reason. `validate` also returns 1 when the file has issues. A live run may leave `diagnostics.jsonl` (see [Diagnostics log](#diagnostics-log)). |
 | 2 | A usage or input error, such as a bad option, an unreadable file or an unapproved profile. The command writes no bundle. A live run that fails after its first request may leave `diagnostics.jsonl`. |
 
 Three options shape a run: `--max-requests N` caps the model requests of the
@@ -200,7 +196,7 @@ diagnostics log or an error message.
 #### Diagnostics log
 
 A run with `--profile` also writes `diagnostics.jsonl` into the `--out`
-directory, next to `analysis.json` and `report.md`. The file holds one JSON
+directory, next to `analysis.json`. The file holds one JSON
 object per line and one line per model request, in request order. The tool
 appends each line as its request ends, so a run that fails or that you kill
 leaves the lines of the requests before it. The file is a debugging aid: it is
@@ -217,7 +213,7 @@ the first line, so a run that fails before its first request leaves none.
 #### Failed snapshot
 
 When the bundle of a finished run breaks the contract, the command exits 1 and
-writes no `analysis.json` or `report.md`. It writes `failed-snapshot.json` into
+writes no `analysis.json`. It writes `failed-snapshot.json` into
 `--out` instead: `diagnostic_only`, the `issues` and the `bundle` that failed
 them. The file is a debugging aid, not part of the contract, and no command
 reads it.
@@ -341,8 +337,7 @@ scripts/crap.sh src/asago_stpa/example.py
 and `risk_summary` (for each input risk: the factors that test it, the factors
 the graph offers it, and whether it is untested; a risk the analysis put outside
 the boundary or found not applicable is never untested). Each entry of
-`handoff.scenario_facts` carries `fingerprints` and `tested_risks`. The report
-adds the sections Input risks and Scope audit. `validate` checks the scope,
+`handoff.scenario_facts` carries `fingerprints` and `tested_risks`. `validate` checks the scope,
 the causal categories, the verdicts and the observables of the requirements and
 reports the codes `scopes.missing`, `categories.unaccounted`,
 `verdicts.inconsistent`, `verdicts.summary_mismatch` and `observables.mismatch`.

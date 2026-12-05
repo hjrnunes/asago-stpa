@@ -4,9 +4,9 @@ A case is a folder `tests/cases/<name>/` that holds `inputs/` and a `v2/` folder
 
 - `case.json`: the `analyse` arguments, paths relative to the case folder.
 - `recording.jsonl`: the replies of a live run.
-- `analysis.json`, `report.md`, `exit.json`: what the first pass produced.
-- `resolutions.yaml`, `analysis-resolved.json.gz`, `report-resolved.md`: the
-  second pass, only when the first pass stopped at a conflict.
+- `analysis.json`, `exit.json`: what the first pass produced.
+- `resolutions.yaml`, `analysis-resolved.json.gz`: the second pass, only when
+  the first pass stopped at a conflict.
 - `prompts/<family>.txt`: the first request of each call family.
 
 `replay_case` runs the passes offline against the recording. `differences` names
@@ -94,7 +94,6 @@ def replay_case(case: Path, out: Path, resolutions: Path | None = None) -> CaseR
         run,
     )
     _keep(run, "analysis.json", first / "analysis.json")
-    _keep(run, "report.md", first / "report.md")
     chosen = resolutions or (case / V2 / "resolutions.yaml")
     if chosen.exists() and "analysis.json" in run.files:
         second = out / "second"
@@ -110,7 +109,6 @@ def replay_case(case: Path, out: Path, resolutions: Path | None = None) -> CaseR
             run,
         )  # fmt: skip
         _keep(run, "analysis-resolved.json.gz", second / "analysis.json", gzipped)
-        _keep(run, "report-resolved.md", second / "report.md")
     run.files.update(
         {f"prompts/{f}.txt": t.encode() for f, t in first_prompts(run.requests).items()}
     )

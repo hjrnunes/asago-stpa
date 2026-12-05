@@ -77,8 +77,7 @@ def case(tmp_path: Path, recorded: tuple[Path, Path]) -> Path:
 
 def test_a_built_case_holds_both_passes_and_the_first_prompts(case: Path):
     names = set(expected_files(case))
-    assert {"analysis.json", "report.md", "analysis-resolved.json.gz"} <= names
-    assert {"report-resolved.md", "exit.json"} <= names
+    assert {"analysis.json", "analysis-resolved.json.gz", "exit.json"} <= names
     assert (
         "prompts/stage1_purpose.txt" in names
         and "prompts/stage5_uca_analysis.txt" in names
@@ -105,20 +104,20 @@ def test_the_resolutions_of_a_case_name_the_replayed_first_pass(case: Path):
 def test_a_changed_expected_file_is_named_with_its_first_difference(
     case: Path, tmp_path: Path
 ):
-    report = case / V2 / "report.md"
-    lines = report.read_text().splitlines()
+    analysis = case / V2 / "analysis.json"
+    lines = analysis.read_text().splitlines()
     lines[2] = "a changed line"
-    report.write_text("\n".join(lines) + "\n")
+    analysis.write_text("\n".join(lines) + "\n")
     found = differences(case, replay_case(case, tmp_path / "again"))
-    assert len(found) == 1 and found[0].startswith("report.md: line 3: expected ")
+    assert len(found) == 1 and found[0].startswith("analysis.json: line 3: expected ")
 
 
 def test_a_missing_and_an_unexpected_file_are_named(case: Path, tmp_path: Path):
-    (case / V2 / "report-resolved.md").unlink()
+    (case / V2 / "analysis-resolved.json.gz").unlink()
     (case / V2 / "prompts" / "stage9_none.txt").write_text("x\n")
     (case / V2 / "prompts" / "stage1_purpose.txt").write_text("changed\n")
     found = differences(case, replay_case(case, tmp_path / "again"))
-    assert "report-resolved.md: the case does not hold it" in found
+    assert "analysis-resolved.json.gz: the case does not hold it" in found
     assert "prompts/stage9_none.txt: the replay did not produce it" in found
     assert any(f.startswith("prompts/stage1_purpose.txt: line 1") for f in found)
     assert len(found) == 3

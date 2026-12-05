@@ -1,8 +1,8 @@
 # asago-stpa agent guide
 
 asago-stpa is a Python library and command line that runs the STPA-Sec method over a
-use case, risk cards and an optional tool catalog. It writes `analysis.json` and
-`report.md`. Code asks the questions; a model answers them.
+use case, risk cards and an optional tool catalog. It writes `analysis.json`.
+Code asks the questions; a model answers them.
 
 ## Commands
 

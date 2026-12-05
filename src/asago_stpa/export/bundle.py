@@ -4,7 +4,7 @@
 by digest, counts model calls and ledger questions apart, and states the parts a
 reader recomputes (run status, unavailable ids, handoff) from the snapshot
 itself. `write_outputs` refuses a bundle that breaks the contract and publishes
-`analysis.json` and `report.md` together or not at all.
+`analysis.json`.
 
 Nothing here reads a clock, draws a random value or iterates an unordered
 collection, so one run always gives the same bytes.
@@ -41,7 +41,6 @@ from asago_stpa.pipeline.status import completed_stages, coverage_rows, run_stat
 from asago_stpa.pipeline.validators.s1 import Note, findings_of
 
 ANALYSIS_FILE = "analysis.json"
-REPORT_FILE = "report.md"
 FAILED_FILE = "failed-snapshot.json"
 # What a run reports when no request named an acquirer or a profile.
 NONE = "none"
@@ -237,8 +236,8 @@ def publish(out_dir: Path, files: Sequence[tuple[str, bytes]]) -> None:
             temp.unlink(missing_ok=True)
 
 
-def write_outputs(bundle: AnalysisBundle, report: str, out_dir: Path) -> None:
-    """Write `analysis.json` and `report.md` into `out_dir`, or nothing.
+def write_outputs(bundle: AnalysisBundle, out_dir: Path) -> None:
+    """Write `analysis.json` into `out_dir`, or nothing.
 
     The bundle is checked as the bytes that would be written. Raises
     `ContractError` when they break the contract, before any file or directory
@@ -249,7 +248,7 @@ def write_outputs(bundle: AnalysisBundle, report: str, out_dir: Path) -> None:
     if issues:
         raise ContractError(issues)
     out_dir.mkdir(parents=True, exist_ok=True)
-    publish(out_dir, ((ANALYSIS_FILE, document), (REPORT_FILE, report.encode("utf-8"))))
+    publish(out_dir, ((ANALYSIS_FILE, document),))
 
 
 def write_failed(bundle: AnalysisBundle, error: ContractError, out_dir: Path) -> None:

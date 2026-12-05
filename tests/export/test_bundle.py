@@ -23,6 +23,7 @@ from asago_stpa.contract import ContractError, validate_bundle
 from asago_stpa.export.bundle import (
     build_bundle,
     bundle_bytes,
+    publish,
     run_identity,
     token_totals,
     write_outputs,
@@ -120,8 +121,8 @@ def test_serialisation_is_deterministic():
 
 
 def test_outputs_are_written_atomically(tmp_path, any_bundle):
-    write_outputs(any_bundle, "# r\n", tmp_path)
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["analysis.json", "report.md"]
+    write_outputs(any_bundle, tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["analysis.json"]
 
 
 def test_bundle_bytes_satisfy_the_published_schema():
@@ -374,24 +375,22 @@ def test_the_bytes_do_not_depend_on_the_process():
 # Writing.
 
 
-def test_outputs_hold_the_bundle_bytes_and_the_report(tmp_path, any_bundle):
-    write_outputs(any_bundle, "# caf\u00e9\n", tmp_path)
+def test_outputs_hold_the_bundle_bytes(tmp_path, any_bundle):
+    write_outputs(any_bundle, tmp_path)
     assert (tmp_path / "analysis.json").read_bytes() == bundle_bytes(any_bundle)
-    assert (tmp_path / "report.md").read_bytes() == "# caf\u00e9\n".encode()
 
 
-def test_writing_again_replaces_both_files(tmp_path, any_bundle):
-    write_outputs(empty_complete(), "# old\n", tmp_path)
-    write_outputs(any_bundle, "# new\n", tmp_path)
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["analysis.json", "report.md"]
+def test_writing_again_replaces_the_file(tmp_path, any_bundle):
+    write_outputs(empty_complete(), tmp_path)
+    write_outputs(any_bundle, tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["analysis.json"]
     assert (tmp_path / "analysis.json").read_bytes() == bundle_bytes(any_bundle)
-    assert (tmp_path / "report.md").read_text(encoding="utf-8") == "# new\n"
 
 
 def test_a_missing_directory_is_made(tmp_path, any_bundle):
     out = tmp_path / "runs" / "one"
-    write_outputs(any_bundle, "# r\n", out)
-    assert sorted(p.name for p in out.iterdir()) == ["analysis.json", "report.md"]
+    write_outputs(any_bundle, out)
+    assert sorted(p.name for p in out.iterdir()) == ["analysis.json"]
 
 
 def break_handoff(b):
@@ -423,7 +422,7 @@ def test_a_bundle_the_contract_rejects_is_not_written(
     tmp_path, any_bundle, code, break_it
 ):
     with pytest.raises(ContractError) as caught:
-        write_outputs(break_it(any_bundle), "# r\n", tmp_path)
+        write_outputs(break_it(any_bundle), tmp_path)
     assert [issue.code for issue in caught.value.issues] == [code]
     assert list(tmp_path.iterdir()) == []
 
@@ -431,13 +430,14 @@ def test_a_bundle_the_contract_rejects_is_not_written(
 def test_a_rejected_bundle_makes_no_directory(tmp_path, any_bundle):
     out = tmp_path / "never"
     with pytest.raises(ContractError):
-        write_outputs(break_handoff(any_bundle), "# r\n", out)
+        write_outputs(break_handoff(any_bundle), out)
     assert not out.exists()
 
 
-def test_a_failing_second_write_leaves_the_directory_empty(
-    tmp_path, any_bundle, monkeypatch
-):
+PAIR = (("a.json", b"new a"), ("b.json", b"new b"))
+
+
+def test_a_failing_second_write_leaves_the_directory_empty(tmp_path, monkeypatch):
     real = Path.write_bytes
     calls: list[str] = []
 
@@ -449,7 +449,7 @@ def test_a_failing_second_write_leaves_the_directory_empty(
 
     monkeypatch.setattr(Path, "write_bytes", flaky)
     with pytest.raises(OSError, match="disk full"):
-        write_outputs(any_bundle, "# r\n", tmp_path)
+        publish(tmp_path, PAIR)
     assert len(calls) == 2
     assert list(tmp_path.iterdir()) == []
 
@@ -467,25 +467,21 @@ def fail_second_replace(monkeypatch):
     monkeypatch.setattr(os, "replace", flaky)
 
 
-def test_a_failing_second_replace_leaves_the_directory_empty(
-    tmp_path, any_bundle, monkeypatch
-):
+def test_a_failing_second_replace_leaves_the_directory_empty(tmp_path, monkeypatch):
     fail_second_replace(monkeypatch)
     with pytest.raises(OSError, match="rename failed"):
-        write_outputs(any_bundle, "# r\n", tmp_path)
+        publish(tmp_path, PAIR)
     assert list(tmp_path.iterdir()) == []
 
 
-def test_a_failing_second_replace_restores_the_files_it_found(
-    tmp_path, any_bundle, monkeypatch
-):
-    write_outputs(empty_complete(), "# old\n", tmp_path)
+def test_a_failing_second_replace_restores_the_files_it_found(tmp_path, monkeypatch):
+    publish(tmp_path, (("a.json", b"old a"), ("b.json", b"old b")))
     fail_second_replace(monkeypatch)
     with pytest.raises(OSError, match="rename failed"):
-        write_outputs(any_bundle, "# new\n", tmp_path)
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["analysis.json", "report.md"]
-    assert (tmp_path / "analysis.json").read_bytes() == bundle_bytes(empty_complete())
-    assert (tmp_path / "report.md").read_text(encoding="utf-8") == "# old\n"
+        publish(tmp_path, PAIR)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.json", "b.json"]
+    assert (tmp_path / "a.json").read_bytes() == b"old a"
+    assert (tmp_path / "b.json").read_bytes() == b"old b"
 
 
 # A run that a question holds.
@@ -509,7 +505,7 @@ def test_a_held_question_makes_the_bundle_incomplete():
 def test_a_bundle_of_a_held_run_is_valid_and_is_written(tmp_path):
     held = held_bundle()
     assert validate_bundle(json.loads(bundle_bytes(held))) == ()
-    write_outputs(held, "# r\n", tmp_path)
+    write_outputs(held, tmp_path)
     written = json.loads((tmp_path / "analysis.json").read_text(encoding="utf-8"))
     assert written["run"]["status"] == "incomplete"
 
@@ -520,6 +516,6 @@ def test_a_bundle_that_calls_a_held_run_closed_with_unknowns_is_not_written(tmp_
         update={"run": held.run.model_copy(update={"status": "closed_with_unknowns"})}
     )
     with pytest.raises(ContractError) as caught:
-        write_outputs(stated, "# r\n", tmp_path)
+        write_outputs(stated, tmp_path)
     assert [issue.code for issue in caught.value.issues] == ["run.mismatch"]
     assert list(tmp_path.iterdir()) == []
