@@ -99,6 +99,13 @@ def check_spans(
     return (f"{where}: unknown spans {', '.join(unknown)}",) if unknown else ()
 
 
+def leading_id(ref: str, known: Collection[str]) -> str:
+    """The leading id of a labelled ref ("X-1 approval") when `known` holds it, else
+    `ref` as it is."""
+    words = ref.split(None, 1)
+    return words[0] if len(words) == 2 and words[0] in known else ref
+
+
 def repeated(values: Iterable[str]) -> tuple[str, ...]:
     """The sorted values that appear more than once."""
     seen: set[str] = set()

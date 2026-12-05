@@ -33,6 +33,7 @@ from asago_stpa.pipeline.schemas.s5 import (
 from asago_stpa.pipeline.validators.common import (
     blank_problems,
     cluster,
+    leading_id,
     normalise,
     repeated,
     union_ordered,
@@ -585,18 +586,12 @@ def _known_ids(sl: Slice) -> dict[str, frozenset[str]]:
     }
 
 
-def _bare(value: str, known: frozenset[str]) -> str:
-    """The leading id of a labelled ref ("E-2 assistant"), when it is a known id."""
-    words = value.split(None, 1)
-    return words[0] if len(words) == 2 and words[0] in known else value
-
-
 def _cut_field(
     item: Any, field: str, known: frozenset[str], where: str
 ) -> tuple[Any, tuple[Note, ...]]:
     raw = getattr(item, field)
     values = () if raw is None else (raw,) if isinstance(raw, str) else tuple(raw)
-    cut = tuple(_bare(v, known) for v in values)
+    cut = tuple(leading_id(v, known) for v in values)
     notes = tuple(
         (LABEL_RULE, f"{where}.{field}: read {old!r} as {new}")
         for old, new in zip(values, cut, strict=True)

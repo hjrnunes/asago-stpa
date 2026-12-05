@@ -26,6 +26,7 @@ from asago_stpa.pipeline.validators.common import (
     blank_problems,
     flatten,
     has_min_words,
+    leading_id,
     normalise,
     repeated,
     unknown_refs,
@@ -119,12 +120,6 @@ class Reading(Frozen):
     fallback: bool = False
 
 
-def _bare(ref: str, known: dict[str, tuple[str, ...]]) -> str:
-    """The leading id of a labelled ref ("X-1 approval"), when it is a candidate."""
-    words = ref.split(None, 1)
-    return words[0] if len(words) == 2 and words[0] in known else ref
-
-
 def _left_out(
     bare: tuple[str, ...], known: dict[str, tuple[str, ...]]
 ) -> tuple[str, ...]:
@@ -144,7 +139,7 @@ def read_selection(chosen: Sequence[str], facts: SelectFacts) -> Reading:
     refs that are no candidate or repeat dropped, more than `max_vars` cut in
     reply order, and the first candidates when nothing valid is left."""
     known = dict(facts.candidates)
-    bare = tuple(_bare(ref, known) for ref in chosen)
+    bare = tuple(leading_id(ref, known) for ref in chosen)
     valid = tuple(dict.fromkeys(filter(known.__contains__, bare)))
     first = tuple(known)[: facts.max_vars]
     return Reading(
@@ -160,7 +155,7 @@ def check_selection(output: Stage4ContextSelection, facts: SelectFacts) -> Probl
     """The problems of a context selection. A ref written with its label counts as
     the id it starts with."""
     known = dict(facts.candidates)
-    chosen = tuple(_bare(ref, known) for ref in output.variable_refs)
+    chosen = tuple(leading_id(ref, known) for ref in output.variable_refs)
     problems = (
         _count_problem(len(chosen), facts.max_vars),
         _strays(chosen, tuple(known), "is not a candidate variable"),

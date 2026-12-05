@@ -13,6 +13,7 @@ from asago_stpa.pipeline.stage import DEFAULT_LIMITS
 from asago_stpa.pipeline.stages import s4_records as records
 from asago_stpa.pipeline.stages import s4_ucas as stage
 from asago_stpa.pipeline.validators import s4 as rules
+from asago_stpa.pipeline.validators.common import leading_id
 from asago_stpa.pipeline.validators.s4 import Reading, SelectFacts
 
 SELECT_1 = "stage4_select_context|CA-1|"
@@ -70,11 +71,11 @@ def test_every_thing_a_selection_set_aside_is_noted_in_exact_words():
 
 def test_a_label_is_read_as_its_id_only_when_the_id_is_a_candidate():
     known = dict(DOMAINS)
-    assert rules._bare("X-1 approval", known) == "X-1"
-    assert rules._bare("X-1 a long label", known) == "X-1"
-    assert rules._bare("X-9 approval", known) == "X-9 approval"
-    assert rules._bare("X-1", known) == "X-1"
-    assert rules._bare("X-9", known) == "X-9"
+    assert leading_id("X-1 approval", known) == "X-1"
+    assert leading_id("X-1 a long label", known) == "X-1"
+    assert leading_id("X-9 approval", known) == "X-9 approval"
+    assert leading_id("X-1", known) == "X-1"
+    assert leading_id("X-9", known) == "X-9"
 
 
 def test_the_refs_read_and_the_refs_chosen_must_pair_one_to_one():
