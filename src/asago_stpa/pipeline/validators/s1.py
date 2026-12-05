@@ -18,6 +18,8 @@ from asago_stpa.pipeline.alloc import new_ids
 from asago_stpa.pipeline.schemas.s1 import (
     LossOut,
     RiskDispositionOut,
+    Stage1CoreOutput,
+    Stage1DispositionsOutput,
     Stage1Output,
     SystemConstraintOut,
     VulnerabilityOut,
@@ -231,7 +233,14 @@ def unaliased(out: Stage1Output, real: Mapping[str, str]) -> Stage1Output:
 
 
 def coverage_problems(out: Stage1Output, risks: Sequence[str]) -> tuple[str, ...]:
-    held = [d.risk_id for d in out.risk_dispositions]
+    return coverage_of(out.risk_dispositions, risks)
+
+
+def coverage_of(
+    dispositions: Sequence[RiskDispositionOut], risks: Sequence[str]
+) -> tuple[str, ...]:
+    """What keeps `dispositions` from holding each of `risks` exactly once."""
+    held = [d.risk_id for d in dispositions]
     missing = tuple(r for r in risks if r not in held)
     extra = unknown_refs(held, frozenset(risks))
     return (
@@ -244,7 +253,7 @@ def coverage_problems(out: Stage1Output, risks: Sequence[str]) -> tuple[str, ...
         ),
         *(("risk_dispositions names unknown risks " + ", ".join(extra),) * bool(extra)),
         *(f"risk_dispositions repeats {r}." for r in repeated(held)),
-        *(p for d in out.risk_dispositions for p in disposition_problem(d)),
+        *(p for d in dispositions for p in disposition_problem(d)),
     )
 
 
@@ -305,6 +314,93 @@ def problems(
         *reference_problems(out),
         *coverage_problems(out, risks),
         *root_problems(out),
+    )
+
+
+# The batched form: the purpose without dispositions, then one reply per batch.
+
+
+def widened(core: Stage1CoreOutput) -> Stage1Output:
+    """`core` as a full reply with no dispositions."""
+    held = {name: getattr(core, name) for name in Stage1CoreOutput.model_fields}
+    return Stage1Output(**held, risk_dispositions=())
+
+
+def exclusion_id_problems(
+    out: Stage1CoreOutput, risks: Sequence[str]
+) -> tuple[str, ...]:
+    named = union_ordered(*(e.risk_ids for e in out.scope.exclusions))
+    bad = unknown_refs(named, frozenset(risks))
+    return (f"scope.exclusions names unknown risks {', '.join(bad)}.",) * bool(bad)
+
+
+def core_problems(
+    out: Stage1CoreOutput, known_spans: frozenset[str], risks: Sequence[str]
+) -> tuple[str, ...]:
+    """Everything a reply without dispositions must satisfy before it is used."""
+    full = widened(out)
+    return (
+        *span_problems(full, known_spans),
+        *text_problems(full),
+        *duplicate_problems(full),
+        *reference_problems(full),
+        *root_problems(full),
+        *exclusion_id_problems(out, risks),
+    )
+
+
+def status_problems(
+    dispositions: Sequence[RiskDispositionOut], excluded: frozenset[str]
+) -> tuple[str, ...]:
+    """A batch follows the exclusions of the scope: a risk is outside the
+    boundary exactly when an exclusion lists it."""
+    return tuple(
+        f"{d.risk_id} is {'' if d.risk_id in excluded else 'not '}listed in "
+        f"scope.exclusions, so its status must be "
+        f"{'outside_boundary' if d.risk_id in excluded else 'expressed'}."
+        for d in dispositions
+        if (d.status == "outside_boundary") != (d.risk_id in excluded)
+    )
+
+
+def batch_problems(
+    out: Stage1DispositionsOutput,
+    known_spans: frozenset[str],
+    batch: Sequence[str],
+    losses: Sequence[str],
+    excluded: frozenset[str],
+) -> tuple[str, ...]:
+    """Everything the dispositions of one batch of risks must satisfy."""
+    held = out.risk_dispositions
+    bad_spans = unknown_refs((s for d in held for s in d.spans), known_spans)
+    cited = f"Cite only span ids from the input; {', '.join(bad_spans)} do not exist."
+    used = (r for d in held for r in d.loss_refs)
+    return (
+        *(cited,) * bool(bad_spans),
+        *coverage_of(held, batch),
+        *dangling_losses(used, losses),
+        *status_problems(
+            tuple(d for d in held if d.risk_id in batch), excluded & frozenset(batch)
+        ),
+    )
+
+
+def dangling_losses(used: Iterable[str], losses: Sequence[str]) -> tuple[str, ...]:
+    missing = unknown_refs(used, frozenset(losses))
+    return (
+        f"risk_dispositions.loss_refs names {', '.join(missing)}, which are not "
+        f"established losses. Use only: {', '.join(losses)}.",
+    ) * bool(missing)
+
+
+def merged_batches(
+    batches: Sequence[Sequence[str]], replies: Sequence[Stage1DispositionsOutput]
+) -> tuple[RiskDispositionOut, ...]:
+    """The dispositions of every batch in input order of the risks."""
+    return tuple(
+        d
+        for batch, reply in zip(batches, replies, strict=True)
+        for d in sorted(reply.risk_dispositions, key=lambda x: batch.index(x.risk_id))
     )
 
 

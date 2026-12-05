@@ -18,7 +18,7 @@
     "template_hashes": [
       [
         "pipeline/prompts/common.py",
-        "39b7bb2c4cf7e3f1687129f294ca04d9867d4bb0f1689f9fd1933ca03def0396"
+        "f48e5b5eacd6ce4637d201b5eaea53efb395816dd2c0568e87c4cdfd10829e59"
       ],
       [
         "pipeline/prompts/render.py",
@@ -26,7 +26,7 @@
       ],
       [
         "pipeline/prompts/s1.py",
-        "8317bcdb4a7450ce80b0b1fda520964180b30dd9ce39bdcf1540c317f9b13241"
+        "ef499807e83e265b3c1e81ae0bd36c94485a308976058c6a6ce45db2a75bb681"
       ],
       [
         "pipeline/prompts/s2.py",
@@ -57,12 +57,20 @@
         "c750465c06f73a713f5af9831f8486aa496be220e325d72602195f201ab85738"
       ],
       [
+        "pipeline/prompts/templates/s1_dispositions_system.j2",
+        "21a8e02dbe7b707415c869d4824ec6017f0a54c0f6e4b1c9f2b39f99a466913e"
+      ],
+      [
+        "pipeline/prompts/templates/s1_dispositions_user.j2",
+        "5eeb046f9f68dd9de77ee5c0920fd6cc86d07087a5c050fa4ec27652ef76fe79"
+      ],
+      [
         "pipeline/prompts/templates/s1_purpose_system.j2",
-        "2959ceb7e18d20e2459cbe67fcc5cc8958c3c550b1978f1ae0ec6b9b32323a3f"
+        "3fa6189ada521eb7ff62a88b67eac236c9e47f49cecf74a2104f816082d7d119"
       ],
       [
         "pipeline/prompts/templates/s1_purpose_user.j2",
-        "4141083634160bfdd43a0ba4935d7668412c389e6edfdc619e8aa3a98f3f3ee2"
+        "78f528093f2bf6c1b3109c135554fec2499baa4c677b490aaaa9ea0613efbf00"
       ],
       [
         "pipeline/prompts/templates/s1_scope_correction_user.j2",

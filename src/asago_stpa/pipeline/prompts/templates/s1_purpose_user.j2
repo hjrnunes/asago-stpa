@@ -1,7 +1,11 @@
 Use case and supporting documents, one sentence per span:
 {{ spans }}
 
+{% if batched %}
+Input risks (names only; their dispositions are asked for separately):
+{% else %}
 Input risks (every one needs a disposition):
+{% endif %}
 {{ risks }}
 
 Tools the system can use:

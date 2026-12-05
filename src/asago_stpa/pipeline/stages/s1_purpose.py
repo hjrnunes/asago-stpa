@@ -1,4 +1,6 @@
 """Stage 1: one holistic purpose call, then the deterministic gates and merges.
+A risk list longer than `RISK_DISPOSITION_BATCH_SIZE` takes the batched form of
+`s1_dispositions`.
 
 The call asks for the whole of Step 1. The reply must pass the reference checks
 and the non-empty root gate (the call's own retries); a scope that contradicts
@@ -29,8 +31,9 @@ from asago_stpa.pipeline.aliases import alias_of, risk_of
 from asago_stpa.pipeline.alloc import new_ids
 from asago_stpa.pipeline.calls import Call, CallResult, ask, record_calls
 from asago_stpa.pipeline.prompts import s1 as prompts
-from asago_stpa.pipeline.schemas.s1 import Stage1Output
+from asago_stpa.pipeline.schemas.s1 import Stage1CoreOutput, Stage1Output
 from asago_stpa.pipeline.stage import StageBlocked, StageContext, StageSpec
+from asago_stpa.pipeline.stages import s1_dispositions as batches
 from asago_stpa.pipeline.validators import s1 as rules
 from asago_stpa.pipeline.validators.s1 import (
     Note,
@@ -257,8 +260,62 @@ def cap_notes(capped: Sequence[str]) -> tuple[Note, ...]:
     return (Note("purpose.cardinality_capped", (), "; ".join(capped)),)
 
 
+def conclude(
+    snap: Snapshot,
+    ctx: StageContext,
+    results: Sequence[CallResult],
+    key: QuestionKey,
+    out: Stage1Output,
+    problems: Sequence[str],
+) -> Snapshot:
+    """Record the calls, then write the records of the reply `out` that the
+    answer to `key` gave, with the findings of the merges, caps and scope."""
+    snap = record_calls(snap, results)
+    derived = provenance_of(answer_of(snap, key))
+    replied = rules.unaliased(out, risk_of(snap))
+    if problems:
+        problems = rules.scope_problems(
+            replied, {r.risk_id: r.name for r in snap.input.risks}
+        )
+    consolidated = rules.consolidate(replied, ctx.limits)
+    snap = with_added(snap, *purpose_records(snap, consolidated.output, derived))
+    notes = (
+        *contradiction_notes(snap, consolidated.output, problems),
+        *cap_notes(consolidated.capped),
+    )
+    return with_added(snap, *findings_of(snap, notes, derived))
+
+
+async def run_batched(snap: Snapshot, ctx: StageContext) -> Snapshot:
+    """The purpose for a long risk list: the core, then the dispositions in
+    batches. The scope correction is not asked; a scope that contradicts its
+    losses is kept with its finding."""
+    call = Call(
+        batches.CORE_KEY,
+        prompts.CORE_SYSTEM,
+        prompts.core_user(snap),
+        Stage1CoreOutput,
+    )
+    core = await ask(ctx, call, batches.core_checker(snap))
+    if core.output is None:
+        give_up(ctx, core)
+        return snap
+    held = cast(Stage1CoreOutput, core.output)
+    results, groups = await batches.ask_batches(ctx, snap, held)
+    failed = next((r for r in results if r.output is None), None)
+    if failed is not None:
+        give_up(ctx, failed)
+        return snap
+    out = batches.merged_output(held, results, groups)
+    names = {alias_of(snap)[r.risk_id]: r.name for r in snap.input.risks}
+    problems = rules.scope_problems(out, names)
+    return conclude(snap, ctx, [core, *results], core.call.key, out, problems)
+
+
 async def run(snap: Snapshot, ctx: StageContext) -> Snapshot:
     """Return `snap` with the tables of stage 1 filled."""
+    if batches.is_long(snap):
+        return await run_batched(snap, ctx)
     system, user = prompts.SYSTEM, prompts.user(snap)
     call = Call(KEY, system, user, Stage1Output)
     check = checker(snap)
@@ -276,21 +333,9 @@ async def run(snap: Snapshot, ctx: StageContext) -> Snapshot:
         if second.output is not None:
             final = second
             problems = rules.scope_problems(cast(Stage1Output, second.output), names)
-    snap = record_calls(snap, results)
-    answer = answer_of(snap, final.call.key)
-    derived = provenance_of(answer)
-    replied = rules.unaliased(cast(Stage1Output, final.output), risk_of(snap))
-    if problems:
-        problems = rules.scope_problems(
-            replied, {r.risk_id: r.name for r in snap.input.risks}
-        )
-    consolidated = rules.consolidate(replied, ctx.limits)
-    snap = with_added(snap, *purpose_records(snap, consolidated.output, derived))
-    notes = (
-        *contradiction_notes(snap, consolidated.output, problems),
-        *cap_notes(consolidated.capped),
+    return conclude(
+        snap, ctx, results, final.call.key, cast(Stage1Output, final.output), problems
     )
-    return with_added(snap, *findings_of(snap, notes, derived))
 
 
 STAGE = StageSpec(number=1, name="stage1_purpose", run=run)

@@ -64,7 +64,7 @@ def test_no_reply_schema_asks_for_an_id_the_code_already_knows():
 
 def test_the_scenario_prompts_show_no_seed_id_and_the_risk_prompt_shows_aliases():
     assert "SD-" not in s5.SYSTEM
-    assert "RK-1" in render("s1_purpose_system.j2")
+    assert "RK-1" in render("s1_purpose_system.j2", batched=False)
 
 
 def test_the_prevented_stance_is_told_once_for_every_type_of_uca():

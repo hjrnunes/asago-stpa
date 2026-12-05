@@ -78,6 +78,26 @@ class SystemFunctionOut(Frozen):
     spans: Spans
 
 
+class Stage1CoreOutput(Frozen):
+    """The purpose step without its risk dispositions, for a list of risks too
+    long to answer in one reply (`stage1_purpose|doc-use-case|core`)."""
+
+    scope: ScopeOut
+    stakeholders: tuple[StakeholderOut, ...]
+    values: tuple[ValueOut, ...]
+    losses: tuple[LossOut, ...]
+    vulnerabilities: tuple[VulnerabilityOut, ...]
+    system_constraints: tuple[SystemConstraintOut, ...]
+    system_functions: tuple[SystemFunctionOut, ...]
+
+
+class Stage1DispositionsOutput(Frozen):
+    """The dispositions of one batch of risks
+    (`stage1_purpose|doc-use-case|risks-NNN`)."""
+
+    risk_dispositions: tuple[RiskDispositionOut, ...]
+
+
 class Stage1Output(Frozen):
     """The whole purpose step in one reply (`stage1_purpose|doc-use-case|`)."""
 
