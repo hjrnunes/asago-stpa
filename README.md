@@ -149,8 +149,8 @@ uv run --frozen asago-stpa resolve \
 | 2 | A usage or input error, such as a bad option, an unreadable file or an unapproved profile. The command writes no bundle. A live run that fails after its first request may leave `diagnostics.jsonl`. |
 
 Three options shape a run: `--max-requests N` caps the model requests of the
-whole run (default 400), `--max-tokens N` caps the input and output tokens that
-the requests report (default 3000000), and `--concurrency N` (1 to 8, default 4)
+whole run (default 800), `--max-tokens N` caps the input and output tokens that
+the requests report (default 5000000), and `--concurrency N` (1 to 8, default 4)
 sets the requests in flight at once. `--batch-cap` is deprecated and does
 nothing; the CLI prints a note when you give it. A run that reaches a cap stops
 `incomplete`. `resolve` takes `--max-requests` and `--max-tokens` too.

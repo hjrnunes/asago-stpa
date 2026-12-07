@@ -126,7 +126,7 @@ class Budgets(Frozen):
 
     max_passes: int = 64
     max_new_subjects_per_pass: int = 200
-    max_requests: int = 400
-    max_tokens: int = 3_000_000
+    max_requests: int = 800
+    max_tokens: int = 5_000_000
     batch_child_cap: int = 25
     max_corrections: int = 2

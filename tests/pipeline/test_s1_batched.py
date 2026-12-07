@@ -225,3 +225,54 @@ def test_a_batch_may_not_name_a_risk_of_another_batch():
     )
     found = rules.batch_problems(out, SPANS, ("RK-1",), ("L1",), frozenset())
     assert found == ("risk_dispositions names unknown risks RK-9",)
+
+
+def test_a_batch_may_leave_the_status_of_a_listed_risk_to_the_scope():
+    out = Stage1DispositionsOutput(risk_dispositions=(disposition("RK-1", "L1"),))
+    found = rules.batch_problems(out, SPANS, ("RK-1",), ("L1",), frozenset({"RK-1"}))
+    assert found == ()
+
+
+def test_a_listed_risk_is_outside_the_boundary_whatever_the_batch_said():
+    exclusions = (
+        ExclusionOut(
+            text="Out",
+            reason="Not in scope.",
+            risk_ids=("RK-1", "RK-3"),
+            spans=("SP-2",),
+        ),
+    )
+    merged = rules.merged_batches(
+        (("RK-1", "RK-2", "RK-3"),),
+        (
+            Stage1DispositionsOutput(
+                risk_dispositions=(
+                    disposition("RK-1", "L1"),
+                    disposition("RK-2", "L1"),
+                    disposition("RK-3", status="outside_boundary", reason="Mine."),
+                )
+            ),
+        ),
+        exclusions,
+    )
+    first, second, third = merged
+    assert (first.status, first.loss_refs, first.reason) == (
+        "outside_boundary",
+        (),
+        "Not in scope.",
+    )
+    assert (second.status, second.loss_refs) == ("expressed", ("L1",))
+    assert (third.status, third.reason) == ("outside_boundary", "Mine.")
+
+
+def test_a_long_list_settles_listed_risks_without_asking_again():
+    snap = long_snapshot(150)
+    core = Stage1CoreOutput.model_validate_json(core_reply())
+    scope = core.scope.model_copy(update={"exclusions": (_exclusion("RK-3"),)})
+    held = core.model_copy(update={"scope": scope}).model_dump_json()
+    replies, _ = scripted(150, **{CORE: [held]})
+    acquirer = FakeAcquirer(replies)
+    result = run_stages(acquirer, STAGES, snap=snap)
+    assert result.requests == 4 and 1 in completed_stages(result.snapshot)
+    third = result.snapshot.risk_dispositions[2]
+    assert (third.risk, third.status, third.losses) == ("R3", "outside_boundary", ())

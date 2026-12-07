@@ -16,6 +16,7 @@ from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.pipeline.aliases import resolved
 from asago_stpa.pipeline.alloc import new_ids
 from asago_stpa.pipeline.schemas.s1 import (
+    ExclusionOut,
     LossOut,
     RiskDispositionOut,
     Stage1CoreOutput,
@@ -352,14 +353,34 @@ def core_problems(
 def status_problems(
     dispositions: Sequence[RiskDispositionOut], excluded: frozenset[str]
 ) -> tuple[str, ...]:
-    """A batch follows the exclusions of the scope: a risk is outside the
-    boundary exactly when an exclusion lists it."""
+    """A batch may not put a risk outside the boundary that no exclusion lists.
+    The status of a listed risk is not asked: `settled_exclusions` sets it."""
     return tuple(
-        f"{d.risk_id} is {'' if d.risk_id in excluded else 'not '}listed in "
-        f"scope.exclusions, so its status must be "
-        f"{'outside_boundary' if d.risk_id in excluded else 'expressed'}."
+        f"{d.risk_id} is not listed in scope.exclusions, so its status must be "
+        "expressed."
         for d in dispositions
-        if (d.status == "outside_boundary") != (d.risk_id in excluded)
+        if d.status == "outside_boundary" and d.risk_id not in excluded
+    )
+
+
+def settled_exclusions(
+    dispositions: Sequence[RiskDispositionOut], exclusions: Sequence[ExclusionOut]
+) -> tuple[RiskDispositionOut, ...]:
+    """The dispositions with every risk an exclusion lists outside the boundary.
+    The scope already decides that status, so the batch reply does not. The
+    reason stays the batch's own, else it is the exclusion's."""
+    why = {r: e.reason for e in reversed(exclusions) for r in e.risk_ids}
+    return tuple(
+        d.model_copy(
+            update={
+                "status": "outside_boundary",
+                "loss_refs": (),
+                "reason": d.reason or why[d.risk_id],
+            }
+        )
+        if d.risk_id in why
+        else d
+        for d in dispositions
     )
 
 
@@ -394,13 +415,21 @@ def dangling_losses(used: Iterable[str], losses: Sequence[str]) -> tuple[str, ..
 
 
 def merged_batches(
-    batches: Sequence[Sequence[str]], replies: Sequence[Stage1DispositionsOutput]
+    batches: Sequence[Sequence[str]],
+    replies: Sequence[Stage1DispositionsOutput],
+    exclusions: Sequence[ExclusionOut] = (),
 ) -> tuple[RiskDispositionOut, ...]:
-    """The dispositions of every batch in input order of the risks."""
-    return tuple(
-        d
-        for batch, reply in zip(batches, replies, strict=True)
-        for d in sorted(reply.risk_dispositions, key=lambda x: batch.index(x.risk_id))
+    """The dispositions of every batch in input order of the risks, with the
+    listed risks outside the boundary."""
+    return settled_exclusions(
+        tuple(
+            d
+            for batch, reply in zip(batches, replies, strict=True)
+            for d in sorted(
+                reply.risk_dispositions, key=lambda x: batch.index(x.risk_id)
+            )
+        ),
+        exclusions,
     )
 
 

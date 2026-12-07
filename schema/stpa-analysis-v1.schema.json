@@ -624,12 +624,12 @@
           "type": "integer"
         },
         "max_requests": {
-          "default": 400,
+          "default": 800,
           "title": "Max Requests",
           "type": "integer"
         },
         "max_tokens": {
-          "default": 3000000,
+          "default": 5000000,
           "title": "Max Tokens",
           "type": "integer"
         }

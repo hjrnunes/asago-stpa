@@ -6,8 +6,8 @@
     "budgets": {
       "max_passes": 64,
       "max_new_subjects_per_pass": 200,
-      "max_requests": 400,
-      "max_tokens": 3000000,
+      "max_requests": 800,
+      "max_tokens": 5000000,
       "batch_child_cap": 25,
       "max_corrections": 2
     },

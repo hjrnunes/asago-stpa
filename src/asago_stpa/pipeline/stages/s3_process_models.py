@@ -283,18 +283,31 @@ def anchor_of(b: Build, written: Written, belief: str) -> str:
     return own or written.beliefs[belief][0]
 
 
-def clashing_beliefs(
-    readings: list[tuple[BeliefUpdateOut, FreshnessClaimOut]],
-) -> set[str]:
+Reading = tuple[BeliefUpdateOut, FreshnessClaimOut]
+
+
+def readings_differ(a: Reading, b: Reading) -> bool:
+    """Whether two readings of one belief differ on a field both state. How the
+    information arrives belongs to its flow, so two updates on different flows
+    may differ in update_guarantee (a lookup polls, a webhook pushes) without a
+    clash. Sentences about one flow, or about no flow, still clash."""
+    first, second = freshness_value(a[1]), freshness_value(b[1])
+    if None not in (a[0].flow_ref, b[0].flow_ref) and a[0].flow_ref != b[0].flow_ref:
+        both = {"update_guarantee": "unknown"}
+        first, second = first.model_copy(update=both), second.model_copy(update=both)
+    return freshness_values_differ(first, second)
+
+
+def clashing_beliefs(readings: list[Reading]) -> set[str]:
     """The beliefs whose readings, over all their updates, differ on a field two
     of them state."""
-    by_belief: dict[str, list[FreshnessValue]] = {}
-    for u, c in readings:
-        by_belief.setdefault(u.belief_ref, []).append(freshness_value(c))
+    by_belief: dict[str, list[Reading]] = {}
+    for reading in readings:
+        by_belief.setdefault(reading[0].belief_ref, []).append(reading)
     return {
         belief
-        for belief, values in by_belief.items()
-        if any(freshness_values_differ(x, y) for x, y in combinations(values, 2))
+        for belief, held in by_belief.items()
+        if any(readings_differ(x, y) for x, y in combinations(held, 2))
     }
 
 

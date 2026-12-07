@@ -1,5 +1,5 @@
 - conflict: CCF-1
-  bundle_sha256: 09f093a016510c3d538e633c960d40f2b3039da08f386101e59e09a3e499348c
+  bundle_sha256: 57c0705efe510ba12d1ae4353a9008aff7a3f55c6f5c7eda15492ed01692ba91
   claims:
     - [CL-9, 0]
     - [CL-10, 0]

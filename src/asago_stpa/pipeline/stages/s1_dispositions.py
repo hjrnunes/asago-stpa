@@ -105,5 +105,5 @@ def merged_output(
 ):
     """The full reply: the core with the dispositions of every batch."""
     replies = [cast(Stage1DispositionsOutput, r.output) for r in results]
-    dispositions = rules.merged_batches(held, replies)
+    dispositions = rules.merged_batches(held, replies, core.scope.exclusions)
     return rules.widened(core).model_copy(update={"risk_dispositions": dispositions})
