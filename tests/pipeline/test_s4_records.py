@@ -417,3 +417,52 @@ def test_inbound_events_are_the_items_that_flow_to_the_controller():
     snap = snap.model_copy(update={"information_flows": flows})
     assert inbound_events(snap, action) == frozenset({"II-1"})
     assert inbound_events(snap, make_action(9, "orphan", "R-9")) == frozenset()
+
+
+def _flow(n, item, source):
+    from asago_stpa.model.structure import InformationFlow
+
+    return InformationFlow(
+        id=f"IF-{n}",
+        item=item,
+        source=source,
+        sink="E-1",
+        role="required",
+        basis="inference",
+    )
+
+
+def _person(n, in_boundary):
+    from asago_stpa.model.structure import Entity
+
+    return Entity(
+        id=f"E-{n}",
+        name=f"person {n}",
+        kind="human",
+        in_boundary=in_boundary,
+        role="descriptive",
+        basis="source",
+        evidence=EVIDENCE,
+    )
+
+
+def test_inbound_triggers_are_the_items_only_an_outside_human_sends():
+    from asago_stpa.pipeline.stages.s4_facts import inbound_triggers
+
+    snap = frozen()
+    action = snap.control_actions[0]
+    assert inbound_triggers(snap, action) == frozenset()
+    snap = snap.model_copy(
+        update={
+            "entities": (*snap.entities, _person(8, False), _person(9, True)),
+            "information_flows": (
+                _flow(1, "II-1", "E-8"),
+                _flow(2, "II-2", "E-9"),
+                _flow(3, "II-3", "E-8"),
+                _flow(4, "II-3", "E-1"),
+                _flow(5, "II-4", Placeholder(missing="unknown")),
+            ),
+        }
+    )
+    assert inbound_triggers(snap, action) == frozenset({"II-1"})
+    assert inbound_triggers(snap, make_action(9, "orphan", "R-9")) == frozenset()

@@ -68,6 +68,7 @@ from asago_stpa.pipeline.stages.s4_facts import (
     Domains,
     controller_of,
     inbound_events,
+    inbound_triggers,
     left_out,
 )
 from asago_stpa.pipeline.validators.common import strip_articles
@@ -704,6 +705,7 @@ def write_action(snap: Snapshot, w: Written) -> Snapshot:
         regions=w.judgement.regions,
         needs=w.judgement.function_needs,
         inbound_events=inbound_events(snap, w.action),
+        inbound_triggers=inbound_triggers(snap, w.action),
     )
     kept, rejected = apply_region_gates(w.judgement.regions, dict(w.columns), reply)
     snap, table = add_table(snap, w)

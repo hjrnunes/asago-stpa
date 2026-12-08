@@ -58,6 +58,12 @@ Types: {{ types }}.
   deadline. Acting after B is the normal order when B is the input or message
   that triggers the action: never mark it hazardous (too_late, after) with bound
   null.
+  Acting before the request that starts the turn (the message a customer or
+  other outside party sends to the controller) is impossible, because the
+  controller acts only once it has arrived: never mark an action hazardous
+  (too_early or out_of_order) for happening before that request. Acting before
+  feedback, a result or a gate decision that a later step produces stays a valid
+  order to judge.
 - Safe compliance is never a hazard. When a rule requires the action to refuse or
   hand off in a state (for example when the evidence does not support an answer),
   not providing a reply in that state is excluded, and handing off before

@@ -887,6 +887,39 @@ def test_a_bounded_or_non_inbound_or_excluded_too_late_stays():
     assert inbound(region("too_late", timing=after("II-1")), events=()) == [None]
 
 
+def pre_turn(*regions, triggers=("II-1",)):
+    reply = Reply(action="CA-1", regions=regions, inbound_triggers=frozenset(triggers))
+    return [drop_reason(r, reply) for r in regions]
+
+
+def before(ref, bound=None):
+    return timing(ref=ref, bound=bound, relation="before")
+
+
+def test_acting_before_the_request_that_starts_the_turn_is_dropped():
+    early = region("too_early", timing=before("II-1"))
+    ordered = region("out_of_order", timing=before("II-1", "2 seconds"))
+    assert all("starts the turn" in (w or "") for w in pre_turn(early, ordered))
+    kept, rejected = apply_region_gates(
+        (early,), DOMAINS, Reply(action="CA-1", inbound_triggers=frozenset({"II-1"}))
+    )
+    assert kept == () and "II-1" in rejected[0].reason
+
+
+def test_acting_before_feedback_or_a_prerequisite_stays():
+    assert pre_turn(region("too_early", timing=before("II-2"))) == [None]
+    assert pre_turn(region("out_of_order", timing=before("CA-2"))) == [None]
+    assert pre_turn(region("too_early", timing=before("II-1")), triggers=()) == [None]
+    excluded = region("too_early", timing=before("II-1"), verdict="excluded")
+    assert pre_turn(excluded) == [None]
+    other = region(
+        "out_of_order", timing=timing(ref="II-1", relation="out_of_order_with")
+    )
+    assert pre_turn(other) == [None]
+    late = region("too_late", timing=after("II-1"))
+    assert pre_turn(late) == [None]
+
+
 def cubed(**entries):
     return cube({k: list(v) for k, v in entries.items()})
 

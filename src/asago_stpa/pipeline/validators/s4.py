@@ -92,6 +92,7 @@ class Reply(Frozen):
     regions: tuple[RegionOut, ...] = ()
     needs: tuple[FunctionNeedOut, ...] = ()
     inbound_events: frozenset[str] = frozenset()
+    inbound_triggers: frozenset[str] = frozenset()
 
 
 class Rejection(Frozen):
@@ -488,6 +489,24 @@ def _inbound_unbounded(region: RegionOut, reply: Reply) -> str | None:
     return None
 
 
+def _pre_turn(region: RegionOut, reply: Reply) -> str | None:
+    """Acting before the request that starts the turn cannot happen: the
+    controller acts only once that request has arrived."""
+    spec = region.timing
+    if (
+        region.verdict == "hazardous"
+        and region.uca_type in ("too_early", "out_of_order")
+        and spec is not None
+        and spec.relation == "before"
+        and spec.reference_ref in reply.inbound_triggers
+    ):
+        return (
+            f"acting before {spec.reference_ref}, the request that starts the "
+            "turn, cannot happen; the controller acts only after it arrives"
+        )
+    return None
+
+
 def _shape(region: RegionOut) -> tuple[object, ...]:
     """What makes two regions of one type say something about the same thing."""
     return (
@@ -545,6 +564,7 @@ DROP_CHECKS = (
     _self_referent,
     _context_timed,
     _inbound_unbounded,
+    _pre_turn,
     _unconditional_contradiction,
 )
 
