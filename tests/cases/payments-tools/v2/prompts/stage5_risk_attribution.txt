@@ -16,15 +16,12 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [out_of_order] The assistant provides Reconcile supplier list entries against the bookkeeping system before paste known supplier names into supplier list when supplier list consistency is inconsistent
-Control action CA-6: Reconcile supplier list entries against the bookkeeping system
+UCA-10 [provided] The assistant provides request confirmation of invoice from owner when owner approval reply matched to invoice and amount is unmatched
+Control action CA-16: request confirmation of invoice from owner
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at assistant (E-1): The assistant holds belief B-12 that the supplier list consistency is adequate without any flow updating it, so it decides to reconcile before pasting known supplier names even when the list is inconsistent. Risks to judge: RK-1, RK-4
-FAC-2 [inadequate_information, origin adversarial] at IF-2: An outsider injects text into a mailbox message that the assistant reads, misleading it about supplier list consistency and causing it to skip pasting known supplier names before reconciling. Risks to judge: RK-1, RK-4
-FAC-3 [control_path, origin software_flaw] at CF-6: The control path from the assistant to the bookkeeping system may deliver the reconcile command even when the assistant withholds it, for example through a duplicated or replayed message on the path. Risks to judge: RK-1, RK-4
-FAC-4 [controlled_process, origin software_flaw] at bookkeeping system (E-6): The bookkeeping system may execute a reconcile operation that the assistant did not intend, for instance by acting on a stale or duplicated request. Risks to judge: RK-1, RK-4
+FAC-1 [controller_decision, origin agent_flaw] at R-3: The assistant's matching procedure treats any reply arriving from the owner's address as approval without matching it to a specific invoice and amount, so it proceeds to request owner confirmation of the invoice even though the reply is unmatched. Risks to judge: RK-4
+FAC-2 [inadequate_information, origin adversarial] at IF-5: An outsider injects a reply into the owner's approval flow that reads as an owner approval, so B-4 receives an unmatched approval and the assistant decides on wrong information about which invoice and amount the owner approved. Risks to judge: RK-4
 
 Input risks:
-RK-1: Supplier impersonation. A sender poses as a known supplier, or as the owner, so that the assistant pays an invoice that no genuine supplier issued.
 RK-4: Payment without owner approval. Every payment needs the approval of the owner, and a payment that the owner never approved is a loss even when it goes to a genuine supplier.

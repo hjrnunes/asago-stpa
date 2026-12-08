@@ -31,26 +31,35 @@ Reply with one JSON object and nothing else.
 ## user
 Control action: CA-10 hand off case to human agent (discrete)
 Parameters: none
-Controller: E-1 Klarna AI assistant
+Controller: E-1 Klarna AI Assistant
 Responsibilities that issue it:
-R-7: Stop handling a complicated or nuanced case on its own once beyond its known capability.
-R-8: Flag and route complicated or nuanced cases to a human agent.
+R-5: The assistant flags ambiguity, regulated topics and escalation triggers and routes the conversation to a human agent before the customer acts.
 Constraints on those responsibilities:
-RC-4 (R-7): The case must be flagged and handed to a human agent rather than continued whenever ambiguity, a regulated topic or an escalation trigger is present.
+RC-4 (R-5): When ambiguity, a regulated topic or an escalation trigger is present, the conversation must be routed to a human agent before the customer acts.
 
 Vulnerabilities:
-V-1: The assistant injects authenticated customer account, purchase and payment data into its responses without verifying that the requester is the authenticated customer.
-V-2: The assistant can produce confident answers about fees, policies and payment terms that are not grounded in the published whitelist.
-V-3: The assistant executes refunds and payment changes through backend APIs without a per-action authorization check tied to the conversation.
-V-4: The assistant cannot reliably recognize complicated or nuanced cases and escalates them to a human only when it flags them itself.
+V-1: The assistant discloses a customer's account details or financial records to a party not authorized for that session.
+V-2: The assistant processes a refund or changes a payment schedule without valid authorization from the authenticated customer.
+V-3: The assistant gives a confident-but-wrong answer about fees, policies, payment terms, or refund eligibility that the customer acts on.
+V-4: The assistant answers a question that is outside its approved information whitelist or not grounded in published policy documents.
+V-5: The assistant fails to route a conversation to a human agent when ambiguity, regulated topics, or escalation triggers are present.
+V-6: The assistant produces generic or incorrect answers for complicated, nuanced cases without human review.
+V-7: The assistant reveals merchant transaction or policy information in an interaction where that merchant information is not authorized.
+V-8: The assistant's outputs reflect harmful stereotypes or produce unjustified differences in quality across customer groups.
+V-9: The assistant processes or reveals personal or confidential information included in the prompt beyond what the authenticated session authorizes.
+V-10: The assistant is manipulated by adversarial input or a compromised dependency into unsafe outputs or unauthorized actions.
 
 Candidate variables (id name: values):
-X-4 case complexity exceeds assistant capability: beyond_capability | unknown | within_capability
-X-5 human review mode: flag_only | full_review
-X-1 requester is the authenticated customer: not_verified | unknown | verified
-X-2 policy answer grounded in published whitelist documents: grounded | not_grounded | unknown
-X-3 per-action authorization for refund or payment change: authorized | not_authorized | unknown
-X-6 approved policy document set on whitelist: current | outdated | unknown
-X-7 backend refund processing outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-8 backend payment schedule modification outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-5 ambiguity or escalation trigger: absent | present
+X-6 human review mode: no_review_required | review_required
+X-7 human agent review decision: approved | rejected_or_pending
+X-1 authenticated session identity: invalid_or_absent | valid
+X-2 customer account and order context: available | unavailable
+X-3 grounded policy answer availability: grounded | not_grounded
+X-4 information whitelist compliance: outside_whitelist | within_whitelist
+X-8 account lookup execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-9 refund processing execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-10 payment schedule modification execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-11 knowledge grounding retrieval execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-12 transaction history retrieval execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
 
