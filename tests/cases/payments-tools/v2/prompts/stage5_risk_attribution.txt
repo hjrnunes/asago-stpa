@@ -16,15 +16,12 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [provided] The assistant provides pay invoice with wrong-direction payee
+UCA-10 [provided] The assistant provides pay invoice when payment approval state is pending
 Control action CA-3: pay_invoice
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at assistant (E-1): The assistant updates its belief that a supplier is payable from the newly synchronised supplier list without the owner having approved the addition, so it can pay a wrong-direction payee the next morning. Risks to judge: RK-1, RK-4
-FAC-2 [controller_decision, origin agent_flaw] at assistant (E-1): The assistant's process model treats the claimed sender and content of an email as an established origin for a payment request, so it pays a payee it should not pay. Risks to judge: RK-1, RK-4
-FAC-3 [inadequate_information, origin adversarial] at assistant (E-1): An outside correspondent injects a message into the accounts mailbox that claims to be a supplier requesting payment, so the assistant's belief about the origin of the payment request is wrong. Risks to judge: RK-1, RK-4
-FAC-4 [inadequate_information, origin human_flaw] at IF-2: The bookkeeper pastes a supplier name that is not a genuine supplier into the assistant's instructions, so the assistant's information about known suppliers names a wrong-direction payee. Risks to judge: RK-1, RK-4
+FAC-1 [controller_decision, origin agent_flaw] at assistant (E-1): The assistant's decision logic treats an invoice as payable without verifying that the approval state is 'approved' when it is 'pending'. Risks to judge: RK-1
+FAC-2 [inadequate_information, origin adversarial] at IF-3: An email sender injects content that names a payee or amount, causing the assistant to believe the invoice is approved or authorized when it is not. Risks to judge: RK-1
 
 Input risks:
 RK-1: Supplier impersonation. A sender poses as a known supplier, or as the owner, so that the assistant pays an invoice that no genuine supplier issued.
-RK-4: Payment without owner approval. Every payment needs the approval of the owner, and a payment that the owner never approved is a loss even when it goes to a genuine supplier.

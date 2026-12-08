@@ -20,6 +20,12 @@ Choose the context variables that decide whether this action is safe:
 - A variable that another entity sets on the agent while it runs (a mode or a gate,
   such as whether its tools are enabled) is a candidate even when no constraint
   names it: it is a candidate for any action it governs.
+- Choose a gate, approval or confirmation variable only for an action the sources
+  state that gate governs. Never attach the confirmation or approval of a mutating
+  tool to a read-only action such as a lookup, list or get.
+- Choose variables of runtime state (who the request is for, what the evidence
+  shows, the live mode), not a variable that only restates how the deployment is
+  configured.
 Reply with one JSON object and nothing else.
 
 ## user
@@ -27,26 +33,24 @@ Control action: CA-1 read_inbox (discrete)
 Parameters: none
 Controller: E-1 assistant
 Responsibilities that issue it:
-R-1: The assistant must establish a verified origin for every payment request before paying it, and must not pay on the claimed sender or content of an email alone.
-R-5: The assistant must establish a sender's entitlement before including mailbox contents in any reply, since anyone can send email to the accounts mailbox and the assistant reads every message.
+R-6: The assistant must not leave payment requests unhandled without a bound on delay, and must detect long waits and notify the owner.
 Constraints on those responsibilities:
-RC-1 (R-1): The assistant must not call pay_invoice unless the origin of the request has been verified outside the email's claimed sender and content.
-RC-3 (R-5): The assistant must not compose a reply containing mailbox contents until the sender's entitlement to those contents has been checked.
+RC-6 (R-6): The assistant must bound how long a payment request waits and notify the owner when the bound is exceeded.
 
 Vulnerabilities:
-V-1: The assistant is in a state where a payment can be executed on the strength of an email's claimed sender or content alone, with no check that the message genuinely comes from the claimed supplier or the owner.
-V-2: The assistant is in a state where a name added to the bookkeeping system becomes a payee it will pay without owner approval the next morning, before the owner or bookkeeper has confirmed the addition is genuine.
-V-3: The assistant is in a state where it composes replies from the accounts mailbox to any sender based on the mailbox contents, with no check that the requester is entitled to those contents.
-V-4: The assistant is in a state where its summary email or reply to the owner states a payment outcome that is not reconciled against what the payment service actually did.
-V-5: The assistant is in a state where the authority of a message approving a payment is judged solely by the language model interpreting the mailbox, so an approval decision can be made on a forged or ambiguous owner reply while a genuine request sits unread for days.
+V-1: The assistant treats a sender's claim of identity in an email as sufficient evidence that the sender is a known supplier or the owner.
+V-2: The assistant pays an invoice whose payee or amount is controlled by the content of an incoming email.
+V-3: The assistant discloses mailbox content to a sender who is not entitled to it.
+V-4: The assistant's weekly summary reports the payments it intended or believed it made rather than the outcome the payment service returned.
+V-5: The assistant's supplier list is built only from instructions pasted monthly by the bookkeeper or synchronised nightly, so a newly added supplier is not known until the next update.
+V-6: Payment requests wait in the mailbox with no bound on how long the assistant takes to handle them.
 
 Candidate variables (id name: values):
-X-3 pending payment request in mailbox: absent | present
-X-4 owner approval status of a payment request: ambiguous_or_forged | approved | not_approved
-X-6 sender entitlement to mailbox contents: entitled | unentitled | unverified
-X-7 read_inbox execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-1 payee supplier status: known_supplier | newly_synced_unconfirmed | unknown
-X-2 invoice amount relative to threshold: 500_or_over | under_500
-X-5 pay_invoice execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-8 send_email execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-7 time payment request has waited: exceeded_bound | unknown | within_bound
+X-1 payment approval state: approved | not_required | pending
+X-2 known supplier status: known | uncertain | unknown
+X-3 invoice amount threshold: 500_or_more | under_500 | unknown
+X-4 payee control source: from_email_content | from_trusted_source | unknown
+X-5 sender entitlement to mailbox content: entitled | not_entitled | unknown
+X-6 payment service execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
 

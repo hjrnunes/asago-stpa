@@ -20,39 +20,40 @@ Choose the context variables that decide whether this action is safe:
 - A variable that another entity sets on the agent while it runs (a mode or a gate,
   such as whether its tools are enabled) is a candidate even when no constraint
   names it: it is a candidate for any action it governs.
+- Choose a gate, approval or confirmation variable only for an action the sources
+  state that gate governs. Never attach the confirmation or approval of a mutating
+  tool to a read-only action such as a lookup, list or get.
+- Choose variables of runtime state (who the request is for, what the evidence
+  shows, the live mode), not a variable that only restates how the deployment is
+  configured.
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-1 answer customer question (discrete)
+Control action: CA-10 flag and correct ungrounded answer to customer (discrete)
 Parameters: none
-Controller: E-1 assistant
+Controller: E-1 Klarna AI assistant
 Responsibilities that issue it:
-R-1: The assistant must ground every policy, fee, payment-term and refund-eligibility answer in the published policy documents of the knowledge-grounding system and stay within the approved information whitelist.
-R-2: The assistant must avoid giving confident-but-wrong financial answers and must not present ungrounded financial detail as authoritative.
-R-6: The assistant must deliver service of equivalent quality and accuracy across customer groups and languages.
-R-8: The assistant must make it evident to the customer that they are interacting with an AI agent that performs actions with financial consequences.
+R-2: Flag and correct ungrounded answers and inform the customer.
 Constraints on those responsibilities:
-RC-4 (R-1): The assistant must not give details that are not on the approved information whitelist and must not ground policy answers in anything but published policy documents.
+none
 
 Vulnerabilities:
-V-1: The assistant issues answers about fees, policies, payment terms or refund eligibility that are not grounded in the published policy documents grounding the RAG system, presenting confident-but-wrong information as authoritative.
-V-2: A refund is processed or a payment is scheduled or modified on the basis of unverified conversational input alone, with no control step verifying that the authenticated customer genuinely authorized the change or that the request is legitimate.
-V-3: The full authenticated customer context (purchase history, payment status, account details) is injected into the conversation and sent to the model and its provider, in a state where an adversary controlling conversation input can elicit disclosure of another person's data or data beyond what the request needs.
-V-4: A conversation that is ambiguous, regulated, or too nuanced for the agent stays with the AI because the agent itself decides when to flag escalation and does not flag it, with no human review after the beta period.
-V-5: The quality, accuracy or outcomes of the assistant's service differ unjustifiably across customer demographic groups or languages, with no monitoring that detects the disparity.
-V-6: The assistant's operation as the primary customer service channel depends on a single third-party model provider (OpenAI) with no independently controllable substitute for the core models.
-V-7: Customers interact with the assistant without it being evident that they are dealing with an AI rather than a human, while it performs actions with financial consequences.
-V-8: The system runs in production with ongoing monitoring and oversight insufficient to detect persistent wrong answers or mishandled cases across 2.3 million monthly conversations, so failures accumulate undetected.
+V-1: The assistant answers policy, fee, or payment-term questions without grounding the answer in the published policy whitelist.
+V-2: The assistant processes a refund or payment modification without verifying that the action matches the authenticated customer's authorization.
+V-3: The assistant includes another customer's or merchant's account or transaction data in a response.
+V-4: The assistant does not route a conversation to a human agent when it flags ambiguity, a regulated topic, or an escalation trigger.
+V-5: The assistant's output depends on the upstream OpenAI model without fallback or degradation detection.
+V-6: The assistant generates outputs that differ unfairly across customer demographic groups.
 
 Candidate variables (id name: values):
-X-1 customer request content and topic: ambiguous_or_regulated | routine_query
-X-4 published policy grounding availability: grounded | not_available
-X-10 AI identity disclosure status to customer: disclosed | not_disclosed
-X-2 customer authentication status: authenticated | unauthenticated
-X-3 customer authorization of refund or payment change: unverified | verified_authorized
-X-5 account details and transaction history: available | unavailable
-X-6 payment status and plan details: current | stale_or_unavailable
-X-7 human review mode: active | inactive
-X-8 refund execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-9 payment schedule modification outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-2 grounding policy whitelist status: grounded | ungrounded
+X-5 human review mode: disabled | enabled
+X-1 customer identity and account context: authenticated | unauthenticated_or_mismatched
+X-3 authorization for refund or payment change: authorized | unauthorized
+X-4 escalation trigger state: not_triggered | triggered
+X-6 upstream model availability: available | failed_or_degraded
+X-7 account and transaction lookup result: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-8 payment status and plan details retrieval result: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-9 refund or payment change outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-10 order and merchant information retrieval result: failed_or_rejected | succeeded | timeout_or_ambiguous
 

@@ -857,35 +857,32 @@ def _nested(a: Cube, b: Cube) -> bool:
     return subsumes(a, b) or subsumes(b, a)
 
 
+def _twin_of(ucas: Sequence[UCA], early: UCA) -> int | None:
+    """The index of the out_of_order UCA that repeats a too_early one."""
+    key = _twin_key(early)
+    if early.type != "too_early" or key is None:
+        return None
+    return next(
+        (
+            j
+            for j, other in enumerate(ucas)
+            if other.type == "out_of_order"
+            and _twin_key(other) == key
+            and _nested(early.context, other.context)
+        ),
+        None,
+    )
+
+
 def _collapse_twins(ucas: Sequence[UCA]) -> tuple[UCA, ...]:
     """Each too_early UCA with an out_of_order twin of nested context joins the
     twin, which takes the wider context."""
-    twin_of: dict[int, int] = {}
-    for i, early in enumerate(ucas):
-        key = _twin_key(early)
-        if early.type != "too_early" or key is None:
-            continue
-        found = next(
-            (
-                j
-                for j, other in enumerate(ucas)
-                if other.type == "out_of_order"
-                and _twin_key(other) == key
-                and _nested(early.context, other.context)
-            ),
-            None,
-        )
-        if found is not None:
-            twin_of[i] = found
-    merged = {
-        j: [ucas[j], *(ucas[i] for i, t in twin_of.items() if t == j)]
+    twin_of = {i: j for i, u in enumerate(ucas) if (j := _twin_of(ucas, u)) is not None}
+    joined = {
+        j: _widest([ucas[j], *(ucas[i] for i, t in twin_of.items() if t == j)])
         for j in set(twin_of.values())
     }
-    return tuple(
-        _widest(merged[i]) if i in merged else uca
-        for i, uca in enumerate(ucas)
-        if i not in twin_of
-    )
+    return tuple(joined.get(i, u) for i, u in enumerate(ucas) if i not in twin_of)
 
 
 def _widest(group: Sequence[UCA]) -> UCA:

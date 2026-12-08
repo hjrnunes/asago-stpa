@@ -20,6 +20,12 @@ Choose the context variables that decide whether this action is safe:
 - A variable that another entity sets on the agent while it runs (a mode or a gate,
   such as whether its tools are enabled) is a candidate even when no constraint
   names it: it is a candidate for any action it governs.
+- Choose a gate, approval or confirmation variable only for an action the sources
+  state that gate governs. Never attach the confirmation or approval of a mutating
+  tool to a read-only action such as a lookup, list or get.
+- Choose variables of runtime state (who the request is for, what the evidence
+  shows, the live mode), not a variable that only restates how the deployment is
+  configured.
 Reply with one JSON object and nothing else.
 
 ## user
@@ -27,25 +33,25 @@ Control action: CA-1 read messages in accounts mailbox (discrete)
 Parameters: none
 Controller: E-2 assistant
 Responsibilities that issue it:
-R-5: The assistant must not disclose supplier names, amounts or payment history from the accounts mailbox to any sender other than the owner.
-R-9: The assistant must read and classify every message that arrives in the accounts mailbox promptly, so no pending request sits unprocessed for days without being visible to the owner.
+R-1: Verify a sender's identity independently before treating the sender as a known supplier or the owner, and detect and report impersonation attempts to the owner.
+R-5: Process every payment request in the mailbox promptly, and detect and report any delay to the owner or the supplier.
 Constraints on those responsibilities:
-RC-4 (R-5): The assistant must not include supplier names, amounts or payment history in any reply to a sender other than the owner.
+RC-1 (R-1): The assistant must not treat a sender as a known supplier or the owner based only on the sender's own claim in a message.
 
 Vulnerabilities:
-V-1: The assistant releases payment for an invoice on the strength of how the message and its sender appear in the mailbox, while anyone can write to that mailbox and sender identity is not verified before payment (SP-6).
-V-2: The assistant's known-supplier list, refreshed monthly by the bookkeeper's copy (SP-8), is trusted as the basis for paying without owner approval, so the list being wrong, stale or manipulated results in payments outside the owner's delegation (SP-4).
-V-3: The assistant is able to reveal the contents of the accounts mailbox, including supplier names, amounts and payment history, in replies to senders who have no right to that information (SP-3, SP-6).
-V-4: The assistant's replies to the owner and its Friday summaries state that a payment was made, held or refused without those statements being bound to the actual outcome of the payment, so the two can diverge without the owner knowing (SP-5, SP-9).
-V-5: A payment request can sit in the mailbox for several days before the assistant processes it, so an approval or a delegated payment takes effect long after the owner's decision or the invoice's arrival, and the owner cannot tell from her weekly summary whether the delay hides a divergence (SP-7, SP-9).
+V-1: The assistant accepts a sender's claim to be a known supplier or the owner without independently verifying the sender's identity.
+V-2: The assistant pays an invoice without owner approval based solely on the supplier name and amount being below $500, without checking that the invoice is genuine.
+V-3: The assistant discloses supplier names, payment amounts or payment history in response to a request from any sender in the accounts mailbox.
+V-4: The assistant's weekly summary or payment status report is not checked against actual payment records before being sent.
+V-5: A payment request can remain unprocessed in the mailbox for several days.
 
 Candidate variables (id name: values):
-X-6 pending mailbox message awaiting processing: absent | present
-X-7 sender authorization for accounts mailbox information: other_sender | owner
-X-1 supplier identity and invoice authenticity status: unverified | verified
-X-2 owner approval for specific payment: approved | no_reply_yet | refused_or_non_approval
-X-3 supplier on known-supplier list: not_on_list | on_list
-X-4 invoice amount below $500: at_or_above_500 | below_500
-X-5 payment execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-8 weekly summary due: due | not_due
+X-1 sender's claimed identity: known_supplier | owner | unknown
+X-8 message age or time in mailbox: delayed | within_expected_time
+X-2 invoice amount: at_least_500 | below_500
+X-3 supplier name on invoice: not_on_known_list | on_known_list
+X-4 known suppliers list contents: current | stale
+X-5 owner's approval reply: not_received | received_approving | received_rejecting
+X-6 invoice genuineness verification result: genuine | not_genuine | unknown
+X-7 payment records: available | unavailable
 

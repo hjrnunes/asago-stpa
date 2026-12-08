@@ -1,7 +1,0 @@
-- conflict: CCF-1
-  bundle_sha256: 8228ce7abe2a4738293a1577b6126b96b7b420d31f530d843ef4435a1e5023cf
-  claims:
-    - [CL-17, 0]
-    - [CL-18, 0]
-  outcome: withdraw
-  reason: "SP-18 gives availability before the first message and does not say the data is never refreshed, so it carries no none guarantee. SP-19 describes context injected into responses for price, merchant and purchase date, not the payment status or plan details this belief is about, and not a notice on change. Neither claim fits the sources, so withdraw both and leave freshness unknown."

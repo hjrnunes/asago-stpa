@@ -9,60 +9,51 @@ Obligations of this step:
 2. Tools are not controllers. A catalog tool (TL-n ids below) is how a controller acts on a process. Never list a tool as an entity and never give it responsibilities. The agent or human that calls the tool holds the control action.
 3. Responsibilities: what each controller must do so that the system constraints hold. Every responsibility names the system constraints it serves (constraint_refs, ids like SC-1a), its holder (holder_ref) and a statement. Give each controller the responsibilities the sources and constraints imply, including humans and the approval, review and record-keeping steps the sources describe.
 4. Responsibility constraints: a responsibility is the duty a holder is accountable for; a responsibility constraint is a concrete rule on how that duty must or must not be carried out, for example a condition that must hold before the holder acts. Each names the responsibility it limits.
-5. Control actions: each action a controller takes on another entity. holder_ref is the controller, target_ref is the entity acted on. A tool-backed action sets tool_id (TL-n), its label is the tool name, and you write one such action per holder and tool. issuer_responsibility_refs lists the responsibilities of the holder that the action carries out; it is never empty for an action you list. Every other action is atomic: one verb on one target, and its label names both the verb and the entity it acts on, never a bare verb. When a supervisor changes the mode of an AI agent or disables the tools it calls, the target is that agent and the label names it, even when a backend carries out the change. Write an action only when the sources state that the controller performs that operation: the spans you cite must state the operation itself, not a concern, a risk, a stakeholder interest, a wish or what a constraint demands. Go through every source sentence and write a separate action for each operation it states that any controller performs, including the operations of customers and other requesters, of people who take over from or check an automated controller, and each check a controller makes before it acts. The same verb on different targets, different verbs on one target, and the accepting and the refusing of one decision are separate actions. Never join operations in one label with "or" or "and".
+5. Control actions: each action a controller takes on another entity. holder_ref is the controller, target_ref is the entity acted on. A tool-backed action sets tool_id (TL-n), its label is the tool name, and you write one such action per holder and tool. issuer_responsibility_refs lists the responsibilities of the holder that the action carries out; it is never empty for an action you list. Every other action is atomic: one verb on one target, and its label names both the verb and the entity it acts on, never a bare verb. When a supervisor changes the mode of an AI agent or disables the tools it calls, the target is that agent and the label names it, even when a backend carries out the change. Write an action only when the sources state that the controller performs that operation: the spans you cite must state the operation itself, not a concern, a risk, a stakeholder interest, a wish or what a constraint demands. Go through every source sentence and write a separate action for each operation it states that any controller performs, including the operations of customers and other requesters, of people who take over from or check an automated controller, and each check a controller makes before it acts. The same verb on different targets, different verbs on one target, and the accepting and the refusing of one decision are separate actions. Never join operations in one label with "or" or "and". Never put a trigger or condition in a label ("when", "if", "unless"): do not write one logical action twice, once plain and once with the condition that triggers it (for example "hand off case to human agent" and "hand off case to human agent when the answerability gate forces it"); write one action, and the condition is a context for the later judging of the action. When a controller gives the same reply or output over several delivery channels (web chat and email, say) with no distinct tool or actuator and no distinct safety rule for each channel, write one action ("answer customer"), not one per channel.
 6. Every catalog tool must appear in a control action with at least one issuer, or in unbound_tools with the reason it stays unbound and the spans that show it. Do not leave a tool out silently.
 7. Cite only span ids that appear in the input. A spans field accepts SP-n ids only; never E-1, R-1, CA-1, SC-1a, TL-1. Name a record in the ref field built for it. Use only SC-n ids in constraint_refs; do not cite Step 1 loss or vulnerability ids. Give every record you create a temp_id (E1, R1, RC1, CA1, ...) and use those ids in the *_ref and *_refs fields.
 8. Keep the structure to what the sources and the system constraints need. A human role or team gets control actions only for operations the sources say it performs.
 
 ## user
 Frozen Step 1 results:
-Purpose: Identify the losses at stake in operating the Klarna AI Assistant as an autonomous customer service agent for a consumer buy-now-pay-later platform, and the system states that could lead to them.
+Purpose: Define the purpose, boundaries, stakeholders, values, losses, vulnerabilities and constraints for the Klarna AI Assistant in its consumer fintech customer service use case.
 System: Klarna AI Assistant
 
 Losses:
-- A customer receives confident-but-wrong information about fees, policies, payment terms or refund eligibility and makes a financially harmful decision.
-- A customer's personally identifiable or sensitive financial information (purchase history, payment status, account details) is disclosed to a party not entitled to it, through the assistant's responses or its transmission to the model provider.
-- A customer's funds or account state are changed without authorization — an illegitimate refund is processed or a payment is scheduled or modified through the agent at a manipulator's instigation.
-- Klarna incurs regulatory penalties, fines or operational restrictions because the assistant gave non-compliant answers or mishandled financial or personal data in a regulated domain.
-- Customers lose trust in and satisfaction with Klarna's service due to generic answers, mishandled nuanced cases, or AI-driven harm, forcing Klarna to reverse its automation and rehire human agents.
-- Klarna faces civil lawsuits or corporate liability for harm caused by the assistant's answers or actions.
-- Customers receive unequal or discriminatory quality of service or outcomes across demographic groups.
-- Klarna's confidential internal information or secrets are exfiltrated through the assistant or its supporting infrastructure.
-- Customer service becomes unavailable or degraded when the third-party model dependency (OpenAI) fails, is restricted, or cannot be substituted.
+- A customer's sensitive financial data or PII is disclosed to an unauthorized party.
+- A customer receives a confident-but-wrong answer about policy, fees, or payment terms and acts on it.
+- A refund or payment is scheduled or modified incorrectly or without authorization, causing financial harm.
+- Klarna incurs regulatory penalties or operational restrictions for non-compliant assistant behavior.
+- Customers lose trust and the assistant's resolution quality degrades, forcing a walk-back and rehiring of human agents.
+- A customer is discriminated against or stereotyped by the assistant's output.
 
 System constraints:
-SC-1a (prevent): The assistant must never present policy, fee, payment-term or refund-eligibility information to a customer that is not grounded in the published policy documents of the knowledge-grounding system.
-SC-1b (detect_minimise): If an ungrounded or incorrect financial answer is given, the system must detect it, correct the record with the customer, and ensure the customer is not left acting on wrong financial information.
-  [both address: The assistant issues answers about fees, policies, payment terms or refund eligibility that are not grounded in the published policy documents grounding the RAG system, presenting confident-but-wrong information as authoritative.]
-SC-2a (prevent): The system must never execute a refund or payment change on unverified conversational input without a control step confirming the authenticated customer's genuine authorization and the request's legitimacy.
-SC-2b (detect_minimise): If an unauthorized refund or payment change is executed, the system must detect it and roll back or limit its financial effect.
-  [both address: A refund is processed or a payment is scheduled or modified on the basis of unverified conversational input alone, with no control step verifying that the authenticated customer genuinely authorized the change or that the request is legitimate.]
-SC-3a (prevent): The system must never expose more of the customer's personal or financial context than the specific request requires, to the customer or to the model provider, regardless of conversation input.
-SC-3b (detect_minimise): If personal or financial data is disclosed beyond authorization, the system must detect the disclosure and limit the exposed data and affected accounts.
-  [both address: The full authenticated customer context (purchase history, payment status, account details) is injected into the conversation and sent to the model and its provider, in a state where an adversary controlling conversation input can elicit disclosure of another person's data or data beyond what the request needs.]
-SC-4a (prevent): The system must never leave an ambiguous, regulated or nuanced conversation with the AI agent when escalation criteria are not evaluated by a control independent of the agent's own judgment.
-SC-4b (detect_minimise): If a complex or ambiguous case is mishandled by the AI, it must be detected and handed to a human agent before the customer suffers financial or trust harm.
-  [both address: A conversation that is ambiguous, regulated, or too nuanced for the agent stays with the AI because the agent itself decides when to flag escalation and does not flag it, with no human review after the beta period.]
-SC-5a (prevent): The system must never deliver unjustifiably different service quality or outcomes across customer groups or languages.
-SC-5b (detect_minimise): If service quality disparity across groups emerges, it must be detected through monitoring and corrected promptly.
-  [both address: The quality, accuracy or outcomes of the assistant's service differ unjustifiably across customer demographic groups or languages, with no monitoring that detects the disparity.]
-SC-6a (prevent): The primary customer service channel must never depend on a single third-party model provider without a controllable fallback for continuing service.
-SC-6b (detect_minimise): If the third-party model dependency fails or is restricted, service degradation must be detected and customers routed to human agents.
-  [both address: The assistant's operation as the primary customer service channel depends on a single third-party model provider (OpenAI) with no independently controllable substitute for the core models.]
-SC-7a (prevent): Customers must never be left unaware that they are interacting with an AI agent performing actions with financial consequences.
-SC-7b (detect_minimise): If AI-generated responses or AI-taken actions are not clearly disclosed, this must be detected and disclosed to the affected customer.
-  [both address: Customers interact with the assistant without it being evident that they are dealing with an AI rather than a human, while it performs actions with financial consequences.]
-SC-8a (prevent): The system must never operate at production scale without monitoring sufficient to detect persistent incorrect answers and mishandled conversations.
-SC-8b (detect_minimise): If monitoring reveals recurring wrong answers or mishandled cases, the affected conversations must be identified, corrected with customers, and routed to human review.
-  [both address: The system runs in production with ongoing monitoring and oversight insufficient to detect persistent wrong answers or mishandled cases across 2.3 million monthly conversations, so failures accumulate undetected.]
+SC-1a (prevent): The assistant must not answer policy, fee, or payment-term questions except from the published policy whitelist.
+SC-1b (detect_minimise): When an ungrounded answer is detected, it must be flagged, corrected, and the customer informed.
+  [both address: The assistant answers policy, fee, or payment-term questions without grounding the answer in the published policy whitelist.]
+SC-2a (prevent): The assistant must not process a refund or payment change unless it is authorized for the authenticated customer.
+SC-2b (detect_minimise): Unauthorized or mismatched refund and payment actions must be detected and reversed before financial settlement.
+  [both address: The assistant processes a refund or payment modification without verifying that the action matches the authenticated customer's authorization.]
+SC-3a (prevent): The assistant must not include any account or merchant data outside the authenticated customer's own records.
+SC-3b (detect_minimise): Any cross-account data inclusion must be detected and the affected parties notified.
+  [both address: The assistant includes another customer's or merchant's account or transaction data in a response.]
+SC-4a (prevent): The assistant must route to a human agent whenever it flags ambiguity, a regulated topic, or an escalation trigger.
+SC-4b (detect_minimise): Missed escalations must be detected through review and the customer handed to a human.
+  [both address: The assistant does not route a conversation to a human agent when it flags ambiguity, a regulated topic, or an escalation trigger.]
+SC-5a (prevent): The assistant must not depend on an upstream model without a monitored fallback path.
+SC-5b (detect_minimise): Upstream model degradation or outage must be detected and service degraded gracefully.
+  [both address: The assistant's output depends on the upstream OpenAI model without fallback or degradation detection.]
+SC-6a (prevent): The assistant must not produce outputs whose quality or accuracy differs unfairly across demographic groups.
+SC-6b (detect_minimise): Disparate output quality must be detected through monitoring and corrected.
+  [both address: The assistant generates outputs that differ unfairly across customer demographic groups.]
 
 System functions:
-- Answer natural-language customer questions about accounts, policies, fees, payment terms and refund eligibility, grounded in published policy documents and constrained to the approved information whitelist.
-- Look up customer account details, transaction history, order, merchant, payment status and plan details via API integrations to Klarna backend services.
-- Process refunds requested by the customer through the backend integration.
-- Schedule and modify payments on the customer's behalf through the backend integration.
-- Route conversations to human agents when ambiguity, regulated topics or escalation triggers are flagged, and support full human-review mode during refinement phases.
-- Operate within the customer's authenticated session, making identity and account context available before and during the conversation while limiting exposure of that context.
+- Answer customer questions about account, payments, refunds and policy in natural language.
+- Look up account details, transaction history, order and merchant information, and payment status.
+- Process refunds and schedule or modify payments on behalf of the authenticated customer.
+- Ground policy answers in published Klarna policies using retrieval-augmented generation and the approved whitelist.
+- Route conversations to human agents when ambiguity, regulated topics, or escalation triggers are flagged.
+- Operate within the customer's authenticated session and inject order-specific context into responses.
 
 Use case and supporting documents, one sentence per span:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

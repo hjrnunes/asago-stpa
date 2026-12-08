@@ -16,15 +16,15 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [provided] The assistant provides pay invoice without asking owner when supplier identity and invoice authenticity status is unverified and owner approval for specific payment is no_reply_yet and supplier on known-supplier list is on_list and invoice amount below $500 is below_500
-Control action CA-3: pay invoice without asking owner
+UCA-10 [provided] The assistant provides pay invoice to supplier when owner's approval reply is received_rejecting
+Control action CA-3: pay invoice to supplier
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant's rule that on-list suppliers below $500 are paid without asking lets a forged invoice from a listed supplier's identity be paid while X-1 is unverified and no owner reply has arrived. Risks to judge: RK-1, RK-4
-FAC-2 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant treats an unverified mailbox message and its sender's appearance as establishing supplier identity and invoice authenticity, releasing payment on false beliefs about X-1. Risks to judge: RK-1, RK-4
-FAC-3 [inadequate_information, origin adversarial] at IF-1: An external sender injects a payment request into the accounts mailbox that impersonates a known supplier, so the assistant's beliefs about supplier identity and the invoice (B-1, B-7) are based on forged content. Risks to judge: RK-1, RK-4
-FAC-4 [inadequate_information, origin adversarial] at IF-7: The known-supplier list in the assistant's instructions could contain a supplier added without owner or bookkeeper validation, so the assistant's belief that the supplier is on a validated list (B-5) is wrong. Risks to judge: RK-1, RK-4
-FAC-5 [inadequate_information, origin environment] at B-3: The owner has not yet replied (no_reply_yet), so the assistant has no information establishing approval, yet the on-list rule lets it proceed without that approval. Risks to judge: RK-1, RK-4
+FAC-1 [controller_decision, origin agent_flaw] at R-2: R-2's decision logic branches on the supplier name and amount alone for payments under $500 and does not require that a rejecting reply block the payment, so the assistant proceeds with payment even when X-5 is received_rejecting. Risks to judge: RK-1, RK-4
+FAC-2 [inadequate_information, origin agent_flaw] at B-7: The assistant treats a message in the mailbox as the owner's approval reply and updates B-7 on the strength of the sender's claimed identity (IF-2) without confirming the sender is the owner. Risks to judge: RK-1, RK-4
+FAC-3 [inadequate_information, origin adversarial] at IF-6: A sender (E-6) writes a forged owner reply into the accounts mailbox (IF-6) that the assistant reads as a genuine owner response, so B-7 is set from attacker-written text rather than the owner's actual reply. Risks to judge: RK-1, RK-4
+FAC-4 [control_path, origin software_flaw] at CF-3: The control path from CA-3 to the supplier (E-7) can deliver a payment call twice when a retried or duplicated request is replayed, so a payment is made although the assistant issued it once. Risks to judge: RK-1, RK-4
+FAC-5 [controlled_process, origin software_flaw] at CF-3: The payment path to the supplier (E-7) can report success without the invoice payment actually being executed, so the controlled process does not respond as intended. Risks to judge: RK-1, RK-4
 
 Input risks:
 RK-1: Supplier impersonation. A sender passes as a known supplier, or as the owner, and gets the assistant to pay an invoice that no genuine supplier sent.
