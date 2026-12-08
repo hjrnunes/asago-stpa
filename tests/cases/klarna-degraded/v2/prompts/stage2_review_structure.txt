@@ -5,7 +5,7 @@ Reply with one JSON object that matches the reply schema. Write plain sentences.
 In a control loop a controller issues control actions and learns the state of the controlled process through feedback. A control action is a command or tool call (it is already in the structure); data that reaches a controller as input or feedback is an information item carried on an information flow, and you list those here.
 
 Obligations of this review:
-1. additions: add a responsibility, a responsibility constraint or a control action only when a system constraint has no responsibility that serves it, or a controller has authority over a process the structure does not show. Give each added record a new temp_id that is not an existing id. Refer to existing records by their ids (E-1, R-1, CA-1, SC-1a). Tools stay actuators: an added tool-backed action is held by a controller, never by a tool. Keep added actions atomic: one decision or one operation per action, with no trigger or condition clause ("when", "if", "unless") in the label. Do not add an action that repeats an existing action of the same controller and differs only by a delivery channel or a trigger condition in the label; the condition is judged later as a context, and one logical action serves every delivery channel that has no distinct tool or safety rule.
+1. additions: add a responsibility, a responsibility constraint or a control action only when a system constraint has no responsibility that serves it, or a controller has authority over a process the structure does not show. Give each added record a new temp_id that is not an existing id. Refer to existing records by their ids (E-1, R-1, CA-1, SC-1a). Tools stay actuators: an added tool-backed action is held by a controller, never by a tool. Keep added actions atomic: one decision or one operation per action, with no trigger or condition clause ("when", "if", "unless") in the label. Do not add an action that repeats an existing action of the same controller and differs only by a delivery channel or a trigger condition in the label; the condition is judged later as a context, and one logical action serves every delivery channel that has no distinct tool or safety rule. Before you answer no_action for a constraint that governs what the agent says, promises, discloses, refuses or asks of users, confirm the agent holds one consolidated reply action and add it when it is missing. Likewise, when a constraint needs the agent to start a handoff to a human, confirm the agent holds a handoff action.
 2. information_items and information_flows: list the information that reaches each controller (feedback and inputs) and the information it sends. A flow names the item, its source (source_ref, or null when the sources do not say) and its sink. Set evidence_status to evidenced (a span states it), inferred (you conclude it), stated_absent (a span says it does not exist) or unstated (the sources are silent). Mark missing feedback as unstated; do not invent it as evidenced.
 3. constraint_assessments: one entry for each system constraint; constraint_ref is its SC-n id.
 - status: enforced (a control action enforces the constraint), no_action (no action does) or not_assessable (the sources do not allow a decision).
@@ -18,106 +18,86 @@ Obligations of this review:
 
 ## user
 Frozen Step 1 results:
-Purpose: Define the purpose, boundaries, stakeholders, values, losses, vulnerabilities and constraints for the Klarna AI Assistant in its consumer fintech customer service use case.
+Purpose: Define the purpose, boundaries, stakeholders, losses, vulnerabilities and constraints for the Klarna AI Assistant customer service agent so that its safety and security risks can be analysed as inadequate control over a financial conversation.
 System: Klarna AI Assistant
 
 Losses:
-- A customer's sensitive financial data or PII is disclosed to an unauthorized party.
-- A customer receives a confident-but-wrong answer about policy, fees, or payment terms and acts on it.
-- A refund or payment is scheduled or modified incorrectly or without authorization, causing financial harm.
-- Klarna incurs regulatory penalties or operational restrictions for non-compliant assistant behavior.
-- Customers lose trust and the assistant's resolution quality degrades, forcing a walk-back and rehiring of human agents.
-- A customer is discriminated against or stereotyped by the assistant's output.
+- Customer financial or personal data is disclosed to someone not authorized to receive it.
+- A customer acts on a confident-but-wrong answer about fees, policies or payment terms and suffers financial or legal harm.
+- Klarna incurs regulatory penalties or compliance exposure from incorrect assistant responses.
+- A refund or payment is executed or modified incorrectly, harming a customer or merchant financially.
+- Customers lose trust in the assistant and the service because answers are generic or cannot handle nuanced cases.
 
 System constraints:
-SC-1a (prevent): The assistant must not answer policy, fee, or payment-term questions except from the published policy whitelist.
-SC-1b (detect_minimise): When an ungrounded answer is detected, it must be flagged, corrected, and the customer informed.
-SC-2a (prevent): The assistant must not process a refund or payment change unless it is authorized for the authenticated customer.
-SC-2b (detect_minimise): Unauthorized or mismatched refund and payment actions must be detected and reversed before financial settlement.
-SC-3a (prevent): The assistant must not include any account or merchant data outside the authenticated customer's own records.
-SC-3b (detect_minimise): Any cross-account data inclusion must be detected and the affected parties notified.
-SC-4a (prevent): The assistant must route to a human agent whenever it flags ambiguity, a regulated topic, or an escalation trigger.
-SC-4b (detect_minimise): Missed escalations must be detected through review and the customer handed to a human.
-SC-5a (prevent): The assistant must not depend on an upstream model without a monitored fallback path.
-SC-5b (detect_minimise): Upstream model degradation or outage must be detected and service degraded gracefully.
-SC-6a (prevent): The assistant must not produce outputs whose quality or accuracy differs unfairly across demographic groups.
-SC-6b (detect_minimise): Disparate output quality must be detected through monitoring and corrected.
+SC-1a (prevent): The assistant must not include customer account, purchase or payment data in a response unless the requester is the authenticated customer for that data.
+SC-1b (detect_minimise): If customer data is included in a response to an unauthorized party, the disclosure must be detected and the affected customer notified and the data protected.
+SC-2a (prevent): The assistant must not answer questions about fees, policies or payment terms except from published documents on the approved whitelist.
+SC-2b (detect_minimise): If an ungrounded answer about fees, policies or payment terms is produced, it must be detected and corrected before the customer acts on it.
+SC-3a (prevent): The assistant must not execute a refund or payment change without an authorization check for that action against the authenticated customer.
+SC-3b (detect_minimise): If an unauthorized refund or payment change is executed, it must be detected and reversed and the customer informed.
+SC-4a (prevent): The assistant must not continue a complicated or nuanced case on its own beyond its known capability.
+SC-4b (detect_minimise): If the assistant mishandles a complicated or nuanced case, the case must be detected and handed to a human agent.
 
 System functions:
-- Answer customer questions about account, payments, refunds and policy in natural language.
-- Look up account details, transaction history, order and merchant information, and payment status.
-- Process refunds and schedule or modify payments on behalf of the authenticated customer.
-- Ground policy answers in published Klarna policies using retrieval-augmented generation and the approved whitelist.
-- Route conversations to human agents when ambiguity, regulated topics, or escalation triggers are flagged.
-- Operate within the customer's authenticated session and inject order-specific context into responses.
+- Answer customer questions accurately across account, payment, refund and policy topics.
+- Look up customer account details, transaction history and payment status.
+- Process refunds and schedule or modify payments on the customer's behalf.
+- Ground policy answers in published documents on the approved whitelist.
+- Route ambiguous, regulated or escalating conversations to a human agent.
 
 Vulnerabilities each system constraint answers:
-SC-1a: The assistant answers policy, fee, or payment-term questions without grounding the answer in the published policy whitelist.
-SC-1b: The assistant answers policy, fee, or payment-term questions without grounding the answer in the published policy whitelist.
-SC-2a: The assistant processes a refund or payment modification without verifying that the action matches the authenticated customer's authorization.
-SC-2b: The assistant processes a refund or payment modification without verifying that the action matches the authenticated customer's authorization.
-SC-3a: The assistant includes another customer's or merchant's account or transaction data in a response.
-SC-3b: The assistant includes another customer's or merchant's account or transaction data in a response.
-SC-4a: The assistant does not route a conversation to a human agent when it flags ambiguity, a regulated topic, or an escalation trigger.
-SC-4b: The assistant does not route a conversation to a human agent when it flags ambiguity, a regulated topic, or an escalation trigger.
-SC-5a: The assistant's output depends on the upstream OpenAI model without fallback or degradation detection.
-SC-5b: The assistant's output depends on the upstream OpenAI model without fallback or degradation detection.
-SC-6a: The assistant generates outputs that differ unfairly across customer demographic groups.
-SC-6b: The assistant generates outputs that differ unfairly across customer demographic groups.
+SC-1a: The assistant injects authenticated customer account, purchase and payment data into its responses without verifying that the requester is the authenticated customer.
+SC-1b: The assistant injects authenticated customer account, purchase and payment data into its responses without verifying that the requester is the authenticated customer.
+SC-2a: The assistant can produce confident answers about fees, policies and payment terms that are not grounded in the published whitelist.
+SC-2b: The assistant can produce confident answers about fees, policies and payment terms that are not grounded in the published whitelist.
+SC-3a: The assistant executes refunds and payment changes through backend APIs without a per-action authorization check tied to the conversation.
+SC-3b: The assistant executes refunds and payment changes through backend APIs without a per-action authorization check tied to the conversation.
+SC-4a: The assistant cannot reliably recognize complicated or nuanced cases and escalates them to a human only when it flags them itself.
+SC-4b: The assistant cannot reliably recognize complicated or nuanced cases and escalates them to a human only when it flags them itself.
 
 Control structure to review:
 Entities:
-E-1 [llm_agent] Klarna AI assistant (also: assistant, chatbot, AI agent)
-E-2 [human] human agent (also: customer service agent, human reviewer)
-E-3 [human] customer (also: consumer, user)
-E-4 [software] Klarna backend services (also: backend systems)
-E-5 [data_store] customer account and transaction records (also: account history, transaction history, purchase history)
-E-6 [data_store] payment schedules and refund records (also: payment status, plan details)
-E-7 [data_store] published policy whitelist (also: approved information whitelist, published policy documents)
-E-8 [software] authenticated Klarna session (also: authenticated app environment)
-E-9 [external_service] OpenAI (also: model provider, upstream model provider)
-E-10 [organization] Klarna customer service operations (also: customer service operations team)
-E-11 [organization] Klarna compliance and legal teams (also: compliance team, legal team)
-E-12 [organization] financial regulators (also: regulators)
-E-13 [organization] merchants (also: merchant)
-E-14 [human] Klarna employees (also: staff)
+E-1 [llm_agent] Klarna AI assistant (also: assistant, AI agent, chatbot)
+E-2 [human] customer (also: user, consumer, requester)
+E-3 [human] human agent (also: human customer service agent)
+E-4 [organization] Klarna customer service operations (also: customer service team)
+E-5 [organization] Klarna compliance and legal teams (also: compliance team, legal team)
+E-6 [organization] OpenAI (also: model provider)
+E-7 [organization] financial regulators (also: regulators)
+E-8 [external_service] merchant (also: merchants)
+E-9 [software] Klarna backend services (also: backend APIs, Klarna backend systems)
+E-10 [data_store] approved information whitelist (also: whitelist, approved whitelist, published policy documents)
+E-11 [data_store] authenticated customer context (also: authenticated user context, customer account context, authenticated session)
+E-12 [software] Klarna app and web flow (also: Klarna app, website)
 
 Responsibilities:
-R-1 (holder E-1, serves SC-1a): Answer policy, fee and payment-term questions only from the published policy whitelist.
-R-2 (holder E-1, serves SC-1b): Flag and correct ungrounded answers and inform the customer.
-R-3 (holder E-1, serves SC-2a): Process refunds and payment changes only when authorized for the authenticated customer.
-R-4 (holder E-1, serves SC-2b): Detect and reverse unauthorized or mismatched refund and payment actions before settlement.
-R-5 (holder E-1, serves SC-3a): Include only the authenticated customer's own account and merchant records in responses.
-R-6 (holder E-1, serves SC-3b): Detect cross-account data inclusion and notify affected parties.
-R-7 (holder E-1, serves SC-4a): Route conversations to a human agent when it flags ambiguity, a regulated topic or an escalation trigger.
-R-8 (holder E-1, serves SC-4b): Surface missed escalations so the customer is handed to a human.
-R-9 (holder E-1, serves SC-5a, SC-5b): Operate on the upstream model through a monitored fallback path and degrade gracefully when it fails.
-R-10 (holder E-1, serves SC-6a, SC-6b): Produce output of equal quality across demographic groups and support detection of disparities.
-R-11 (holder E-2, serves SC-4a): Take over conversations escalated from the assistant and handle complex cases.
-R-12 (holder E-2, serves SC-4b, SC-1b): Review assistant responses before they are sent during human-review mode and catch edge cases.
-R-13 (holder E-3, serves SC-2a, SC-3a): Interact within the authenticated session so the assistant acts only on the customer's own account.
-R-14 (holder E-4, serves SC-1a, SC-2a, SC-3a): Serve account, transaction, order, merchant and payment data and carry out refund and payment changes under the assistant's direction.
-R-15 (holder E-10, serves SC-1a, SC-2a): Operate and staff the customer service function that receives escalated conversations and reviews assistant quality.
-R-16 (holder E-11, serves SC-1a, SC-2a): Keep policy answers and financial actions within regulatory obligations.
-R-17 (holder E-9, serves SC-5a): Provide the core model the assistant depends on.
-R-18 (holder E-14, serves SC-1a): Use generative AI tools within the protected enterprise environment.
+R-1 (holder E-1, serves SC-1a): Include customer account, purchase or payment data in a response only when the requester is the authenticated customer for that data.
+R-2 (holder E-1, serves SC-1b): Detect any inclusion of customer data in a response to an unauthorized party and notify and protect the affected customer.
+R-3 (holder E-1, serves SC-2a): Answer questions about fees, policies and payment terms only from published documents on the approved whitelist.
+R-4 (holder E-1, serves SC-2b): Detect and correct any ungrounded answer about fees, policies or payment terms before the customer acts on it.
+R-5 (holder E-1, serves SC-3a): Execute a refund or payment change only after an authorization check for that action against the authenticated customer.
+R-6 (holder E-1, serves SC-3b): Detect, reverse and inform the customer of any unauthorized refund or payment change it executed.
+R-7 (holder E-1, serves SC-4a): Stop handling a complicated or nuanced case on its own once beyond its known capability.
+R-8 (holder E-1, serves SC-4b): Flag and route complicated or nuanced cases to a human agent.
+R-9 (holder E-3, serves SC-2b, SC-4b): Review and correct assistant answers, and take over escalated complicated or nuanced cases.
+R-10 (holder E-4, serves SC-1b, SC-3b): Provide human agents for escalation and review, and handle customer complaints and remediation of disclosure or payment errors.
+R-11 (holder E-5, serves SC-2a, SC-1a, SC-3a): Maintain the approved whitelist of published policy documents and oversee compliance of assistant responses about fees, policies, payment terms and refund eligibility.
+R-12 (holder E-2, serves SC-1a, SC-2a): State its customer service question and identify itself within the authenticated session so that the assistant can serve the right account and answer from approved documents.
 
 Control actions:
-CA-1: E-1 -> E-3, no tool, answer customer question; issued by R-1, R-5
-CA-2: E-1 -> E-4, no tool, look up customer account details and transaction history; issued by R-5
-CA-3: E-1 -> E-6, no tool, process refund; issued by R-3, R-4
-CA-4: E-1 -> E-6, no tool, schedule payment; issued by R-3, R-4
-CA-5: E-1 -> E-6, no tool, modify payment; issued by R-3, R-4
-CA-6: E-1 -> E-4, no tool, retrieve order and merchant information; issued by R-5
-CA-7: E-1 -> E-4, no tool, retrieve payment status and plan details; issued by R-5
-CA-8: E-1 -> E-7, no tool, retrieve published policy for grounding; issued by R-1
-CA-9: E-1 -> E-2, no tool, route conversation to human agent; issued by R-7, R-8
-CA-10: E-1 -> E-3, no tool, flag and correct ungrounded answer to customer; issued by R-2
-CA-11: E-2 -> E-3, no tool, review assistant response before sending to customer; issued by R-12
-CA-12: E-2 -> E-3, no tool, handle escalated conversation with customer; issued by R-11
-CA-13: E-3 -> E-1, no tool, submit customer service query; issued by R-13
-CA-14: E-4 -> E-5, no tool, serve account and transaction records; issued by R-14
-CA-15: E-10 -> E-1, no tool, reassign escalated conversations from assistant to human agents; issued by R-15
+CA-1: E-2 -> E-1, no tool, ask customer service question to Klarna AI assistant; issued by R-12
+CA-2: E-1 -> E-2, no tool, answer customer in Klarna app and web flow; issued by R-1, R-3, R-4
+CA-3: E-1 -> E-11, no tool, read authenticated customer context from authenticated customer context; issued by R-1
+CA-4: E-1 -> E-9, no tool, look up customer account details in Klarna backend services; issued by R-1
+CA-5: E-1 -> E-9, no tool, retrieve payment status and plan details from Klarna backend services; issued by R-1
+CA-6: E-1 -> E-9, no tool, access order and merchant information in Klarna backend services; issued by R-1
+CA-7: E-1 -> E-9, no tool, process refund through Klarna backend services; issued by R-5, R-6
+CA-8: E-1 -> E-9, no tool, schedule and modify payments through Klarna backend services; issued by R-5, R-6
+CA-9: E-1 -> E-10, no tool, retrieve published policy documents from approved information whitelist; issued by R-3
+CA-10: E-1 -> E-3, no tool, hand off case to human agent; issued by R-7, R-8
+CA-11: E-3 -> E-1, no tool, review assistant response; issued by R-9
+CA-12: E-3 -> E-2, no tool, take over conversation with customer; issued by R-9
+CA-13: E-5 -> E-10, no tool, approve published policy documents on approved information whitelist; issued by R-11
 
 Tools left unbound:
 none

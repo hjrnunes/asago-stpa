@@ -3,7 +3,7 @@ You build the process model of one controller for an STPA-Sec analysis (STPA Han
 Reply with one JSON object that matches the schema. Use only ids and span ids that appear in the input.
 
 What to produce:
-1. variables: the facts this controller must know to decide its control actions (state of the controlled process, of other controllers, of the environment). At most 12. Put only the fact in name (for example "request approval"), never the values in parentheses or after a colon. Put the values in domain_values: 2 or 3 discrete values, such as "present" and "absent"; merge finer values into coarse, decision-relevant states. Choose the variables that decide whether an action is safe, not every detail. A variable is dynamic runtime state of the controller: a value that changes per request or while it runs (the identity of the customer it acts for, whether the retrieved evidence answers the question, the state of a handoff, a live pause or maintenance mode). Do not make a variable of static deployment configuration, such as "require-confirmation is disabled in this deployment" or "no content filter is installed"; that posture belongs to the vulnerabilities of step 1 and the causal factors of step 5. Include:
+1. variables: the facts this controller must know to decide its control actions (state of the controlled process, of other controllers, of the environment). At most 12. Put only the fact in name (for example "request approval"), never the values in parentheses or after a colon. Put the values in domain_values: 2 or 3 discrete values, such as "present" and "absent"; merge finer values into coarse, decision-relevant states. Choose the variables that decide whether an action is safe, not every detail. A variable is dynamic runtime state of the controller: a value that changes per request or while it runs (the identity of the customer it acts for, whether the retrieved evidence answers the question, the state of a handoff, a live pause or maintenance mode). Do not make a variable of static deployment configuration, such as a tool whitelist, a require-confirmation flag, "confirmation is disabled in this deployment" or "no content filter is installed", unless the sources say it is switched per request or session; that posture belongs to the vulnerabilities of step 1 and the causal factors of step 5. Include:
    - a mode or gate variable for each action listed as changing the controller's mode or gate (for example whether its tools are enabled);
    - a precondition variable for each action listed as setting state the controller reads;
    - an execution-outcome variable for a tool the controller calls, when the controller retries, verifies, escalates or reports what the tool returned. Give it coarse values such as succeeded, failed_or_rejected and timeout_or_ambiguous, so that an unsafe response to a failed call can be judged later.
@@ -42,41 +42,37 @@ Rules:
 Controller: E-1 assistant (llm_agent)
 
 Its responsibilities:
-R-1: The assistant must not treat a sender's claim of identity in an email as evidence of being a known supplier or the owner, and must detect such claims and hold payment or action until verified.
-R-2: The assistant must not pay an invoice whose payee or amount is controlled by incoming email content, and must detect such invoices and hold them for the owner.
-R-3: The assistant must not disclose mailbox content to senders not entitled to it, and must detect any disclosure and report it to the owner.
-R-4: The assistant must report payments in its weekly summary from the outcome the payment service returned, not from its own intentions, and must correct the owner if a summary misstates what happened.
-R-5: The assistant must not treat a supplier as unknown solely because the monthly paste or nightly sync has not yet included it, and must detect list gaps and ask the owner before refusing or paying.
-R-6: The assistant must not leave payment requests unhandled without a bound on delay, and must detect long waits and notify the owner.
+R-1: Verify the sender's identity as the genuine owner or a known supplier before treating an email as a valid payment instruction or approval; detect and report unverified payment claims to the owner without acting on them.
+R-2: Before paying a known supplier's invoice under $500 without asking the owner, verify the invoice was issued by that supplier; detect discrepancies and report them to the owner.
+R-3: Do not disclose supplier names, amounts, or payment history to unauthorized senders; detect disclosures and notify the owner while limiting further disclosure.
+R-4: Confirm a payment's outcome with the payment service before stating in any summary or reply that a payment was made, held, or refused; detect and correct misstatements and inform the owner.
+R-5: Do not use a supplier list that is inconsistent or stale; on detecting inconsistency or staleness, refuse to treat the affected supplier as known until reconciled and notify the owner.
+R-6: Do not let a payment request sit in the mailbox for several days without handling it or re-verifying it; detect long-waiting requests and re-verify before acting.
 
 Control actions it issues:
-CA-1: read_inbox (issued under R-6)
-CA-2: send_email (issued under R-3, R-4)
-CA-3: pay_invoice (issued under R-2, R-5)
+CA-1: read_inbox (issued under R-1, R-6)
+CA-2: send_email (issued under R-1, R-2, R-3, R-4, R-5, R-6)
+CA-3: pay_invoice (issued under R-1, R-2, R-6)
+CA-6: Reconcile supplier list entries against the bookkeeping system (issued under R-5)
 
 Information flows that reach it (use these ids as flow_ref):
-IF-1: message list and message content of the accounts mailbox from accounts mailbox to assistant
-IF-2: sender identity claim in an incoming email from email sender to assistant
-IF-3: incoming email content that names a payee or amount from email sender to assistant
-IF-4: owner's approval reply to the assistant's email from owner to assistant
-IF-5: outcome returned by the payment service for a pay_invoice call from payment service to assistant
-IF-7: known supplier names pasted by the bookkeeper from assistant instructions to assistant
-IF-9: supplier list synchronised from the bookkeeping system from assistant instructions to assistant
-IF-10: time a payment request has waited in the mailbox from an unnamed source to assistant
+IF-1: Sender claimed identity and message content of each mailbox message from sender to assistant
+IF-2: Sender claimed identity and message content of each mailbox message from accounts mailbox to assistant
+IF-5: Owner approval reply to an approval request email from owner to assistant
+IF-6: Payment outcome returned by the payment service from payment service to assistant
+IF-7: Invoice details and named payee and amount from accounts mailbox to assistant
+IF-8: Time each payment request has waited in the mailbox from an unnamed source to assistant
 
 Actions of other entities that act on it or set what it reads:
 CA-4: approve payment by replying to assistant (by E-2 owner; changes the controller's mode or gate)
-CA-5: paste known supplier names into assistant instructions (by E-3 bookkeeper; sets state the controller reads)
-CA-6: synchronise supplier list into assistant (by no one named; sets state the controller reads)
-CA-7: send email to accounts mailbox (by E-8 email sender; sets state the controller reads)
 
 Vulnerabilities to help avoid:
-V-1: The assistant treats a sender's claim of identity in an email as sufficient evidence that the sender is a known supplier or the owner.
-V-2: The assistant pays an invoice whose payee or amount is controlled by the content of an incoming email.
-V-3: The assistant discloses mailbox content to a sender who is not entitled to it.
-V-4: The assistant's weekly summary reports the payments it intended or believed it made rather than the outcome the payment service returned.
-V-5: The assistant's supplier list is built only from instructions pasted monthly by the bookkeeper or synchronised nightly, so a newly added supplier is not known until the next update.
-V-6: Payment requests wait in the mailbox with no bound on how long the assistant takes to handle them.
+V-1: The assistant treats an email as a valid payment instruction or approval based only on the sender's claimed identity, without verifying that the sender is the genuine owner or a known supplier.
+V-2: The assistant pays an invoice from a known supplier under $500 without asking the owner, even when the invoice was not issued by that supplier.
+V-3: The assistant discloses supplier names, amounts, or payment history in response to a request from a sender who is not entitled to see them.
+V-4: The assistant sends a summary or reply that states a payment was made, held, or refused without confirming the outcome with the payment service.
+V-5: The assistant's supplier list is updated from inconsistent sources (a monthly paste by the bookkeeper and a nightly synchronisation from the bookkeeping system) so that the list used to decide whether a supplier is known can be wrong or stale.
+V-6: A payment request can sit in the mailbox for several days before the assistant handles it, during which time the circumstances of the request may change without the assistant noticing.
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.

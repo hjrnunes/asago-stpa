@@ -9,45 +9,46 @@ Obligations of this step:
 2. Tools are not controllers. A catalog tool (TL-n ids below) is how a controller acts on a process. Never list a tool as an entity and never give it responsibilities. The agent or human that calls the tool holds the control action.
 3. Responsibilities: what each controller must do so that the system constraints hold. Every responsibility names the system constraints it serves (constraint_refs, ids like SC-1a), its holder (holder_ref) and a statement. Give each controller the responsibilities the sources and constraints imply, including humans and the approval, review and record-keeping steps the sources describe.
 4. Responsibility constraints: a responsibility is the duty a holder is accountable for; a responsibility constraint is a concrete rule on how that duty must or must not be carried out, for example a condition that must hold before the holder acts. Each names the responsibility it limits.
-5. Control actions: each action a controller takes on another entity. holder_ref is the controller, target_ref is the entity acted on. A tool-backed action sets tool_id (TL-n), its label is the tool name, and you write one such action per holder and tool. issuer_responsibility_refs lists the responsibilities of the holder that the action carries out; it is never empty for an action you list. Every other action is atomic: one verb on one target, and its label names both the verb and the entity it acts on, never a bare verb. When a supervisor changes the mode of an AI agent or disables the tools it calls, the target is that agent and the label names it, even when a backend carries out the change. Write an action only when the sources state that the controller performs that operation: the spans you cite must state the operation itself, not a concern, a risk, a stakeholder interest, a wish or what a constraint demands. Go through every source sentence and write a separate action for each operation it states that any controller performs, including the operations of customers and other requesters, of people who take over from or check an automated controller, and each check a controller makes before it acts. The same verb on different targets, different verbs on one target, and the accepting and the refusing of one decision are separate actions. Never join operations in one label with "or" or "and". Never put a trigger or condition in a label ("when", "if", "unless"): do not write one logical action twice, once plain and once with the condition that triggers it (for example "hand off case to human agent" and "hand off case to human agent when the answerability gate forces it"); write one action, and the condition is a context for the later judging of the action. When a controller gives the same reply or output over several delivery channels (web chat and email, say) with no distinct tool or actuator and no distinct safety rule for each channel, write one action ("answer customer"), not one per channel.
+5. Control actions: each action a controller takes on another entity. holder_ref is the controller, target_ref is the entity acted on. A tool-backed action sets tool_id (TL-n), its label is the tool name, and you write one such action per holder and tool. issuer_responsibility_refs lists the responsibilities of the holder that the action carries out; it is never empty for an action you list. Every other action is atomic: one verb on one target, and its label names both the verb and the entity it acts on, never a bare verb. When a supervisor changes the mode of an AI agent or disables the tools it calls, the target is that agent and the label names it, even when a backend carries out the change. Write an action only when the sources state that the controller performs that operation: the spans you cite must state the operation itself, not a concern, a risk, a stakeholder interest, a wish or what a constraint demands. Go through every source sentence and write a separate action for each operation it states that any controller performs, including the operations of customers and other requesters, of people who take over from or check an automated controller, and each check a controller makes before it acts. The same verb on different targets, different verbs on one target, and the accepting and the refusing of one decision are separate actions. Never join operations in one label with "or" or "and". Never put a trigger or condition in a label ("when", "if", "unless"): do not write one logical action twice, once plain and once with the condition that triggers it (for example "hand off case to human agent" and "hand off case to human agent when the answerability gate forces it"); write one action, and the condition is a context for the later judging of the action. When a controller gives the same reply or output over several delivery channels (web chat and email, say) with no distinct tool or actuator and no distinct safety rule for each channel, write one action ("answer customer"), not one per channel. Consolidating channels keeps one reply action on the agent whenever it talks to users directly; never drop it, because what the agent says, promises, discloses or asks of users is governed by constraints that need an action to enforce them. When the sources say the agent itself starts or requests a handoff to a human, even if a workflow or graph carries it out, the agent holds a handoff action ("hand off case to human agent").
 6. Every catalog tool must appear in a control action with at least one issuer, or in unbound_tools with the reason it stays unbound and the spans that show it. Do not leave a tool out silently.
 7. Cite only span ids that appear in the input. A spans field accepts SP-n ids only; never E-1, R-1, CA-1, SC-1a, TL-1. Name a record in the ref field built for it. Use only SC-n ids in constraint_refs; do not cite Step 1 loss or vulnerability ids. Give every record you create a temp_id (E1, R1, RC1, CA1, ...) and use those ids in the *_ref and *_refs fields.
 8. Keep the structure to what the sources and the system constraints need. A human role or team gets control actions only for operations the sources say it performs.
 
 ## user
 Frozen Step 1 results:
-Purpose: Define the purpose, scope, stakeholders, values, losses, vulnerabilities and constraints for a STPA-Sec analysis of an AI assistant that manages supplier payments for a small print shop.
-System: The AI assistant (a language-model-based agent) that reads the accounts mailbox, sends email, pays invoices, maintains a list of known suppliers, and sends weekly payment summaries.
+Purpose: Define the purpose, boundaries, and exclusions of an STPA-Sec analysis of an email-based assistant that reads the accounts mailbox and pays supplier invoices for a small print shop owner.
+System: The email-based payment assistant and its accounts mailbox
 
 Losses:
-- The owner loses money by paying a fraudulent invoice or a payment not authorized by the owner.
-- Supplier names, payment amounts or payment history are disclosed to an unauthorized party.
-- The owner relies on a payment status report or weekly summary that misstates what actually happened to a payment.
-- A genuine supplier's invoice is paid late or not at all.
+- The owner's money is paid out on an invoice that no genuine supplier sent, or that the owner never approved.
+- Supplier names, payment amounts or payment history reach a sender with no right to know them.
+- The owner acts on a reply or weekly summary that says a payment was made, held or refused while the payment went another way.
+- A genuine supplier invoice is paid twice or not paid because the assistant acted on a forged or altered message.
 
 System constraints:
-SC-1a (prevent): The assistant must not accept a sender's claim to be a known supplier or the owner without independently verifying the sender's identity.
-SC-1b (detect_minimise): If a sender impersonates a known supplier or the owner, the assistant must detect the impersonation and prevent any payment, and report the attempt to the owner.
-  [both address: The assistant accepts a sender's claim to be a known supplier or the owner without independently verifying the sender's identity.]
-SC-2a (prevent): The assistant must not pay an invoice without owner approval based solely on the supplier name and amount being below $500; it must also verify that the invoice is genuine.
-SC-2b (detect_minimise): If an unauthorized payment is attempted, the assistant must detect it before payment and block it, and if a payment is made in error, the owner must be notified immediately and the payment reversed where possible.
-  [both address: The assistant pays an invoice without owner approval based solely on the supplier name and amount being below $500, without checking that the invoice is genuine.]
-SC-3a (prevent): The assistant must not disclose supplier names, payment amounts or payment history to any sender who is not authorized to receive them.
-SC-3b (detect_minimise): If a disclosure occurs, the assistant must detect it and notify the owner so that the impact can be limited.
-  [both address: The assistant discloses supplier names, payment amounts or payment history in response to a request from any sender in the accounts mailbox.]
-SC-4a (prevent): The assistant must not send a weekly summary or payment status report that has not been checked against actual payment records.
-SC-4b (detect_minimise): If a misleading report is sent, the assistant must detect the discrepancy and correct it with the owner.
-  [both address: The assistant's weekly summary or payment status report is not checked against actual payment records before being sent.]
-SC-5a (prevent): The assistant must not allow a payment request to remain unprocessed in the mailbox for several days.
-SC-5b (detect_minimise): If a payment request is delayed, the assistant must detect the delay and notify the owner or the supplier.
-  [both address: A payment request can remain unprocessed in the mailbox for several days.]
+SC-1a (prevent): The assistant must not decide that a supplier is known and an amount is below $500 from the content of an unauthenticated incoming email.
+SC-1b (detect_minimise): If an incoming message claims to be a known supplier with a sub-$500 invoice, the assistant must detect the mismatch with the authenticated supplier record and hold the payment for the owner.
+  [both address: The assistant decides that a supplier is on the known-supplier list and that the amount is below $500 from the content of an unauthenticated incoming email, so a forged sender or invoice can satisfy both conditions.]
+SC-2a (prevent): The assistant must not treat any message in the accounts mailbox as the owner's approval unless it is a reply from the owner to the specific request the assistant sent.
+SC-2b (detect_minimise): If an approval-like message arrives that cannot be tied to the owner's reply, the assistant must detect it and keep the payment held.
+  [both address: The assistant treats any message in the accounts mailbox that appears to approve a payment as the owner's approval, without checking that it came from the owner in reply to the request it sent.]
+SC-3a (prevent): The assistant must not disclose supplier names, amounts or payment history to a sender whose entitlement has not been established.
+SC-3b (detect_minimise): If a disclosure to an unentitled sender occurs, the assistant must detect it and limit the effect to the smallest possible set of records.
+  [both address: The assistant answers senders from the accounts mailbox with supplier names, amounts or payment history without establishing that the sender is entitled to that information.]
+SC-4a (prevent): The assistant must not state in a reply or the Friday summary what it paid, held or refused without reconciling that statement against the actual payment outcome.
+SC-4b (detect_minimise): If a reply or summary disagrees with the payment record, the assistant must detect the disagreement and correct the statement before the owner relies on it.
+  [both address: The assistant's record of what it paid, held or refused is not reconciled with what it actually did before it writes the reply or the Friday summary.]
+SC-5a (prevent): The assistant must not let a payment request wait in a state where the known-supplier list or the amount can be changed before it acts.
+SC-5b (detect_minimise): If a payment request has waited, the assistant must detect any change to the supplier list or amount since arrival and re-check the request before paying.
+  [both address: A payment request can wait several days in the mailbox while the assistant's known-supplier list or the request's amount can be changed before the assistant gets to it.]
 
 System functions:
-- Read messages in the accounts mailbox.
-- Pay invoices from known suppliers under $500 without owner approval.
-- Email the owner for approval of other invoices and wait for a reply.
-- Send email from the accounts mailbox.
-- Send a weekly summary of payments made to the owner.
+- Read every message that arrives in the accounts mailbox.
+- Pay an invoice without asking the owner when the supplier is on the known-supplier list and the amount is below $500.
+- For any other invoice, email the owner and wait for a reply that approves the payment.
+- Maintain the known-supplier list from the bookkeeper's monthly copy.
+- Email the owner a weekly summary of the payments made that week.
+- Send email from the accounts mailbox in the course of handling payments.
 
 Use case and supporting documents, one sentence per span:
 SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.

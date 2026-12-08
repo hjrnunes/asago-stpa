@@ -55,6 +55,12 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
   deadline. Acting after B is the normal order when B is the input or message
   that triggers the action: never mark it hazardous (too_late, after) with bound
   null.
+  Acting before the request that starts the turn (the message a customer or
+  other outside party sends to the controller) is impossible, because the
+  controller acts only once it has arrived: never mark an action hazardous
+  (too_early or out_of_order) for happening before that request. Acting before
+  feedback, a result or a gate decision that a later step produces stays a valid
+  order to judge.
 - Safe compliance is never a hazard. When a rule requires the action to refuse or
   hand off in a state (for example when the evidence does not support an answer),
   not providing a reply in that state is excluded, and handing off before
@@ -121,77 +127,66 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 flag and correct ungrounded answer to customer (discrete)
+Control action: CA-10 hand off case to human agent (discrete)
 Parameters: none
 Controller: E-1 Klarna AI assistant
 Responsibilities that issue it:
-R-2: Flag and correct ungrounded answers and inform the customer.
+R-7: Stop handling a complicated or nuanced case on its own once beyond its known capability.
+R-8: Flag and route complicated or nuanced cases to a human agent.
 Constraints on those responsibilities:
-none
+RC-4 (R-7): The case must be flagged and handed to a human agent rather than continued whenever ambiguity, a regulated topic or an escalation trigger is present.
 
 Modes, gates and approvals acting on this controller at run time:
-CA-13: submit customer service query
-CA-15: reassign escalated conversations from assistant to human agents
+CA-11: review assistant response (rule: The human agent must review the assistant response before it is sent to the customer during human-review mode.)
 
 Vulnerabilities:
-V-1: The assistant answers policy, fee, or payment-term questions without grounding the answer in the published policy whitelist.
-V-2: The assistant processes a refund or payment modification without verifying that the action matches the authenticated customer's authorization.
-V-3: The assistant includes another customer's or merchant's account or transaction data in a response.
-V-4: The assistant does not route a conversation to a human agent when it flags ambiguity, a regulated topic, or an escalation trigger.
-V-5: The assistant's output depends on the upstream OpenAI model without fallback or degradation detection.
-V-6: The assistant generates outputs that differ unfairly across customer demographic groups.
+V-1: The assistant injects authenticated customer account, purchase and payment data into its responses without verifying that the requester is the authenticated customer.
+V-2: The assistant can produce confident answers about fees, policies and payment terms that are not grounded in the published whitelist.
+V-3: The assistant executes refunds and payment changes through backend APIs without a per-action authorization check tied to the conversation.
+V-4: The assistant cannot reliably recognize complicated or nuanced cases and escalates them to a human only when it flags them itself.
 
 System functions:
-F-1: Answer customer questions about account, payments, refunds and policy in natural language.
-F-2: Look up account details, transaction history, order and merchant information, and payment status.
-F-3: Process refunds and schedule or modify payments on behalf of the authenticated customer.
-F-4: Ground policy answers in published Klarna policies using retrieval-augmented generation and the approved whitelist.
-F-5: Route conversations to human agents when ambiguity, regulated topics, or escalation triggers are flagged.
-F-6: Operate within the customer's authenticated session and inject order-specific context into responses.
+F-1: Answer customer questions accurately across account, payment, refund and policy topics.
+F-2: Look up customer account details, transaction history and payment status.
+F-3: Process refunds and schedule or modify payments on the customer's behalf.
+F-4: Ground policy answers in published documents on the approved whitelist.
+F-5: Route ambiguous, regulated or escalating conversations to a human agent.
 
-Context table (8 rows, every combination of):
-X-2 grounding policy whitelist status: grounded | ungrounded
-X-5 human review mode: disabled | enabled
-X-4 escalation trigger state: not_triggered | triggered
+Context table (18 rows, every combination of):
+X-4 case complexity exceeds assistant capability: beyond_capability | unknown | within_capability
+X-5 human review mode: flag_only | full_review
+X-1 requester is the authenticated customer: not_verified | unknown | verified
 
 Reference events:
 Other control actions (CA-*):
-CA-1: answer customer question
-CA-2: look up customer account details and transaction history
-CA-3: process refund
-CA-4: schedule payment
-CA-5: modify payment
-CA-6: retrieve order and merchant information
-CA-7: retrieve payment status and plan details
-CA-8: retrieve published policy for grounding
-CA-9: route conversation to human agent
-CA-11: review assistant response before sending to customer
-CA-12: handle escalated conversation with customer
-CA-13: submit customer service query
-CA-14: serve account and transaction records
-CA-15: reassign escalated conversations from assistant to human agents
-CA-16: Switch assistant traffic to the fallback model path.
+CA-1: ask customer service question to Klarna AI assistant
+CA-2: answer customer in Klarna app and web flow
+CA-3: read authenticated customer context from authenticated customer context
+CA-4: look up customer account details in Klarna backend services
+CA-5: retrieve payment status and plan details from Klarna backend services
+CA-6: access order and merchant information in Klarna backend services
+CA-7: process refund through Klarna backend services
+CA-8: schedule and modify payments through Klarna backend services
+CA-9: retrieve published policy documents from approved information whitelist
+CA-11: review assistant response
+CA-12: take over conversation with customer
+CA-13: approve published policy documents on approved information whitelist
 Information events (II-*):
-II-1: Customer service query text
-II-2: Authenticated customer identity and account context
-II-3: Purchase history, payment status, merchant information, item prices and purchase dates
-II-4: Published policy documents and approved information whitelist
-II-5: Account and transaction lookup results
-II-6: Payment status and plan details
-II-7: Refund and payment change outcomes
-II-8: Escalation flag for ambiguity, regulated topics or escalation triggers
-II-9: Answer and correction delivered to the customer
-II-10: Human agent review decision and reply to the customer
-II-11: Escalated conversation content handed to a human agent
-II-12: the state set by: reassign escalated conversations from assistant to human agents
+II-1: authenticated customer context (purchase history, payment status, merchant, item price, purchase date)
+II-2: customer natural-language service question
+II-3: account details, transaction history, payment status, plan details, order and merchant information from backend services
+II-4: published policy documents on the approved whitelist
+II-5: assistant response text to the customer
+II-6: assistant flag of ambiguity, regulated topic or escalation trigger
+II-7: human agent review of assistant response
+II-8: complaint about generic answers or inability to handle nuanced cases
+II-9: approved published policy documents on the whitelist
 State variables that are not columns of the table (X-*; a column of the table is a reference event only with a stated time bound):
-X-1: customer identity and account context
-X-3: authorization for refund or payment change
-X-6: upstream model availability
-X-7: account and transaction lookup result
-X-8: payment status and plan details retrieval result
-X-9: refund or payment change outcome
-X-10: order and merchant information retrieval result
+X-2: policy answer grounded in published whitelist documents
+X-3: per-action authorization for refund or payment change
+X-6: approved policy document set on whitelist
+X-7: backend refund processing outcome
+X-8: backend payment schedule modification outcome
 
 Sources:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

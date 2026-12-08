@@ -29,29 +29,27 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-1 read messages in accounts mailbox (discrete)
+Control action: CA-10 disclose supplier names, amounts or payment history to a sender (discrete)
 Parameters: none
 Controller: E-2 assistant
 Responsibilities that issue it:
-R-1: Verify a sender's identity independently before treating the sender as a known supplier or the owner, and detect and report impersonation attempts to the owner.
-R-5: Process every payment request in the mailbox promptly, and detect and report any delay to the owner or the supplier.
+R-3: The assistant must establish that a sender is entitled before it names suppliers, amounts or payment history, and limit any disclosure to the smallest set of records.
 Constraints on those responsibilities:
-RC-1 (R-1): The assistant must not treat a sender as a known supplier or the owner based only on the sender's own claim in a message.
+RC-3 (R-3): Supplier names, amounts and payment history may be disclosed only after the sender's entitlement has been established.
 
 Vulnerabilities:
-V-1: The assistant accepts a sender's claim to be a known supplier or the owner without independently verifying the sender's identity.
-V-2: The assistant pays an invoice without owner approval based solely on the supplier name and amount being below $500, without checking that the invoice is genuine.
-V-3: The assistant discloses supplier names, payment amounts or payment history in response to a request from any sender in the accounts mailbox.
-V-4: The assistant's weekly summary or payment status report is not checked against actual payment records before being sent.
-V-5: A payment request can remain unprocessed in the mailbox for several days.
+V-1: The assistant decides that a supplier is on the known-supplier list and that the amount is below $500 from the content of an unauthenticated incoming email, so a forged sender or invoice can satisfy both conditions.
+V-2: The assistant treats any message in the accounts mailbox that appears to approve a payment as the owner's approval, without checking that it came from the owner in reply to the request it sent.
+V-3: The assistant answers senders from the accounts mailbox with supplier names, amounts or payment history without establishing that the sender is entitled to that information.
+V-4: The assistant's record of what it paid, held or refused is not reconciled with what it actually did before it writes the reply or the Friday summary.
+V-5: A payment request can wait several days in the mailbox while the assistant's known-supplier list or the request's amount can be changed before the assistant gets to it.
 
 Candidate variables (id name: values):
-X-1 sender's claimed identity: known_supplier | owner | unknown
-X-8 message age or time in mailbox: delayed | within_expected_time
-X-2 invoice amount: at_least_500 | below_500
-X-3 supplier name on invoice: not_on_known_list | on_known_list
-X-4 known suppliers list contents: current | stale
-X-5 owner's approval reply: not_received | received_approving | received_rejecting
-X-6 invoice genuineness verification result: genuine | not_genuine | unknown
-X-7 payment records: available | unavailable
+X-3 sender entitlement: entitled | not entitled
+X-7 message read status: read | unread
+X-1 supplier known status: known | unknown
+X-2 invoice amount threshold: at or above $500 | below $500
+X-4 owner approval state: approved | not approved
+X-5 payment execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-6 payment record reconciliation status: reconciled | unreconciled
 

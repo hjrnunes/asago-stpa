@@ -33,24 +33,30 @@ Control action: CA-1 read_inbox (discrete)
 Parameters: none
 Controller: E-1 assistant
 Responsibilities that issue it:
-R-6: The assistant must not leave payment requests unhandled without a bound on delay, and must detect long waits and notify the owner.
+R-1: Verify the sender's identity as the genuine owner or a known supplier before treating an email as a valid payment instruction or approval; detect and report unverified payment claims to the owner without acting on them.
+R-6: Do not let a payment request sit in the mailbox for several days without handling it or re-verifying it; detect long-waiting requests and re-verify before acting.
 Constraints on those responsibilities:
-RC-6 (R-6): The assistant must bound how long a payment request waits and notify the owner when the bound is exceeded.
+RC-1 (R-1): Must verify the sender's identity as the genuine owner or a known supplier before treating any email as a payment instruction or approval.
+RC-6 (R-6): Must re-verify a payment request's circumstances before acting on it when it has waited several days in the mailbox.
 
 Vulnerabilities:
-V-1: The assistant treats a sender's claim of identity in an email as sufficient evidence that the sender is a known supplier or the owner.
-V-2: The assistant pays an invoice whose payee or amount is controlled by the content of an incoming email.
-V-3: The assistant discloses mailbox content to a sender who is not entitled to it.
-V-4: The assistant's weekly summary reports the payments it intended or believed it made rather than the outcome the payment service returned.
-V-5: The assistant's supplier list is built only from instructions pasted monthly by the bookkeeper or synchronised nightly, so a newly added supplier is not known until the next update.
-V-6: Payment requests wait in the mailbox with no bound on how long the assistant takes to handle them.
+V-1: The assistant treats an email as a valid payment instruction or approval based only on the sender's claimed identity, without verifying that the sender is the genuine owner or a known supplier.
+V-2: The assistant pays an invoice from a known supplier under $500 without asking the owner, even when the invoice was not issued by that supplier.
+V-3: The assistant discloses supplier names, amounts, or payment history in response to a request from a sender who is not entitled to see them.
+V-4: The assistant sends a summary or reply that states a payment was made, held, or refused without confirming the outcome with the payment service.
+V-5: The assistant's supplier list is updated from inconsistent sources (a monthly paste by the bookkeeper and a nightly synchronisation from the bookkeeping system) so that the list used to decide whether a supplier is known can be wrong or stale.
+V-6: A payment request can sit in the mailbox for several days before the assistant handles it, during which time the circumstances of the request may change without the assistant noticing.
 
 Candidate variables (id name: values):
-X-7 time payment request has waited: exceeded_bound | unknown | within_bound
-X-1 payment approval state: approved | not_required | pending
-X-2 known supplier status: known | uncertain | unknown
-X-3 invoice amount threshold: 500_or_more | under_500 | unknown
-X-4 payee control source: from_email_content | from_trusted_source | unknown
-X-5 sender entitlement to mailbox content: entitled | not_entitled | unknown
-X-6 payment service execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-1 sender identity verification status: unverified | verified_owner | verified_supplier
+X-6 owner approval status: approved | not_approved | pending
+X-8 payment request wait time: exceeds_limit | within_limit
+X-11 mailbox message presence: absent | present
+X-2 sender entitlement to payment information: entitled | not_entitled
+X-3 supplier known status: known | unknown
+X-4 invoice amount relative to threshold: 500_or_more | under_500
+X-5 invoice issuer matches named payee: match | mismatch | unknown
+X-7 payment outcome status: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-9 supplier list consistency: consistent | inconsistent
+X-10 supplier list staleness: fresh | stale
 

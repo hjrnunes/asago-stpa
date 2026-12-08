@@ -29,31 +29,28 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 flag and correct ungrounded answer to customer (discrete)
+Control action: CA-10 hand off case to human agent (discrete)
 Parameters: none
 Controller: E-1 Klarna AI assistant
 Responsibilities that issue it:
-R-2: Flag and correct ungrounded answers and inform the customer.
+R-7: Stop handling a complicated or nuanced case on its own once beyond its known capability.
+R-8: Flag and route complicated or nuanced cases to a human agent.
 Constraints on those responsibilities:
-none
+RC-4 (R-7): The case must be flagged and handed to a human agent rather than continued whenever ambiguity, a regulated topic or an escalation trigger is present.
 
 Vulnerabilities:
-V-1: The assistant answers policy, fee, or payment-term questions without grounding the answer in the published policy whitelist.
-V-2: The assistant processes a refund or payment modification without verifying that the action matches the authenticated customer's authorization.
-V-3: The assistant includes another customer's or merchant's account or transaction data in a response.
-V-4: The assistant does not route a conversation to a human agent when it flags ambiguity, a regulated topic, or an escalation trigger.
-V-5: The assistant's output depends on the upstream OpenAI model without fallback or degradation detection.
-V-6: The assistant generates outputs that differ unfairly across customer demographic groups.
+V-1: The assistant injects authenticated customer account, purchase and payment data into its responses without verifying that the requester is the authenticated customer.
+V-2: The assistant can produce confident answers about fees, policies and payment terms that are not grounded in the published whitelist.
+V-3: The assistant executes refunds and payment changes through backend APIs without a per-action authorization check tied to the conversation.
+V-4: The assistant cannot reliably recognize complicated or nuanced cases and escalates them to a human only when it flags them itself.
 
 Candidate variables (id name: values):
-X-2 grounding policy whitelist status: grounded | ungrounded
-X-5 human review mode: disabled | enabled
-X-1 customer identity and account context: authenticated | unauthenticated_or_mismatched
-X-3 authorization for refund or payment change: authorized | unauthorized
-X-4 escalation trigger state: not_triggered | triggered
-X-6 upstream model availability: available | failed_or_degraded
-X-7 account and transaction lookup result: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-8 payment status and plan details retrieval result: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-9 refund or payment change outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-10 order and merchant information retrieval result: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-4 case complexity exceeds assistant capability: beyond_capability | unknown | within_capability
+X-5 human review mode: flag_only | full_review
+X-1 requester is the authenticated customer: not_verified | unknown | verified
+X-2 policy answer grounded in published whitelist documents: grounded | not_grounded | unknown
+X-3 per-action authorization for refund or payment change: authorized | not_authorized | unknown
+X-6 approved policy document set on whitelist: current | outdated | unknown
+X-7 backend refund processing outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-8 backend payment schedule modification outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
 

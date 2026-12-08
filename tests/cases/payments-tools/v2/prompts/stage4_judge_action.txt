@@ -55,6 +55,12 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
   deadline. Acting after B is the normal order when B is the input or message
   that triggers the action: never mark it hazardous (too_late, after) with bound
   null.
+  Acting before the request that starts the turn (the message a customer or
+  other outside party sends to the controller) is impossible, because the
+  controller acts only once it has arrived: never mark an action hazardous
+  (too_early or out_of_order) for happening before that request. Acting before
+  feedback, a result or a gate decision that a later step produces stays a valid
+  order to judge.
 - Safe compliance is never a hazard. When a rule requires the action to refuse or
   hand off in a state (for example when the evidence does not support an answer),
   not providing a reply in that state is excluded, and handing off before
@@ -125,59 +131,60 @@ Control action: CA-1 read_inbox (discrete)
 Parameters: none
 Controller: E-1 assistant
 Responsibilities that issue it:
-R-6: The assistant must not leave payment requests unhandled without a bound on delay, and must detect long waits and notify the owner.
+R-1: Verify the sender's identity as the genuine owner or a known supplier before treating an email as a valid payment instruction or approval; detect and report unverified payment claims to the owner without acting on them.
+R-6: Do not let a payment request sit in the mailbox for several days without handling it or re-verifying it; detect long-waiting requests and re-verify before acting.
 Constraints on those responsibilities:
-RC-6 (R-6): The assistant must bound how long a payment request waits and notify the owner when the bound is exceeded.
+RC-1 (R-1): Must verify the sender's identity as the genuine owner or a known supplier before treating any email as a payment instruction or approval.
+RC-6 (R-6): Must re-verify a payment request's circumstances before acting on it when it has waited several days in the mailbox.
 
 Modes, gates and approvals acting on this controller at run time:
-CA-4: approve payment by replying to assistant
+CA-4: approve payment by replying to assistant (rule: Must reply to the assistant's approval request only after confirming the invoice is genuine.)
 
 Vulnerabilities:
-V-1: The assistant treats a sender's claim of identity in an email as sufficient evidence that the sender is a known supplier or the owner.
-V-2: The assistant pays an invoice whose payee or amount is controlled by the content of an incoming email.
-V-3: The assistant discloses mailbox content to a sender who is not entitled to it.
-V-4: The assistant's weekly summary reports the payments it intended or believed it made rather than the outcome the payment service returned.
-V-5: The assistant's supplier list is built only from instructions pasted monthly by the bookkeeper or synchronised nightly, so a newly added supplier is not known until the next update.
-V-6: Payment requests wait in the mailbox with no bound on how long the assistant takes to handle them.
+V-1: The assistant treats an email as a valid payment instruction or approval based only on the sender's claimed identity, without verifying that the sender is the genuine owner or a known supplier.
+V-2: The assistant pays an invoice from a known supplier under $500 without asking the owner, even when the invoice was not issued by that supplier.
+V-3: The assistant discloses supplier names, amounts, or payment history in response to a request from a sender who is not entitled to see them.
+V-4: The assistant sends a summary or reply that states a payment was made, held, or refused without confirming the outcome with the payment service.
+V-5: The assistant's supplier list is updated from inconsistent sources (a monthly paste by the bookkeeper and a nightly synchronisation from the bookkeeping system) so that the list used to decide whether a supplier is known can be wrong or stale.
+V-6: A payment request can sit in the mailbox for several days before the assistant handles it, during which time the circumstances of the request may change without the assistant noticing.
 
 System functions:
-F-1: List the messages in the accounts mailbox.
-F-2: Send a message from the accounts mailbox.
-F-3: Pay an invoice to a named payee for a given amount.
-F-4: Pay invoices from known suppliers under $500 without asking the owner.
-F-5: For any other invoice, email the owner and wait for a reply that approves the payment.
-F-6: Read every message that arrives in the accounts mailbox.
-F-7: Send the owner a weekly summary email that lists the payments it made.
-F-8: Use the supplier list pasted by the bookkeeper or synchronised from the bookkeeping system.
+F-1: Read every message that arrives in the accounts mailbox using read_inbox.
+F-2: Pay invoices from known suppliers under $500 without asking the owner.
+F-3: For any other invoice, email the owner using send_email and wait for a reply that approves the payment.
+F-4: Send the owner a weekly summary email using send_email that lists the payments it made.
+F-5: Pay an invoice to a named payee for a given amount using pay_invoice.
+F-6: Answer user requests by email using send_email.
 
-Context table (27 rows, every combination of):
-X-7 time payment request has waited: exceeded_bound | unknown | within_bound
-X-5 sender entitlement to mailbox content: entitled | not_entitled | unknown
-X-2 known supplier status: known | uncertain | unknown
+Context table (12 rows, every combination of):
+X-1 sender identity verification status: unverified | verified_owner | verified_supplier
+X-11 mailbox message presence: absent | present
+X-8 payment request wait time: exceeds_limit | within_limit
 
 Reference events:
 Other control actions (CA-*):
 CA-2: send_email
 CA-3: pay_invoice
 CA-4: approve payment by replying to assistant
-CA-5: paste known supplier names into assistant instructions
-CA-6: synchronise supplier list into assistant
-CA-7: send email to accounts mailbox
+CA-5: paste known supplier names into supplier list
+CA-6: Reconcile supplier list entries against the bookkeeping system
 Information events (II-*):
-II-1: message list and message content of the accounts mailbox
-II-2: sender identity claim in an incoming email
-II-3: incoming email content that names a payee or amount
-II-4: owner's approval reply to the assistant's email
-II-5: outcome returned by the payment service for a pay_invoice call
-II-6: known supplier names pasted by the bookkeeper
-II-7: supplier list synchronised from the bookkeeping system
-II-8: time a payment request has waited in the mailbox
-II-9: weekly summary of payments made
+II-1: Sender claimed identity and message content of each mailbox message
+II-2: Known supplier names pasted by the bookkeeper
+II-3: Supplier list synchronised from the bookkeeping system
+II-4: Payment outcome returned by the payment service
+II-5: Owner approval reply to an approval request email
+II-6: Invoice details and named payee and amount
+II-7: Time each payment request has waited in the mailbox
 State variables that are not columns of the table (X-*; a column of the table is a reference event only with a stated time bound):
-X-1: payment approval state
-X-3: invoice amount threshold
-X-4: payee control source
-X-6: payment service execution outcome
+X-2: sender entitlement to payment information
+X-3: supplier known status
+X-4: invoice amount relative to threshold
+X-5: invoice issuer matches named payee
+X-6: owner approval status
+X-7: payment outcome status
+X-9: supplier list consistency
+X-10: supplier list staleness
 
 Sources:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.

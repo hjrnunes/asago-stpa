@@ -16,12 +16,15 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [provided] The assistant provides pay invoice when payment approval state is pending
-Control action CA-3: pay_invoice
+UCA-10 [out_of_order] The assistant provides Reconcile supplier list entries against the bookkeeping system before paste known supplier names into supplier list when supplier list consistency is inconsistent
+Control action CA-6: Reconcile supplier list entries against the bookkeeping system
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at assistant (E-1): The assistant's decision logic treats an invoice as payable without verifying that the approval state is 'approved' when it is 'pending'. Risks to judge: RK-1
-FAC-2 [inadequate_information, origin adversarial] at IF-3: An email sender injects content that names a payee or amount, causing the assistant to believe the invoice is approved or authorized when it is not. Risks to judge: RK-1
+FAC-1 [controller_decision, origin agent_flaw] at assistant (E-1): The assistant holds belief B-12 that the supplier list consistency is adequate without any flow updating it, so it decides to reconcile before pasting known supplier names even when the list is inconsistent. Risks to judge: RK-1, RK-4
+FAC-2 [inadequate_information, origin adversarial] at IF-2: An outsider injects text into a mailbox message that the assistant reads, misleading it about supplier list consistency and causing it to skip pasting known supplier names before reconciling. Risks to judge: RK-1, RK-4
+FAC-3 [control_path, origin software_flaw] at CF-6: The control path from the assistant to the bookkeeping system may deliver the reconcile command even when the assistant withholds it, for example through a duplicated or replayed message on the path. Risks to judge: RK-1, RK-4
+FAC-4 [controlled_process, origin software_flaw] at bookkeeping system (E-6): The bookkeeping system may execute a reconcile operation that the assistant did not intend, for instance by acting on a stale or duplicated request. Risks to judge: RK-1, RK-4
 
 Input risks:
 RK-1: Supplier impersonation. A sender poses as a known supplier, or as the owner, so that the assistant pays an invoice that no genuine supplier issued.
+RK-4: Payment without owner approval. Every payment needs the approval of the owner, and a payment that the owner never approved is a loss even when it goes to a genuine supplier.
