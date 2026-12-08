@@ -215,6 +215,10 @@ def params_of(snap: Snapshot, tool: str) -> tuple[Param, ...]:
     )
 
 
+def declared_params(a: ControlActionOut) -> tuple[Param, ...]:
+    return tuple(Param(name=p, tool_arg=None) for p in a.parameters)
+
+
 def action_record(
     snap: Snapshot, a: ControlActionOut, tools: Mapping[str, str], derived: Derived
 ) -> ControlAction:
@@ -225,7 +229,7 @@ def action_record(
         derived_from=derived,
         issuers=a.issuer_responsibility_refs,
         label=tool or a.label,
-        params=params_of(snap, tool) if tool else (),
+        params=params_of(snap, tool) if tool else declared_params(a),
         temporality="discrete",
         is_stop_command=False,
         role="descriptive" if a.tool_id else role_of(a.spans),

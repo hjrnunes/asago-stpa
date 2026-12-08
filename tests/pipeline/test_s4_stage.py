@@ -623,9 +623,9 @@ def test_a_parameter_uca_names_the_parameter_in_its_statement():
     assert "parameter" not in uca.statement
 
 
-def test_regions_that_deviate_on_different_parameters_share_one_uca_naming_both():
-    """Two regions of one context and type merge into one UCA; its statement says
-    which parameters deviate, in region order."""
+def test_regions_that_deviate_on_different_parameters_stay_one_uca_each():
+    """Two regions of one context and type that name different declared parameters
+    give two UCAs, each saying which parameter deviates."""
     amount = region(
         "provided", C2, vulns=("V-2",), parameter="excessive", parameter_name="amount"
     )
@@ -636,8 +636,11 @@ def test_regions_that_deviate_on_different_parameters_share_one_uca_naming_both(
         {JUDGE_2: [judgement("CA-2", (amount, payee))]},
         snap=with_pay_parameters(frozen()),
     ).snapshot
-    (uca,) = [u for u in snap.ucas if u.action == "CA-2" and u.type == "provided"]
-    assert "with excessive amount and payee when" in uca.statement
+    found = [u for u in snap.ucas if u.action == "CA-2" and u.type == "provided"]
+    assert sorted(u.statement.split(" with ")[1].split(" when")[0] for u in found) == [
+        "excessive amount",
+        "excessive payee",
+    ]
     assert not [f for f in snap.findings if f.rule == "uca.gate_rejected"]
 
 

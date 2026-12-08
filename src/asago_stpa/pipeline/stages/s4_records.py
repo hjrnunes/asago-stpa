@@ -713,9 +713,9 @@ def write_action(snap: Snapshot, w: Written) -> Snapshot:
     read = read_as_safe(held)
     cells = cells_of(table, read)
     snap, conflicts = add_conflicts(snap, table, cells, functions, run)
-    drafts = derive_uca_drafts(table, cells, held)
-    kept_ucas, dropped = cap_unspecified(dedup_ucas(drafts))
     named = named_parameters(held, kept)
+    drafts = derive_uca_drafts(table, cells, held, named)
+    kept_ucas, dropped = cap_unspecified(dedup_ucas(drafts, named))
     snap, ucas = add_ucas(snap, w, kept_ucas, run, named)
     snap = add_seeds(snap, w.action, ucas, run, named)
     notes = (

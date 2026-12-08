@@ -18,6 +18,8 @@ OPPOSITE = re.compile(
     re.IGNORECASE,
 )
 TRIGGER_CLAUSE = re.compile(r"\s(?:when|if|unless)\s", re.IGNORECASE)
+MAX_PARAMETERS = 5
+PARAMETER_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 
 def enforced_gaps(a: ConstraintAssessmentOut) -> tuple[str, ...]:
@@ -108,4 +110,35 @@ def compound_action_problems(actions: Sequence[ControlActionOut]) -> tuple[str, 
         f"Control action {i} ({label}) is compound: {why}. Keep a non-tool action "
         "atomic, one decision or one operation, and write one action for each."
         for i, label, why in compound_actions(actions)
+    )
+
+
+def parameter_reasons(a: ControlActionOut) -> tuple[str, ...]:
+    """Why the declared content parameters of an action cannot stand. A tool-backed
+    action takes its parameters from the catalog; any other action may name up to
+    a handful of distinct snake_case facets of its content."""
+    if a.tool_id is not None:
+        return (
+            ("it is tool-backed, so the tool catalog supplies its parameters",)
+            if a.parameters
+            else ()
+        )
+    bad = tuple(p for p in a.parameters if not PARAMETER_NAME.fullmatch(p))
+    return (
+        *((f"{', '.join(map(repr, bad))} is not a snake_case name",) if bad else ()),
+        *(("it repeats a name",) if len(set(a.parameters)) < len(a.parameters) else ()),
+        *(
+            (f"it names more than {MAX_PARAMETERS} parameters",)
+            if len(a.parameters) > MAX_PARAMETERS
+            else ()
+        ),
+    )
+
+
+def parameter_problems(actions: Sequence[ControlActionOut]) -> tuple[str, ...]:
+    return tuple(
+        f"Control action {a.temp_id} has invalid parameters: {why}. Leave "
+        "parameters empty unless the action is a non-tool reply with content facets."
+        for a in actions
+        for why in parameter_reasons(a)
     )

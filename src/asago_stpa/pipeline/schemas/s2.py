@@ -1,6 +1,8 @@
 """Stage 2 replies: the control structure build and its single review."""
 
-from typing import Literal
+from typing import Any, Literal
+
+from pydantic import ConfigDict
 
 from asago_stpa.model.base import Frozen, ToolId
 from asago_stpa.pipeline.schemas.common import EvidenceStatus, RefStr, Spans, TempId
@@ -38,7 +40,15 @@ class ResponsibilityConstraintOut(Frozen):
     spans: Spans
 
 
+def _require_parameters(schema: dict[str, Any]) -> None:
+    """Send `parameters` to the model as a required field, while a reply recorded
+    before it existed still reads as an action with none."""
+    schema["required"] = sorted({*schema["required"], "parameters"})
+
+
 class ControlActionOut(Frozen):
+    model_config = ConfigDict(json_schema_extra=_require_parameters)
+
     temp_id: TempId
     holder_ref: RefStr
     target_ref: RefStr
@@ -46,6 +56,7 @@ class ControlActionOut(Frozen):
     label: str
     issuer_responsibility_refs: tuple[RefStr, ...]
     spans: Spans
+    parameters: tuple[str, ...] = ()
 
 
 class PromotedActionOut(Frozen):

@@ -993,3 +993,107 @@ def test_incomparable_or_differently_typed_contexts_are_kept_in_order():
     right = uca(context=cubed(a=("2",)))
     other = uca(type="provided", context=cubed(a=("1", "2")))
     assert dedup_ucas((left, right, other)) == (left, right, other)
+
+
+def ordered_uca(kind, relation, ctx, ref="CA-2", **kw):
+    spec = TimingSpec(
+        reference=EventRef(kind="action", ref=ref),
+        relation=relation,
+        bound=None,
+        bound_status="unresolved",
+    )
+    return uca(type=kind, timing=spec, context=ctx, **kw)
+
+
+def test_a_too_early_before_collapses_into_an_out_of_order_with_twin():
+    early = ordered_uca(
+        "too_early",
+        "before",
+        cubed(a=("1", "2")),
+        vulnerabilities=("V-2",),
+        from_judgements=("RJ-2",),
+    )
+    order = ordered_uca("out_of_order", "out_of_order_with", cubed(a=("1",)))
+    (kept,) = dedup_ucas((early, order))
+    assert kept.type == "out_of_order"
+    assert kept.timing.relation == "out_of_order_with"
+    assert kept.context == cubed(a=("1", "2"))
+    assert kept.vulnerabilities == ("V-1", "V-2")
+    assert kept.from_judgements == ("RJ-1", "RJ-2")
+
+
+def test_a_before_out_of_order_twin_still_collapses():
+    early = ordered_uca("too_early", "before", cubed(a=("1",)))
+    order = ordered_uca("out_of_order", "before", cubed(a=("1",)))
+    assert [u.type for u in dedup_ucas((early, order))] == ["out_of_order"]
+
+
+def test_twins_stay_apart_for_other_relations_references_and_contexts():
+    order = ordered_uca("out_of_order", "out_of_order_with", cubed(a=("1",)))
+    after = ordered_uca("too_early", "after", cubed(a=("1",)))
+    assert len(dedup_ucas((after, order))) == 2
+    elsewhere = ordered_uca("too_early", "before", cubed(a=("1",)), ref="CA-3")
+    assert len(dedup_ucas((elsewhere, order))) == 2
+    apart = ordered_uca("too_early", "before", cubed(b=("1",)))
+    assert len(dedup_ucas((apart, order))) == 2
+    late_early = ordered_uca("too_late", "out_of_order_with", cubed(a=("1",)))
+    assert len(dedup_ucas((late_early, order))) == 2
+
+
+def test_a_too_early_never_pairs_with_an_out_of_order_twin_of_another_bound():
+    bounded = TimingSpec(
+        reference=EventRef(kind="action", ref="CA-2"),
+        relation="before",
+        bound="2 days",
+        bound_status="specified",
+    )
+    early = uca(type="too_early", timing=bounded, context=cubed(a=("1",)))
+    order = ordered_uca("out_of_order", "out_of_order_with", cubed(a=("1",)))
+    assert len(dedup_ucas((early, order))) == 2
+
+
+def named_pair(**kw):
+    wide = uca(
+        type="provided",
+        parameter="wrong_direction",
+        context=cubed(a=("1", "2")),
+        from_judgements=("RJ-1",),
+        **kw,
+    )
+    narrow = uca(
+        type="provided",
+        parameter="wrong_direction",
+        context=cubed(a=("1",)),
+        from_judgements=("RJ-2",),
+        **kw,
+    )
+    return wide, narrow
+
+
+def test_distinct_declared_parameters_keep_the_same_context_apart():
+    one = uca(type="provided", parameter="wrong_direction", from_judgements=("RJ-1",))
+    two = one.model_copy(update={"from_judgements": ("RJ-2",)})
+    named = {"RJ-1": "commitments", "RJ-2": "credential_requests"}
+    assert len(dedup_ucas((one, two), named)) == 2
+    assert (
+        len(dedup_ucas((one, two), {"RJ-1": "commitments", "RJ-2": "commitments"})) == 1
+    )
+    assert len(dedup_ucas((one, two))) == 1
+
+
+def test_a_narrower_uca_joins_a_wider_one_only_under_the_same_declared_parameter():
+    wide, narrow = named_pair()
+    same = {"RJ-1": "commitments", "RJ-2": "commitments"}
+    (kept,) = dedup_ucas((wide, narrow), same)
+    assert kept.from_judgements == ("RJ-1", "RJ-2")
+    other = {"RJ-1": "commitments", "RJ-2": "disclosures"}
+    assert len(dedup_ucas((wide, narrow), other)) == 2
+
+
+def test_twins_collapse_only_under_the_same_declared_parameter():
+    early = ordered_uca(
+        "too_early", "before", cubed(a=("1",)), from_judgements=("RJ-2",)
+    )
+    order = ordered_uca("out_of_order", "out_of_order_with", cubed(a=("1",)))
+    assert len(dedup_ucas((early, order), {"RJ-1": "x_a", "RJ-2": "x_a"})) == 1
+    assert len(dedup_ucas((early, order), {"RJ-1": "x_a", "RJ-2": "x_b"})) == 2

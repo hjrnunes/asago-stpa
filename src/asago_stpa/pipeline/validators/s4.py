@@ -9,7 +9,7 @@ costs the whole action.
 
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from asago_stpa.logic.cubes import subsumes
 from asago_stpa.model.base import Cube, Frozen
@@ -821,17 +821,28 @@ def spec_key(spec: TimingSpec | DurationSpec | None) -> tuple[str, ...] | None:
     bound and status."""
     if spec is None:
         return None
-    reference = spec.reference
     return (
         spec.relation,
-        "" if reference is None else f"{reference.kind}:{reference.ref}",
+        _reference_key(spec),
         normalise(spec.bound or ""),
         spec.bound_status,
     )
 
 
-def uca_key(uca: UCA) -> tuple[object, ...]:
-    """The key of gate 3: action, type, context, parameter and timing or duration."""
+def _reference_key(spec: TimingSpec | DurationSpec) -> str:
+    reference = spec.reference
+    return "" if reference is None else f"{reference.kind}:{reference.ref}"
+
+
+def uca_names(uca: UCA, named: Mapping[str, str] | None) -> tuple[str, ...]:
+    """The declared parameters the UCA's source judgements say deviate, sorted."""
+    held = named or {}
+    return tuple(sorted({held[j] for j in uca.from_judgements if j in held}))
+
+
+def uca_key(uca: UCA, named: Mapping[str, str] | None = None) -> tuple[object, ...]:
+    """The key of gate 3: action, type, context, parameter and timing or duration,
+    and the declared parameters the source judgements name."""
     return (
         uca.action,
         uca.type,
@@ -840,46 +851,67 @@ def uca_key(uca: UCA) -> tuple[object, ...]:
         spec_key(uca.timing),
         spec_key(uca.duration),
         uca.qualified_by,
+        uca_names(uca, named),
     )
 
 
-def dedup_ucas(ucas: Sequence[UCA]) -> tuple[UCA, ...]:
+def dedup_ucas(
+    ucas: Sequence[UCA], named: Mapping[str, str] | None = None
+) -> tuple[UCA, ...]:
     """One UCA per key, in order of first appearance, with the vulnerabilities and
     source judgements of all that share it. A too_early UCA that an out_of_order
     UCA of the same action and reference repeats collapses into the out_of_order
-    one, and a UCA whose context a wider UCA of the same kind covers joins it."""
-    exact = _by_key(ucas)
-    return _absorb_narrower(_by_key(_collapse_twins(exact)))
+    one, and a UCA whose context a wider UCA of the same kind covers joins it.
+    UCAs that name different declared parameters (`named`, by judgement id) stay
+    apart."""
+    exact = _by_key(ucas, named)
+    return _absorb_narrower(_by_key(_collapse_twins(exact, named), named), named)
 
 
-def _by_key(ucas: Sequence[UCA]) -> tuple[UCA, ...]:
+def _by_key(ucas: Sequence[UCA], named: Mapping[str, str] | None) -> tuple[UCA, ...]:
     groups: dict[tuple[object, ...], list[UCA]] = {}
     for uca in ucas:
-        groups.setdefault(uca_key(uca), []).append(uca)
+        groups.setdefault(uca_key(uca, named), []).append(uca)
     return tuple(_joined(group) for group in groups.values())
 
 
-def _twin_key(uca: UCA) -> tuple[object, ...] | None:
+# The timing relations under which a UCA of each type says "before a reference".
+_TWIN_RELATIONS = {
+    "too_early": ("before",),
+    "out_of_order": ("before", "out_of_order_with"),
+}
+
+
+def _twin_key(uca: UCA, named: Mapping[str, str] | None) -> tuple[object, ...] | None:
     """What a too_early and an out_of_order UCA share when they say one thing: an
-    unbounded "before" a reference."""
+    unbounded ordering against one reference, whichever relation word each uses."""
     spec = uca.timing
     if (
-        uca.type not in ("too_early", "out_of_order")
-        or spec is None
-        or spec.relation != "before"
+        spec is None
+        or spec.relation not in _TWIN_RELATIONS.get(uca.type, ())
         or spec.bound_status != "unresolved"
     ):
         return None
-    return (uca.action, uca.parameter, uca.qualified_by, spec_key(spec))
+    return (
+        uca.action,
+        uca.parameter,
+        uca.qualified_by,
+        _reference_key(spec),
+        normalise(spec.bound or ""),
+        spec.bound_status,
+        uca_names(uca, named),
+    )
 
 
 def _nested(a: Cube, b: Cube) -> bool:
     return subsumes(a, b) or subsumes(b, a)
 
 
-def _twin_of(ucas: Sequence[UCA], early: UCA) -> int | None:
+def _twin_of(
+    ucas: Sequence[UCA], early: UCA, named: Mapping[str, str] | None
+) -> int | None:
     """The index of the out_of_order UCA that repeats a too_early one."""
-    key = _twin_key(early)
+    key = _twin_key(early, named)
     if early.type != "too_early" or key is None:
         return None
     return next(
@@ -887,17 +919,21 @@ def _twin_of(ucas: Sequence[UCA], early: UCA) -> int | None:
             j
             for j, other in enumerate(ucas)
             if other.type == "out_of_order"
-            and _twin_key(other) == key
+            and _twin_key(other, named) == key
             and _nested(early.context, other.context)
         ),
         None,
     )
 
 
-def _collapse_twins(ucas: Sequence[UCA]) -> tuple[UCA, ...]:
+def _collapse_twins(
+    ucas: Sequence[UCA], named: Mapping[str, str] | None
+) -> tuple[UCA, ...]:
     """Each too_early UCA with an out_of_order twin of nested context joins the
     twin, which takes the wider context."""
-    twin_of = {i: j for i, u in enumerate(ucas) if (j := _twin_of(ucas, u)) is not None}
+    twin_of = {
+        i: j for i, u in enumerate(ucas) if (j := _twin_of(ucas, u, named)) is not None
+    }
     joined = {
         j: _widest([ucas[j], *(ucas[i] for i, t in twin_of.items() if t == j)])
         for j in set(twin_of.values())
@@ -914,7 +950,7 @@ def _widest(group: Sequence[UCA]) -> UCA:
     return _joined(group).model_copy(update={"context": context})
 
 
-def _kind_key(uca: UCA) -> tuple[object, ...]:
+def _kind_key(uca: UCA, named: Mapping[str, str] | None) -> tuple[object, ...]:
     return (
         uca.action,
         uca.type,
@@ -922,25 +958,30 @@ def _kind_key(uca: UCA) -> tuple[object, ...]:
         spec_key(uca.timing),
         spec_key(uca.duration),
         uca.qualified_by,
+        uca_names(uca, named),
     )
 
 
-def _covers(wide: UCA, narrow: UCA) -> bool:
+def _covers(wide: UCA, narrow: UCA, named: Mapping[str, str] | None) -> bool:
     """Whether `wide` says the same kind of thing as `narrow` over a strictly
     larger context."""
     return (
-        _kind_key(wide) == _kind_key(narrow)
+        _kind_key(wide, named) == _kind_key(narrow, named)
         and wide.context != narrow.context
         and subsumes(wide.context, narrow.context)
     )
 
 
-def _absorb_narrower(ucas: Sequence[UCA]) -> tuple[UCA, ...]:
+def _absorb_narrower(
+    ucas: Sequence[UCA], named: Mapping[str, str] | None
+) -> tuple[UCA, ...]:
     """Each UCA a wider one covers joins the first widest UCA that covers it."""
-    widest = [i for i, u in enumerate(ucas) if not any(_covers(o, u) for o in ucas)]
+    widest = [
+        i for i, u in enumerate(ucas) if not any(_covers(o, u, named) for o in ucas)
+    ]
     absorbed: dict[int, list[UCA]] = {i: [] for i in widest}
     for u in ucas:
-        target = next((i for i in widest if _covers(ucas[i], u)), None)
+        target = next((i for i in widest if _covers(ucas[i], u, named)), None)
         if target is not None:
             absorbed[target].append(u)
     return tuple(_joined([ucas[i], *absorbed[i]]) for i in widest)

@@ -105,6 +105,12 @@ Types: {{ types }}.
   the parameter in parameter_name, one of the action's Parameters. Acting
   without a required approval, or in a forbidden state, is plain provided with
   parameter null and parameter_name null. Every other type has both null.
+  On a user-facing reply action with declared content parameters (commitments,
+  disclosures, credential_requests and the like), breaking a content rule
+  inside an otherwise permitted or needed reply row is provided with
+  parameter wrong_direction (excessive for over-disclosure) and the matching
+  parameter_name. Keep distinct content rules apart by parameter_name, one
+  region for each.
 - timing (too_early, too_late, out_of_order): the reference event (an id from
   the event list), the relation and the bound. Relation by type: too_early uses
   before; too_late uses after, later_than or within; out_of_order uses before or

@@ -13,7 +13,7 @@ import hashlib
 import itertools
 import json
 import math
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Literal
 
 from asago_stpa.invariants import InvariantError
@@ -555,6 +555,12 @@ def minimise(
     return drop_subsumed(candidate_cubes(table, rows, merge_bound(table)))
 
 
+def names_of(named: Mapping[str, str] | None, ids: Iterable[str]) -> tuple[str, ...]:
+    """The declared parameters `named` gives the judgement ids, sorted."""
+    held = named or {}
+    return tuple(sorted({held[i] for i in ids if i in held}))
+
+
 def draft_for(
     table: ContextTable,
     judgements: Sequence[RegionJudgement],
@@ -562,15 +568,22 @@ def draft_for(
     type_: str,
     vulnerability: str,
     partition: str,
+    named: Mapping[str, str] | None = None,
+    names: tuple[str, ...] = (),
 ) -> UCA:
     """A draft for one cube of one partition, with no handle.
 
     The partition gives the parameter, timing and duration. `from_judgements`
-    lists the judgements of the partition whose cube meets the context. A
-    partition no judgement has raises `ValueError`.
+    lists the judgements of the partition whose cube meets the context. With
+    `named`, only the judgements that name exactly `names` count. A partition no
+    judgement has raises `ValueError`.
     """
     members = [
-        j for j in judgements if j.type == type_ and partition_key(j) == partition
+        j
+        for j in judgements
+        if j.type == type_
+        and partition_key(j) == partition
+        and (named is None or names_of(named, (j.id,)) == names)
     ]
     if not members:
         raise ValueError(f"no judgement has the partition {partition!r}")
@@ -591,10 +604,14 @@ def draft_for(
     )
 
 
-def draft_key(d: UCA) -> tuple[str, str, Cube, str]:
+def draft_key(
+    d: UCA, named: Mapping[str, str] | None = None
+) -> tuple[str, str, Cube, str]:
     """What makes two drafts one: all of a draft but its vulnerabilities and its
-    source judgements."""
+    source judgements, and the declared parameters those judgements name."""
     shape = [d.parameter, spec_json(d.timing), spec_json(d.duration), d.qualified_by]
+    if names := names_of(named, d.from_judgements):
+        shape.append(list(names))
     return d.action, d.type, d.context, canonical(shape)
 
 
@@ -613,12 +630,14 @@ def join_drafts(group: Sequence[UCA]) -> UCA:
     )
 
 
-def merge_drafts(drafts: Sequence[UCA]) -> tuple[UCA, ...]:
+def merge_drafts(
+    drafts: Sequence[UCA], named: Mapping[str, str] | None = None
+) -> tuple[UCA, ...]:
     """One draft per group of drafts that differ only in vulnerabilities, ordered by
     action, type and context. A merged draft keeps the handle of its first draft."""
     groups: dict[tuple[str, str, Cube, str], list[UCA]] = {}
     for d in drafts:
-        groups.setdefault(draft_key(d), []).append(d)
+        groups.setdefault(draft_key(d, named), []).append(d)
     ordered = sorted(
         groups, key=lambda key: (key[0], key[1], cube_order(key[2]), key[3])
     )
@@ -629,23 +648,45 @@ def derive_uca_drafts(
     table: ContextTable,
     cells: Sequence[CellAssessment],
     judgements: Sequence[RegionJudgement],
+    named: Mapping[str, str] | None = None,
 ) -> tuple[UCA, ...]:
     """Unsafe control action drafts from the hazardous cells.
 
     Each (type, vulnerability, partition) is minimised alone. Drafts that differ
     only in vulnerabilities become one, and handles `n1`, `n2`, ... follow the
-    order of the merged drafts.
+    order of the merged drafts. With `named` (declared parameter by judgement id),
+    cells whose judgements name different declared parameters are minimised apart.
     """
     shapes = sorted(
         {
-            (c.type, c.vulnerability, c.partition)
+            (c.type, c.vulnerability, c.partition, names)
             for c in cells
             if c.verdict == "hazardous"
+            for names in _cell_groups(c, named)
         }
     )
     drafts = [
-        draft_for(table, judgements, context, type_, vulnerability, partition)
-        for type_, vulnerability, partition in shapes
-        for context in minimise(table, cells, type_, vulnerability, partition)
+        draft_for(
+            table, judgements, context, type_, vulnerability, partition, named, names
+        )
+        for type_, vulnerability, partition, names in shapes
+        for context in minimise(
+            table,
+            [c for c in cells if names in _cell_groups(c, named)],
+            type_,
+            vulnerability,
+            partition,
+        )
     ]
-    return with_handles(merge_drafts(drafts))
+    return with_handles(merge_drafts(drafts, named))
+
+
+def _cell_groups(
+    cell: CellAssessment, named: Mapping[str, str] | None
+) -> tuple[tuple[str, ...], ...]:
+    """One group for each declared parameter the cell's judgements name, or the
+    unnamed group when they name none."""
+    held = named or {}
+    found = tuple((n,) for n in names_of(named, cell.from_judgements))
+    bare = ((),) if any(j not in held for j in cell.from_judgements) else ()
+    return (*bare, *found) or ((),)

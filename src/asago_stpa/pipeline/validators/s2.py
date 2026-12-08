@@ -159,6 +159,7 @@ def build_tool_refs(out: Stage2BuildOutput, frame: Frame) -> tuple[str, ...]:
 def build_text_problems(out: Stage2BuildOutput) -> tuple[str, ...]:
     """Each name, statement and label of a build reply must hold text."""
     return (
+        *checks.parameter_problems(out.control_actions),
         *blank_problems("entities.name", ((e.temp_id, e.name) for e in out.entities)),
         *blank_problems(
             "responsibilities.text", ((r.temp_id, r.text) for r in out.responsibilities)
@@ -177,6 +178,7 @@ def review_text_problems(rev: Stage2ReviewOutput) -> tuple[str, ...]:
     """Each statement, label and note of a review reply must hold text."""
     add = rev.additions
     return (
+        *checks.parameter_problems(add.control_actions),
         *blank_problems(
             "additions.responsibilities.text",
             ((r.temp_id, r.text) for r in add.responsibilities),
@@ -427,6 +429,7 @@ def combine_actions(group: Sequence[ControlActionOut]) -> ControlActionOut:
                 *(g.issuer_responsibility_refs for g in group)
             ),
             "spans": union_ordered(*(g.spans for g in group)),
+            "parameters": union_ordered(*(g.parameters for g in group)),
         }
     )
 
