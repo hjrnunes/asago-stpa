@@ -64,7 +64,12 @@ from asago_stpa.pipeline.schemas.s4 import (
     Stage4ActionJudgement,
     TimingOut,
 )
-from asago_stpa.pipeline.stages.s4_facts import Domains, controller_of, left_out
+from asago_stpa.pipeline.stages.s4_facts import (
+    Domains,
+    controller_of,
+    inbound_events,
+    left_out,
+)
 from asago_stpa.pipeline.validators.common import strip_articles
 from asago_stpa.pipeline.validators.s4 import (
     Reading,
@@ -698,6 +703,7 @@ def write_action(snap: Snapshot, w: Written) -> Snapshot:
         parameters=tuple(p.name for p in w.action.params),
         regions=w.judgement.regions,
         needs=w.judgement.function_needs,
+        inbound_events=inbound_events(snap, w.action),
     )
     kept, rejected = apply_region_gates(w.judgement.regions, dict(w.columns), reply)
     snap, table = add_table(snap, w)

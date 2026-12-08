@@ -387,3 +387,33 @@ def test_the_judge_rule_names_modes_and_gates_in_any_column_of_the_table():
     assert "name only the values in its context" in system
     assert "name the vulnerability it would realise if it ran while" in system
     assert "stays allowed while the mode or gate is active" in system
+
+
+def test_inbound_events_are_the_items_that_flow_to_the_controller():
+    from asago_stpa.model.structure import InformationFlow
+    from asago_stpa.pipeline.stages.s4_facts import inbound_events
+
+    snap = frozen()
+    action = snap.control_actions[0]
+    assert inbound_events(snap, action) == frozenset()
+    flows = (
+        InformationFlow(
+            id="IF-8",
+            item="II-1",
+            source="E-9",
+            sink="E-1",
+            role="required",
+            basis="inference",
+        ),
+        InformationFlow(
+            id="IF-9",
+            item="II-2",
+            source="E-1",
+            sink="E-9",
+            role="required",
+            basis="inference",
+        ),
+    )
+    snap = snap.model_copy(update={"information_flows": flows})
+    assert inbound_events(snap, action) == frozenset({"II-1"})
+    assert inbound_events(snap, make_action(9, "orphan", "R-9")) == frozenset()

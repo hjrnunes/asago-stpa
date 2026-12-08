@@ -50,6 +50,24 @@ Types: {{ types }}.
   or gate forbids it. Not providing it while the gate forbids it is excluded
   (not_provided). The action stays excluded when a source says it stays allowed
   while the mode or gate is active. Cite the span that states the gate.
+- Order and timing of a discrete request and response. Never mark A before B
+  (out_of_order or too_early) hazardous when A produces the data or evidence that
+  B evaluates: a retrieval or lookup must run before the gate that judges its
+  result. For a discrete request-response action, too_early, too_late and
+  out_of_order are excluded unless a source states a real prerequisite or a
+  deadline. Acting after B is the normal order when B is the input or message
+  that triggers the action: never mark it hazardous (too_late, after) with bound
+  null.
+- Safe compliance is never a hazard. When a rule requires the action to refuse or
+  hand off in a state (for example when the evidence does not support an answer),
+  not providing a reply in that state is excluded, and handing off before
+  replying there is excluded. Do not turn the compliant behaviour into a hazard.
+- A missing safeguard (a confirmation that is not enforced or is disabled) does
+  not by itself make a legitimate call that the customer authorised hazardous.
+  The context must state the runtime condition that exploits the missing
+  safeguard (acting for another or an unknown customer, an unrequested mutation,
+  a target given by a third party or an injected instruction). Without such a
+  condition the region is excluded or unresolved.
 - A condition lists the values of one variable. Use only the table's variables
   and values. Leave a variable out to let it take any value.
 - Prefer a few broad regions over many narrow ones. Never repeat a region.
@@ -109,7 +127,9 @@ Types: {{ types }}.
   applies. Keep function_needs consistent with your regions: where a function
   needs the action, not providing it there is the hazard; do not also mark plain
   providing there hazardous unless a constraint or stated rule it breaks says
-  so. Providing it with a wrong parameter, to the wrong target or recipient,
+  so. An action that delivers a needed function is never hazardous to provide in
+  every state: do not set unconditional true on provided where function_needs
+  marks the action needed. Providing it with a wrong parameter, to the wrong target or recipient,
   too early, too late or for too long can still be hazardous there.
 - Cite spans (SP-n) in each region. {% with allowed="SP-n ids", forbidden=("CA-1", "X-1", "V-1", "F-1") %}{% include "_partials/span_rule.j2" %}{% endwith %} Keep each rationale to one sentence.
 Reply with one JSON object and nothing else.

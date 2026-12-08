@@ -1,4 +1,4 @@
-"""Cube algebra: membership, intersection and product size.
+"""Cube algebra: membership, intersection, subsumption and product size.
 
 A cube lists some variables and the values each may take. A variable the cube
 does not list may take any value.
@@ -34,6 +34,17 @@ def intersects(a: Cube, b: Cube) -> bool:
         known = shared.get(entry.var)
         shared[entry.var] = entry.values if known is None else known & entry.values
     return all(shared.values())
+
+
+def subsumes(wider: Cube, narrower: Cube) -> bool:
+    """Whether every assignment in `narrower` lies in `wider`.
+
+    Each variable `wider` lists must be listed by `narrower` with values that all
+    lie in the values `wider` allows. A cube that lists nothing holds every
+    assignment, so it subsumes any cube.
+    """
+    held = {entry.var: entry.values for entry in narrower}
+    return all(entry.var in held and held[entry.var] <= entry.values for entry in wider)
 
 
 def product_size(columns: tuple[tuple[str, tuple[str, ...]], ...]) -> int:

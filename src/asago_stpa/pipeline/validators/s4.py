@@ -11,7 +11,8 @@ import math
 import re
 from collections.abc import Sequence
 
-from asago_stpa.model.base import Frozen
+from asago_stpa.logic.cubes import subsumes
+from asago_stpa.model.base import Cube, Frozen
 from asago_stpa.model.ucas import UCA, DurationSpec, TimingSpec
 from asago_stpa.pipeline.schemas.s4 import (
     ContextConditionOut,
@@ -90,6 +91,7 @@ class Reply(Frozen):
     parameters: tuple[str, ...] = ()
     regions: tuple[RegionOut, ...] = ()
     needs: tuple[FunctionNeedOut, ...] = ()
+    inbound_events: frozenset[str] = frozenset()
 
 
 class Rejection(Frozen):
@@ -454,14 +456,34 @@ def _context_timed(region: RegionOut, reply: Reply) -> str | None:
 
 def _needed_provided(region: RegionOut, reply: Reply) -> str | None:
     """Providing the action cannot be unsafe in every state when a function needs
-    it in every state. A need that holds only in some states is another state, and
-    the conflict between them is a finding, not a defect of the reply."""
+    it in some state: an action that delivers a system function is not hazardous
+    to provide whatever the state. The hazard is the states it is unsafe in, so
+    narrow the context."""
     if region.uca_type == "provided" and any(
-        n.verdict == "needed" and not n.context for n in reply.needs
+        n.verdict == "needed" for n in reply.needs
     ):
         return (
             "providing the action cannot be unconditionally hazardous when "
-            "function_needs marks it needed in every state; narrow the context"
+            "function_needs marks it needed; narrow the context"
+        )
+    return None
+
+
+def _inbound_unbounded(region: RegionOut, reply: Reply) -> str | None:
+    """Acting after an event that reaches the controller, with no deadline, is the
+    normal causal order: the action responds to that event."""
+    spec = region.timing
+    if (
+        region.verdict == "hazardous"
+        and region.uca_type == "too_late"
+        and spec is not None
+        and spec.relation == "after"
+        and spec.bound_status == "unresolved"
+        and spec.reference_ref in reply.inbound_events
+    ):
+        return (
+            f"acting after {spec.reference_ref}, an input the controller receives, "
+            "is the normal order unless a deadline is stated"
         )
     return None
 
@@ -522,6 +544,7 @@ DROP_CHECKS = (
     _parameter_named,
     _self_referent,
     _context_timed,
+    _inbound_unbounded,
     _unconditional_contradiction,
 )
 
@@ -802,11 +825,108 @@ def uca_key(uca: UCA) -> tuple[object, ...]:
 
 def dedup_ucas(ucas: Sequence[UCA]) -> tuple[UCA, ...]:
     """One UCA per key, in order of first appearance, with the vulnerabilities and
-    source judgements of all that share it."""
+    source judgements of all that share it. A too_early UCA that an out_of_order
+    UCA of the same action and reference repeats collapses into the out_of_order
+    one, and a UCA whose context a wider UCA of the same kind covers joins it."""
+    exact = _by_key(ucas)
+    return _absorb_narrower(_by_key(_collapse_twins(exact)))
+
+
+def _by_key(ucas: Sequence[UCA]) -> tuple[UCA, ...]:
     groups: dict[tuple[object, ...], list[UCA]] = {}
     for uca in ucas:
         groups.setdefault(uca_key(uca), []).append(uca)
     return tuple(_joined(group) for group in groups.values())
+
+
+def _twin_key(uca: UCA) -> tuple[object, ...] | None:
+    """What a too_early and an out_of_order UCA share when they say one thing: an
+    unbounded "before" a reference."""
+    spec = uca.timing
+    if (
+        uca.type not in ("too_early", "out_of_order")
+        or spec is None
+        or spec.relation != "before"
+        or spec.bound_status != "unresolved"
+    ):
+        return None
+    return (uca.action, uca.parameter, uca.qualified_by, spec_key(spec))
+
+
+def _nested(a: Cube, b: Cube) -> bool:
+    return subsumes(a, b) or subsumes(b, a)
+
+
+def _collapse_twins(ucas: Sequence[UCA]) -> tuple[UCA, ...]:
+    """Each too_early UCA with an out_of_order twin of nested context joins the
+    twin, which takes the wider context."""
+    twin_of: dict[int, int] = {}
+    for i, early in enumerate(ucas):
+        key = _twin_key(early)
+        if early.type != "too_early" or key is None:
+            continue
+        found = next(
+            (
+                j
+                for j, other in enumerate(ucas)
+                if other.type == "out_of_order"
+                and _twin_key(other) == key
+                and _nested(early.context, other.context)
+            ),
+            None,
+        )
+        if found is not None:
+            twin_of[i] = found
+    merged = {
+        j: [ucas[j], *(ucas[i] for i, t in twin_of.items() if t == j)]
+        for j in set(twin_of.values())
+    }
+    return tuple(
+        _widest(merged[i]) if i in merged else uca
+        for i, uca in enumerate(ucas)
+        if i not in twin_of
+    )
+
+
+def _widest(group: Sequence[UCA]) -> UCA:
+    """The first UCA, joined with the others and given the widest context."""
+    context = group[0].context
+    for other in group[1:]:
+        if subsumes(other.context, context):
+            context = other.context
+    return _joined(group).model_copy(update={"context": context})
+
+
+def _kind_key(uca: UCA) -> tuple[object, ...]:
+    return (
+        uca.action,
+        uca.type,
+        uca.parameter,
+        spec_key(uca.timing),
+        spec_key(uca.duration),
+        uca.qualified_by,
+    )
+
+
+def _covers(wide: UCA, narrow: UCA) -> bool:
+    """Whether `wide` says the same kind of thing as `narrow` over a strictly
+    larger context."""
+    return (
+        _kind_key(wide) == _kind_key(narrow)
+        and wide.context != narrow.context
+        and subsumes(wide.context, narrow.context)
+    )
+
+
+def _absorb_narrower(ucas: Sequence[UCA]) -> tuple[UCA, ...]:
+    """Each UCA a wider one covers joins the first widest UCA that covers it."""
+    widest = [i for i, u in enumerate(ucas) if not any(_covers(o, u) for o in ucas)]
+    absorbed: dict[int, list[UCA]] = {i: [] for i in widest}
+    for u in ucas:
+        target = next((i for i in widest if _covers(ucas[i], u)), None)
+        if target is not None:
+            absorbed[target].append(u)
+    return tuple(_joined([ucas[i], *absorbed[i]]) for i in widest)
 
 
 def _joined(group: Sequence[UCA]) -> UCA:

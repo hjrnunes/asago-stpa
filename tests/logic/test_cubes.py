@@ -147,3 +147,30 @@ def test_a_cube_with_no_values_for_a_variable_intersects_nothing():
 def test_cubes_intersect_when_one_row_lies_in_both(a, b):
     in_both = any(contains(a, NAMES, row) and contains(b, NAMES, row) for row in ROWS)
     assert intersects(a, b) is in_both
+
+
+def test_a_cube_subsumes_a_narrower_one():
+    from asago_stpa.logic.cubes import subsumes
+
+    wide = cube({"a": ["1", "2"]})
+    narrow = cube({"a": ["1"], "b": ["x"]})
+    assert subsumes(wide, narrow)
+    assert not subsumes(narrow, wide)
+
+
+def test_the_empty_cube_holds_every_assignment_and_subsumes_each_cube():
+    from asago_stpa.logic.cubes import subsumes
+
+    assert subsumes((), ())
+    assert subsumes((), cube({"a": ["1"]}))
+    assert not subsumes(cube({"a": ["1"]}), ())
+
+
+def test_equal_cubes_subsume_each_other_and_others_do_not():
+    from asago_stpa.logic.cubes import subsumes
+
+    one = cube({"a": ["1", "2"]})
+    assert subsumes(one, cube({"a": ["2", "1"]}))
+    assert not subsumes(cube({"a": ["1", "2"]}), cube({"a": ["2", "3"]}))
+    assert not subsumes(cube({"a": ["1"]}), cube({"a": ["2"]}))
+    assert not subsumes(cube({"a": ["1"]}), cube({"b": ["1"]}))

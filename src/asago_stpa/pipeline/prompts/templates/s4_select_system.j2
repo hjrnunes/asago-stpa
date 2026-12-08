@@ -19,4 +19,10 @@ Choose the context variables that decide whether this action is safe:
 - A variable that another entity sets on the agent while it runs (a mode or a gate,
   such as whether its tools are enabled) is a candidate even when no constraint
   names it: it is a candidate for any action it governs.
+- Choose a gate, approval or confirmation variable only for an action the sources
+  state that gate governs. Never attach the confirmation or approval of a mutating
+  tool to a read-only action such as a lookup, list or get.
+- Choose variables of runtime state (who the request is for, what the evidence
+  shows, the live mode), not a variable that only restates how the deployment is
+  configured.
 Reply with one JSON object and nothing else.

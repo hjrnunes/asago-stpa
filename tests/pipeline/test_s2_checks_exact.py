@@ -82,3 +82,28 @@ def test_a_compound_action_gets_its_reason_in_exact_words():
         "operations. Keep a non-tool action atomic, one decision or one "
         "operation, and write one action for each.",
     )
+
+
+def test_a_trigger_clause_in_a_non_tool_label_is_compound():
+    labels = (
+        "hand off case when the gate forces it",
+        "Hand off case IF unsupported",
+        "refund order unless it shipped",
+    )
+    odd = [
+        action(f"CA{i}", "R1", "E1", None, label, "R1")
+        for i, label in enumerate(labels)
+    ]
+    found = checks.compound_actions(odd)
+    assert [why for _, _, why in found] == [
+        "it carries a trigger or condition clause (state it as a step 3 context)"
+    ] * 3
+
+
+def test_tool_labels_and_words_that_contain_a_trigger_word_are_not_flagged():
+    tool = action("CA1", "R1", "E1", "TL1", "send when ready", "R1")
+    words = [
+        action("CA2", "R1", "E1", None, label, "R1")
+        for label in ("verify identity", "whenever", "notify wife", "answer customer")
+    ]
+    assert checks.compound_actions([tool, *words]) == ()

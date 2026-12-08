@@ -123,6 +123,14 @@ def why_unusable(domain: tuple[str, ...]) -> str:
     return f"it has {len(domain)} values; a column holds {MIN_VALUES} to {MAX_VALUES}"
 
 
+def inbound_events(snap: Snapshot, action: ControlAction) -> frozenset[str]:
+    """The information items that flow to the controller of `action`."""
+    controller = controller_of(snap, action)
+    if controller is None:
+        return frozenset()
+    return frozenset(f.item for f in snap.information_flows if f.sink == controller.id)
+
+
 def event_ids(snap: Snapshot) -> tuple[str, ...]:
     """The ids a timing or duration may name as its reference event."""
     return (

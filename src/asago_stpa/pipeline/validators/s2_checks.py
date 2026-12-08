@@ -17,6 +17,7 @@ OPPOSITE = re.compile(
     rf"|\b{REFUSE}\b[^.;]*\bor\b[^.;]*\b{GRANT}\b",
     re.IGNORECASE,
 )
+TRIGGER_CLAUSE = re.compile(r"\s(?:when|if|unless)\s", re.IGNORECASE)
 
 
 def enforced_gaps(a: ConstraintAssessmentOut) -> tuple[str, ...]:
@@ -86,6 +87,8 @@ def compound_reason(label: str) -> str | None:
         return "it joins opposite decisions"
     if label.count(",") > MAX_LIST_COMMAS:
         return "it lists several operations"
+    if TRIGGER_CLAUSE.search(label):
+        return "it carries a trigger or condition clause (state it as a step 3 context)"
     return None
 
 

@@ -377,7 +377,7 @@ def test_each_drop_reason_says_why_in_exact_words():
     )
     assert rules.drop_reason(sure, Reply(action="CA-1", needs=(need,))) == (
         "providing the action cannot be unconditionally hazardous when "
-        "function_needs marks it needed in every state; narrow the context"
+        "function_needs marks it needed; narrow the context"
     )
     safe = region("provided", verdict="excluded")
     assert rules.drop_reason(sure, Reply(action="CA-1", regions=(safe,))) == (

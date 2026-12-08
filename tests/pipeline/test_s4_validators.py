@@ -549,6 +549,12 @@ def needed(context=()):
     )
 
 
+def not_needed():
+    return FunctionNeedOut(
+        context=(), function_refs=("F-1",), verdict="not_needed", rationale="r"
+    )
+
+
 def test_a_genuine_unconditional_hazard_stands():
     (why,) = reasons(unconditional())
     assert why is None
@@ -567,7 +573,11 @@ def test_providing_is_not_unconditionally_hazardous_when_a_function_needs_it():
     (why,) = reasons(only, needs=(needed(),))
     assert "marks it needed" in (why or "")
     (narrow,) = reasons(only, needs=(needed((cond("X-1", "yes"),)),))
-    assert narrow is None
+    assert "marks it needed" in (narrow or "")
+    (absent,) = reasons(only, needs=(not_needed(),))
+    assert absent is None
+    (conditional,) = reasons(region("provided"), needs=(needed(),))
+    assert conditional is None
     assert any("needed" in p for p in problems_of(only, needs=(needed(),)))
     (late,) = reasons(unconditional("not_provided"), needs=(needed(),))
     assert late is None
@@ -837,3 +847,116 @@ def test_a_hazardous_gate_region_passes_though_no_listed_constraint_repeats_the_
         update={"rationale": "The mode forbids it, so providing it breaks the rule."}
     )
     assert check_judgement(full(gate), judge_facts()) == ()
+
+
+# Unbounded "after" an inbound trigger, twins and subsumed contexts.
+
+
+def after(ref, bound=None):
+    return timing(ref=ref, bound=bound, relation="after")
+
+
+def inbound(*regions, events=("II-1",)):
+    reply = Reply(action="CA-1", regions=regions, inbound_events=frozenset(events))
+    return [drop_reason(r, reply) for r in regions]
+
+
+def test_acting_after_an_inbound_trigger_without_a_bound_is_dropped():
+    late_region = region("too_late", timing=after("II-1"))
+    (why,) = inbound(late_region)
+    assert "normal order" in (why or "")
+    kept, rejected = apply_region_gates(
+        (late_region,),
+        DOMAINS,
+        Reply(
+            action="CA-1", regions=(late_region,), inbound_events=frozenset({"II-1"})
+        ),
+    )
+    assert kept == () and "II-1" in rejected[0].reason
+
+
+def test_a_bounded_or_non_inbound_or_excluded_too_late_stays():
+    assert inbound(region("too_late", timing=after("II-1", "5 minutes"))) == [None]
+    assert inbound(region("too_late", timing=after("CA-2"))) == [None]
+    assert inbound(region("too_late", timing=after("II-1"), verdict="excluded")) == [
+        None
+    ]
+    assert inbound(
+        region("too_late", timing=timing(ref="II-1", relation="within"))
+    ) == [None]
+    assert inbound(region("too_late", timing=after("II-1")), events=()) == [None]
+
+
+def cubed(**entries):
+    return cube({k: list(v) for k, v in entries.items()})
+
+
+def early_uca(kind, ctx, **kw):
+    spec = TimingSpec(
+        reference=EventRef(kind="action", ref="CA-2"),
+        relation="before",
+        bound=None,
+        bound_status="unresolved",
+    )
+    return uca(type=kind, timing=spec, context=ctx, **kw)
+
+
+def test_a_too_early_twin_collapses_into_the_out_of_order_one_with_the_wider_context():
+    early = early_uca(
+        "too_early",
+        cubed(a=("1", "2")),
+        vulnerabilities=("V-2",),
+        from_judgements=("RJ-2",),
+    )
+    order = early_uca("out_of_order", cubed(a=("1",)))
+    (kept,) = dedup_ucas((early, order))
+    assert kept.type == "out_of_order"
+    assert kept.context == cubed(a=("1", "2"))
+    assert kept.vulnerabilities == ("V-1", "V-2")
+    assert kept.from_judgements == ("RJ-1", "RJ-2")
+    (same,) = dedup_ucas((early_uca("too_early", cubed(a=("1",))), order))
+    assert same.type == "out_of_order"
+
+
+def test_twins_stay_apart_when_timing_parameter_qualifier_or_context_differ():
+    order = early_uca("out_of_order", cubed(a=("1",)))
+    assert len(dedup_ucas((early_uca("too_early", cubed(b=("1",))), order))) == 2
+    assert (
+        len(
+            dedup_ucas(
+                (early_uca("too_early", cubed(a=("1",)), qualified_by=("X-9",)), order)
+            )
+        )
+        == 2
+    )
+    other = uca(type="too_early", context=cubed(a=("1",)), timing=late("1 day"))
+    assert len(dedup_ucas((other, order))) == 2
+    assert (
+        len(
+            dedup_ucas(
+                (early_uca("too_early", cubed(a=("1",)), parameter="excessive"), order)
+            )
+        )
+        == 2
+    )
+
+
+def test_a_narrower_uca_of_the_same_kind_joins_the_wider_one():
+    wide = uca(context=cubed(a=("1", "2")), vulnerabilities=("V-3",))
+    narrow = uca(
+        context=cubed(a=("1",), b=("x",)),
+        vulnerabilities=("V-2",),
+        from_judgements=("RJ-2",),
+    )
+    middle = uca(context=cubed(a=("1",)), vulnerabilities=("V-4",))
+    (kept,) = dedup_ucas((narrow, middle, wide))
+    assert kept.context == cubed(a=("1", "2"))
+    assert kept.vulnerabilities == ("V-2", "V-3", "V-4")
+    assert kept.from_judgements == ("RJ-1", "RJ-2")
+
+
+def test_incomparable_or_differently_typed_contexts_are_kept_in_order():
+    left = uca(context=cubed(a=("1",)))
+    right = uca(context=cubed(a=("2",)))
+    other = uca(type="provided", context=cubed(a=("1", "2")))
+    assert dedup_ucas((left, right, other)) == (left, right, other)
