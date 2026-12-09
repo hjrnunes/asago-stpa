@@ -56,6 +56,42 @@ def test_build_references_spans_and_ids_are_checked():
         assert needle in joined
 
 
+def test_a_self_targeted_control_action_is_a_problem():
+    out = good_build()
+    own = out.control_actions[0].model_copy(
+        update={"target_ref": "E2", "holder_ref": "E2"}
+    )
+    bad = with_(out, control_actions=(own, *out.control_actions[1:]))
+    problems = rules.build_problems(bad, FRAME)
+    assert any(
+        f"control action {own.temp_id} has holder_ref and target_ref both E2" in p
+        and "set target_ref to the entity acted on" in p
+        for p in problems
+    )
+    assert not any("both" in p for p in rules.build_problems(out, FRAME))
+
+
+def test_a_self_targeted_added_action_is_a_problem():
+    new = additions(
+        actions=(
+            ControlActionOut(
+                temp_id="N2",
+                holder_ref="E-1",
+                target_ref="E-1",
+                tool_id=None,
+                label="ask itself",
+                issuer_responsibility_refs=("R-4",),
+                spans=(),
+            ),
+        )
+    )
+    rev = good_review().model_copy(update={"additions": new})
+    assert any(
+        "added control action N2 has holder_ref and target_ref both E-1" in p
+        for p in rules.review_problems(rev, numbered(), FRAME)
+    )
+
+
 def test_an_empty_build_is_a_problem():
     empty = with_(
         good_build(),

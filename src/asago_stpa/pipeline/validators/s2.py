@@ -156,6 +156,20 @@ def build_tool_refs(out: Stage2BuildOutput, frame: Frame) -> tuple[str, ...]:
     )
 
 
+def self_target_problems(
+    label: str, actions: Iterable[ControlActionOut]
+) -> tuple[str, ...]:
+    """A control action is what a controller does to another entity."""
+    return tuple(
+        f"{label} {a.temp_id} has holder_ref and target_ref both {a.holder_ref}. "
+        "A control action acts on a different entity: set target_ref to the "
+        "entity acted on (not holder_ref), or drop the action if the controller "
+        "only acts on itself."
+        for a in actions
+        if a.holder_ref and a.holder_ref == a.target_ref
+    )
+
+
 def build_text_problems(out: Stage2BuildOutput) -> tuple[str, ...]:
     """Each name, statement and label of a build reply must hold text."""
     return (
@@ -235,6 +249,7 @@ def build_problems(
     return (
         *build_ids(out),
         *build_refs(out, frame),
+        *self_target_problems("control action", out.control_actions),
         *build_content(out, frame),
         *compound,
     )
@@ -869,7 +884,10 @@ def review_problems(
         else ()
     )
     refs = review_refs(rev, out, frame)
-    text = review_text_problems(rev)
+    text = (
+        *review_text_problems(rev),
+        *self_target_problems("added control action", rev.additions.control_actions),
+    )
     if refs:
         return (*review_ids(rev, out), *refs, *text, *spans, *strict)
     extended = extend(out, rev.additions)[0]

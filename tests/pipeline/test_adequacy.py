@@ -39,7 +39,13 @@ def idle_agent():
     """A build where the owner holds every action, and a scope that agrees."""
     build = good_build()
     owned = tuple(
-        a.model_copy(update={"holder_ref": "E1", "issuer_responsibility_refs": ("R4",)})
+        a.model_copy(
+            update={
+                "holder_ref": "E1",
+                "target_ref": "E4" if a.target_ref == "E1" else a.target_ref,
+                "issuer_responsibility_refs": ("R4",),
+            }
+        )
         for a in build.control_actions
     )
     base = good_scope()

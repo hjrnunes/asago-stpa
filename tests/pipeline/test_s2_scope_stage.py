@@ -269,7 +269,13 @@ def test_no_agent_in_scope_stops_the_run_at_the_checkpoint():
 def test_an_agent_that_issues_nothing_stops_the_run_at_the_checkpoint():
     build = good_build()
     owned = tuple(
-        a.model_copy(update={"holder_ref": "E1", "issuer_responsibility_refs": ("R4",)})
+        a.model_copy(
+            update={
+                "holder_ref": "E1",
+                "target_ref": "E4" if a.target_ref == "E1" else a.target_ref,
+                "issuer_responsibility_refs": ("R4",),
+            }
+        )
         for a in build.control_actions
     )
     result = run2(
