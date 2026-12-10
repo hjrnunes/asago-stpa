@@ -1,6 +1,8 @@
 """Stage 3 replies: process models per controller and the coordination check."""
 
-from typing import Literal
+from typing import Any, Literal
+
+from pydantic import ConfigDict
 
 from asago_stpa.model.base import Duration, Frozen
 from asago_stpa.model.structure import BeliefCategory
@@ -66,14 +68,64 @@ class ControllerProfileOut(Frozen):
     outputs: ProfileRowOut
 
 
+class StateOut(Frozen):
+    """The values one variable takes, as a condition or an effect."""
+
+    variable_ref: RefStr
+    values: tuple[str, ...]
+
+
+class DomainConstraintOut(Frozen):
+    """A combination of states of two or more variables that cannot occur."""
+
+    forbids: tuple[StateOut, ...]
+    reason: str
+    spans: Spans
+
+
+class ValueOrderOut(Frozen):
+    """The values of one variable from weakest to strongest on a named scale."""
+
+    variable_ref: RefStr
+    ordered_values: tuple[str, ...]
+    scale: str
+    spans: Spans
+
+
+class ActionTransitionOut(Frozen):
+    """What one control action requires, produces and precedes."""
+
+    action_ref: RefStr
+    requires_state: tuple[StateOut, ...]
+    produces: tuple[StateOut, ...]
+    precedes: tuple[RefStr, ...]
+    terminal: bool
+    deadline_after: tuple[RefStr, ...]
+    spans: Spans
+
+
+_STRUCTURE_FIELDS = ("domain_constraints", "value_orders", "action_transitions")
+
+
+def _require_structure(schema: dict[str, Any]) -> None:
+    """Send the structure fields to the model as required, while a reply that
+    leaves them out still reads as one with none."""
+    schema["required"] = sorted({*schema["required"], *_STRUCTURE_FIELDS})
+
+
 class Stage3ProcessModelOutput(Frozen):
     """`stage3_process_model|<entity_id>|`"""
+
+    model_config = ConfigDict(json_schema_extra=_require_structure)
 
     variables: tuple[VariableOut, ...]
     beliefs: tuple[BeliefOut, ...]
     belief_updates: tuple[BeliefUpdateOut, ...]
     loop_assessments: tuple[LoopAssessmentOut, ...]
     controller_profile: ControllerProfileOut
+    domain_constraints: tuple[DomainConstraintOut, ...] = ()
+    value_orders: tuple[ValueOrderOut, ...] = ()
+    action_transitions: tuple[ActionTransitionOut, ...] = ()
 
 
 class CoordinationAssessmentOut(Frozen):

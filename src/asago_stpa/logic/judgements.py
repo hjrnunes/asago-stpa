@@ -462,27 +462,45 @@ def merging_pairs(
                     yield a, b
 
 
-def cube_within(cube_: Cube, table: ContextTable, rows: frozenset[Row]) -> bool:
-    """Whether every row of the cube's full product is in the table and in `rows`.
+def cube_within(
+    cube_: Cube,
+    table: ContextTable,
+    rows: frozenset[Row],
+    dont_cares: frozenset[Row] = frozenset(),
+) -> bool:
+    """Whether the cube covers a row of `rows` and every row of its full product
+    is in the table and in `rows`, or is one of the `dont_cares`.
 
-    A product larger than `rows` cannot be inside it, so it is rejected before
-    any row is built.
+    A don't-care is a row the table leaves out because it cannot occur. A
+    product larger than the rows and don't-cares together cannot be inside them,
+    so it is rejected before any row is built.
     """
+    allowed = rows | dont_cares
     sets = column_sets(cube_, table.columns)
-    if math.prod(len(values) for values in sets) > len(rows):
+    if math.prod(len(values) for values in sets) > len(allowed):
         return False
     wanted = set(itertools.product(*sets))
-    return wanted <= rows and wanted <= set(table.rows)
+    return (
+        bool(wanted & rows)
+        and wanted <= allowed
+        and wanted <= set(table.rows) | dont_cares
+    )
 
 
 def merge_round(
-    cubes: frozenset[Cube], table: ContextTable, rows: frozenset[Row]
+    cubes: frozenset[Cube],
+    table: ContextTable,
+    rows: frozenset[Row],
+    dont_cares: frozenset[Row] = frozenset(),
 ) -> frozenset[Cube]:
-    """The cubes new to `cubes` that merging a pair of them makes and `rows` holds."""
+    """The cubes new to `cubes` that merging a pair of them makes and `rows`
+    with `dont_cares` hold."""
     merged = (
         merge_pair(a, b, table.columns) for a, b in merging_pairs(cubes, table.columns)
     )
-    return frozenset(m for m in merged if m is not None and cube_within(m, table, rows))
+    return frozenset(
+        m for m in merged if m is not None and cube_within(m, table, rows, dont_cares)
+    )
 
 
 def merge_bound(table: ContextTable) -> int:
@@ -497,19 +515,26 @@ def merge_bound(table: ContextTable) -> int:
 
 
 def candidate_cubes(
-    table: ContextTable, rows: frozenset[Row], bound: int
+    table: ContextTable,
+    rows: frozenset[Row],
+    bound: int,
+    dont_cares: frozenset[Row] = frozenset(),
 ) -> tuple[Cube, ...]:
-    """Every cube whose full product lies in the table and in `rows`, sorted.
+    """Every cube whose full product lies in the table and in `rows`, sorted. A
+    don't-care row may sit in a cube that also covers a row of `rows`.
 
-    Merging starts from one cube per row and ends when a round adds nothing.
-    Reaching `bound` rounds with cubes still being added raises `InvariantError`.
+    Merging starts from one cube per row and don't-care and ends when a round
+    adds nothing; a cube that covers no row of `rows` is then left out. Reaching
+    `bound` rounds with cubes still being added raises `InvariantError`.
     """
     present = rows & frozenset(table.rows)
-    found = frozenset(row_cube(row, table.columns) for row in present)
+    free = dont_cares - frozenset(table.rows)
+    found = frozenset(row_cube(row, table.columns) for row in present | free)
     for _ in range(bound):
-        added = merge_round(found, table, present)
+        added = merge_round(found, table, present | free, free)
         if not added:
-            return tuple(sorted(found, key=cube_order))
+            kept = (c for c in found if cube_within(c, table, present, free))
+            return tuple(sorted(kept, key=cube_order))
         found |= added
     raise InvariantError(f"minimise: merging did not settle after {bound} rounds")
 
@@ -548,11 +573,17 @@ def minimise(
     type_: str,
     vulnerability: str,
     partition: str,
+    dont_cares: frozenset[Row] = frozenset(),
 ) -> tuple[Cube, ...]:
     """The maximal cubes whose every row is in the table and hazardous for exactly
-    this type, vulnerability and partition, in a fixed order."""
+    this type, vulnerability and partition, in a fixed order.
+
+    On an exhaustive table the `dont_cares` (rows the table leaves out because
+    they cannot occur) may fill a cube; a feasible row that is not hazardous
+    never does. A covering table ignores them."""
     rows = hazardous_rows(cells, type_, vulnerability, partition)
-    return drop_subsumed(candidate_cubes(table, rows, merge_bound(table)))
+    free = dont_cares if table.coverage == "exhaustive" else frozenset()
+    return drop_subsumed(candidate_cubes(table, rows, merge_bound(table), free))
 
 
 def names_of(named: Mapping[str, str] | None, ids: Iterable[str]) -> tuple[str, ...]:
@@ -649,6 +680,7 @@ def derive_uca_drafts(
     cells: Sequence[CellAssessment],
     judgements: Sequence[RegionJudgement],
     named: Mapping[str, str] | None = None,
+    dont_cares: frozenset[Row] = frozenset(),
 ) -> tuple[UCA, ...]:
     """Unsafe control action drafts from the hazardous cells.
 
@@ -676,6 +708,7 @@ def derive_uca_drafts(
             type_,
             vulnerability,
             partition,
+            dont_cares,
         )
     ]
     return with_handles(merge_drafts(drafts, named))

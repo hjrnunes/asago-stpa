@@ -7,12 +7,13 @@ justification, a timing that names nothing) and say why, so one bad region never
 costs the whole action.
 """
 
-import math
 import re
 from collections.abc import Mapping, Sequence
 
+from asago_stpa.logic.constraints import feasible_row_count
 from asago_stpa.logic.cubes import subsumes
 from asago_stpa.model.base import Cube, Frozen
+from asago_stpa.model.structure import DomainConstraint
 from asago_stpa.model.ucas import UCA, DurationSpec, TimingSpec
 from asago_stpa.pipeline.schemas.s4 import (
     ContextConditionOut,
@@ -66,6 +67,7 @@ class SelectFacts(Frozen):
     candidates: Domains
     max_vars: int
     max_rows: int
+    constraints: tuple[DomainConstraint, ...] = ()
 
 
 class JudgeFacts(Frozen):
@@ -79,6 +81,7 @@ class JudgeFacts(Frozen):
     events: tuple[str, ...]
     spans: tuple[str, ...]
     parameter_names: tuple[str, ...] = ()
+    forbidden_events: frozenset[str] = frozenset()
     final: bool = False
 
 
@@ -93,6 +96,7 @@ class Reply(Frozen):
     needs: tuple[FunctionNeedOut, ...] = ()
     inbound_events: frozenset[str] = frozenset()
     inbound_triggers: frozenset[str] = frozenset()
+    forbidden_events: frozenset[str] = frozenset()
 
 
 class Rejection(Frozen):
@@ -183,21 +187,30 @@ def _repeats(chosen: Sequence[str]) -> str:
     return f"{', '.join(again)} chosen more than once" if again else ""
 
 
-def rows_of(chosen: Sequence[str], pool: Domains) -> int:
-    """The rows of the table the chosen variables make."""
+def rows_of(
+    chosen: Sequence[str],
+    pool: Domains,
+    constraints: Sequence[DomainConstraint] = (),
+) -> int:
+    """The feasible rows of the table the chosen variables make: the product of
+    their domains, less the rows the constraints forbid."""
     known = dict(pool)
-    return math.prod(len(known[v]) for v in chosen if v in known)
+    columns = tuple((v, known[v]) for v in chosen if v in known)
+    return feasible_row_count(columns, constraints)
 
 
 def fit_to_rows(
-    chosen: Sequence[str], pool: Domains, max_rows: int
+    chosen: Sequence[str],
+    pool: Domains,
+    max_rows: int,
+    constraints: Sequence[DomainConstraint] = (),
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The first of the chosen variables whose table has at most `max_rows` rows,
-    and the variables left out, last first dropped."""
+    """The first of the chosen variables whose table has at most `max_rows`
+    feasible rows, and the variables left out, last first dropped."""
     kept = list(dict.fromkeys(chosen))
     left: list[str] = []
     for _ in range(len(kept) - 1):
-        if rows_of(kept, pool) <= max_rows:
+        if rows_of(kept, pool, constraints) <= max_rows:
             break
         left.insert(0, kept.pop())
     return tuple(kept), tuple(left)
@@ -214,6 +227,7 @@ def check_judgement(output: Stage4ActionJudgement, facts: JudgeFacts) -> Problem
         parameters=facts.parameter_names,
         regions=output.regions,
         needs=output.function_needs,
+        forbidden_events=facts.forbidden_events,
     )
     regions = (
         p
@@ -558,7 +572,26 @@ def _unconditional_contradiction(region: RegionOut, reply: Reply) -> str | None:
     return _needed_provided(region, reply) or _excluded_beside(region, reply)
 
 
+def _backwards(region: RegionOut, reply: Reply) -> str | None:
+    """Timing against an action that follows this one in the process model: the
+    action cannot come too early or out of order relative to an event that
+    happens after it."""
+    spec = region.timing
+    if (
+        region.uca_type in ("too_early", "out_of_order")
+        and spec is not None
+        and spec.reference_ref in reply.forbidden_events
+    ):
+        return (
+            f"its reference event {spec.reference_ref} follows {reply.action} in "
+            "the process model, so the action cannot come too early or out of "
+            "order relative to it"
+        )
+    return None
+
+
 DROP_CHECKS = (
+    _backwards,
     _parameterless,
     _parameter_named,
     _self_referent,

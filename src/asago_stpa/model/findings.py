@@ -59,6 +59,7 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="uca.table_covering", kind="coverage_gap"),
     RuleSpec(name="uca.domain_unknown", kind="coverage_gap"),
     RuleSpec(name="uca.vulnerability_uncited", kind="coverage_gap"),
+    RuleSpec(name="uca.monotonicity_inversion", kind="review"),
     RuleSpec(name="context.knowledge_undocumented", kind="coverage_gap"),
     RuleSpec(name="context.knowledge_absent", kind="system_deficiency"),
     RuleSpec(name="context.knowledge_inadequate", kind="system_deficiency"),

@@ -106,7 +106,7 @@ def test_the_tables_cover_every_record_field_except_questions():
         name for name, info in Snapshot.model_fields.items() if _is_table(info)
     }
     assert {name for name, _ in TABLES} == record_fields - {"questions"}
-    assert len(TABLES) == 49
+    assert len(TABLES) == 52
 
 
 def _is_table(info) -> bool:
@@ -121,7 +121,7 @@ def _is_table(info) -> bool:
 
 def test_the_tables_line_up_with_the_id_prefixes():
     assert {model.__name__ for _, model in TABLES} == {name for name, _ in PREFIXES}
-    assert len(TABLES) == 49
+    assert len(TABLES) == 52
 
 
 def test_all_records_walks_every_table(payments_input):

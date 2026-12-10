@@ -31,6 +31,10 @@ from asago_stpa.pipeline.validators.common import (
     union_ordered,
     unknown_refs,
 )
+from asago_stpa.pipeline.validators.s3_structure import (
+    remapped,
+    structure_problems,
+)
 
 # A reply that carries a flow-backed update says one of these.
 FLOW_STATUSES = ("evidenced", "inferred")
@@ -47,6 +51,9 @@ class Frame:
     spans: frozenset[str]
     max_variables: int
     dedup_jaccard: float
+    own_actions: frozenset[str] = frozenset()
+    known_actions: frozenset[str] = frozenset()
+    events: frozenset[str] = frozenset()
 
 
 def controllers_of(snap: Snapshot) -> tuple[str, ...]:
@@ -71,7 +78,14 @@ def flows_of(snap: Snapshot, controller: str) -> tuple[str, ...]:
     return tuple(sorted(f.id for f in snap.information_flows if f.sink == controller))
 
 
+def actions_issued_by(snap: Snapshot, controller: str) -> frozenset[str]:
+    """The control actions issued under a responsibility `controller` holds."""
+    held = set(responsibilities_of(snap, controller))
+    return frozenset(a.id for a in snap.control_actions if held & set(a.issuers))
+
+
 def frame_of(snap: Snapshot, controller: str, limits: Limits) -> Frame:
+    actions = frozenset(a.id for a in snap.control_actions)
     return Frame(
         controller=controller,
         responsibilities=frozenset(responsibilities_of(snap, controller)),
@@ -79,6 +93,11 @@ def frame_of(snap: Snapshot, controller: str, limits: Limits) -> Frame:
         spans=frozenset(s.id for s in snap.spans),
         max_variables=limits.max_variables,
         dedup_jaccard=limits.dedup_jaccard,
+        own_actions=actions_issued_by(snap, controller),
+        known_actions=actions,
+        events=actions
+        | frozenset(i.id for i in snap.information_items)
+        | frozenset(v.id for v in snap.variables),
     )
 
 
@@ -275,19 +294,43 @@ def update_problems(
     return (*updates, *loops)
 
 
+def reply_structure_problems(
+    out: Stage3ProcessModelOutput, frame: Frame
+) -> tuple[str, ...]:
+    """The problems of the constraints, orders and transitions of a reply, and
+    of the spans each cites."""
+    cited = tuple(
+        p
+        for label, items in (
+            ("domain_constraints", out.domain_constraints),
+            ("value_orders", out.value_orders),
+            ("action_transitions", out.action_transitions),
+        )
+        for n, item in enumerate(items)
+        for p in check_spans(f"{label}[{n}]", item.spans, frame.spans)
+    )
+    known = (frame.known_actions, frame.events)
+    return (
+        *structure_problems(out, frame.controller, frame.own_actions, known),
+        *cited,
+    )
+
+
 def process_model_problems(
     out: Stage3ProcessModelOutput, frame: Frame, final: bool = False
 ) -> tuple[str, ...]:
     """Everything the model can fix in a process-model reply. On the final
     attempt readings with untyped cadences and variables with too many domain
-    values are not a problem, and nor is an update that names no listed flow:
-    the stage keeps them and records them."""
+    values are not a problem, and nor is an update that names no listed flow or
+    a defect in the constraints, orders and transitions: the stage keeps what it
+    can and records the rest."""
     return (
         *duplicate_problems(out),
         *variable_problems(out, frame, capped=not final),
         *belief_problems(out, frame),
         *update_problems(out, frame, final),
         *(() if final else untyped_readings(out)),
+        *(() if final else reply_structure_problems(out, frame)),
     )
 
 
@@ -583,7 +626,7 @@ def consolidate(
         cleaned_variables(out.variables), threshold
     )
     beliefs, renamed = _merged_beliefs(out.beliefs, by_variable)
-    return out.model_copy(
+    return remapped(out, by_variable).model_copy(
         update={
             "variables": variables,
             "beliefs": beliefs,

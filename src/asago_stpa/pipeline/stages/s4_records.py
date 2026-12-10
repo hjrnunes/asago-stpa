@@ -13,7 +13,9 @@ from dataclasses import dataclass
 from typing import Literal
 
 from asago_stpa.ids import id_prefix
+from asago_stpa.logic.constraints import infeasible_rows, monotonicity_inversions
 from asago_stpa.logic.context_table import build_table
+from asago_stpa.logic.fsm import envelope_of
 from asago_stpa.logic.judgements import (
     CellAssessment,
     contradictions,
@@ -66,10 +68,12 @@ from asago_stpa.pipeline.schemas.s4 import (
 )
 from asago_stpa.pipeline.stages.s4_facts import (
     Domains,
+    constraints_of,
     controller_of,
     inbound_events,
     inbound_triggers,
     left_out,
+    orders_of,
 )
 from asago_stpa.pipeline.validators.common import strip_articles
 from asago_stpa.pipeline.validators.s4 import (
@@ -237,7 +241,12 @@ def add_table(snap: Snapshot, w: Written) -> tuple[Snapshot, ContextTable]:
     ref = w.select_ref or w.judge_ref
     (selection_id,) = new_ids(snap, "ContextSelection", 1)
     (table_id,) = new_ids(snap, "ContextTable", 1)
-    built = build_table(table_id, w.action.id, w.columns)
+    built = build_table(
+        table_id,
+        w.action.id,
+        w.columns,
+        constraints=constraints_of(snap, w.action),
+    )
     table = built.table.model_copy(update={"derived_from": (ref,)})
     selection = ContextSelection(
         id=selection_id,
@@ -646,6 +655,26 @@ def contradiction_notes(
     )
 
 
+def inversion_notes(
+    snap: Snapshot, table: ContextTable, cells: tuple[CellAssessment, ...]
+) -> tuple[Note, ...]:
+    """A note for each stronger state judged hazardous where a weaker state of the
+    same variable is judged safe. The verdicts stay as they are."""
+    names = {v.id: _words(v.name) for v in snap.variables}
+    found = monotonicity_inversions(table, cells, orders_of(snap, table.columns))
+    return tuple(
+        (
+            "uca.monotonicity_inversion",
+            (table.action, table.id, i.variable),
+            f"{table.action} provided is excluded at "
+            f"{names.get(i.variable, i.variable)} {i.weaker} but hazardous at the "
+            f"stronger {i.stronger} for {i.vulnerability} in {i.rows} pairs of "
+            f"rows of {table.id}",
+        )
+        for i in found
+    )
+
+
 def unassessed_notes(
     table: ContextTable, cells: tuple[CellAssessment, ...]
 ) -> tuple[Note, ...]:
@@ -706,6 +735,7 @@ def write_action(snap: Snapshot, w: Written) -> Snapshot:
         needs=w.judgement.function_needs,
         inbound_events=inbound_events(snap, w.action),
         inbound_triggers=inbound_triggers(snap, w.action),
+        forbidden_events=envelope_of(snap, w.action.id).downstream_forbidden,
     )
     kept, rejected = apply_region_gates(w.judgement.regions, dict(w.columns), reply)
     snap, table = add_table(snap, w)
@@ -714,7 +744,12 @@ def write_action(snap: Snapshot, w: Written) -> Snapshot:
     cells = cells_of(table, read)
     snap, conflicts = add_conflicts(snap, table, cells, functions, run)
     named = named_parameters(held, kept)
-    drafts = derive_uca_drafts(table, cells, held, named)
+    free = (
+        infeasible_rows(w.columns, constraints_of(snap, w.action))
+        if table.coverage == "exhaustive"
+        else frozenset()
+    )
+    drafts = derive_uca_drafts(table, cells, held, named, free)
     kept_ucas, dropped = cap_unspecified(dedup_ucas(drafts, named))
     snap, ucas = add_ucas(snap, w, kept_ucas, run, named)
     snap = add_seeds(snap, w.action, ucas, run, named)
@@ -728,6 +763,7 @@ def write_action(snap: Snapshot, w: Written) -> Snapshot:
         *conflict_notes(snap, table, conflicts),
         *contradiction_notes(table, read),
         *unassessed_notes(table, cells),
+        *inversion_notes(snap, table, cells),
     )
     findings = make_findings(snap, (run,), notes)
     snap = with_added(snap, *findings)

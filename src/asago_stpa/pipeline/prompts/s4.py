@@ -4,12 +4,19 @@ Both prompts state the Handbook step they serve (UCAs, STPA Handbook step 3) and
 the rules the validators enforce, so the model rarely needs a correction.
 """
 
+from asago_stpa.logic.constraints import feasible_row_count
+from asago_stpa.logic.fsm import TimingEnvelope, envelope_of
 from asago_stpa.logic.scoping import recipients_of
 from asago_stpa.model.snapshot import Snapshot
-from asago_stpa.model.structure import ControlAction
+from asago_stpa.model.structure import ControlAction, DomainConstraint
 from asago_stpa.pipeline.prompts.common import render_spans
 from asago_stpa.pipeline.prompts.render import render
-from asago_stpa.pipeline.stages.s4_facts import Domains, controller_of
+from asago_stpa.pipeline.stages.s4_facts import (
+    Domains,
+    constraints_of,
+    controller_of,
+    orders_of,
+)
 from asago_stpa.pipeline.validators.s4 import expected_types
 
 
@@ -82,6 +89,28 @@ def _row_example(max_rows: int) -> dict[str, int]:
         "over": fit + 1,
         "over_rows": 3 ** (fit + 1),
     }
+
+
+def _orders(snap: Snapshot, columns: Domains, names: dict[str, str]) -> str:
+    """The value orders of the table's columns, weakest value first."""
+    return "\n".join(
+        f"{o.variable} {names.get(o.variable, o.variable)}: "
+        f"{' < '.join(o.ordered_values)} ({o.scale})"
+        for o in orders_of(snap, columns)
+    )
+
+
+def _impossible(
+    constraints: tuple[DomainConstraint, ...], names: dict[str, str]
+) -> str:
+    """The combinations of states that cannot occur, one per line."""
+    return "\n".join(
+        "; ".join(
+            f"{e.var} {names.get(e.var, e.var)} is {' or '.join(sorted(e.values))}"
+            for e in c.forbids
+        )
+        for c in constraints
+    )
 
 
 def _vulnerabilities(snap: Snapshot) -> str:
@@ -167,6 +196,46 @@ def _listed(
     return tuple(e for e in events if e not in own)
 
 
+FSM_TITLES = (
+    "Upstream prerequisites (they come before the action):",
+    "Deadlines and terminal actions:",
+    "Other events:",
+)
+
+
+def _fsm_place(event: str, envelope: TimingEnvelope) -> int:
+    """The index in `FSM_TITLES` of the group an event belongs to."""
+    if event in envelope.upstream_prereqs:
+        return 0
+    return 1 if event in envelope.deadlines else 2
+
+
+def _fsm_groups(
+    snap: Snapshot,
+    action: ControlAction,
+    columns: Domains,
+    events: tuple[str, ...],
+) -> tuple[tuple[str, str], ...]:
+    """The reference events by their place in the process model. The actions that
+    follow `action` are left out, as no timing may name them."""
+    envelope = envelope_of(snap, action.id)
+    labels = _event_labels(snap)
+    listed = tuple(
+        e
+        for e in _listed(action, columns, events)
+        if e not in envelope.downstream_forbidden
+    )
+    groups = (
+        _event_group(
+            title,
+            tuple(e for e in listed if _fsm_place(e, envelope) == place),
+            labels,
+        )
+        for place, title in enumerate(FSM_TITLES)
+    )
+    return tuple(g for g in groups if g is not None)
+
+
 def _event_groups(
     snap: Snapshot,
     action: ControlAction,
@@ -175,6 +244,8 @@ def _event_groups(
 ) -> tuple[tuple[str, str], ...]:
     """The reference events by kind, one labelled line each. The action itself is
     not listed, and neither are the columns of its table."""
+    if envelope_of(snap, action.id).has_fsm:
+        return _fsm_groups(snap, action, columns, events)
     labels = _event_labels(snap)
     listed = _listed(action, columns, events)
     groups = (
@@ -194,9 +265,7 @@ def judge_messages(
 ) -> tuple[str, str]:
     """The (system, user) prompts of the judgement of `action` over its table."""
     names = {v.id: v.name for v in snap.variables}
-    rows = 1
-    for _, values in columns:
-        rows *= len(values)
+    constraints = constraints_of(snap, action)
     user = render(
         "s4_judge_user.j2",
         action_block=_action_block(snap, action),
@@ -205,8 +274,10 @@ def judge_messages(
         functions=_lines(
             tuple(f"{f.id}: {f.statement}" for f in snap.system_functions)
         ),
-        rows=rows,
+        rows=feasible_row_count(columns, constraints),
         domains=_domains(columns, names),
+        orders=_orders(snap, columns, names),
+        impossible=_impossible(constraints, names),
         no_columns=not columns,
         event_groups=_event_groups(snap, action, columns, events),
         sources=render_spans(snap),

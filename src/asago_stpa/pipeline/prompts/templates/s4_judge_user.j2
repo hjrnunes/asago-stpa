@@ -17,6 +17,16 @@ table has one row and every region has context [].
 {% else %}
 Context table ({{ rows }} rows, every combination of):
 {{ domains }}
+{% if orders %}
+
+Value orders (weakest to strongest):
+{{ orders }}
+{% endif %}
+{% if impossible %}
+
+Combinations that cannot occur (the table leaves them out):
+{{ impossible }}
+{% endif %}
 {% endif %}
 
 Reference events:

@@ -69,10 +69,11 @@ DURATION = DurationSpec(
 )
 
 
-def test_sixty_six_rules():
+def test_sixty_seven_rules():
     names = {r.name for r in RULES}
-    assert len(names) == 66
+    assert len(names) == 67
     assert {
+        "uca.monotonicity_inversion",
         "structure.variable_name_cleaned",
         "claim.scope_widened",
         "claim.reanchored",

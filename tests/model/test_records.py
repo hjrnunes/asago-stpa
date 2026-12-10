@@ -40,6 +40,7 @@ from asago_stpa.model.purpose import (
 )
 from asago_stpa.model.structure import (
     ActionScope,
+    ActionTransition,
     Belief,
     BeliefCategory,
     BeliefCondition,
@@ -50,6 +51,7 @@ from asago_stpa.model.structure import (
     ControlFlow,
     CoordinationAssessment,
     DecisionCondition,
+    DomainConstraint,
     Entity,
     EntityScope,
     InformationFlow,
@@ -60,6 +62,8 @@ from asago_stpa.model.structure import (
     Responsibility,
     ResponsibilityAllocation,
     ResponsibilityConstraint,
+    ValueOrder,
+    VarEffect,
     Variable,
 )
 
@@ -132,6 +136,7 @@ def test_every_id_field_is_typed():
 
 SPAN = EvidenceRef(kind="span", ref="SP-1")
 USE_CASE = {"id": "doc-1", "kind": "use_case", "text": "abc"}
+BASED = {"basis": "inference"}
 SOURCED = {"role": "descriptive", "basis": "inference"}
 
 MINIMAL: dict[type[BaseModel], dict] = {
@@ -332,6 +337,22 @@ MINIMAL: dict[type[BaseModel], dict] = {
         "reason": "r",
     },
     ContextSelection: {"id": "CSN-1", "action": "CA-1", "variables": ("X-1",)},
+    DomainConstraint: {
+        "id": "DC-1",
+        "controller": "E-1",
+        "forbids": (),
+        "reason": "r",
+    }
+    | BASED,
+    ValueOrder: {
+        "id": "VO-1",
+        "variable": "X-1",
+        "ordered_values": ("low", "high"),
+        "scale": "risk",
+    }
+    | BASED,
+    VarEffect: {"variable": "X-1", "values": frozenset({"a"})},
+    ActionTransition: {"id": "AT-1", "action": "CA-1"} | BASED,
 }
 
 
@@ -375,6 +396,9 @@ def test_the_records_with_a_basis_are_the_expected_ones():
         "ControlAction",
         "ControlFlow",
         "InformationFlow",
+        "DomainConstraint",
+        "ValueOrder",
+        "ActionTransition",
     }
 
 
@@ -505,6 +529,19 @@ EXPECTED_REFERENCES = {
     ContextSelection: {
         ref("action", "element", "CA"),
         ref("variables[]", "element", "X"),
+    },
+    DomainConstraint: {
+        ref("controller", "element", "E"),
+        ref("forbids[].var", "element", "X"),
+    },
+    ValueOrder: {ref("variable", "element", "X")},
+    VarEffect: {ref("variable", "element", "X")},
+    ActionTransition: {
+        ref("action", "element", "CA"),
+        ref("requires_state[].var", "element", "X"),
+        ref("produces[].variable", "element", "X"),
+        ref("precedes[]", "element", "CA"),
+        ref("deadline_after[]", "element"),
     },
 }
 

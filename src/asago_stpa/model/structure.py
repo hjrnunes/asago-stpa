@@ -10,6 +10,7 @@ from asago_stpa.model.base import (
     BeliefId,
     CAId,
     ConstraintId,
+    Cube,
     ElementRef,
     EntityId,
     Frozen,
@@ -263,3 +264,44 @@ class CoordinationAssessment(Record):
 class ContextSelection(Record):
     action: CAId
     variables: tuple[VarId, ...]
+
+
+class DomainConstraint(Grounded):
+    """A combination of states of one controller's variables that cannot occur
+    together: a row inside `forbids` is not a context the controller can meet."""
+
+    controller: EntityId
+    forbids: Cube
+    reason: str
+    basis: Basis
+    evidence: Evidence = ()
+
+
+class ValueOrder(Grounded):
+    """The values of one variable from weakest to strongest on a stated scale."""
+
+    variable: VarId
+    ordered_values: tuple[str, ...]
+    scale: str
+    basis: Basis
+    evidence: Evidence = ()
+
+
+class VarEffect(Frozen):
+    variable: VarId
+    values: SortedSet
+
+
+class ActionTransition(Grounded):
+    """What one control action needs and does in the target process model: the
+    state it requires, the state it produces, the actions that may follow it,
+    whether it ends the process, and the events its deadline counts from."""
+
+    action: CAId
+    requires_state: Cube = ()
+    produces: tuple[VarEffect, ...] = ()
+    precedes: tuple[CAId, ...] = ()
+    terminal: bool = False
+    deadline_after: tuple[ElementRef, ...] = ()
+    basis: Basis
+    evidence: Evidence = ()

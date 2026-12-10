@@ -1213,7 +1213,7 @@ def test_candidate_cubes_with_no_rounds_cannot_settle(pay_table):
 def test_candidate_cubes_stop_when_a_round_adds_nothing(monkeypatch, pay_table):
     calls = []
 
-    def count(cubes, table, rows):
+    def count(cubes, table, rows, dont_cares):
         calls.append(len(cubes))
         return frozenset()
 

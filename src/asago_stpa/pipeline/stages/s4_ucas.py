@@ -13,10 +13,11 @@ from typing import cast
 
 from pydantic import BaseModel
 
+from asago_stpa.logic.fsm import envelope_of
 from asago_stpa.model.base import ProvenanceRef
 from asago_stpa.model.ledger import INVALID_AFTER_CORRECTIONS, QuestionKey
 from asago_stpa.model.snapshot import Snapshot, with_added
-from asago_stpa.model.structure import ControlAction
+from asago_stpa.model.structure import ControlAction, DomainConstraint
 from asago_stpa.pipeline.calls import (
     Call,
     CallResult,
@@ -32,6 +33,7 @@ from asago_stpa.pipeline.stages.s4_facts import (
     Domains,
     actions_of,
     candidates,
+    constraints_of,
     event_ids,
 )
 from asago_stpa.pipeline.stages.s4_records import (
@@ -80,7 +82,10 @@ def _span_ids(snap: Snapshot) -> tuple[str, ...]:
 
 
 def select_facts(
-    action: ControlAction, pool: Domains, ctx: StageContext
+    action: ControlAction,
+    pool: Domains,
+    ctx: StageContext,
+    constraints: tuple[DomainConstraint, ...] = (),
 ) -> SelectFacts:
     limits = ctx.limits
     return SelectFacts(
@@ -88,6 +93,7 @@ def select_facts(
         candidates=pool,
         max_vars=limits.max_context_vars,
         max_rows=limits.max_table_rows,
+        constraints=constraints,
     )
 
 
@@ -95,7 +101,7 @@ async def select_context(
     snap: Snapshot, action: ControlAction, pool: Domains, ctx: StageContext
 ) -> CallResult:
     """Ask which of the controller's variables make the table of `action`."""
-    facts = select_facts(action, pool, ctx)
+    facts = select_facts(action, pool, ctx, constraints_of(snap, action))
     limits = ctx.limits
 
     def check(output: BaseModel) -> Problems:
@@ -130,6 +136,7 @@ async def judge_action(
         events=events,
         spans=_span_ids(snap),
         parameter_names=tuple(p.name for p in action.params),
+        forbidden_events=envelope_of(snap, action.id).downstream_forbidden,
     )
 
     def checker(held: JudgeFacts) -> Check:
@@ -164,7 +171,7 @@ def columns_of(
         else ()
     )
     reading = read_selection(refs, facts)
-    kept, left = fit_to_rows(reading.refs, pool, facts.max_rows)
+    kept, left = fit_to_rows(reading.refs, pool, facts.max_rows, facts.constraints)
     domains = dict(pool)
     columns = tuple((var, domains[var]) for var in kept)
     return columns, left, selection_notes(facts.action, reading, selection.reason)
@@ -188,7 +195,9 @@ async def analyse(snap: Snapshot, action: ControlAction, ctx: StageContext) -> A
     if not _usable(selection):
         return Analysis(action, (), selection, None)
     columns, trimmed, notes = columns_of(
-        pool, selection, select_facts(action, pool, ctx)
+        pool,
+        selection,
+        select_facts(action, pool, ctx, constraints_of(snap, action)),
     )
     judge = await judge_action(snap, action, columns, ctx)
     return Analysis(action, columns, selection, judge, trimmed, notes)

@@ -96,7 +96,8 @@ class ContextTable(Record):
     `columns` pairs each variable with its domain. `coverage` is `exhaustive`
     when `rows` is the full product of the domains and `covering` when it is a
     bounded pairwise cover. `omitted` lists the variables left out because
-    their domain is unknown.
+    their domain is unknown. `pruned_rows` counts the combinations that the
+    controller's domain constraints rule out and the table leaves out.
     """
 
     action: CAId
@@ -104,6 +105,7 @@ class ContextTable(Record):
     rows: tuple[tuple[str, ...], ...]
     coverage: Literal["exhaustive", "covering"]
     omitted: tuple[VarId, ...] = ()
+    pruned_rows: int = 0
 
 
 class UCA(Record):

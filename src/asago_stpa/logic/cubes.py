@@ -8,6 +8,9 @@ import math
 
 from asago_stpa.model.base import Cube
 
+# A row is named by joining its values with this.
+ROW_SEPARATOR = "|"
+
 
 def contains(c: Cube, columns: tuple[str, ...], row: tuple[str, ...]) -> bool:
     """Whether `row`, which holds one value per column, lies in the cube.

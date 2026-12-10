@@ -31,6 +31,7 @@ from asago_stpa.model.scenarios import (
 )
 from asago_stpa.model.structure import (
     ActionScope,
+    ActionTransition,
     Belief,
     BeliefUpdate,
     ConstraintActionAssessment,
@@ -38,6 +39,7 @@ from asago_stpa.model.structure import (
     ControlAction,
     ControlFlow,
     CoordinationAssessment,
+    DomainConstraint,
     Entity,
     EntityScope,
     InformationFlow,
@@ -46,6 +48,7 @@ from asago_stpa.model.structure import (
     Responsibility,
     ResponsibilityAllocation,
     ResponsibilityConstraint,
+    ValueOrder,
     Variable,
 )
 from asago_stpa.model.ucas import (
@@ -88,6 +91,9 @@ TABLES: tuple[tuple[str, type[Record]], ...] = (
     ("constraint_assessments", ConstraintActionAssessment),
     ("coordination_assessments", CoordinationAssessment),
     ("context_selections", ContextSelection),
+    ("domain_constraints", DomainConstraint),
+    ("value_orders", ValueOrder),
+    ("action_transitions", ActionTransition),
     ("claims", Claim),
     ("claim_conflicts", ClaimConflict),
     ("claim_resolutions", ClaimResolution),
@@ -151,6 +157,9 @@ class Snapshot(Frozen):
     constraint_assessments: tuple[ConstraintActionAssessment, ...] = ()
     coordination_assessments: tuple[CoordinationAssessment, ...] = ()
     context_selections: tuple[ContextSelection, ...] = ()
+    domain_constraints: tuple[DomainConstraint, ...] = ()
+    value_orders: tuple[ValueOrder, ...] = ()
+    action_transitions: tuple[ActionTransition, ...] = ()
     claims: tuple[Claim, ...] = ()
     claim_conflicts: tuple[ClaimConflict, ...] = ()
     claim_resolutions: tuple[ClaimResolution, ...] = ()

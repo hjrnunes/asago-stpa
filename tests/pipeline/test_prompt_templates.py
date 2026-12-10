@@ -114,6 +114,8 @@ VIEWS: dict[str, dict[str, object]] = {
         "functions": "F",
         "rows": 4,
         "domains": "D",
+        "orders": "X-1 a: lo < hi (risk)",
+        "impossible": "X-1 a is hi; X-2 b is no",
         "no_columns": False,
         "event_groups": (("Other control actions (CA-*):", "CA-2: send"),),
         "sources": "S",

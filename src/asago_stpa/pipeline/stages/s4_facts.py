@@ -11,9 +11,11 @@ from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import (
     Belief,
     ControlAction,
+    DomainConstraint,
     Entity,
     InformationFlow,
     ResponsibilityAllocation,
+    ValueOrder,
     Variable,
 )
 from asago_stpa.pipeline.schemas.common import MAX_VALUES
@@ -53,6 +55,22 @@ def controller_of(snap: Snapshot, action: ControlAction) -> Entity | None:
     if allocation is None:
         return None
     return next((e for e in snap.entities if e.id == allocation.holder), None)
+
+
+def constraints_of(
+    snap: Snapshot, action: ControlAction
+) -> tuple[DomainConstraint, ...]:
+    """The domain constraints of the controller of `action`."""
+    controller = controller_of(snap, action)
+    if controller is None:
+        return ()
+    return tuple(c for c in snap.domain_constraints if c.controller == controller.id)
+
+
+def orders_of(snap: Snapshot, columns: Domains) -> tuple[ValueOrder, ...]:
+    """The value orders of the variables that are columns of a table."""
+    named = {var for var, _ in columns}
+    return tuple(o for o in snap.value_orders if o.variable in named)
 
 
 def issuer_beliefs(snap: Snapshot, action: ControlAction) -> tuple[Belief, ...]:
