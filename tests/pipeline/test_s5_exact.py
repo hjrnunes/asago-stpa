@@ -194,6 +194,7 @@ def test_a_slice_that_reads_outsiders_asks_for_an_injection_in_exact_words():
         entities=frozenset(),
         spans=frozenset(),
         untrusted=frozenset({"IF-2", "IF-1", "II-1", "E-4"}),
+        untrusted_indirect=frozenset({"IF-2", "IF-1", "II-1", "E-4"}),
     )
     out = parse(reply_dict("UCA-1"))
     quiet = out.model_copy(update={"adversary_assumptions": ()})
@@ -204,7 +205,7 @@ def test_a_slice_that_reads_outsiders_asks_for_an_injection_in_exact_words():
             "no adversarial factor models an injection into it",
         ),
     )
-    placed = sl.model_copy(update={"untrusted": frozenset({"IF-1"})})
+    placed = sl.model_copy(update={"untrusted_indirect": frozenset({"IF-1"})})
     assert rules.injection_notes(placed, out) == ()
 
 

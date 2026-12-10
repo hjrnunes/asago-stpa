@@ -91,6 +91,7 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="reply.ref_label_stripped", kind="review"),
     RuleSpec(name="scenarios.requirement_unrefined", kind="coverage_gap"),
     RuleSpec(name="scenarios.injection_unmodelled", kind="coverage_gap"),
+    RuleSpec(name="scenarios.direct_attack_unmodelled", kind="coverage_gap"),
     RuleSpec(name="scenarios.factor_degenerate", kind="coverage_gap"),
     RuleSpec(name="scenarios.requirement_dangling", kind="coverage_gap"),
     RuleSpec(name="scenarios.vulnerabilities_defaulted", kind="coverage_gap"),

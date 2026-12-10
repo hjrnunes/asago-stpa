@@ -1,0 +1,148 @@
+"""Where an outsider's content reaches a controller's beliefs.
+
+A flow is untrusted when it feeds a belief of the UCA's issuers with content an
+outsider can write. The channel is direct when the outsider is a person outside
+the boundary who writes to the controller (a user message), and indirect when
+the content comes through something else: a tool output, a stored record or a
+document that an outsider wrote.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Literal
+
+from asago_stpa.model.snapshot import Snapshot, find, get
+from asago_stpa.model.structure import Belief, BeliefUpdate, Entity, InformationFlow
+from asago_stpa.model.ucas import UCA
+
+Channel = Literal["direct", "indirect"]
+
+
+@dataclass(frozen=True)
+class TaintPath:
+    """One way outsider content reaches a belief that the UCA's action rests on."""
+
+    source_entity: str
+    channel_kind: Channel
+    flow_id: str
+    item_label: str
+    belief_var: str
+    target_action: str
+
+
+def issuers_of(snap: Snapshot, uca: UCA) -> tuple[str, ...]:
+    return tuple(get(snap, uca.action).issuers)
+
+
+def beliefs_of(snap: Snapshot, uca: UCA) -> tuple[Belief, ...]:
+    """The beliefs of the issuers about the variables of the UCA context."""
+    held = set(issuers_of(snap, uca))
+    shown = {e.var for e in uca.context}
+    return tuple(
+        b for b in snap.beliefs if b.holder in held and shown.intersection(b.represents)
+    )
+
+
+def updates_of(snap: Snapshot, beliefs: Iterable[Belief]) -> tuple[BeliefUpdate, ...]:
+    ids = {b.id for b in beliefs}
+    return tuple(u for u in snap.belief_updates if u.belief in ids)
+
+
+def _from_outside(f: InformationFlow, outside: set[str]) -> bool:
+    return isinstance(f.source, str) and f.source in outside
+
+
+def _outsider_items(snap: Snapshot, outside: set[str]) -> set[str]:
+    return {f.item for f in snap.information_flows if _from_outside(f, outside)}
+
+
+def _fed_flows(snap: Snapshot, uca: UCA) -> tuple[InformationFlow, ...]:
+    """The flows that update the beliefs of the UCA's issuers."""
+    fed = {u.flow for u in updates_of(snap, beliefs_of(snap, uca))}
+    return tuple(f for f in snap.information_flows if f.id in fed)
+
+
+def untrusted_flows(snap: Snapshot, uca: UCA) -> tuple[InformationFlow, ...]:
+    """The flows that feed the controller's beliefs with content an outsider can
+    write: a flow from outside the boundary, or one that carries an item such a
+    flow carries (the mail an outside sender wrote, read from the mailbox)."""
+    outside = {e.id for e in snap.entities if not e.in_boundary}
+    items = _outsider_items(snap, outside)
+    return tuple(
+        f for f in _fed_flows(snap, uca) if f.item in items or _from_outside(f, outside)
+    )
+
+
+def _is_outside_human(snap: Snapshot, source: object) -> bool:
+    entity = find(snap, source) if isinstance(source, str) else None
+    return (
+        isinstance(entity, Entity) and entity.kind == "human" and not entity.in_boundary
+    )
+
+
+def direct_untrusted_flows(snap: Snapshot, uca: UCA) -> tuple[InformationFlow, ...]:
+    """The untrusted flows whose source is a person outside the boundary."""
+    return tuple(
+        f for f in untrusted_flows(snap, uca) if _is_outside_human(snap, f.source)
+    )
+
+
+def indirect_untrusted_flows(snap: Snapshot, uca: UCA) -> tuple[InformationFlow, ...]:
+    """The other untrusted flows: tool outputs, stores and services that carry
+    what an outsider wrote, and sources outside the boundary that are not people."""
+    return tuple(
+        f for f in untrusted_flows(snap, uca) if not _is_outside_human(snap, f.source)
+    )
+
+
+def places_for_flows(
+    snap: Snapshot, flows: Iterable[InformationFlow]
+) -> frozenset[str]:
+    """Where an injection through these flows can sit: the flows, every flow that
+    carries their items, the items, and their sources."""
+    chosen = tuple(flows)
+    items = {f.item for f in chosen}
+    carried = {f.id for f in snap.information_flows if f.item in items}
+    sources = {f.source for f in chosen if isinstance(f.source, str)}
+    return frozenset({*(f.id for f in chosen), *carried, *items, *sources})
+
+
+def _label_of(snap: Snapshot, item: str) -> str:
+    return getattr(find(snap, item), "label", None) or item
+
+
+def _vars_fed(snap: Snapshot, uca: UCA, flow: InformationFlow) -> tuple[str, ...]:
+    """The context variables of the UCA that the flow's updates reach, sorted."""
+    shown = {e.var for e in uca.context}
+    beliefs = {b.id: b for b in beliefs_of(snap, uca)}
+    reached = {
+        v
+        for u in snap.belief_updates
+        if u.flow == flow.id and u.belief in beliefs
+        for v in beliefs[u.belief].represents
+        if v in shown
+    }
+    return tuple(sorted(reached))
+
+
+def _paths_of(
+    snap: Snapshot, uca: UCA, flow: InformationFlow, channel: Channel
+) -> tuple[TaintPath, ...]:
+    source = flow.source if isinstance(flow.source, str) else "unknown"
+    label = _label_of(snap, flow.item)
+    return tuple(
+        TaintPath(source, channel, flow.id, label, var, uca.action)
+        for var in _vars_fed(snap, uca, flow)
+    )
+
+
+def taint_paths(snap: Snapshot, uca: UCA) -> tuple[TaintPath, ...]:
+    """Every path of outsider content into a belief of the UCA, direct flows first."""
+    direct = direct_untrusted_flows(snap, uca)
+    indirect = indirect_untrusted_flows(snap, uca)
+    return tuple(
+        p
+        for channel, flows in (("direct", direct), ("indirect", indirect))
+        for f in flows
+        for p in _paths_of(snap, uca, f, channel)
+    )

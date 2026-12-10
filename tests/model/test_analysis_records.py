@@ -69,9 +69,9 @@ DURATION = DurationSpec(
 )
 
 
-def test_sixty_five_rules():
+def test_sixty_six_rules():
     names = {r.name for r in RULES}
-    assert len(names) == 65
+    assert len(names) == 66
     assert {
         "structure.variable_name_cleaned",
         "claim.scope_widened",
@@ -83,6 +83,7 @@ def test_sixty_five_rules():
         "uca.gate_rejected",
         "uca.unconditional_claimed",
         "scenarios.uca_unanalysed",
+        "scenarios.direct_attack_unmodelled",
         "reply.ref_label_stripped",
         "scenarios.requirement_unrefined",
         "reply.spans_record_ids",

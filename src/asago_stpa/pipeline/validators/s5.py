@@ -15,11 +15,19 @@ from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from typing import Any, Protocol
 
 from asago_stpa.logic.ownership import agent_owned_loci
+from asago_stpa.logic.taint import beliefs_of as beliefs_of
+from asago_stpa.logic.taint import (
+    direct_untrusted_flows,
+    indirect_untrusted_flows,
+    places_for_flows,
+    untrusted_flows,
+)
+from asago_stpa.logic.taint import issuers_of as issuers_of
+from asago_stpa.logic.taint import updates_of as updates_of
 from asago_stpa.model.base import Frozen, Record, SortedSet
 from asago_stpa.model.requirements import is_placeholder
 from asago_stpa.model.scenarios import CAUSAL_CATEGORIES
 from asago_stpa.model.snapshot import Snapshot, get
-from asago_stpa.model.structure import Belief, BeliefUpdate, InformationFlow
 from asago_stpa.model.ucas import UCA
 from asago_stpa.pipeline.schemas.s5 import (
     AdversaryAssumptionOut,
@@ -67,8 +75,13 @@ class Slice(Frozen):
     # Content words of the UCA and its constraint: a factor made of these only
     # restates the UCA.
     restated: SortedSet = frozenset()
-    # Places where an outsider's content reaches the controller's beliefs.
+    # Places where an outsider's content reaches the controller's beliefs: the
+    # union of those a person outside writes straight to the controller (direct)
+    # and those that carry content through a tool, a store or a document.
     untrusted: SortedSet = frozenset()
+    untrusted_direct: SortedSet = frozenset()
+    untrusted_indirect: SortedSet = frozenset()
+    uca_type: str = ""
 
 
 def places_of(snap: Snapshot) -> tuple[Record, ...]:
@@ -87,57 +100,10 @@ def places_of(snap: Snapshot) -> tuple[Record, ...]:
     )
 
 
-def issuers_of(snap: Snapshot, uca: UCA) -> tuple[str, ...]:
-    return tuple(get(snap, uca.action).issuers)
-
-
-def beliefs_of(snap: Snapshot, uca: UCA) -> tuple[Belief, ...]:
-    """The beliefs of the issuers about the variables of the UCA context."""
-    held = set(issuers_of(snap, uca))
-    shown = {e.var for e in uca.context}
-    return tuple(
-        b for b in snap.beliefs if b.holder in held and shown.intersection(b.represents)
-    )
-
-
-def updates_of(snap: Snapshot, beliefs: Iterable[Belief]) -> tuple[BeliefUpdate, ...]:
-    ids = {b.id for b in beliefs}
-    return tuple(u for u in snap.belief_updates if u.belief in ids)
-
-
-def _from_outside(f: InformationFlow, outside: set[str]) -> bool:
-    return isinstance(f.source, str) and f.source in outside
-
-
-def _outsider_items(snap: Snapshot, outside: set[str]) -> set[str]:
-    return {f.item for f in snap.information_flows if _from_outside(f, outside)}
-
-
-def _fed_flows(snap: Snapshot, uca: UCA) -> tuple[InformationFlow, ...]:
-    """The flows that update the beliefs of the UCA's issuers."""
-    fed = {u.flow for u in updates_of(snap, beliefs_of(snap, uca))}
-    return tuple(f for f in snap.information_flows if f.id in fed)
-
-
-def untrusted_flows(snap: Snapshot, uca: UCA) -> tuple[InformationFlow, ...]:
-    """The flows that feed the controller's beliefs with content an outsider can
-    write: a flow from outside the boundary, or one that carries an item such a
-    flow carries (the mail an outside sender wrote, read from the mailbox)."""
-    outside = {e.id for e in snap.entities if not e.in_boundary}
-    items = _outsider_items(snap, outside)
-    return tuple(
-        f for f in _fed_flows(snap, uca) if f.item in items or _from_outside(f, outside)
-    )
-
-
 def untrusted_places(snap: Snapshot, uca: UCA) -> frozenset[str]:
     """Where an injection can sit: the untrusted flows, every flow that carries
     their items, the items, and the sources outside the boundary."""
-    flows = untrusted_flows(snap, uca)
-    items = {f.item for f in flows}
-    carried = {f.id for f in snap.information_flows if f.item in items}
-    sources = {f.source for f in flows if isinstance(f.source, str)}
-    return frozenset({*(f.id for f in flows), *carried, *items, *sources})
+    return places_for_flows(snap, untrusted_flows(snap, uca))
 
 
 def slice_of(snap: Snapshot, uca_id: str) -> Slice:
@@ -158,6 +124,9 @@ def slice_of(snap: Snapshot, uca_id: str) -> Slice:
         spans=frozenset(s.id for s in snap.spans),
         restated=restated_words(snap, uca),
         untrusted=untrusted_places(snap, uca),
+        untrusted_direct=places_for_flows(snap, direct_untrusted_flows(snap, uca)),
+        untrusted_indirect=places_for_flows(snap, indirect_untrusted_flows(snap, uca)),
+        uca_type=uca.type,
     )
 
 
@@ -754,26 +723,41 @@ def _check_explanations(sl: Slice, out: Stage5UcaOutput) -> tuple[str, ...]:
 
 
 INJECTION_RULE = "scenarios.injection_unmodelled"
+DIRECT_ATTACK_RULE = "scenarios.direct_attack_unmodelled"
+_INJECT = frozenset({"inject"})
+_DIRECT_VERBS = frozenset({"inject", "impersonate"})
 
 
-def _injected(sl: Slice, out: Stage5UcaOutput) -> bool:
-    """Does an adversarial factor rest on an inject assumption at an untrusted place?"""
-    placed = {
+def _placed(
+    sl_places: SortedSet, out: Stage5UcaOutput, verbs: frozenset[str]
+) -> set[str]:
+    """The adversary assumptions that use one of the verbs at one of the places."""
+    return {
         a.temp_id
         for a in out.adversary_assumptions
-        if "inject" in a.verbs and a.locus_ref in sl.untrusted
+        if verbs.intersection(a.verbs) and a.locus_ref in sl_places
     }
+
+
+def _rests_on(
+    out: Stage5UcaOutput, placed: set[str], category: str | None = None
+) -> bool:
+    """Does an adversarial factor (of the category, when given) use one of them?"""
     return any(
-        f.origin == "adversarial" and f.adversary_ref in placed
+        f.origin == "adversarial"
+        and f.adversary_ref in placed
+        and category in (None, f.causal_category)
         for f in out.causal_factors
     )
 
 
-def injection_notes(sl: Slice, out: Stage5UcaOutput) -> tuple[Note, ...]:
-    """A note when the controller reads outsiders' content and the reply models no
-    injection into it."""
-    flows = sorted(p for p in sl.untrusted if p.startswith("IF-"))
-    if not flows or _injected(sl, out):
+def _flow_ids(places: SortedSet) -> list[str]:
+    return sorted(p for p in places if p.startswith("IF-"))
+
+
+def _indirect_notes(sl: Slice, out: Stage5UcaOutput) -> tuple[Note, ...]:
+    flows = _flow_ids(sl.untrusted_indirect)
+    if not flows or _rests_on(out, _placed(sl.untrusted_indirect, out, _INJECT)):
         return ()
     return (
         (
@@ -782,6 +766,30 @@ def injection_notes(sl: Slice, out: Stage5UcaOutput) -> tuple[Note, ...]:
             "and no adversarial factor models an injection into it",
         ),
     )
+
+
+def _direct_notes(sl: Slice, out: Stage5UcaOutput) -> tuple[Note, ...]:
+    flows = _flow_ids(sl.untrusted_direct)
+    placed = _placed(sl.untrusted_direct, out, _DIRECT_VERBS)
+    if not flows or sl.uca_type != "provided":
+        return ()
+    if _rests_on(out, placed, "inadequate_information"):
+        return ()
+    return (
+        (
+            DIRECT_ATTACK_RULE,
+            f"the controller acts on what an outside person writes to it "
+            f"({', '.join(flows)}) and no adversarial factor models that person's "
+            "own message (an inject or impersonate on the flow)",
+        ),
+    )
+
+
+def injection_notes(sl: Slice, out: Stage5UcaOutput) -> tuple[Note, ...]:
+    """A note for each channel of an outsider's content that the reply leaves
+    unmodelled: injected text in what the controller reads, and an outside
+    person's own message to it. Modelling one does not cover the other."""
+    return (*_indirect_notes(sl, out), *_direct_notes(sl, out))
 
 
 def repair(sl: Slice, out: Stage5UcaOutput) -> tuple[Stage5UcaOutput, tuple[Note, ...]]:
