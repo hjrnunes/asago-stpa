@@ -1,26 +1,79 @@
-"""Stage 3 validators for what a process-model reply says about the structure of
-its target: domain constraints, value orders and action transitions."""
+"""Stage 3b validators: what a process-dynamics reply says about the structure of
+its target (domain constraints, value orders and action transitions), over the
+variables and actions that stage 3 already wrote."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from typing import cast
+
+from pydantic import BaseModel
 
 from asago_stpa.logic.constraints import satisfiability_problems
 from asago_stpa.logic.fsm import FsmFacts, fsm_problems
 from asago_stpa.model.base import cube
+from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import ActionTransition, DomainConstraint, VarEffect
 from asago_stpa.pipeline.schemas.s3 import (
     ActionTransitionOut,
-    Stage3ProcessModelOutput,
+    Stage3DynamicsOutput,
     StateOut,
     ValueOrderOut,
 )
-from asago_stpa.pipeline.validators.common import blank_problems, repeated
+from asago_stpa.pipeline.validators.common import (
+    blank_problems,
+    check_spans,
+    repeated,
+)
+from asago_stpa.pipeline.validators.s3 import actions_issued_by
 
 Domains = Mapping[str, tuple[str, ...]]
 
 
-def domains_of(out: Stage3ProcessModelOutput) -> dict[str, tuple[str, ...]]:
-    """The domain of each variable of the reply, by temp id."""
-    return {v.temp_id: tuple(v.domain_values) for v in out.variables}
+@dataclass(frozen=True)
+class DynamicsFrame:
+    """What one controller's dynamics reply may refer to: its own actions, the
+    domains of its variables, every action and event, and the source spans."""
+
+    controller: str
+    own_actions: frozenset[str]
+    facts: FsmFacts
+    spans: frozenset[str]
+
+
+def domains_of(snap: Snapshot, controller: str) -> dict[str, tuple[str, ...]]:
+    """The domain of each variable of `controller` that lists two or more values,
+    in variable order, its values sorted."""
+    stated = {c.subject: c.scope.items for c in snap.claims if c.attribute == "domain"}
+    return {
+        v.id: tuple(sorted(stated[v.id]))
+        for v in snap.variables
+        if v.subject == controller and len(stated.get(v.id, ())) >= 2
+    }
+
+
+def needs_dynamics(snap: Snapshot, controller: str) -> bool:
+    """Whether the dynamics call is made: the controller issues an action, or has
+    two variables with a domain to relate."""
+    return (
+        bool(actions_issued_by(snap, controller))
+        or len(domains_of(snap, controller)) >= 2
+    )
+
+
+def dynamics_frame_of(snap: Snapshot, controller: str) -> DynamicsFrame:
+    actions = frozenset(a.id for a in snap.control_actions)
+    events = (
+        actions
+        | frozenset(i.id for i in snap.information_items)
+        | frozenset(v.id for v in snap.variables)
+    )
+    facts = FsmFacts(actions, domains_of(snap, controller), events)
+    return DynamicsFrame(
+        controller=controller,
+        own_actions=actions_issued_by(snap, controller),
+        facts=facts,
+        spans=frozenset(s.id for s in snap.spans),
+    )
 
 
 def merged(states: Iterable[StateOut]) -> dict[str, frozenset[str]]:
@@ -33,7 +86,7 @@ def merged(states: Iterable[StateOut]) -> dict[str, frozenset[str]]:
 
 
 def constraint_records(
-    out: Stage3ProcessModelOutput, controller: str
+    out: Stage3DynamicsOutput, controller: str
 ) -> tuple[DomainConstraint, ...]:
     """The constraints of the reply as records, labelled by their position."""
     return tuple(
@@ -48,7 +101,7 @@ def constraint_records(
     )
 
 
-def transition_records(out: Stage3ProcessModelOutput) -> tuple[ActionTransition, ...]:
+def transition_records(out: Stage3DynamicsOutput) -> tuple[ActionTransition, ...]:
     """The transitions of the reply as records, labelled by their position."""
     return tuple(_transition(n, t) for n, t in enumerate(out.action_transitions))
 
@@ -70,7 +123,7 @@ def _transition(n: int, t: ActionTransitionOut) -> ActionTransition:
 
 
 def constraint_problems(
-    out: Stage3ProcessModelOutput, controller: str
+    out: Stage3DynamicsOutput, controller: str, domains: Domains
 ) -> tuple[str, ...]:
     reasons = blank_problems(
         "domain_constraints.reason",
@@ -81,11 +134,8 @@ def constraint_problems(
         for n, c in enumerate(out.domain_constraints)
         if (again := repeated(s.variable_ref for s in c.forbids))
     )
-    return (
-        *reasons,
-        *twice,
-        *satisfiability_problems(domains_of(out), constraint_records(out, controller)),
-    )
+    records = constraint_records(out, controller)
+    return (*reasons, *twice, *satisfiability_problems(domains, records))
 
 
 def _order_problem(n: int, order: ValueOrderOut, domains: Domains) -> tuple[str, ...]:
@@ -107,91 +157,61 @@ def _order_problem(n: int, order: ValueOrderOut, domains: Domains) -> tuple[str,
     return tuple(problems)
 
 
-def order_problems(out: Stage3ProcessModelOutput) -> tuple[str, ...]:
-    domains = domains_of(out)
+def order_problems(out: Stage3DynamicsOutput, domains: Domains) -> tuple[str, ...]:
     return tuple(
         p for n, o in enumerate(out.value_orders) for p in _order_problem(n, o, domains)
     )
 
 
 def transition_problems(
-    out: Stage3ProcessModelOutput,
-    controller: str,
-    own: frozenset[str],
-    facts: FsmFacts,
+    out: Stage3DynamicsOutput, frame: DynamicsFrame
 ) -> tuple[str, ...]:
     """The problems of the transitions: an action the controller does not issue,
     and everything `fsm_problems` finds."""
     foreign = tuple(
-        f"action_transitions[{n}]: {t.action_ref} is not an action of {controller}"
+        f"action_transitions[{n}]: {t.action_ref} is not an action of "
+        f"{frame.controller}"
         for n, t in enumerate(out.action_transitions)
-        if t.action_ref not in own
+        if t.action_ref not in frame.own_actions
     )
     found = fsm_problems(
         transition_records(out),
-        facts,
-        constraint_records(out, controller),
+        frame.facts,
+        constraint_records(out, frame.controller),
     )
     return (*foreign, *found)
 
 
-def structure_problems(
-    out: Stage3ProcessModelOutput,
-    controller: str,
-    own: frozenset[str],
-    known: Sequence[frozenset[str]],
+def span_problems(out: Stage3DynamicsOutput, known: frozenset[str]) -> tuple[str, ...]:
+    """The problems of the spans each constraint, order and transition cites."""
+    return tuple(
+        p
+        for label, items in (
+            ("domain_constraints", out.domain_constraints),
+            ("value_orders", out.value_orders),
+            ("action_transitions", out.action_transitions),
+        )
+        for n, item in enumerate(items)
+        for p in check_spans(f"{label}[{n}]", item.spans, known)
+    )
+
+
+def dynamics_problems(
+    out: Stage3DynamicsOutput, frame: DynamicsFrame
 ) -> tuple[str, ...]:
-    """Every problem of the three structure tables of a reply. `known` holds the
-    control actions and the events a deadline may name."""
-    facts = FsmFacts(actions=known[0], domains=domains_of(out), events=known[1])
+    """Every problem of a dynamics reply: references, values, order and spans."""
     return (
-        *constraint_problems(out, controller),
-        *order_problems(out),
-        *transition_problems(out, controller, own, facts),
+        *constraint_problems(out, frame.controller, frame.facts.domains),
+        *order_problems(out, frame.facts.domains),
+        *transition_problems(out, frame),
+        *span_problems(out, frame.spans),
     )
 
 
-def without_structure(out: Stage3ProcessModelOutput) -> Stage3ProcessModelOutput:
-    """The reply with no constraint, order or transition."""
-    return out.model_copy(
-        update={"domain_constraints": (), "value_orders": (), "action_transitions": ()}
-    )
+def dynamics_check(frame: DynamicsFrame) -> Callable[[BaseModel], tuple[str, ...]]:
+    """The `check` of `ask` for one controller's dynamics call."""
 
+    def check(out: BaseModel) -> tuple[str, ...]:
+        return dynamics_problems(cast(Stage3DynamicsOutput, out), frame)
 
-def _renamed(state: StateOut, remap: Mapping[str, str]) -> StateOut:
-    ref = state.variable_ref
-    return state.model_copy(update={"variable_ref": remap.get(ref, ref)})
-
-
-def _transition_renamed(
-    t: ActionTransitionOut, remap: Mapping[str, str]
-) -> ActionTransitionOut:
-    return t.model_copy(
-        update={
-            "requires_state": tuple(_renamed(s, remap) for s in t.requires_state),
-            "produces": tuple(_renamed(s, remap) for s in t.produces),
-        }
-    )
-
-
-def remapped(
-    out: Stage3ProcessModelOutput, remap: Mapping[str, str]
-) -> Stage3ProcessModelOutput:
-    """The reply with each variable ref renamed by `remap`, after variables merge."""
-    constraints = tuple(
-        c.model_copy(update={"forbids": tuple(_renamed(s, remap) for s in c.forbids)})
-        for c in out.domain_constraints
-    )
-    orders = tuple(
-        o.model_copy(update={"variable_ref": remap.get(o.variable_ref, o.variable_ref)})
-        for o in out.value_orders
-    )
-    return out.model_copy(
-        update={
-            "domain_constraints": constraints,
-            "value_orders": orders,
-            "action_transitions": tuple(
-                _transition_renamed(t, remap) for t in out.action_transitions
-            ),
-        }
-    )
+    return check

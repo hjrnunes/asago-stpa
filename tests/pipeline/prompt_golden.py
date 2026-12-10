@@ -77,6 +77,9 @@ def _stage_three(snap: Snapshot) -> dict[str, str]:
         system, user = s3.process_model_prompt(snap, controller, DEFAULT_LIMITS)
         texts[f"s3.process_model[{controller}].system"] = system
         texts[f"s3.process_model[{controller}].user"] = user
+        system, user = s3.dynamics_prompt(snap, controller)
+        texts[f"s3.dynamics[{controller}].system"] = system
+        texts[f"s3.dynamics[{controller}].user"] = user
     system, user = s3.coordination_prompt(snap, controllers)
     texts["s3.coordination.system"] = system
     texts["s3.coordination.user"] = user

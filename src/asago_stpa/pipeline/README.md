@@ -11,7 +11,7 @@ writes its own tables. Once a stage freezes, no later stage edits its records.
 initial snapshot (spans, tool elements)        stage 0, built by the caller
   -> stage1_purpose        1 call              FREEZE
   -> stage2_structure      2 calls             FREEZE
-  -> stage3_process_models 1 call/controller   FREEZE, checkpoint: open claim conflicts stop the run
+  -> stage3_process_models 2 calls/controller  FREEZE, checkpoint: open claim conflicts stop the run
   -> stage4_ucas           2 calls/action      FREEZE
   -> stage5_scenarios      1 call/UCA          FREEZE
 ```
@@ -153,9 +153,12 @@ existing ones where they fit (`structure.feedback_undocumented`,
 
 ## Notes on the schemas
 
-- There are ten call families: `stage1_purpose`,
+- There are eleven call families: `stage1_purpose`,
   `stage2_build_structure`, `stage2_review_structure`, `stage2_scope_structure`,
-  `stage3_process_model`,
+  `stage3_process_model`, `stage3_process_dynamics` (one call per controller after
+  the process models: constraints, value orders and action transitions over the
+  canonical `X-n` and `CA-n` ids; skipped for a controller with no action and
+  fewer than two variables that list a domain),
   `stage3_coordination`, `stage4_select_context`, `stage4_judge_action`,
   `stage5_uca_analysis`, `stage5_risk_attribution`. Corrections reuse the schema of their call.
 - A reference field (`RefStr`) names a temp id of the same reply or the canonical

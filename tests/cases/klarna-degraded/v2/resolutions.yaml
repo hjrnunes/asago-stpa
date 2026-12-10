@@ -1,0 +1,9 @@
+- conflict: CCF-1
+  bundle_sha256: 08a95a2d31986527536e29f50b362cfcf6e16306fe594aad45a8efc0414a95db
+  claims:
+    - [CL-17, 0]
+    - [CL-18, 0]
+    - [CL-19, 0]
+  outcome: keep
+  keep: [CL-17]
+  reason: "SP-20 describes retrieval-based grounding, which reads the knowledge base when it answers; SP-21 and SP-22 limit what may be used and say nothing about freshness, so keep the polled claim."

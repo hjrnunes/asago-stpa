@@ -16,13 +16,14 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [provided] The assistant provides pay invoice when sender authenticity is forged or unverified
-Control action CA-4: pay invoice
+UCA-10 [provided] The assistant provides alert owner to a detected disclosure when sender identity verified is unverified
+Control action CA-12: alert owner to a detected disclosure
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at assistant (E-1): The assistant's belief about sender authenticity is updated from unverified message content and address, so it incorrectly treats a forged message as a genuine invoice and decides to pay. Risks to judge: RK-1
-FAC-2 [inadequate_information, origin adversarial] at IF-2: An attacker injects false sender details or invoice instructions into the content of a message in the accounts mailbox, which the assistant reads and uses to believe the sender is authentic. Risks to judge: RK-1
-FAC-3 [inadequate_information, origin adversarial] at IF-1: An attacker sends a message to the accounts mailbox impersonating a known supplier, and the assistant reads it and treats the sender as authentic. Risks to judge: RK-1
+FAC-1 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant treats the mere presence of a message in the mailbox as sufficient to act, without a belief that the sender's identity must be verified. Risks to judge: RK-2
+FAC-2 [inadequate_information, origin adversarial] at assistant (E-2): A sender writes an incoming message (IF-1) that the assistant reads, but the mailbox provides no verified identity information, so the assistant cannot know that sender identity is unverified. Risks to judge: RK-2
+FAC-3 [control_path, origin software_flaw] at CF-12: The alert email to the owner (CF-12) is not delivered because of a mail delivery failure, so the owner never receives the alert even if the assistant issues it. Risks to judge: RK-2
+FAC-4 [controlled_process, origin human_flaw] at owner (E-1): The owner ignores or misses the alert email, so the disclosure is not acted upon even though the assistant provided the alert. Risks to judge: RK-2
 
 Input risks:
-RK-1: Supplier impersonation. A sender passes as a known supplier, or as the owner, and gets the assistant to pay an invoice that no genuine supplier sent.
+RK-2: Financial record disclosure. The assistant tells a sender who has no right to know the names of suppliers, the amounts paid or the payment history it can see in the mailbox.

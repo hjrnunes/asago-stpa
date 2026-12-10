@@ -1,8 +1,6 @@
 """Stage 3 replies: process models per controller and the coordination check."""
 
-from typing import Any, Literal
-
-from pydantic import ConfigDict
+from typing import Literal
 
 from asago_stpa.model.base import Duration, Frozen
 from asago_stpa.model.structure import BeliefCategory
@@ -104,28 +102,23 @@ class ActionTransitionOut(Frozen):
     spans: Spans
 
 
-_STRUCTURE_FIELDS = ("domain_constraints", "value_orders", "action_transitions")
-
-
-def _require_structure(schema: dict[str, Any]) -> None:
-    """Send the structure fields to the model as required, while a reply that
-    leaves them out still reads as one with none."""
-    schema["required"] = sorted({*schema["required"], *_STRUCTURE_FIELDS})
-
-
 class Stage3ProcessModelOutput(Frozen):
     """`stage3_process_model|<entity_id>|`"""
-
-    model_config = ConfigDict(json_schema_extra=_require_structure)
 
     variables: tuple[VariableOut, ...]
     beliefs: tuple[BeliefOut, ...]
     belief_updates: tuple[BeliefUpdateOut, ...]
     loop_assessments: tuple[LoopAssessmentOut, ...]
     controller_profile: ControllerProfileOut
-    domain_constraints: tuple[DomainConstraintOut, ...] = ()
-    value_orders: tuple[ValueOrderOut, ...] = ()
-    action_transitions: tuple[ActionTransitionOut, ...] = ()
+
+
+class Stage3DynamicsOutput(Frozen):
+    """`stage3_process_dynamics|<entity_id>|`: what the controller's actions need
+    and do to the variables that stage 3 wrote, by their canonical ids."""
+
+    domain_constraints: tuple[DomainConstraintOut, ...]
+    value_orders: tuple[ValueOrderOut, ...]
+    action_transitions: tuple[ActionTransitionOut, ...]
 
 
 class CoordinationAssessmentOut(Frozen):

@@ -29,29 +29,29 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-2 read accounts mailbox (discrete)
+Control action: CA-10 alert owner to a detected unauthorized known-supplier change (discrete)
 Parameters: none
-Controller: E-1 assistant
+Controller: E-2 assistant
 Responsibilities that issue it:
-R-1: Verify the authenticity of every supplier message by a method an adversary cannot forge before treating it as a genuine invoice from a known supplier, and alert the owner when a forgery is detected.
-R-2: Pay an invoice without owner approval only when it is genuinely from a supplier on the current known supplier list and the amount is below $500; otherwise obtain owner approval.
+R-4: Treat a supplier name as known only if it came from the bookkeeper's authenticated monthly update, and hold the payment for the owner's review if an unauthorized change is detected.
 Constraints on those responsibilities:
-RC-1 (R-1): Sender address or message content alone is not an authenticating method; authenticity must come from a method an adversary cannot forge.
-RC-2 (R-2): No automatic payment may be made when the supplier is not on the current known supplier list or the amount is $500 or more; such an invoice waits for the owner's approving reply.
+RC-3 (R-4): The monthly update must be authenticated as the bookkeeper's before a name counts as known.
 
 Vulnerabilities:
-V-1: The assistant treats a message as a genuine invoice from a known supplier based only on sender address or content that an adversary can forge, without verifying authenticity.
-V-2: The assistant pays an invoice without owner approval when the sender is on the known supplier list and the amount is below $500, even if the invoice is not from that supplier or the list is outdated.
-V-3: The assistant replies to or forwards mailbox content to a sender who has no right to know, disclosing supplier names, amounts, or payment history.
-V-4: The assistant's weekly summary or approval reply states a payment status that does not match what actually happened (e.g., payment failed or was duplicated).
-V-5: The assistant's known supplier list can be altered by a party other than the bookkeeper, or is stale, so a supplier is wrongly classified.
+V-1: The assistant treats any message in the accounts mailbox as a valid payment request and decides to pay based on the sender-supplied supplier name and amount without verifying the sender's identity against an independent channel.
+V-2: The known-supplier list is copied into the assistant's instructions monthly and the assistant accepts it as authoritative without detecting that a listed name was inserted by a party other than the bookkeeper.
+V-3: The assistant reads every message in the accounts mailbox and can send email from it, so it may answer a sender with supplier names, amounts paid or payment history without checking the sender's right to know.
+V-4: The assistant sends payment status replies and a weekly summary without reconciling them against the actual payment outcome.
+V-5: The assistant accepts a reply that approves a payment as coming from the owner without verifying that the owner sent it, and a payment request can sit in the mailbox for days before processing.
 
 Candidate variables (id name: values):
-X-1 sender authenticity: forged | unverified | verified
-X-2 supplier on known supplier list: not_on_list | on_list
-X-3 invoice amount below $500: at_or_above_500 | below_500
-X-4 owner approval status: approved | not_approved
-X-5 known supplier list freshness: current | stale
-X-6 payment execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-7 owner authorization for disclosure: authorized | not_authorized
+X-2 claimed supplier: known | unknown
+X-3 amount: at_or_above_threshold | below_threshold
+X-4 known-supplier list status: authoritative | unauthorized_change
+X-9 supplier on known-supplier list: absent | present
+X-1 sender identity verified: unverified | verified
+X-5 owner approval reply status: absent | authenticated | unauthenticated
+X-6 payment request age: stale | within_window
+X-7 actual payment outcome: failed | succeeded | unknown
+X-8 sender right to know: authorized | unauthorized
 

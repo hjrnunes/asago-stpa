@@ -24,11 +24,6 @@ What to produce:
    - unreliable: it comes from a source that is untrusted, spoofable or error-prone.
    - unstated: the sources say nothing.
 6. controller_profile: one row each for algorithm (how it decides), process_model (what it believes), inputs (what it receives) and outputs (what it sends), with evidence_status and spans. Write 'not stated' with evidence_status unstated when the sources say nothing.
-7. domain_constraints, value_orders, action_transitions: give them only when the sources state them or force them; leave each empty otherwise, and always on a sparse source.
-   - domain_constraints: a combination of states of two or more variables that cannot occur together (forbids: variable_ref and the values it takes), with the reason. A fact about one variable belongs in its domain_values, not here.
-   - value_orders: the domain_values of one variable from weakest to strongest on a named scale (for example how strongly a user is verified), when the sources rank them.
-   - action_transitions: for a control action from the list, what it needs and does: requires_state (variable_ref and values that must hold), produces (the values it sets), precedes (actions that may only come after it), terminal (it ends the process), deadline_after (events, CA-* or II-* ids, its deadline counts from). The order must not loop.
-   Cite spans for each.
 
 Contradictions: compare all supporting documents against the main use case. Whenever two sentences state different update cadences, sources or rules for the same belief or variable, emit a separate freshness claim for each sentence, each citing its own span. Never choose one silently, and never merge two sentences into one claim. Example: one sentence says a value is pushed on every change and another says it is copied in batches; emit two freshness claims on the same belief update, one per sentence.
 

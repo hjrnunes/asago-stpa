@@ -16,7 +16,8 @@ Information flows that update the beliefs:{{ ([""] + flows) | join("\n") }}
 {% if untrusted_direct %}Direct user input the controller reads (a person outside the system writes to the controller itself). On this {{ uca.type }} UCA, model what that person could claim or ask for: an unverified role, authority or approval claim, or a direct request to bypass a rule. Use an adversary_assumptions entry with the verb "inject" or "impersonate" at that flow and an adversarial inadequate_information factor that uses it. An injection into a tool output or record below does not cover this attack:
 {{ untrusted_direct | join("\n") }}
 {% endif %}{% if untrusted_indirect %}Content the controller reads that an outsider can write through data or tools (a document, a record, a third-party listing or tool output). For each flow, decide whether text in it could carry instructions or false facts that the controller would obey or believe; if so, model it as an adversarial inadequate_information factor with the verb "inject" at that flow (see rule on injection). An injection here does not cover a direct message from a user above:
-{{ untrusted_indirect | join("\n") }}{% endif %}{{ "" }}
+{{ untrusted_indirect | join("\n") }}{% endif %}{% if causal_chains %}{{ "\n" }}Earlier actions that write the state this action needs (advisory; benign actions write state too). If an adversary or a misstep could make the earlier action write the hazardous state before this action runs, model that as a causal factor alongside the single-turn causes. Do not invent a chain the sources rule out:
+{{ causal_chains | join("\n") }}{% endif %}{{ "" }}
 
 Claims about them:
 {{ claims | join("\n") if claims else "none" }}

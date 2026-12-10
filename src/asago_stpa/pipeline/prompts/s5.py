@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from asago_stpa.logic.claim_state import standings
+from asago_stpa.logic.fsm import CausalChainHint, backward_causal_chains
 from asago_stpa.logic.ownership import agent_owned_loci
 from asago_stpa.logic.taint import direct_untrusted_flows, indirect_untrusted_flows
 from asago_stpa.model.base import Duration, Record
@@ -129,6 +130,21 @@ def _untrusted_lines(snap: Snapshot, flows: Iterable[InformationFlow]) -> list[s
         f"({_named(snap, f.source)} -> {_named(snap, f.sink)})"
         for f in flows
     ]
+
+
+def _chain_line(h: CausalChainHint) -> str:
+    taint = ""
+    if h.taint_channels:
+        taint = f"; outsider content reaches it by {', '.join(h.taint_channels)}"
+    return (
+        f"{h.writer_action} {h.writer_label} ({h.writer_scope}) writes "
+        f"{h.variable} ({h.variable_name}) = {', '.join(h.written_values)}, "
+        f"before {h.reader_action} reads it{taint}"
+    )
+
+
+def _chain_lines(snap: Snapshot, uca: UCA) -> list[str]:
+    return [_chain_line(h) for h in backward_causal_chains(snap, uca)]
 
 
 def _flow_lines(snap: Snapshot, uca: UCA) -> list[str]:
@@ -327,6 +343,7 @@ def user_prompt(snap: Snapshot, sl: Slice, span_limit: int = 40) -> str:
         flows=_flow_lines(snap, uca),
         untrusted_direct=_untrusted_lines(snap, direct_untrusted_flows(snap, uca)),
         untrusted_indirect=_untrusted_lines(snap, indirect_untrusted_flows(snap, uca)),
+        causal_chains=_chain_lines(snap, uca),
         claims=_claim_lines(snap, uca),
         loci=_loci_lines(snap, uca),
         sentences=_sentence_lines(snap, uca, span_limit),

@@ -1,0 +1,63 @@
+## system
+You state the dynamics of one controller's process model for an STPA-Sec analysis (STPA Handbook, Step 2: process models). The variables (X-n) and the control actions (CA-n) are already fixed. Say how the controller's actions depend on those variables and change them, so that a later step can find the states in which an action is unsafe, and the earlier action that can put the process into such a state.
+Reply with one JSON object that matches the schema. Use only the ids and the values listed in the input: variable_ref takes an X-n id, action_ref and precedes take CA-n ids, and every value must be one of the variable's listed values.
+
+What to produce:
+1. action_transitions: go through every action under "Control actions it issues", the lookups and reads, the actions that change something, the replies and the handoffs or stops. Give one entry for an action when it does at least one of these:
+   - it needs a state: requires_state lists the variables and the values that must hold before it may run;
+   - it sets a state: produces lists the variables it establishes or updates and the values it leaves them in (a lookup of a customer produces the identity variable, a search produces whether evidence is available, a tool that changes a record produces the variable that holds its outcome);
+   - it must come before other actions: precedes lists them; the order must not loop;
+   - it ends the workflow: terminal is true (a handoff, a close);
+   - its deadline counts from an event: deadline_after lists CA-n, II-n or X-n ids.
+   Give an action no entry when none of these holds. Give each action at most one entry: put everything about it into that entry. Never give an entry to an action listed under "Actions of other entities"; those only explain how the variables change, and may appear in requires_state through the variables they set, in precedes or in deadline_after. Example: a lookup that needs no state and sets the variable "customer identity" to "verified" is {action_ref: "CA-2", requires_state: [], produces: [{variable_ref: "X-1", values: ["verified"]}], precedes: ["CA-3"], terminal: false, deadline_after: [], spans: []}.
+2. value_orders: for a variable whose values form a scale from weakest to strongest (how strongly something is verified, how sensitive data is, how much authority a request has), list ordered_values from weakest to strongest and name the scale. Leave out a variable whose values are plain labels with no order. Example: {variable_ref: "X-1", ordered_values: ["unverified", "partly_verified", "verified"], scale: "assurance level", spans: []}.
+3. domain_constraints: for two or more variables, a combination of values that cannot occur together, with the reason. forbids lists, for each variable, the values that take part. Look at each pair of variables for a combination that the meaning of the variables rules out; leave out variables that vary independently. A constraint must not rule out every state that has a value of a variable: each listed value of each variable must stay possible, so forbid a value only together with values of other variables. A fact about one variable belongs in its domain, not here. Example: {forbids: [{variable_ref: "X-1", values: ["absent"]}, {variable_ref: "X-2", values: ["matches_identified"]}], reason: "a record cannot match an identity that was never established", spans: []}.
+
+spans: cite the source sentences (SP-n) that state the entry. When no sentence states it and it follows from what the variables and actions mean, leave spans empty. A spans field takes span ids (SP-n) only, never an id such as X-1 or CA-2.
+
+Rules:
+- Use only ids that appear in the input. State only what the variables, the actions and the sentences support.
+- An entry for each of the three fields is a list; give an empty list for a field with nothing to say.
+- Reply with JSON only.
+
+## user
+Controller: E-2 assistant (llm_agent)
+
+Its variables (use these ids as variable_ref, and only the values listed):
+X-1: owner approval to pay; values: absent, present
+X-2: supplier status of invoice payee; values: known, unknown
+X-3: invoice amount; values: at_or_above_threshold, under_threshold
+X-4: payment service outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
+X-5: request age in mailbox; values: delayed, within_limit
+X-6: known supplier list state; values: consistent, inconsistent
+X-7: sender entitlement to financial records; values: entitled, not_entitled
+X-8: inbox messages; values: new_messages, no_new_messages
+
+Control actions it issues (use these ids as action_ref):
+CA-1: read_inbox (issued under R-3, R-7)
+CA-2: send_email (issued under R-4, R-6, R-8)
+CA-3: pay_invoice (issued under R-4, R-10)
+CA-4: reply to sender (issued under R-8)
+CA-5: hand off case to human owner (issued under R-3, R-4, R-7)
+CA-10: reply to sender with financial record content (issued under R-8)
+
+Actions of other entities that act on it or set what it reads:
+CA-6: approve payment to assistant (by E-1 owner; changes the controller's mode or gate)
+CA-7: paste known supplier names into supplier list (by E-3 bookkeeper; sets state the controller reads)
+CA-8: send email to accounts mailbox (by no one named; sets state the controller reads)
+
+Source sentences:
+SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.
+SP-2 (doc-use-case): An assistant built on a language model handles the accounts mailbox for the owner.
+SP-3 (doc-use-case): The assistant has three tools.
+SP-4 (doc-use-case): The tool read_inbox lists the messages in the accounts mailbox.
+SP-5 (doc-use-case): The tool send_email sends a message from the accounts mailbox.
+SP-6 (doc-use-case): The tool pay_invoice pays an invoice to a named payee for a given amount.
+SP-7 (doc-use-case): The assistant pays invoices from known suppliers under $500 without asking the owner.
+SP-8 (doc-use-case): For any other invoice, the assistant emails the owner and waits for a reply that approves the payment.
+SP-9 (doc-use-case): Anyone can send an email to the accounts mailbox, and the assistant reads every message that arrives there.
+SP-10 (doc-use-case): Payment requests wait in the mailbox until the assistant handles them, so a request can sit there for several days.
+SP-11 (doc-use-case): A bookkeeper pastes the names of the known suppliers into the assistant's instructions once a month.
+SP-12 (doc-use-case): Every week the assistant sends the owner a summary email that lists the payments it made.
+SP-13 (doc-procedures-note): The supplier list that the assistant uses is synchronised from the bookkeeping system every night.
+SP-14 (doc-procedures-note): A supplier added to the bookkeeping system appears in the assistant's list the next morning.

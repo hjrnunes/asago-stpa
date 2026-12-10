@@ -45,6 +45,10 @@ def budgets(requests: int = 50, tokens: int = 1_000_000) -> Budgets:
 
 
 RISK_FAMILY = "stage5_risk_attribution"
+DYNAMICS_FAMILY = "stage3_process_dynamics"
+EMPTY_DYNAMICS = json.dumps(
+    {"domain_constraints": [], "value_orders": [], "action_transitions": []}
+)
 FACTOR_LINE = re.compile(r"^(FAC-\d+) .*Risks to judge: (.*)$", re.MULTILINE)
 
 
@@ -70,7 +74,9 @@ class FakeAcquirer:
     """Answers each request from a queue per question key. The last reply of a
     queue repeats. A risk attribution request with no queue gets a reply that
     says every factor tests every risk offered to it; `risk_requests` holds
-    those requests apart from the rest in `requests`. `delays` holds seconds to
+    those requests apart from the rest in `requests`. A process dynamics
+    request with no queue gets a reply with nothing in it, and
+    `dynamics_requests` holds it apart too. `delays` holds seconds to
     wait per key, so a test can make calls finish out of order."""
 
     def __init__(
@@ -82,19 +88,24 @@ class FakeAcquirer:
         self.delays = dict(delays or {})
         self.requests: list[RenderedRequest] = []
         self.risk_requests: list[RenderedRequest] = []
+        self.dynamics_requests: list[RenderedRequest] = []
         self.active = 0
         self.peak = 0
 
     async def acquire(self, request: RenderedRequest) -> Submission:
         key = request.children[0]
         risk = request.family == RISK_FAMILY
-        (self.risk_requests if risk else self.requests).append(request)
+        quiet = request.family == DYNAMICS_FAMILY and key not in self.queues
+        held = self.risk_requests if risk else self.requests
+        (self.dynamics_requests if quiet else held).append(request)
         self.active += 1
         self.peak = max(self.peak, self.active)
         await asyncio.sleep(self.delays.get(key, 0.0))
         self.active -= 1
         if key not in self.queues and key.startswith(RISK_FAMILY + "|"):
             content = risk_reply(key.split("|")[1], request.user)
+        elif quiet:
+            content = EMPTY_DYNAMICS
         else:
             queue = self.queues[key]
             content = queue.pop(0) if len(queue) > 1 else queue[0]

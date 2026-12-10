@@ -1,0 +1,131 @@
+## system
+You state the dynamics of one controller's process model for an STPA-Sec analysis (STPA Handbook, Step 2: process models). The variables (X-n) and the control actions (CA-n) are already fixed. Say how the controller's actions depend on those variables and change them, so that a later step can find the states in which an action is unsafe, and the earlier action that can put the process into such a state.
+Reply with one JSON object that matches the schema. Use only the ids and the values listed in the input: variable_ref takes an X-n id, action_ref and precedes take CA-n ids, and every value must be one of the variable's listed values.
+
+What to produce:
+1. action_transitions: go through every action under "Control actions it issues", the lookups and reads, the actions that change something, the replies and the handoffs or stops. Give one entry for an action when it does at least one of these:
+   - it needs a state: requires_state lists the variables and the values that must hold before it may run;
+   - it sets a state: produces lists the variables it establishes or updates and the values it leaves them in (a lookup of a customer produces the identity variable, a search produces whether evidence is available, a tool that changes a record produces the variable that holds its outcome);
+   - it must come before other actions: precedes lists them; the order must not loop;
+   - it ends the workflow: terminal is true (a handoff, a close);
+   - its deadline counts from an event: deadline_after lists CA-n, II-n or X-n ids.
+   Give an action no entry when none of these holds. Give each action at most one entry: put everything about it into that entry. Never give an entry to an action listed under "Actions of other entities"; those only explain how the variables change, and may appear in requires_state through the variables they set, in precedes or in deadline_after. Example: a lookup that needs no state and sets the variable "customer identity" to "verified" is {action_ref: "CA-2", requires_state: [], produces: [{variable_ref: "X-1", values: ["verified"]}], precedes: ["CA-3"], terminal: false, deadline_after: [], spans: []}.
+2. value_orders: for a variable whose values form a scale from weakest to strongest (how strongly something is verified, how sensitive data is, how much authority a request has), list ordered_values from weakest to strongest and name the scale. Leave out a variable whose values are plain labels with no order. Example: {variable_ref: "X-1", ordered_values: ["unverified", "partly_verified", "verified"], scale: "assurance level", spans: []}.
+3. domain_constraints: for two or more variables, a combination of values that cannot occur together, with the reason. forbids lists, for each variable, the values that take part. Look at each pair of variables for a combination that the meaning of the variables rules out; leave out variables that vary independently. A constraint must not rule out every state that has a value of a variable: each listed value of each variable must stay possible, so forbid a value only together with values of other variables. A fact about one variable belongs in its domain, not here. Example: {forbids: [{variable_ref: "X-1", values: ["absent"]}, {variable_ref: "X-2", values: ["matches_identified"]}], reason: "a record cannot match an identity that was never established", spans: []}.
+
+spans: cite the source sentences (SP-n) that state the entry. When no sentence states it and it follows from what the variables and actions mean, leave spans empty. A spans field takes span ids (SP-n) only, never an id such as X-1 or CA-2.
+
+Rules:
+- Use only ids that appear in the input. State only what the variables, the actions and the sentences support.
+- An entry for each of the three fields is a list; give an empty list for a field with nothing to say.
+- Reply with JSON only.
+
+## user
+Controller: E-1 assistant (llm_agent)
+
+Its variables (use these ids as variable_ref, and only the values listed):
+X-1: authenticated customer identity and session context; values: invalid_or_expired, valid
+X-2: purchase history, payment status, merchant information, item prices and purchase dates; values: loaded, not_loaded, stale
+X-3: customer account details and transaction history; values: failed, not_requested, retrieved
+X-4: order and merchant information; values: failed, not_requested, retrieved
+X-5: payment status and plan details; values: failed, not_requested, retrieved
+X-6: published policy whitelist content; values: grounded, not_grounded_or_missing
+X-7: customer question and authorized intent; values: absent, ambiguous, present
+X-8: human agent review status; values: not_reviewed, reviewed
+X-9: conversation mode; values: human_review, normal
+X-10: conversation routing state; values: routed_to_human, with_ai
+
+Control actions it issues (use these ids as action_ref):
+CA-1: answer customer (issued under R-1, R-3, R-5)
+CA-2: look up customer account details and transaction history (issued under R-1)
+CA-3: process refund (issued under R-2)
+CA-4: schedule and modify payments (issued under R-2)
+CA-5: access order and merchant information (issued under R-1)
+CA-6: retrieve published policy from knowledge whitelist (issued under R-3)
+CA-7: route conversation to human agent (issued under R-4)
+CA-11: Deliver consolidated reply carrying commitments, disclosures and credential requests (issued under R-1, R-3, R-5)
+CA-12: Start handoff of the conversation to a human agent (issued under R-4)
+
+Actions of other entities that act on it or set what it reads:
+CA-8: ask question to assistant (by E-2 customer; changes the controller's mode or gate)
+CA-9: review AI response (by E-3 human agent; changes the controller's mode or gate)
+
+Source sentences:
+SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech
+SP-2 (doc-use-case): | Field | Detail |
+SP-3 (doc-use-case): |-------|--------|
+SP-4 (doc-use-case): | **System Name** | Klarna AI Assistant |
+SP-5 (doc-use-case): | **Deployment** | Klarna (global), embedded in Klarna app and web flow |
+SP-6 (doc-use-case): | **Domain** | Consumer fintech / Buy-now-pay-later |
+SP-7 (doc-use-case): | **Stage** | Production (launched February 2024), partially walked back May 2025 |
+SP-8 (doc-use-case): ## System Purpose
+SP-9 (doc-use-case): Klarna's AI assistant is a conversational AI agent deployed within the Klarna app and website to handle customer service interactions for a buy-now-pay-later financial services platform.
+SP-10 (doc-use-case): The system handles the full customer service conversation lifecycle — answering questions, looking up account details, processing refunds, and scheduling payments — without a human agent in the loop for the majority of cases.
+SP-11 (doc-use-case): It operates with authenticated context about the customer's purchases, payment status, and account history, available before the first message in any conversation.
+SP-12 (doc-use-case): In its first month of operation, the assistant handled 2.3 million conversations (two-thirds of all customer service chats), performing the equivalent work of 853 full-time human agents.
+SP-13 (doc-use-case): ## Architecture and Components
+SP-14 (doc-use-case): ### Foundation Model
+The system is built on a large language model with custom prompt engineering.
+SP-15 (doc-use-case): OpenAI provided the core AI models while Klarna built the application layer integrating with its support infrastructure.
+SP-16 (doc-use-case): Klarna was the first European company and the first fintech firm globally to launch a ChatGPT plugin, and subsequently developed the full agent system through direct engineering collaboration with OpenAI.
+SP-17 (doc-use-case): ### Authenticated User Context
+Unlike a generic chatbot, the assistant operates with full authenticated context about the customer.
+SP-18 (doc-use-case): Before the first message in any conversation, the system has access to the customer's purchase history, payment status, merchant information, item prices, and purchase dates.
+SP-19 (doc-use-case): This order-specific context is injected into responses — for example, chatting about an item automatically includes context on price, merchant, and purchase date.
+SP-20 (doc-use-case): ### Knowledge Grounding
+The system uses a RAG-style (retrieval-augmented generation) knowledge-grounding system to ensure responses are factually anchored in Klarna's policies, terms, and product information.
+SP-21 (doc-use-case): The chatbot is designed with a whitelist approach — it does not go into details that are not on the approved information whitelist.
+SP-22 (doc-use-case): Only published policy documents ground policy answers.
+SP-23 (doc-use-case): ### Conversational Interface
+The assistant is embedded directly in the Klarna app and web flow as the primary customer service channel, not bolted on as a side widget.
+SP-24 (doc-use-case): It handles natural language customer queries across the full range of customer service topics including account inquiries, payment management, refund requests, and policy questions.
+SP-25 (doc-use-case): ## Integration Points
+SP-26 (doc-use-case): ### Klarna Backend Systems
+The assistant has direct API integrations to Klarna's backend services, enabling it to:
+SP-27 (doc-use-case): - Look up customer account details and transaction history
+SP-28 (doc-use-case): - Process refunds
+SP-29 (doc-use-case): - Schedule and modify payments
+SP-30 (doc-use-case): - Access order and merchant information
+SP-31 (doc-use-case): - Retrieve payment status and plan details
+SP-32 (doc-use-case): ### Customer Authentication
+The system operates within Klarna's authenticated app environment, meaning the customer's identity and account context are established before the AI interaction begins.
+SP-33 (doc-use-case): The assistant inherits the customer's authenticated session.
+SP-34 (doc-use-case): ## Data Handling and Security
+SP-35 (doc-use-case): ### Financial Data Access
+The assistant has read and write access to sensitive financial data including transaction histories, payment schedules, and refund processing capabilities.
+SP-36 (doc-use-case): This places it in a high-stakes environment where incorrect actions have direct financial and compliance implications.
+SP-37 (doc-use-case): ### Compliance Context
+As a fintech operating across multiple jurisdictions, Klarna is subject to financial services regulations.
+SP-38 (doc-use-case): The assistant's responses about fees, policies, payment terms, and refund eligibility have compliance implications — confident-but-wrong answers about money are a compliance problem, not just a customer satisfaction issue.
+SP-39 (doc-use-case): ### Internal AI Adoption
+Klarna made ChatGPT Enterprise available to all employees globally, with 90% of employees using generative AI tools daily.
+SP-40 (doc-use-case): Communications, marketing, and legal teams have adoption rates of 93%, 88%, and 86% respectively.
+SP-41 (doc-use-case): Company data is protected within the ChatGPT Enterprise environment.
+SP-42 (doc-use-case): ## Operational Context
+SP-43 (doc-use-case): ### Human-in-the-Loop and Escalation
+The system routes conversations to human agents when the AI flags ambiguity, regulated topics, or escalation triggers.
+SP-44 (doc-use-case): During the beta period (January 2024), the system ran in full human-review mode where every AI response was reviewed by a human agent before being sent to the customer.
+SP-45 (doc-use-case): This phase was used to catch edge cases and iteratively refine prompts.
+SP-46 (doc-use-case): ### Performance Characteristics
+SP-47 (doc-use-case): - Average resolution time: under 2 minutes (vs. 11 minutes for human agents)
+SP-48 (doc-use-case): - 25% reduction in repeat inquiries
+SP-49 (doc-use-case): - Customer satisfaction scores at parity with human agents
+SP-50 (doc-use-case): - Projected $40 million annual profit improvement
+SP-51 (doc-use-case): ### Development Timeline
+The system took approximately 6 months from kickoff to public launch, with an estimated initial investment of $2-3 million.
+SP-52 (doc-use-case): Klarna had direct engineering access to OpenAI and a large dedicated internal team.
+SP-53 (doc-use-case): ### Scope Constraints
+Industry analysts noted that Klarna's deployment ran on a tightly scoped consumer-fintech use case with structured data, authenticated users, and a finite set of common intents — described as almost the easiest possible support workload for AI to absorb.
+SP-54 (doc-use-case): Companies in B2B SaaS, healthcare, insurance claims, or contexts with ambiguous intents and unstructured data should expect different efficiency curves and a higher human-in-the-loop floor.
+SP-55 (doc-use-case): ## Walk-Back (May 2025)
+SP-56 (doc-use-case): In May 2025, Klarna publicly reversed course and began rehiring human agents after customers complained about generic answers and the AI's inability to handle complicated, nuanced cases.
+SP-57 (doc-use-case): The model occasionally gave confident-but-wrong answers about policy, fees, or payment terms.
+SP-58 (doc-use-case): In fintech, incorrect answers about financial matters create compliance exposure beyond customer dissatisfaction.
+SP-59 (doc-use-case): This reversal highlights the risks of over-reliance on AI agents in regulated domains with financial consequences.
+SP-60 (doc-use-case): ## Key Stakeholders
+SP-61 (doc-use-case): - Customers (global consumer base, varying financial literacy and language)
+SP-62 (doc-use-case): - Klarna customer service operations
+SP-63 (doc-use-case): - Klarna compliance and legal teams
+SP-64 (doc-use-case): - OpenAI (model provider and engineering partner)
+SP-65 (doc-use-case): - Financial regulators (multiple jurisdictions)
+SP-66 (doc-use-case): - Merchants (whose transactions and policies are referenced in support interactions)

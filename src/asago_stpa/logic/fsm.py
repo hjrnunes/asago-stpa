@@ -14,8 +14,11 @@ from dataclasses import dataclass
 
 from asago_stpa.logic.constraints import feasible_row_count
 from asago_stpa.logic.graph import adjacency, node_count, reach
-from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.logic.taint import direct_untrusted_flows, indirect_untrusted_flows
+from asago_stpa.model.base import CAId, CubeEntry, VarId
+from asago_stpa.model.snapshot import Snapshot, find, get
 from asago_stpa.model.structure import ActionTransition, DomainConstraint
+from asago_stpa.model.ucas import UCA
 
 Domains = Mapping[str, tuple[str, ...]]
 Edge = tuple[str, str]
@@ -231,3 +234,108 @@ def envelope_of(snap: Snapshot, action: str) -> TimingEnvelope:
         deadlines=stated | ended,
         has_fsm=True,
     )
+
+
+# Which earlier action may have written the state a UCA needs.
+
+
+@dataclass(frozen=True, slots=True)
+class CausalChainHint:
+    """One earlier action that writes a variable the UCA's context or its own
+    required state names: a two-step cause, advisory only."""
+
+    writer_action: CAId
+    writer_label: str
+    writer_scope: str
+    variable: VarId
+    variable_name: str
+    written_values: tuple[str, ...]
+    reader_action: CAId
+    taint_channels: tuple[str, ...]
+
+
+def _targets(snap: Snapshot, uca: UCA) -> dict[str, frozenset[str]]:
+    """The values of each variable the UCA turns on: its context and the state
+    its own transition requires, joined by variable."""
+    own = _transition_of(snap, uca.action)
+    entries = (*uca.context, *(own.requires_state if own else ()))
+    merged: dict[str, frozenset[str]] = {}
+    for entry in entries:
+        merged[entry.var] = merged.get(entry.var, frozenset()) | entry.values
+    return merged
+
+
+def _hits(t: ActionTransition, targets: Mapping[str, frozenset[str]]) -> Stated:
+    """What `t` produces that meets a target value: (variable, shared values)."""
+    none: frozenset[str] = frozenset()
+    shared = (
+        (e.variable, e.values & targets.get(e.variable, none)) for e in t.produces
+    )
+    return tuple((var, values) for var, values in shared if values)
+
+
+def _scope_of(snap: Snapshot, action: str) -> str:
+    return next((s.scope for s in snap.action_scopes if s.action == action), "unscoped")
+
+
+def _held_outside(snap: Snapshot, action: str) -> bool:
+    """Whether an entity outside the boundary holds a duty that issues the action."""
+    issuers = set(get(snap, action).issuers)
+    outside = {e.id for e in snap.entities if not e.in_boundary}
+    return any(
+        a.holder in outside for a in snap.allocations if a.responsibility in issuers
+    )
+
+
+def _writer_probe(uca: UCA, t: ActionTransition, var: str) -> UCA:
+    """A stand-in UCA of the writer, whose context is the state the writer reads
+    and writes, so the taint helpers find the flows that feed its beliefs."""
+    names = sorted({var, *(e.var for e in t.requires_state)})
+    context = tuple(CubeEntry(var=n, values=frozenset()) for n in names)
+    return uca.model_copy(update={"action": t.action, "context": context})
+
+
+def _channels(
+    snap: Snapshot, uca: UCA, t: ActionTransition, var: str, scope: str
+) -> tuple[str, ...]:
+    probe = _writer_probe(uca, t, var)
+    found = {
+        "external_actor": scope == "environment_state" or _held_outside(snap, t.action),
+        "direct": bool(direct_untrusted_flows(snap, probe)),
+        "indirect": bool(indirect_untrusted_flows(snap, probe)),
+    }
+    return tuple(sorted(k for k, on in found.items() if on))
+
+
+def _name(snap: Snapshot, ref: str, field: str) -> str:
+    return getattr(find(snap, ref), field, None) or ref
+
+
+def _hint(
+    snap: Snapshot, uca: UCA, t: ActionTransition, var: str, values: frozenset[str]
+) -> CausalChainHint:
+    scope = _scope_of(snap, t.action)
+    return CausalChainHint(
+        writer_action=t.action,
+        writer_label=_name(snap, t.action, "label"),
+        writer_scope=scope,
+        variable=var,
+        variable_name=_name(snap, var, "name"),
+        written_values=tuple(sorted(values)),
+        reader_action=uca.action,
+        taint_channels=_channels(snap, uca, t, var, scope),
+    )
+
+
+def backward_causal_chains(snap: Snapshot, uca: UCA) -> tuple[CausalChainHint, ...]:
+    """The actions, one step back, that write a state the UCA's action needs or
+    its context names, sorted by writer then variable. A snapshot without
+    transitions gives none."""
+    targets = _targets(snap, uca)
+    hints = {
+        (t.action, var): _hint(snap, uca, t, var, values)
+        for t in snap.action_transitions
+        if t.action != uca.action
+        for var, values in _hits(t, targets)
+    }
+    return tuple(hints[key] for key in sorted(hints))

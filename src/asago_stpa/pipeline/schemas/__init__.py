@@ -14,6 +14,7 @@ from asago_stpa.pipeline.schemas.s2 import (
 )
 from asago_stpa.pipeline.schemas.s3 import (
     Stage3CoordinationOutput,
+    Stage3DynamicsOutput,
     Stage3ProcessModelOutput,
 )
 from asago_stpa.pipeline.schemas.s4 import Stage4ActionJudgement, Stage4ContextSelection
@@ -27,6 +28,7 @@ STAGE_SCHEMAS = (
     ("stage2_review_structure", Stage2ReviewOutput),
     ("stage2_scope_structure", Stage2ScopeOutput),
     ("stage3_process_model", Stage3ProcessModelOutput),
+    ("stage3_process_dynamics", Stage3DynamicsOutput),
     ("stage3_coordination", Stage3CoordinationOutput),
     ("stage4_select_context", Stage4ContextSelection),
     ("stage4_judge_action", Stage4ActionJudgement),
@@ -41,6 +43,7 @@ __all__ = [
     "Stage2ReviewOutput",
     "Stage2ScopeOutput",
     "Stage3CoordinationOutput",
+    "Stage3DynamicsOutput",
     "Stage3ProcessModelOutput",
     "Stage4ActionJudgement",
     "Stage4ContextSelection",

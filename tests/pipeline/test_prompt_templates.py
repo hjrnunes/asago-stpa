@@ -101,6 +101,14 @@ VIEWS: dict[str, dict[str, object]] = {
         "continuous": False,
         "no_columns": False,
     },
+    "s3_dynamics_system.j2": {},
+    "s3_dynamics_user.j2": {
+        "controller": "E-2 assistant (llm_agent)",
+        "variables": "X-1: approval; values: approved, not approved",
+        "actions": "CA-1: pay_invoice (issued under R-1)",
+        "environment": "No other entity acts on this controller.",
+        "spans": "SP-1 (doc): a sentence.",
+    },
     "s4_select_user.j2": {
         "action_block": "A",
         "vulnerabilities": "V",
@@ -144,6 +152,9 @@ VIEWS: dict[str, dict[str, object]] = {
         "flows": [],
         "untrusted_direct": ["IF-2: a user message (E-1 -> E-2)"],
         "untrusted_indirect": ["IF-1: a message (E-3 -> E-1)"],
+        "causal_chains": [
+            "CA-2 write (under_test) writes X-1 (state) = a, before CA-1"
+        ],
         "claims": [],
         "loci": ["E-1 assistant"],
         "sentences": ["SP-1 (doc): a sentence."],

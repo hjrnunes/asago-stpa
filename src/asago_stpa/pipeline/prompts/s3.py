@@ -11,6 +11,7 @@ from asago_stpa.pipeline.validators.s3 import (
     flows_of,
     responsibilities_of,
 )
+from asago_stpa.pipeline.validators.s3_structure import domains_of
 
 
 def _names(snap: Snapshot) -> dict[str, str]:
@@ -119,6 +120,31 @@ def process_model_prompt(
         spans=render_spans(snap),
     )
     return system, user
+
+
+def _variable_lines(snap: Snapshot, controller: str) -> str:
+    domains = domains_of(snap, controller)
+    names = {v.id: v.name for v in snap.variables}
+    return (
+        "\n".join(
+            f"{var}: {names[var]}; values: {', '.join(values)}"
+            for var, values in domains.items()
+        )
+        or "This controller has no variable with a listed domain."
+    )
+
+
+def dynamics_prompt(snap: Snapshot, controller: str) -> tuple[str, str]:
+    """The system and user prompts of the dynamics call for `controller`."""
+    user = render(
+        "s3_dynamics_user.j2",
+        controller=_controller_lines(snap, controller),
+        variables=_variable_lines(snap, controller),
+        actions=_action_lines(snap, controller),
+        environment=_environment_lines(snap, controller),
+        spans=render_spans(snap),
+    )
+    return render("s3_dynamics_system.j2"), user
 
 
 def _model_lines(snap: Snapshot, controllers: tuple[str, ...]) -> str:

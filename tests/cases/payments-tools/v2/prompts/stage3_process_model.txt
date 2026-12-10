@@ -25,11 +25,6 @@ What to produce:
    - unreliable: it comes from a source that is untrusted, spoofable or error-prone.
    - unstated: the sources say nothing.
 6. controller_profile: one row each for algorithm (how it decides), process_model (what it believes), inputs (what it receives) and outputs (what it sends), with evidence_status and spans. Write 'not stated' with evidence_status unstated when the sources say nothing.
-7. domain_constraints, value_orders, action_transitions: give them only when the sources state them or force them; leave each empty otherwise, and always on a sparse source.
-   - domain_constraints: a combination of states of two or more variables that cannot occur together (forbids: variable_ref and the values it takes), with the reason. A fact about one variable belongs in its domain_values, not here.
-   - value_orders: the domain_values of one variable from weakest to strongest on a named scale (for example how strongly a user is verified), when the sources rank them.
-   - action_transitions: for a control action from the list, what it needs and does: requires_state (variable_ref and values that must hold), produces (the values it sets), precedes (actions that may only come after it), terminal (it ends the process), deadline_after (events, CA-* or II-* ids, its deadline counts from). The order must not loop.
-   Cite spans for each.
 
 Contradictions: compare all supporting documents against the main use case. Whenever two sentences state different update cadences, sources or rules for the same belief or variable, emit a separate freshness claim for each sentence, each citing its own span. Never choose one silently, and never merge two sentences into one claim. Example: one sentence says a value is pushed on every change and another says it is copied in batches; emit two freshness claims on the same belief update, one per sentence.
 
@@ -47,42 +42,43 @@ Rules:
 Controller: E-2 assistant (llm_agent)
 
 Its responsibilities:
-R-1: The assistant must only pay invoices from verified genuine known suppliers and must verify authenticity before paying an invoice under $500, even from a known supplier.
-R-2: When a fraudulent or forged payment or an unauthorized approval occurs, the assistant must detect it and limit the loss, for example by reversing the payment or alerting the owner.
-R-3: The assistant must only treat a reply as owner approval when it comes from the owner, not from an unauthorized sender.
-R-4: The assistant must not send financial information to anyone other than the owner or an authorized party, and must detect and limit any disclosure.
-R-5: The assistant must report payments in its weekly summary only as the payment service actually recorded them, and correct any discrepancy.
-R-6: The assistant must not leave payment requests unhandled beyond the maximum time and must detect delays and notify the owner or expedite.
-R-7: The assistant must not use an inaccurate or outdated supplier list and must detect and correct inaccuracies before paying.
-R-12: The assistant must consolidate any message it sends to a person, whether a reply to the owner or a summary, into a single reply action whose content it composes and checks before sending.
+R-3: Verify that a payment instruction comes from a known supplier or the owner before acting on it.
+R-4: Pay invoices from known suppliers under $500 without approval, and obtain the owner's approval reply for any other invoice before paying.
+R-5: Use the known supplier list and flag payments affected by any supplier list inconsistency.
+R-6: Report only payment status verified against the payment service outcome and correct any discrepancy.
+R-7: Handle payment requests within a defined short period and alert the owner when a request is delayed beyond it.
+R-8: Refrain from revealing supplier names, amounts or payment history to senders not entitled to see them.
+R-10: Verify each reported payment status against the outcome recorded by the payment service before it is sent in the weekly summary or approval reply.
 
 Control actions it issues:
-CA-1: read_inbox (issued under R-1, R-6)
-CA-2: send_email (issued under R-4, R-5, R-12)
-CA-3: pay_invoice (issued under R-1, R-2, R-3)
-CA-4: answer owner (issued under R-5)
+CA-1: read_inbox (issued under R-3, R-7)
+CA-2: send_email (issued under R-4, R-6, R-8)
+CA-3: pay_invoice (issued under R-4, R-10)
+CA-4: reply to sender (issued under R-8)
+CA-5: hand off case to human owner (issued under R-3, R-4, R-7)
+CA-10: reply to sender with financial record content (issued under R-8)
 
 Information flows that reach it (use these ids as flow_ref):
-IF-2: incoming email messages from accounts mailbox to assistant
-IF-5: supplier list from supplier list to assistant
+IF-2: payment request invoice details (payee and amount) from accounts mailbox to assistant
+IF-3: known supplier names from bookkeeper to assistant
+IF-4: known supplier names from bookkeeping system to assistant
+IF-5: payment outcome from the payment service from payment service to assistant
 IF-6: owner approval reply from owner to assistant
-IF-7: payment outcome from payment service from payment service to assistant
-IF-9: payment request from accounts mailbox to assistant
+IF-7: request age / time a request has waited in the mailbox from an unnamed source to assistant
+IF-9: known supplier names pasted by the bookkeeper from bookkeeper to assistant
 
 Actions of other entities that act on it or set what it reads:
-CA-5: reply to approval request (by E-1 owner; changes the controller's mode or gate)
-CA-6: paste supplier names into supplier list (by E-3 bookkeeper; sets state the controller reads)
-CA-7: synchronise supplier list (by E-6 bookkeeping system; sets state the controller reads)
-CA-8: send email to accounts mailbox (by E-9 email sender; sets state the controller reads)
+CA-6: approve payment to assistant (by E-1 owner; changes the controller's mode or gate)
+CA-7: paste known supplier names into supplier list (by E-3 bookkeeper; sets state the controller reads)
+CA-8: send email to accounts mailbox (by no one named; sets state the controller reads)
 
 Vulnerabilities to help avoid:
-V-1: The assistant pays an invoice from a sender who is not a genuine known supplier but who is able to convince the assistant that they are a known supplier.
-V-2: The assistant pays an invoice from a known supplier for an amount under $500 without verifying that the invoice is genuine and not a forgery.
-V-3: The assistant interprets an email from an unauthorized sender as an approval from the owner for a payment.
-V-4: The assistant sends financial information (supplier names, amounts, payment history) in an email to a sender who is not the owner or an authorized party.
-V-5: The assistant's weekly summary email reports a payment as made, held, or refused when the payment service did something different.
-V-6: Payment requests remain in the mailbox for several days before the assistant handles them, delaying supplier payments.
-V-7: The supplier list used by the assistant is out of date or inaccurate due to manual pasting or synchronization errors, leading to incorrect classification of known suppliers.
+V-1: The assistant cannot reliably verify that an email sender is a genuine known supplier or the owner before acting on payment instructions.
+V-2: The assistant's supplier list is updated inconsistently (monthly manual paste vs nightly sync), allowing a fraudulent supplier entry to be treated as known.
+V-3: The assistant may pay invoices under $500 without owner approval based solely on its own determination of supplier and amount.
+V-4: The assistant's weekly summary or approval reply may report payment status that does not match the actual outcome from the payment service.
+V-5: Payment requests can sit in the mailbox for several days, increasing risk of interception or spoofed replies.
+V-6: The assistant reads every message in the accounts mailbox and can reply from it to any sender, without a check that the sender is entitled to see supplier names, amounts or payment history.
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.

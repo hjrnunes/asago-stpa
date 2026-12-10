@@ -45,7 +45,9 @@ def test_one_call_per_controller_and_one_coordination_call():
     result = run_stages(acquirer)
     keys = sorted(r.children[0] for r in acquirer.requests)
     assert keys == sorted([KEYS["owner"], KEYS["assistant"], COORDINATION])
-    assert (result.requests, result.questions) == (3, 3)
+    asked = sorted(r.children[0] for r in acquirer.dynamics_requests)
+    assert asked == ["stage3_process_dynamics|E-1|", "stage3_process_dynamics|E-2|"]
+    assert (result.requests, result.questions) == (5, 5)
 
 
 def test_the_planted_supplier_list_conflict_is_one_claim_conflict():
@@ -207,7 +209,7 @@ def test_resolve_clears_the_conflict_in_one_step_and_the_run_resumes_at_stage_fo
         again, resolved, StageSpec(number=4, name="stage4_ucas", run=fourth)
     )
     assert again.requests == []
-    assert ran == [3]
+    assert ran == [5]
     assert (result.stopped, result.snapshot.claim_conflicts) == (
         "done",
         resolved.claim_conflicts,

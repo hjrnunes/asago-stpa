@@ -14,20 +14,16 @@ from itertools import combinations
 
 from asago_stpa.logic.claim_state import find_conflicts
 from asago_stpa.logic.compatibility import freshness_values_differ
-from asago_stpa.model.base import EvidenceRef, ProvenanceRef, cube
+from asago_stpa.model.base import ProvenanceRef
 from asago_stpa.model.claims import Claim, ClaimScope, DomainValue, FreshnessValue
-from asago_stpa.model.findings import PROCESS_MODEL_RULE, RULES, SEVERITIES, Finding
+from asago_stpa.model.findings import PROCESS_MODEL_RULE
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import Snapshot, all_records, with_added
 from asago_stpa.model.structure import (
-    ActionTransition,
     Belief,
     BeliefUpdate,
     CoordinationAssessment,
-    DomainConstraint,
     LoopConditionAssessment,
-    ValueOrder,
-    VarEffect,
     Variable,
 )
 from asago_stpa.pipeline.alloc import new_ids
@@ -39,7 +35,6 @@ from asago_stpa.pipeline.schemas.s3 import (
     FreshnessClaimOut,
     Stage3CoordinationOutput,
     Stage3ProcessModelOutput,
-    StateOut,
 )
 from asago_stpa.pipeline.stage import (
     Limits,
@@ -47,10 +42,16 @@ from asago_stpa.pipeline.stage import (
     StageSpec,
     has_open_conflicts,
 )
+from asago_stpa.pipeline.stages.s3_common import (
+    answer_ref,
+    basis_of,
+    evidence_of,
+    with_findings,
+)
 from asago_stpa.pipeline.stages.s3_conflicts import consolidate_freshness
+from asago_stpa.pipeline.stages.s3_dynamics import add_dynamics
 from asago_stpa.pipeline.validators.s3 import (
     FLOW_STATUSES,
-    actions_issued_by,
     cleaned_names,
     consolidate,
     controllers_by_ref,
@@ -65,11 +66,6 @@ from asago_stpa.pipeline.validators.s3 import (
     unbacked_updates,
     untyped_groups,
 )
-from asago_stpa.pipeline.validators.s3_structure import (
-    merged,
-    structure_problems,
-    without_structure,
-)
 
 GAP_RULE = "structure.feedback_undocumented"
 NOTE_RULE = "claim.reanchored"
@@ -80,7 +76,6 @@ UNBACKED_RULE = "structure.update_unbacked"
 INCONSISTENT_RULE = "coordination.models_inconsistent"
 DROPPED_RULE = "coordination.assessment_dropped"
 FOLDED_RULE = "claim.folded"
-STRUCTURE_RULE = "structure.review_note"
 LOOP_STATUS = {
     "adequate": "satisfied",
     "missing": "not_satisfied",
@@ -107,49 +102,6 @@ class Written:
     variables: dict[str, str]
     beliefs: dict[str, tuple[str, ...]]
     updates: dict[str, tuple[str, str]]
-
-
-def evidence_of(spans: tuple[str, ...]) -> tuple[EvidenceRef, ...]:
-    return tuple(EvidenceRef(kind="span", ref=s) for s in spans)
-
-
-def basis_of(spans: tuple[str, ...]) -> str:
-    return "source" if spans else "inference"
-
-
-def finding_of(
-    finding_id: str,
-    rule: str,
-    subjects: tuple[str, ...],
-    message: str,
-    origin: tuple[ProvenanceRef, ...],
-) -> Finding:
-    kind = next(r.kind for r in RULES if r.name == rule)
-    return Finding(
-        id=finding_id,
-        rule=rule,
-        kind=kind,
-        severity=dict(SEVERITIES)[kind],
-        subjects=subjects,
-        status="open",
-        message=message,
-        derived_from=origin,
-    )
-
-
-def with_findings(
-    snap: Snapshot,
-    rule: str,
-    gaps: list[tuple[tuple[str, ...], str]],
-    origin: tuple[ProvenanceRef, ...],
-) -> Snapshot:
-    """The snapshot with one open finding of `rule` for each (subjects, message)."""
-    ids = new_ids(snap, "Finding", len(gaps))
-    found = (
-        finding_of(i, rule, subjects, message, origin)
-        for i, (subjects, message) in zip(ids, gaps, strict=True)
-    )
-    return with_added(snap, *found)
 
 
 # Variables, beliefs and updates.
@@ -393,107 +345,6 @@ def add_readings(
     return with_findings(with_added(snap, *claims), NOTE_RULE, moved, b.origin)
 
 
-# Constraints, orders and transitions.
-
-
-def _state_cube(written: Written, states: tuple[StateOut, ...]):
-    return cube({written.variables[v]: vs for v, vs in merged(states).items()})
-
-
-def add_constraints(snap: Snapshot, b: Build, written: Written) -> Snapshot:
-    """One domain constraint per constraint of the reply."""
-    ids = new_ids(snap, "DomainConstraint", len(b.out.domain_constraints))
-    records = [
-        DomainConstraint(
-            id=i,
-            controller=b.controller,
-            forbids=_state_cube(written, c.forbids),
-            reason=c.reason.strip(),
-            basis=basis_of(c.spans),
-            evidence=evidence_of(c.spans),
-            derived_from=b.origin,
-        )
-        for i, c in zip(ids, b.out.domain_constraints, strict=True)
-    ]
-    return with_added(snap, *records)
-
-
-def add_orders(snap: Snapshot, b: Build, written: Written) -> Snapshot:
-    """One value order per order of the reply."""
-    ids = new_ids(snap, "ValueOrder", len(b.out.value_orders))
-    records = [
-        ValueOrder(
-            id=i,
-            variable=written.variables[o.variable_ref],
-            ordered_values=tuple(dict.fromkeys(o.ordered_values)),
-            scale=o.scale.strip(),
-            basis=basis_of(o.spans),
-            evidence=evidence_of(o.spans),
-            derived_from=b.origin,
-        )
-        for i, o in zip(ids, b.out.value_orders, strict=True)
-    ]
-    return with_added(snap, *records)
-
-
-def add_transitions(snap: Snapshot, b: Build, written: Written) -> Snapshot:
-    """One action transition per transition of the reply."""
-    ids = new_ids(snap, "ActionTransition", len(b.out.action_transitions))
-    records = [
-        ActionTransition(
-            id=i,
-            action=t.action_ref,
-            requires_state=_state_cube(written, t.requires_state),
-            produces=tuple(
-                VarEffect(variable=written.variables[v], values=vs)
-                for v, vs in sorted(merged(t.produces).items())
-            ),
-            precedes=tuple(dict.fromkeys(t.precedes)),
-            terminal=t.terminal,
-            deadline_after=tuple(dict.fromkeys(t.deadline_after)),
-            basis=basis_of(t.spans),
-            evidence=evidence_of(t.spans),
-            derived_from=b.origin,
-        )
-        for i, t in zip(ids, b.out.action_transitions, strict=True)
-    ]
-    return with_added(snap, *records)
-
-
-def add_structure(snap: Snapshot, b: Build, written: Written) -> Snapshot:
-    snap = add_constraints(snap, b, written)
-    snap = add_orders(snap, b, written)
-    return add_transitions(snap, b, written)
-
-
-def structure_gaps(
-    controller: str, problems: tuple[str, ...]
-) -> list[tuple[tuple[str, ...], str]]:
-    """A note when the constraints, orders and transitions of a reply stayed
-    invalid after every correction and were left out."""
-    if not problems:
-        return []
-    return [
-        (
-            (controller,),
-            f"The constraints, value orders and action transitions of {controller} "
-            f"were left out, as they stayed invalid: {'; '.join(problems)}",
-        )
-    ]
-
-
-def checked_structure(
-    snap: Snapshot, controller: str, out: Stage3ProcessModelOutput
-) -> tuple[Stage3ProcessModelOutput, tuple[str, ...]]:
-    """The reply, with its constraints, orders and transitions left out when any
-    is invalid, and the problems that led to it."""
-    actions = frozenset(a.id for a in snap.control_actions)
-    events = actions | {i.id for i in snap.information_items}
-    own = actions_issued_by(snap, controller)
-    problems = structure_problems(out, controller, own, (actions, events))
-    return (without_structure(out) if problems else out), problems
-
-
 # Loop assessments and gaps.
 
 
@@ -625,11 +476,6 @@ def unbacked_gaps(
 # One controller, and the run.
 
 
-def answer_ref(snap: Snapshot, key: QuestionKey) -> tuple[ProvenanceRef, ...]:
-    answer = next(a for a in snap.answers if a.question == key)
-    return (ProvenanceRef(kind="answer", ref=answer.id, rev=0),)
-
-
 def write_controller(snap: Snapshot, result: CallResult, limits: Limits) -> Snapshot:
     """The records of one controller's reply, or one finding when it failed."""
     controller = result.call.subjects[0]
@@ -637,8 +483,7 @@ def write_controller(snap: Snapshot, result: CallResult, limits: Limits) -> Snap
         message = f"The process model of {controller} was not obtained: {result.reason}"
         return with_findings(snap, PROCESS_MODEL_RULE, [((controller,), message)], ())
     flows = flows_of(snap, controller)
-    merged_out = consolidate(demoted(result.output, flows), limits.dedup_jaccard)
-    out, bad = checked_structure(snap, controller, merged_out)
+    out = consolidate(demoted(result.output, flows), limits.dedup_jaccard)
     b = Build(controller, out, answer_ref(snap, result.call.key))
     snap, variables = add_variables(snap, b)
     snap, beliefs = add_beliefs(snap, b, variables)
@@ -646,10 +491,6 @@ def write_controller(snap: Snapshot, result: CallResult, limits: Limits) -> Snap
     written = Written(variables, beliefs, updates)
     snap = add_claims(snap, b, written)
     snap = add_loops(snap, b, written)
-    snap = add_structure(snap, b, written)
-    snap = with_findings(
-        snap, STRUCTURE_RULE, structure_gaps(controller, bad), b.origin
-    )
     gaps = [*belief_gaps(b, written), *profile_gaps(b)]
     snap = with_findings(snap, GAP_RULE, gaps, b.origin)
     snap = with_findings(snap, UNTYPED_RULE, untyped_gaps(b, written), b.origin)
@@ -768,6 +609,7 @@ async def run(snap: Snapshot, ctx: StageContext) -> Snapshot:
     snap = record_calls(snap, ordered)
     for result in ordered:
         snap = write_controller(snap, result, ctx.limits)
+    snap = await add_dynamics(snap, ctx, controllers)
     snap = await coordinate(snap, ctx, controllers)
     snap, moved, widened, folded = consolidate_freshness(snap)
     snap = with_findings(snap, NOTE_RULE, moved, ())

@@ -47,9 +47,9 @@ def test_a_schema_is_frozen_and_its_digest_is_stable(family, model):
     assert len(schema_digest(model)) == 64
 
 
-def test_the_families_are_unique_and_cover_the_ten_calls():
+def test_the_families_are_unique_and_cover_the_eleven_calls():
     families = [f for f, _ in STAGE_SCHEMAS]
-    assert len(families) == len(set(families)) == 10
+    assert len(families) == len(set(families)) == 11
     assert families[0] == "stage1_purpose" and "stage5_uca_analysis" in families
 
 
