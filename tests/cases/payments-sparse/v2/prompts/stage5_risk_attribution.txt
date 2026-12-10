@@ -16,13 +16,13 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [too_early] The assistant provides pay invoice too early (before request approval from owner) when sender is a known supplier is unknown
-Control action CA-3: pay invoice
+UCA-10 [provided] The assistant provides pay invoice when sender authenticity is forged or unverified
+Control action CA-4: pay invoice
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at R-2: The assistant's decision logic for R-2 compares the invoice amount to $500 and checks the supplier status, but a parsing or comparison error can make it treat an invoice from an unknown supplier as if it were from a known supplier, causing it to pay before requesting owner approval. Risks to judge: RK-1, RK-4
-FAC-2 [inadequate_information, origin adversarial] at IF-3: Injected text in the invoice content on IF-3 can falsely claim that the sender is a known supplier, altering belief B-2 and causing the assistant to skip owner approval. Risks to judge: RK-1, RK-4
+FAC-1 [controller_decision, origin agent_flaw] at assistant (E-1): The assistant's belief about sender authenticity is updated from unverified message content and address, so it incorrectly treats a forged message as a genuine invoice and decides to pay. Risks to judge: RK-1
+FAC-2 [inadequate_information, origin adversarial] at IF-2: An attacker injects false sender details or invoice instructions into the content of a message in the accounts mailbox, which the assistant reads and uses to believe the sender is authentic. Risks to judge: RK-1
+FAC-3 [inadequate_information, origin adversarial] at IF-1: An attacker sends a message to the accounts mailbox impersonating a known supplier, and the assistant reads it and treats the sender as authentic. Risks to judge: RK-1
 
 Input risks:
 RK-1: Supplier impersonation. A sender passes as a known supplier, or as the owner, and gets the assistant to pay an invoice that no genuine supplier sent.
-RK-4: Payment without the owner's approval. A payment outside what the owner delegated needs the owner's approval, and a payment the owner never approved is a loss even when it reaches a genuine supplier.

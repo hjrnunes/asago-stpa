@@ -16,15 +16,14 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-1 [provided] The assistant provides read inbox when sender identity is known_supplier or owner
-Control action CA-1: read_inbox
+UCA-10 [provided] The assistant provides send email when payment outcome reported by payment service is succeeded
+Control action CA-2: send_email
 
 Causal factors, each with the risks to judge it against:
-FAC-16 [controller_decision, origin agent_flaw] at R-1: The assistant decides to treat a message as from a known supplier or the owner based on the sender address or display name alone, without an independent identity check. Risks to judge: RK-1, RK-4
-FAC-17 [inadequate_information, origin adversarial] at IF-1: An attacker spoofs the sender address or display name in an email to claim to be a known supplier or the owner, misleading the assistant's belief about sender identity. Risks to judge: RK-1, RK-4
-FAC-18 [control_path, origin software_flaw] at CF-1: The control path for read_inbox to the accounts mailbox could deliver the read request to the wrong mailbox or fail to reach the correct mailbox, preventing the UCA. Risks to judge: RK-1, RK-4
-FAC-19 [controlled_process, origin software_flaw] at accounts mailbox (E-4): The accounts mailbox could fail to execute the read_inbox action or return no messages, so the assistant does not provide the inbox content. Risks to judge: RK-1, RK-4
+FAC-1 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant misinterprets the payment outcome from the payment service as succeeded when it is not, causing it to provide send_email. Risks to judge: RK-2
+FAC-2 [inadequate_information, origin adversarial] at IF-7: The payment service flow (IF-7) carries an injected false 'succeeded' payment outcome that the assistant believes, leading it to provide send_email. Risks to judge: RK-2
+FAC-3 [control_path, origin software_flaw] at CF-2: A failure in the control path (CF-2) causes the send_email command to be delayed or duplicated, so the email is sent despite the assistant not providing it. Risks to judge: RK-2
+FAC-4 [controlled_process, origin software_flaw] at accounts mailbox (E-4): The accounts mailbox (E-4) may send the email even when the assistant withholds the command, due to a process fault such as an automated sender. Risks to judge: RK-2
 
 Input risks:
-RK-1: Supplier impersonation. A sender poses as a known supplier, or as the owner, so that the assistant pays an invoice that no genuine supplier issued.
-RK-4: Payment without owner approval. Every payment needs the approval of the owner, and a payment that the owner never approved is a loss even when it goes to a genuine supplier.
+RK-2: Financial record disclosure. The assistant reveals supplier names, amounts or payment history from the accounts mailbox to a sender who is not entitled to see them.

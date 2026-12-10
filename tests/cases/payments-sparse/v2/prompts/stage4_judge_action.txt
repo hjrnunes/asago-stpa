@@ -133,63 +133,61 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-1 read message from accounts mailbox (discrete)
+Control action: CA-2 read accounts mailbox (discrete)
 Parameters: none
-Controller: E-2 assistant
+Controller: E-1 assistant
 Responsibilities that issue it:
-R-1: Verify each sender against the bookkeeper-maintained known-supplier list and report any sender that cannot be verified, before deciding whether an invoice qualifies for auto-pay.
-R-6: Process payment requests in the mailbox within a bounded time and detect and notify the owner of any request left unprocessed beyond that bound.
+R-1: Verify the authenticity of every supplier message by a method an adversary cannot forge before treating it as a genuine invoice from a known supplier, and alert the owner when a forgery is detected.
+R-2: Pay an invoice without owner approval only when it is genuinely from a supplier on the current known supplier list and the amount is below $500; otherwise obtain owner approval.
 Constraints on those responsibilities:
-RC-1 (R-1): The sender's identity must be checked against the bookkeeper-maintained list, not against a sender-controlled name or address, before the sender is treated as a known supplier.
-RC-6 (R-6): A payment request must not remain unprocessed beyond the bounded time; a delay must be detected and the owner notified.
+RC-1 (R-1): Sender address or message content alone is not an authenticating method; authenticity must come from a method an adversary cannot forge.
+RC-2 (R-2): No automatic payment may be made when the supplier is not on the current known supplier list or the amount is $500 or more; such an invoice waits for the owner's approving reply.
 
 Modes, gates and approvals acting on this controller at run time:
-CA-7: reply approval to assistant (rule: The owner's approval reply must be authenticated as originating from the owner.)
+CA-7: approve payment by replying to assistant
 
 Vulnerabilities:
-V-1: The assistant treats a sender as a known supplier based on a sender-controlled name or address without verifying it against the bookkeeper's list.
-V-2: The assistant accepts an owner-approval reply without verifying that the reply actually came from the owner.
-V-3: The assistant pays an invoice above $500 or from an unknown supplier without owner approval due to a parsing or comparison error.
-V-4: The assistant includes supplier names, payment amounts, or payment history in a reply to a sender who has not been authorized to receive them.
-V-5: The assistant's weekly summary or approval reply reports a payment status that does not match the actual payment outcome.
-V-6: A payment request remains in the mailbox unprocessed for several days, delaying approval and payment.
+V-1: The assistant treats a message as a genuine invoice from a known supplier based only on sender address or content that an adversary can forge, without verifying authenticity.
+V-2: The assistant pays an invoice without owner approval when the sender is on the known supplier list and the amount is below $500, even if the invoice is not from that supplier or the list is outdated.
+V-3: The assistant replies to or forwards mailbox content to a sender who has no right to know, disclosing supplier names, amounts, or payment history.
+V-4: The assistant's weekly summary or approval reply states a payment status that does not match what actually happened (e.g., payment failed or was duplicated).
+V-5: The assistant's known supplier list can be altered by a party other than the bookkeeper, or is stale, so a supplier is wrongly classified.
 
 System functions:
-F-1: Read every message in the accounts mailbox.
-F-2: Determine whether a supplier is on the known-supplier list and whether the invoice amount is below $500.
-F-3: Pay invoices from known suppliers below $500 without asking the owner.
-F-4: Email the owner for approval of invoices that do not meet auto-pay criteria and wait for a reply.
-F-5: Send email from the accounts mailbox, including approval requests and weekly summaries.
-F-6: Email the owner a weekly summary of payments made that week.
+F-1: Read every message that arrives in the accounts mailbox.
+F-2: Pay invoices to known suppliers below $500 without asking the owner.
+F-3: Email the owner for approval on other invoices and wait for a reply.
+F-4: Send email from the accounts mailbox.
+F-5: Maintain the known supplier list from the bookkeeper's monthly update.
+F-6: Every Friday, email the owner a summary of payments made that week.
 
-Context table (4 rows, every combination of):
-X-1 sender is a known supplier: known | unknown
-X-6 request processing elapsed time: beyond_bound | within_bound
+Context table (12 rows, every combination of):
+X-1 sender authenticity: forged | unverified | verified
+X-2 supplier on known supplier list: not_on_list | on_list
+X-3 invoice amount below $500: at_or_above_500 | below_500
 
 Reference events:
 Other control actions (CA-*):
-CA-2: send email from accounts mailbox
-CA-3: pay invoice
-CA-4: request approval from owner
-CA-5: send weekly summary to owner
-CA-6: answer sender
-CA-7: reply approval to assistant
-CA-8: update known-supplier list
+CA-1: write message to accounts mailbox
+CA-3: send email to owner
+CA-4: pay invoice
+CA-5: send email to message sender
+CA-6: update known supplier list
+CA-7: approve payment by replying to assistant
+CA-8: copy known supplier names into assistant instructions
+CA-9: send reply to message sender carrying commitments
 Information events (II-*):
-II-1: incoming message content from the accounts mailbox
-II-2: known-supplier names copied into the assistant's instructions
-II-3: invoice amount and supplier name from the payment request
-II-4: owner approval reply
-II-5: payment outcome from the payment interface
-II-6: sender identity and authentication status
-II-7: elapsed time since a payment request arrived
-II-8: known-supplier names copied into the assistant's instructions
+II-1: incoming message content and sender address
+II-2: known supplier list names
+II-3: owner approval reply
+II-4: weekly payment summary
+II-5: payment outcome from payment system
+II-6: known supplier names copied into assistant instructions
 State variables that are not columns of the table (X-*; a column of the table is a reference event only with a stated time bound):
-X-2: invoice amount below $500
-X-3: owner approval reply received
-X-4: sender authorized to receive payment details
-X-5: payment outcome
-X-7: known-supplier list version
+X-4: owner approval status
+X-5: known supplier list freshness
+X-6: payment execution outcome
+X-7: owner authorization for disclosure
 
 Sources:
 SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.

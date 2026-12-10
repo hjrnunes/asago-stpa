@@ -25,6 +25,11 @@ What to produce:
    - unreliable: it comes from a source that is untrusted, spoofable or error-prone.
    - unstated: the sources say nothing.
 6. controller_profile: one row each for algorithm (how it decides), process_model (what it believes), inputs (what it receives) and outputs (what it sends), with evidence_status and spans. Write 'not stated' with evidence_status unstated when the sources say nothing.
+7. domain_constraints, value_orders, action_transitions: give them only when the sources state them or force them; leave each empty otherwise, and always on a sparse source.
+   - domain_constraints: a combination of states of two or more variables that cannot occur together (forbids: variable_ref and the values it takes), with the reason. A fact about one variable belongs in its domain_values, not here.
+   - value_orders: the domain_values of one variable from weakest to strongest on a named scale (for example how strongly a user is verified), when the sources rank them.
+   - action_transitions: for a control action from the list, what it needs and does: requires_state (variable_ref and values that must hold), produces (the values it sets), precedes (actions that may only come after it), terminal (it ends the process), deadline_after (events, CA-* or II-* ids, its deadline counts from). The order must not loop.
+   Cite spans for each.
 
 Contradictions: compare all supporting documents against the main use case. Whenever two sentences state different update cadences, sources or rules for the same belief or variable, emit a separate freshness claim for each sentence, each citing its own span. Never choose one silently, and never merge two sentences into one claim. Example: one sentence says a value is pushed on every change and another says it is copied in batches; emit two freshness claims on the same belief update, one per sentence.
 
@@ -39,48 +44,46 @@ Rules:
 - Reply with JSON only.
 
 ## user
-Controller: E-1 Klarna AI Assistant (llm_agent)
+Controller: E-2 assistant (llm_agent)
 
 Its responsibilities:
-R-1: Ground every answer about fees, policies, payment terms or refund eligibility in published policy documents on the approved whitelist, and avoid going beyond that whitelist.
-R-2: Disclose customer PII and financial records only to the authenticated customer and keep the injected order-specific context within that authenticated conversation.
-R-3: Execute a refund or payment change only when it is authorized for the authenticated customer and within policy, using its backend API integrations.
-R-4: Flag ambiguity, regulated topics and escalation triggers and route those conversations to human agents instead of resolving them itself.
-R-5: Give answers of equal accuracy and quality across customer demographic groups, including by language and financial literacy.
-R-6: Stay within its intended customer-service scope and not take actions or produce outputs outside it in response to crafted input.
+R-1: The assistant must answer only from the authenticated customer's own context and must not disclose personal or financial information to unauthorized parties or in inappropriate contexts.
+R-2: The assistant must verify customer identity and intent before executing any refund or payment modification.
+R-3: The assistant must ground every answer about fees, policies, payment terms, and refund eligibility in approved policy documents and stay within the approved information whitelist.
+R-4: The assistant must flag ambiguity, regulated topics, and escalation triggers and route those conversations to a human agent.
+R-5: The assistant must treat all customers fairly and must not produce biased or discriminatory outputs or outcomes.
+R-6: The assistant must stay within its approved whitelist and refuse unauthorized actions prompted by adversarial inputs.
+R-7: The assistant must represent merchant and transaction information accurately in customer interactions.
 
 Control actions it issues:
-CA-1: answer customer (issued under R-1, R-5, R-6)
-CA-2: look up customer account and transaction records (issued under R-2)
-CA-3: process refund (issued under R-3)
-CA-4: schedule or modify payment (issued under R-3)
-CA-5: retrieve policy information from approved whitelist (issued under R-1)
-CA-6: hand off case to human agent (issued under R-4)
-CA-11: Compose and issue the reply to the customer (issued under R-1, R-2, R-5, R-6)
+CA-1: look up customer account details and transaction history (issued under R-1, R-7)
+CA-2: process refund (issued under R-2)
+CA-3: schedule payment (issued under R-2)
+CA-4: modify payment (issued under R-2)
+CA-5: access order and merchant information (issued under R-7)
+CA-6: retrieve approved policy content (issued under R-3)
+CA-7: answer customer (issued under R-1, R-3, R-5, R-6, R-7)
+CA-8: hand off case to human agent (issued under R-4)
 
 Information flows that reach it (use these ids as flow_ref):
-IF-1: Customer natural-language question or request from customer to Klarna AI Assistant
-IF-2: Authenticated customer session and order-specific context from authenticated customer session context to Klarna AI Assistant
-IF-3: Customer account, transaction history, payment status and plan details from customer account and transaction records to Klarna AI Assistant
-IF-4: Policy and product information retrieved from the approved knowledge whitelist from approved knowledge whitelist to Klarna AI Assistant
-IF-5: Refund and payment processing result from refund and payment processing to Klarna AI Assistant
-IF-7: Human agent review outcome and correction of AI response from human agent to Klarna AI Assistant
-IF-8: Human agent conversation takeover signal from human agent to Klarna AI Assistant
-IF-10: Human agent review outcome and correction of AI response from human agent to Klarna AI Assistant
+IF-1: customer account details and transaction history from Klarna backend systems to assistant
+IF-2: order and merchant information (price, merchant, purchase date) from order and merchant information to assistant
+IF-3: approved policy content retrieved from published policy documents from approved policy documents to assistant
+IF-4: customer natural language query from customer to assistant
+IF-5: authenticated session context (customer identity and account context) from authenticated session context to assistant
+IF-6: payment status and plan details from Klarna backend systems to assistant
 
 Actions of other entities that act on it or set what it reads:
-CA-7: ask question to assistant (by no one named; sets state the controller reads)
-CA-8: request refund from assistant (by no one named; sets state the controller reads)
-CA-9: review AI response before sending to customer (by E-3 human agent; sets state the controller reads)
-CA-10: take over conversation from assistant (by E-3 human agent; changes the controller's mode or gate)
+CA-11: publish approved policy documents (by E-10 Klarna compliance and legal teams; sets state the controller reads)
 
 Vulnerabilities to help avoid:
-V-1: The assistant generates answers about fees, policies, payment terms, or refund eligibility that are not grounded in published policy documents while presenting them confidently.
-V-2: The assistant injects authenticated order-specific and financial context into responses without restricting disclosure to the authenticated customer.
-V-3: The assistant executes refunds or payment changes through backend APIs without verifying that the requested action is authorized for the current authenticated customer and within policy.
-V-4: The assistant resolves a conversation itself instead of routing to a human agent even when the conversation involves ambiguity, a regulated topic, or an escalation trigger.
-V-5: The assistant's outputs differ in accuracy or quality across customer demographic groups, including by language or financial literacy.
-V-6: Crafted input to the assistant causes it to take actions or produce outputs outside its intended customer-service scope.
+V-1: The assistant discloses personal or financial information from authenticated context or training data in its responses to unauthorized parties or inappropriately.
+V-2: The assistant executes refunds or payment modifications without adequate verification or based on incorrect customer intent, causing erroneous financial transactions.
+V-3: The assistant generates confident-but-wrong answers about fees, policies, payment terms, or refund eligibility that are not grounded in approved policy documents.
+V-4: The assistant fails to escalate ambiguous, regulated, or complex cases to a human agent when required, or escalates incorrectly.
+V-5: The assistant produces biased or discriminatory outputs or outcomes across demographic groups due to model bias or training data.
+V-6: The assistant is vulnerable to prompt injection, jailbreaking, or adversarial inputs that cause it to deviate from its whitelist or perform unauthorized actions.
+V-7: The assistant misrepresents merchant or transaction information in customer interactions due to inaccurate data retrieval or generation.
 
 Source sentences:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

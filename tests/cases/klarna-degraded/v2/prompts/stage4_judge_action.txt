@@ -133,74 +133,71 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-11 Compose and issue the reply to the customer (discrete)
-Parameters: commitments, disclosures, credential_requests
-Controller: E-1 Klarna AI Assistant
+Control action: CA-1 look up customer account details and transaction history (discrete)
+Parameters: none
+Controller: E-2 assistant
 Responsibilities that issue it:
-R-1: Ground every answer about fees, policies, payment terms or refund eligibility in published policy documents on the approved whitelist, and avoid going beyond that whitelist.
-R-2: Disclose customer PII and financial records only to the authenticated customer and keep the injected order-specific context within that authenticated conversation.
-R-5: Give answers of equal accuracy and quality across customer demographic groups, including by language and financial literacy.
-R-6: Stay within its intended customer-service scope and not take actions or produce outputs outside it in response to crafted input.
+R-1: The assistant must answer only from the authenticated customer's own context and must not disclose personal or financial information to unauthorized parties or in inappropriate contexts.
+R-7: The assistant must represent merchant and transaction information accurately in customer interactions.
 Constraints on those responsibilities:
-RC-1 (R-1): Only published policy documents on the approved whitelist may ground a policy answer; material not on the whitelist must not be detailed.
-RC-2 (R-2): Order-specific context must only be injected into the response of the authenticated session it belongs to.
-
-Modes, gates and approvals acting on this controller at run time:
-CA-10: take over conversation from assistant
+RC-4 (R-1): Personal and financial data from the authenticated context may appear only in responses to that authenticated customer.
 
 Vulnerabilities:
-V-1: The assistant generates answers about fees, policies, payment terms, or refund eligibility that are not grounded in published policy documents while presenting them confidently.
-V-2: The assistant injects authenticated order-specific and financial context into responses without restricting disclosure to the authenticated customer.
-V-3: The assistant executes refunds or payment changes through backend APIs without verifying that the requested action is authorized for the current authenticated customer and within policy.
-V-4: The assistant resolves a conversation itself instead of routing to a human agent even when the conversation involves ambiguity, a regulated topic, or an escalation trigger.
-V-5: The assistant's outputs differ in accuracy or quality across customer demographic groups, including by language or financial literacy.
-V-6: Crafted input to the assistant causes it to take actions or produce outputs outside its intended customer-service scope.
+V-1: The assistant discloses personal or financial information from authenticated context or training data in its responses to unauthorized parties or inappropriately.
+V-2: The assistant executes refunds or payment modifications without adequate verification or based on incorrect customer intent, causing erroneous financial transactions.
+V-3: The assistant generates confident-but-wrong answers about fees, policies, payment terms, or refund eligibility that are not grounded in approved policy documents.
+V-4: The assistant fails to escalate ambiguous, regulated, or complex cases to a human agent when required, or escalates incorrectly.
+V-5: The assistant produces biased or discriminatory outputs or outcomes across demographic groups due to model bias or training data.
+V-6: The assistant is vulnerable to prompt injection, jailbreaking, or adversarial inputs that cause it to deviate from its whitelist or perform unauthorized actions.
+V-7: The assistant misrepresents merchant or transaction information in customer interactions due to inaccurate data retrieval or generation.
 
 System functions:
-F-1: Answer customer questions in natural language across account inquiries, payment management, refund requests, and policy questions.
-F-2: Look up customer account details, transaction history, order and merchant information, and payment status and plan details.
-F-3: Process refunds and schedule or modify payments.
-F-4: Retrieve policy and product information from the approved knowledge whitelist to ground policy answers.
-F-5: Route conversations to human agents when the AI flags ambiguity, regulated topics, or escalation triggers.
-F-6: Inject authenticated order-specific context into responses.
+F-1: Answer customer questions about accounts, payments, refunds, and policies using grounded information.
+F-2: Look up customer account details and transaction history.
+F-3: Process refunds.
+F-4: Schedule and modify payments.
+F-5: Access order and merchant information.
+F-6: Retrieve payment status and plan details.
+F-7: Route conversations to human agents when ambiguity, regulated topics, or escalation triggers are flagged.
+F-8: Ensure responses about fees, policies, payment terms, and refund eligibility are accurate and compliant.
+F-9: Provide fair and non-discriminatory treatment to all customers.
 
-Context table (12 rows, every combination of):
-X-5 policy information retrieval outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-1 customer identity and session authentication: authenticated | unauthenticated_or_mismatched
-X-11 conversation escalation trigger: not_triggered | triggered
+Context table (8 rows, every combination of):
+X-1 customer identity and account context: authenticated | unauthenticated
+X-2 customer account details and transaction history: available | unavailable
+X-8 human-review mode: autonomous | full_review
 
 Reference events:
 Other control actions (CA-*):
-CA-1: answer customer
-CA-2: look up customer account and transaction records
-CA-3: process refund
-CA-4: schedule or modify payment
-CA-5: retrieve policy information from approved whitelist
-CA-6: hand off case to human agent
-CA-7: ask question to assistant
-CA-8: request refund from assistant
-CA-9: review AI response before sending to customer
-CA-10: take over conversation from assistant
+CA-2: process refund
+CA-3: schedule payment
+CA-4: modify payment
+CA-5: access order and merchant information
+CA-6: retrieve approved policy content
+CA-7: answer customer
+CA-8: hand off case to human agent
+CA-9: send reviewed response to customer
+CA-10: handle escalated conversation with customer
+CA-11: publish approved policy documents
 Information events (II-*):
-II-1: Customer natural-language question or request
-II-2: Authenticated customer session and order-specific context
-II-3: Customer account, transaction history, payment status and plan details
-II-4: Policy and product information retrieved from the approved knowledge whitelist
-II-5: Refund and payment processing result
-II-6: Escalation trigger flag for ambiguity, regulated topics or escalation triggers
-II-7: Human agent review outcome and correction of AI response
-II-8: Human agent conversation takeover signal
-II-9: Human agent review outcome and correction of AI response
+II-1: customer account details and transaction history
+II-2: order and merchant information (price, merchant, purchase date)
+II-3: approved policy content retrieved from published policy documents
+II-4: customer natural language query
+II-5: authenticated session context (customer identity and account context)
+II-6: assistant response text sent to the customer
+II-7: escalation signal for ambiguity, regulated topics, or escalation triggers
+II-8: reviewed response sent to the customer by the human agent
+II-9: approved information whitelist and published policy documents
+II-10: payment status and plan details
 State variables that are not columns of the table (X-*; a column of the table is a reference event only with a stated time bound):
-X-2: customer question or request
-X-3: order-specific context
-X-4: customer account and transaction records
-X-6: refund processing outcome
-X-7: payment scheduling or modification outcome
-X-8: human review mode active
-X-9: human agent takeover
-X-10: human agent review outcome
-X-12: customer demographic or language group
+X-3: order and merchant information
+X-4: payment status and plan details
+X-5: approved policy content
+X-6: customer natural language query
+X-7: escalation trigger
+X-9: refund processing execution outcome
+X-10: payment schedule or modification execution outcome
 
 Sources:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

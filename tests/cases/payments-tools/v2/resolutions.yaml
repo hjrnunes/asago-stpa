@@ -1,9 +1,9 @@
 - conflict: CCF-1
-  bundle_sha256: c1f3f6823f52166d99beac920dfb5623e981a6baf7ac6083a684a5f6210efd61
+  bundle_sha256: f6b71bdf46ce056c4c2f0d85050ca501e4bdb9919ab87286da9b7482efe8fe47
   claims:
-    - [CL-12, 0]
-    - [CL-13, 0]
-    - [CL-14, 0]
+    - [CL-10, 0]
+    - [CL-11, 0]
+    - [CL-17, 0]
   outcome: keep
-  keep: [CL-12]
+  keep: [CL-10]
   reason: "SP-11 states the bookkeeper pastes the supplier names into the assistant's instructions once a month; keep the monthly claim (the planted-pair decision, confirmed by the user)."

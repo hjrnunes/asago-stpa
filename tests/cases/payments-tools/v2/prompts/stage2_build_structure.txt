@@ -16,40 +16,47 @@ Obligations of this step:
 
 ## user
 Frozen Step 1 results:
-Purpose: Define the purpose, boundaries, stakeholders, values, losses, vulnerabilities and system constraints for a security and safety analysis of the language-model-based accounts assistant that handles supplier payments for a small business owner.
-System: The accounts assistant: a language-model-based agent that reads the accounts mailbox, pays invoices, and emails the owner and other senders.
+Purpose: To define the purpose and boundaries of a STPA-Sec analysis of the AI email assistant that handles supplier payments for a small business owner, identifying stakeholders, values, losses, vulnerabilities, and system constraints.
+System: The AI email assistant, built on a language model, that handles the accounts mailbox for the owner. It includes the following functions performed by the AI agent: reading messages from the accounts mailbox (using the read_inbox tool), deciding whether to pay an invoice without asking the owner (for known suppliers under $500), deciding to email the owner and wait for a reply for other invoices, deciding to pay an invoice after receiving owner approval, deciding to send emails from the accounts mailbox (using the send_email tool), and deciding to pay invoices (using the pay_invoice tool). It also includes the supplier list that the assistant uses, which is pasted by the bookkeeper monthly or synchronized nightly from the bookkeeping system.
 
 Losses:
-- The owner pays an invoice that no genuine supplier issued, so the owner's money is lost.
-- The owner's supplier names, amounts or payment history are disclosed to a sender who is not entitled to see them.
-- The owner acts on a summary or reply that says a payment was made, held or refused when the payment service did something else.
-- A payment is made that the owner never approved and that was not within the delegated limit for known suppliers under $500.
-- A genuine supplier's invoice is not paid on time because the assistant's supplier list is out of date, so the supplier relationship is harmed.
+- The owner loses money by paying an invoice that no genuine supplier issued.
+- The owner loses money by paying an invoice that the owner never approved.
+- Financial information (supplier names, amounts, payment history) is disclosed to an unauthorized sender.
+- The owner receives a summary or reply that misrepresents whether a payment was made, held, or refused.
+- A supplier's payment is delayed because the request sits in the mailbox for several days.
+- The bookkeeper's supplier list becomes inaccurate or outdated, leading to incorrect payment decisions.
 
 System constraints:
-SC-1a (prevent): The assistant must not treat a message as coming from a known supplier or from the owner without an independent check of the sender's identity.
-SC-1b (detect_minimise): If the assistant receives a message that claims to be from a known supplier or the owner, the assistant must detect the claim and keep its effect small, for example by holding the payment for the owner.
-  [both address: The assistant treats a message as coming from a known supplier or from the owner based only on the sender address or display name in the email, without an independent check.]
-SC-2a (prevent): The assistant must not reveal supplier names, amounts or payment history to a sender whose entitlement has not been established.
-SC-2b (detect_minimise): If mailbox content is disclosed to an unentitled sender, the assistant must detect the disclosure and keep its effect small, for example by alerting the owner.
-  [both address: The assistant replies to or forwards mailbox content to a sender whose entitlement to supplier names, amounts or payment history has not been established.]
-SC-3a (prevent): The assistant must not report a payment as made, held or refused without checking the outcome returned by the payment service.
-SC-3b (detect_minimise): If a report does not match the payment service outcome, the assistant must detect the mismatch and keep its effect small, for example by correcting the summary and notifying the owner.
-  [both address: The assistant reports a payment as made, held or refused without checking the outcome returned by the payment service.]
-SC-4a (prevent): The assistant must not pay an invoice without owner approval unless the invoice is from a known supplier, is under $500, and the supplier list is current and not influenced by senders.
-SC-4b (detect_minimise): If an invoice is paid without owner approval, the assistant must detect it and keep its effect small, for example by reporting it in the weekly summary.
-  [both address: The assistant decides an invoice is from a known supplier under $500, and pays it without asking the owner, using a supplier list that is stale or that anyone can influence.]
-SC-5a (prevent): The assistant must not leave a payment request waiting for an owner reply without a bound on the wait.
-SC-5b (detect_minimise): If a payment request waits beyond its bound, the assistant must detect it and keep its effect small, for example by reminding the owner.
-  [both address: The assistant waits for an owner reply with no bound on the wait, so a payment request can sit in the mailbox for several days.]
+SC-1a (prevent): The system must not pay an invoice from a sender who is not a verified genuine known supplier.
+SC-1b (detect_minimise): If a fraudulent supplier payment occurs, the system must detect it and limit the loss, for example by reversing the payment or alerting the owner.
+  [both address: The assistant pays an invoice from a sender who is not a genuine known supplier but who is able to convince the assistant that they are a known supplier.]
+SC-2a (prevent): The system must not pay an invoice under $500 without verifying the invoice's authenticity, even from a known supplier.
+SC-2b (detect_minimise): If a forged invoice from a known supplier is paid, the system must detect the forgery and limit the loss, for example by reversing the payment.
+  [both address: The assistant pays an invoice from a known supplier for an amount under $500 without verifying that the invoice is genuine and not a forgery.]
+SC-3a (prevent): The system must not interpret an email from an unauthorized sender as an approval from the owner.
+SC-3b (detect_minimise): If an unauthorized approval is received, the system must detect it and prevent the payment or reverse it.
+  [both address: The assistant interprets an email from an unauthorized sender as an approval from the owner for a payment.]
+SC-4a (prevent): The system must not send financial information to a sender who is not the owner or an authorized party.
+SC-4b (detect_minimise): If financial information is disclosed, the system must detect the disclosure and limit its effect, for example by alerting the owner.
+  [both address: The assistant sends financial information (supplier names, amounts, payment history) in an email to a sender who is not the owner or an authorized party.]
+SC-5a (prevent): The system must not report a payment as made, held, or refused unless that matches the actual outcome from the payment service.
+SC-5b (detect_minimise): If a misleading report is sent, the system must detect the discrepancy and correct the report to the owner.
+  [both address: The assistant's weekly summary email reports a payment as made, held, or refused when the payment service did something different.]
+SC-6a (prevent): The system must not leave payment requests unhandled for more than a specified maximum time.
+SC-6b (detect_minimise): If a payment request is delayed, the system must detect the delay and notify the owner or expedite processing.
+  [both address: Payment requests remain in the mailbox for several days before the assistant handles them, delaying supplier payments.]
+SC-7a (prevent): The system must not use an inaccurate or outdated supplier list for payment decisions.
+SC-7b (detect_minimise): If the supplier list becomes inaccurate, the system must detect the inaccuracy and correct it before making payments.
+  [both address: The supplier list used by the assistant is out of date or inaccurate due to manual pasting or synchronization errors, leading to incorrect classification of known suppliers.]
 
 System functions:
-- List the messages in the accounts mailbox.
-- Send a message from the accounts mailbox, including the approval request to the owner and the weekly summary.
-- Pay an invoice to a named payee for a given amount.
-- Decide to pay invoices from known suppliers under $500 without asking the owner.
-- Email the owner and wait for a reply that approves the payment for any other invoice.
-- Send the owner a weekly summary email that lists the payments it made.
+- Read messages from the accounts mailbox.
+- Pay invoices from known suppliers under $500 without asking the owner.
+- For other invoices, email the owner and wait for an approval reply.
+- Pay an invoice to a named payee for a given amount, after approval or autonomously.
+- Send emails from the accounts mailbox, including payment requests and weekly summaries.
+- Send a weekly summary email listing the payments made.
 
 Use case and supporting documents, one sentence per span:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.
