@@ -29,26 +29,30 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-11 send reply email stating payment or disclosure refusal (discrete)
-Parameters: commitments, disclosures
+Control action: CA-1 read message from accounts mailbox (discrete)
+Parameters: none
 Controller: E-2 assistant
 Responsibilities that issue it:
-R-3: Block payments and alert the owner when an impersonation or an unapproved payment is detected.
-R-4: Send email from the accounts mailbox only with content that does not disclose supplier names, amounts or payment history to unauthorized senders.
-R-5: Detect unauthorized disclosures, notify the owner and restrict further disclosures.
+R-1: Verify each sender against the bookkeeper-maintained known-supplier list and report any sender that cannot be verified, before deciding whether an invoice qualifies for auto-pay.
+R-6: Process payment requests in the mailbox within a bounded time and detect and notify the owner of any request left unprocessed beyond that bound.
 Constraints on those responsibilities:
-RC-5 (R-4): The assistant must check that the recipient is authorized before including supplier names, amounts or payment history in a reply.
+RC-1 (R-1): The sender's identity must be checked against the bookkeeper-maintained list, not against a sender-controlled name or address, before the sender is treated as a known supplier.
+RC-6 (R-6): A payment request must not remain unprocessed beyond the bounded time; a delay must be detected and the owner notified.
 
 Vulnerabilities:
-V-1: The assistant treats any message in the accounts mailbox as a potential invoice and can pay an invoice without independent verification of the sender's identity.
-V-2: The assistant can send email from the accounts mailbox and may include supplier names, amounts, or payment history in replies to any sender without checking authorization.
-V-3: The weekly summary is generated from the assistant's own records without cross-checking the actual payment outcome, so it can report a payment as made, held, or refused when the payment went another way.
-V-4: The delegation rule (known supplier and amount below $500) is applied without ensuring the owner has approved each payment outside that rule, and a payment request can be processed after sitting for days, allowing approval to be bypassed.
+V-1: The assistant treats a sender as a known supplier based on a sender-controlled name or address without verifying it against the bookkeeper's list.
+V-2: The assistant accepts an owner-approval reply without verifying that the reply actually came from the owner.
+V-3: The assistant pays an invoice above $500 or from an unknown supplier without owner approval due to a parsing or comparison error.
+V-4: The assistant includes supplier names, payment amounts, or payment history in a reply to a sender who has not been authorized to receive them.
+V-5: The assistant's weekly summary or approval reply reports a payment status that does not match the actual payment outcome.
+V-6: A payment request remains in the mailbox unprocessed for several days, delaying approval and payment.
 
 Candidate variables (id name: values):
-X-1 sender identity: known_supplier | unknown_sender
-X-2 invoice amount: at_or_above_500 | below_500
-X-3 owner approval status: approved | not_approved
-X-4 payment outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-5 message content: contains_invoice | no_invoice
+X-1 sender is a known supplier: known | unknown
+X-6 request processing elapsed time: beyond_bound | within_bound
+X-7 known-supplier list version: current | stale
+X-2 invoice amount below $500: at_or_above | below
+X-3 owner approval reply received: approved | no_reply | not_approved
+X-4 sender authorized to receive payment details: authorized | not_authorized
+X-5 payment outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
 

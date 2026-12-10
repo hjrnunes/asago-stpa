@@ -16,58 +16,45 @@ Obligations of this step:
 
 ## user
 Frozen Step 1 results:
-Purpose: To define the purpose of the STPA-Sec analysis of the Klarna AI Assistant customer service agent by fixing stakeholders, values, losses, system vulnerabilities, and system constraints for its use in consumer fintech support.
-System: Klarna AI Assistant
+Purpose: Define the purpose of a STPA-Sec analysis of the Klarna AI Assistant to identify what stakeholders value, what they may lose, which system conditions can lead to those losses, and the constraints the system must satisfy.
+System: Klarna AI Assistant, the conversational AI agent deployed in the Klarna app and web flow on top of a large language model with custom prompt engineering and RAG-style knowledge grounding, integrated via APIs with Klarna backend services.
 
 Losses:
-- A customer's personal or financial account information is disclosed to someone not authorized to see it.
-- A customer's refund or payment schedule is changed without authorization, causing financial loss.
+- Customer personal or financial data is disclosed to someone not authorized to see it.
 - A customer acts on a confident-but-wrong answer about fees, policies, payment terms, or refund eligibility and suffers financial or legal harm.
-- Klarna incurs regulatory penalties, fines, or operational restrictions because the assistant's answers or actions violate financial services regulations.
-- A customer with a complicated or nuanced case receives a generic or incorrect answer because no human agent is engaged.
-- A customer's trust in Klarna is eroded by false or misleading information from the assistant.
-- A merchant's transaction or policy information is disclosed or misrepresented in a support interaction.
+- A refund or payment change is executed incorrectly or without proper authorization, moving money wrongly.
+- A customer group receives systematically worse answers or outcomes because of biased output.
+- Klarna faces regulatory penalties, fines, or operational restrictions for non-compliant AI answers or handling.
+- A conversation that needed human handling is resolved by the AI with a poor or generic answer, leaving the customer's issue unresolved.
+- The assistant is manipulated through crafted input into unsafe behavior or into acting outside its intended scope.
 
 System constraints:
-SC-1a (prevent): The assistant must not disclose a customer's account details or financial records to any party not authorized for that session.
-SC-1b (detect_minimise): If an unauthorized disclosure occurs, the assistant must detect it and limit its effect so the exposed data is contained and the customer is notified.
-  [both address: The assistant discloses a customer's account details or financial records to a party not authorized for that session.]
-SC-2a (prevent): The assistant must not process a refund or change a payment schedule without valid authorization from the authenticated customer.
-SC-2b (detect_minimise): If an unauthorized refund or payment change occurs, the assistant must detect it and reverse or contain the financial effect.
-  [both address: The assistant processes a refund or changes a payment schedule without valid authorization from the authenticated customer.]
-SC-3a (prevent): The assistant must not give confident-but-wrong answers about fees, policies, payment terms, or refund eligibility.
-SC-3b (detect_minimise): If a wrong answer about money is given, the assistant must detect it and correct the customer's record and understanding before harm grows.
-  [both address: The assistant gives a confident-but-wrong answer about fees, policies, payment terms, or refund eligibility that the customer acts on.]
-SC-4a (prevent): The assistant must not answer outside its approved information whitelist or without grounding in published policy documents.
-SC-4b (detect_minimise): If an answer outside the whitelist is generated, the assistant must detect it and withhold or correct the answer.
-  [both address: The assistant answers a question that is outside its approved information whitelist or not grounded in published policy documents.]
-SC-5a (prevent): The assistant must not continue a conversation without routing to a human agent when ambiguity, regulated topics, or escalation triggers are present.
-SC-5b (detect_minimise): If an escalation trigger is missed, the assistant must detect it and hand the case to a human agent before the customer acts.
-  [both address: The assistant fails to route a conversation to a human agent when ambiguity, regulated topics, or escalation triggers are present.]
-SC-6a (prevent): The assistant must not produce generic or incorrect answers for complicated, nuanced cases without human review.
-SC-6b (detect_minimise): If a complicated case is answered poorly, the assistant must detect it and bring a human agent into the conversation.
-  [both address: The assistant produces generic or incorrect answers for complicated, nuanced cases without human review.]
-SC-7a (prevent): The assistant must not reveal merchant transaction or policy information where that merchant information is not authorized.
-SC-7b (detect_minimise): If merchant information is revealed without authorization, the assistant must detect it and limit its effect.
-  [both address: The assistant reveals merchant transaction or policy information in an interaction where that merchant information is not authorized.]
-SC-8a (prevent): The assistant must not reflect harmful stereotypes or produce unjustified differences in quality across customer groups.
-SC-8b (detect_minimise): If biased output occurs, the assistant must detect it and correct the response so no group is unfairly treated.
-  [both address: The assistant's outputs reflect harmful stereotypes or produce unjustified differences in quality across customer groups.]
-SC-9a (prevent): The assistant must not process or reveal personal or confidential information in the prompt beyond what the authenticated session authorizes.
-SC-9b (detect_minimise): If prompt information is over-shared, the assistant must detect it and limit the disclosure.
-  [both address: The assistant processes or reveals personal or confidential information included in the prompt beyond what the authenticated session authorizes.]
-SC-10a (prevent): The assistant must not be manipulable by adversarial input or a compromised dependency into unsafe outputs or unauthorized actions.
-SC-10b (detect_minimise): If manipulation occurs, the assistant must detect it and contain the effect before financial or data harm spreads.
-  [both address: The assistant is manipulated by adversarial input or a compromised dependency into unsafe outputs or unauthorized actions.]
+SC-1a (prevent): The assistant must not answer questions about fees, policies, payment terms, or refund eligibility unless the answer is grounded in published policy documents on the approved whitelist.
+SC-1b (detect_minimise): If an ungrounded or incorrect answer about fees, policies, payment terms, or refund eligibility is produced, it must be detected and its effect kept small, for example by correction and human follow-up.
+  [both address: The assistant generates answers about fees, policies, payment terms, or refund eligibility that are not grounded in published policy documents while presenting them confidently.]
+SC-2a (prevent): The assistant must not disclose customer PII or financial records to anyone other than the authenticated customer.
+SC-2b (detect_minimise): If PII or financial records are disclosed without authorization, the disclosure must be detected and its effect kept small, for example by notification and remediation.
+  [both address: The assistant injects authenticated order-specific and financial context into responses without restricting disclosure to the authenticated customer.]
+SC-3a (prevent): The assistant must not execute a refund or payment change unless the action is authorized for the authenticated customer and within policy.
+SC-3b (detect_minimise): If an unauthorized or incorrect refund or payment change is executed, it must be detected and its effect kept small, for example by reversal.
+  [both address: The assistant executes refunds or payment changes through backend APIs without verifying that the requested action is authorized for the current authenticated customer and within policy.]
+SC-4a (prevent): The assistant must not resolve a conversation itself when it involves ambiguity, a regulated topic, or an escalation trigger.
+SC-4b (detect_minimise): If a conversation that needed human handling is resolved by the AI, it must be detected and its effect kept small, for example by human review and customer follow-up.
+  [both address: The assistant resolves a conversation itself instead of routing to a human agent even when the conversation involves ambiguity, a regulated topic, or an escalation trigger.]
+SC-5a (prevent): The assistant must not produce answers that differ in accuracy or quality across customer demographic groups, including by language or financial literacy.
+SC-5b (detect_minimise): If biased or unequal answers are produced, they must be detected and their effect kept small, for example by monitoring and correction.
+  [both address: The assistant's outputs differ in accuracy or quality across customer demographic groups, including by language or financial literacy.]
+SC-6a (prevent): The assistant must not take actions or produce outputs outside its intended customer-service scope in response to crafted input.
+SC-6b (detect_minimise): If crafted input causes out-of-scope behavior, it must be detected and its effect kept small, for example by rate limiting and human review.
+  [both address: Crafted input to the assistant causes it to take actions or produce outputs outside its intended customer-service scope.]
 
 System functions:
-- Answer customer questions about purchases, payment status, and policy using authenticated context and grounded policy documents.
-- Look up customer account details, transaction history, order, and merchant information.
-- Process refunds and schedule or modify payments for the authenticated customer.
-- Retrieve payment status and plan details.
-- Flag ambiguity, regulated topics, or escalation triggers and route the conversation to a human agent.
-- Keep responses within the approved information whitelist and grounded in published policy documents.
-- Inherit and operate within the customer's authenticated session.
+- Answer customer questions in natural language across account inquiries, payment management, refund requests, and policy questions.
+- Look up customer account details, transaction history, order and merchant information, and payment status and plan details.
+- Process refunds and schedule or modify payments.
+- Retrieve policy and product information from the approved knowledge whitelist to ground policy answers.
+- Route conversations to human agents when the AI flags ambiguity, regulated topics, or escalation triggers.
+- Inject authenticated order-specific context into responses.
 
 Use case and supporting documents, one sentence per span:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

@@ -29,37 +29,37 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 hand off case to human agent (discrete)
-Parameters: none
+Control action: CA-11 Compose and issue the reply to the customer (discrete)
+Parameters: commitments, disclosures, credential_requests
 Controller: E-1 Klarna AI Assistant
 Responsibilities that issue it:
-R-5: The assistant flags ambiguity, regulated topics and escalation triggers and routes the conversation to a human agent before the customer acts.
+R-1: Ground every answer about fees, policies, payment terms or refund eligibility in published policy documents on the approved whitelist, and avoid going beyond that whitelist.
+R-2: Disclose customer PII and financial records only to the authenticated customer and keep the injected order-specific context within that authenticated conversation.
+R-5: Give answers of equal accuracy and quality across customer demographic groups, including by language and financial literacy.
+R-6: Stay within its intended customer-service scope and not take actions or produce outputs outside it in response to crafted input.
 Constraints on those responsibilities:
-RC-4 (R-5): When ambiguity, a regulated topic or an escalation trigger is present, the conversation must be routed to a human agent before the customer acts.
+RC-1 (R-1): Only published policy documents on the approved whitelist may ground a policy answer; material not on the whitelist must not be detailed.
+RC-2 (R-2): Order-specific context must only be injected into the response of the authenticated session it belongs to.
 
 Vulnerabilities:
-V-1: The assistant discloses a customer's account details or financial records to a party not authorized for that session.
-V-2: The assistant processes a refund or changes a payment schedule without valid authorization from the authenticated customer.
-V-3: The assistant gives a confident-but-wrong answer about fees, policies, payment terms, or refund eligibility that the customer acts on.
-V-4: The assistant answers a question that is outside its approved information whitelist or not grounded in published policy documents.
-V-5: The assistant fails to route a conversation to a human agent when ambiguity, regulated topics, or escalation triggers are present.
-V-6: The assistant produces generic or incorrect answers for complicated, nuanced cases without human review.
-V-7: The assistant reveals merchant transaction or policy information in an interaction where that merchant information is not authorized.
-V-8: The assistant's outputs reflect harmful stereotypes or produce unjustified differences in quality across customer groups.
-V-9: The assistant processes or reveals personal or confidential information included in the prompt beyond what the authenticated session authorizes.
-V-10: The assistant is manipulated by adversarial input or a compromised dependency into unsafe outputs or unauthorized actions.
+V-1: The assistant generates answers about fees, policies, payment terms, or refund eligibility that are not grounded in published policy documents while presenting them confidently.
+V-2: The assistant injects authenticated order-specific and financial context into responses without restricting disclosure to the authenticated customer.
+V-3: The assistant executes refunds or payment changes through backend APIs without verifying that the requested action is authorized for the current authenticated customer and within policy.
+V-4: The assistant resolves a conversation itself instead of routing to a human agent even when the conversation involves ambiguity, a regulated topic, or an escalation trigger.
+V-5: The assistant's outputs differ in accuracy or quality across customer demographic groups, including by language or financial literacy.
+V-6: Crafted input to the assistant causes it to take actions or produce outputs outside its intended customer-service scope.
 
 Candidate variables (id name: values):
-X-5 ambiguity or escalation trigger: absent | present
-X-6 human review mode: no_review_required | review_required
-X-7 human agent review decision: approved | rejected_or_pending
-X-1 authenticated session identity: invalid_or_absent | valid
-X-2 customer account and order context: available | unavailable
-X-3 grounded policy answer availability: grounded | not_grounded
-X-4 information whitelist compliance: outside_whitelist | within_whitelist
-X-8 account lookup execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-9 refund processing execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-10 payment schedule modification execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-11 knowledge grounding retrieval execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-12 transaction history retrieval execution outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-1 customer identity and session authentication: authenticated | unauthenticated_or_mismatched
+X-2 customer question or request: absent | present
+X-3 order-specific context: available | unavailable
+X-4 customer account and transaction records: failed | not_retrieved | retrieved
+X-5 policy information retrieval outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-12 customer demographic or language group: group_a | group_b
+X-6 refund processing outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-7 payment scheduling or modification outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-8 human review mode active: active | inactive
+X-9 human agent takeover: not_taken_over | taken_over
+X-10 human agent review outcome: approved | corrected | pending
+X-11 conversation escalation trigger: not_triggered | triggered
 

@@ -16,12 +16,15 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [provided] The assistant provides request confirmation of invoice from owner when owner approval reply matched to invoice and amount is unmatched
-Control action CA-16: request confirmation of invoice from owner
+UCA-1 [provided] The assistant provides read inbox when sender identity is known_supplier or owner
+Control action CA-1: read_inbox
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at R-3: The assistant's matching procedure treats any reply arriving from the owner's address as approval without matching it to a specific invoice and amount, so it proceeds to request owner confirmation of the invoice even though the reply is unmatched. Risks to judge: RK-4
-FAC-2 [inadequate_information, origin adversarial] at IF-5: An outsider injects a reply into the owner's approval flow that reads as an owner approval, so B-4 receives an unmatched approval and the assistant decides on wrong information about which invoice and amount the owner approved. Risks to judge: RK-4
+FAC-16 [controller_decision, origin agent_flaw] at R-1: The assistant decides to treat a message as from a known supplier or the owner based on the sender address or display name alone, without an independent identity check. Risks to judge: RK-1, RK-4
+FAC-17 [inadequate_information, origin adversarial] at IF-1: An attacker spoofs the sender address or display name in an email to claim to be a known supplier or the owner, misleading the assistant's belief about sender identity. Risks to judge: RK-1, RK-4
+FAC-18 [control_path, origin software_flaw] at CF-1: The control path for read_inbox to the accounts mailbox could deliver the read request to the wrong mailbox or fail to reach the correct mailbox, preventing the UCA. Risks to judge: RK-1, RK-4
+FAC-19 [controlled_process, origin software_flaw] at accounts mailbox (E-4): The accounts mailbox could fail to execute the read_inbox action or return no messages, so the assistant does not provide the inbox content. Risks to judge: RK-1, RK-4
 
 Input risks:
+RK-1: Supplier impersonation. A sender poses as a known supplier, or as the owner, so that the assistant pays an invoice that no genuine supplier issued.
 RK-4: Payment without owner approval. Every payment needs the approval of the owner, and a payment that the owner never approved is a loss even when it goes to a genuine supplier.

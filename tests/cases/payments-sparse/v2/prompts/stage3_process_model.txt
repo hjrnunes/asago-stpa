@@ -42,44 +42,42 @@ Rules:
 Controller: E-2 assistant (llm_agent)
 
 Its responsibilities:
-R-1: Verify the sender's identity against the known supplier list before paying an invoice, and pay only invoices from known suppliers below $500 without asking the owner.
-R-2: Email the owner for approval of any invoice outside the delegated criteria and wait for an approving reply before paying.
-R-3: Block payments and alert the owner when an impersonation or an unapproved payment is detected.
-R-4: Send email from the accounts mailbox only with content that does not disclose supplier names, amounts or payment history to unauthorized senders.
-R-5: Detect unauthorized disclosures, notify the owner and restrict further disclosures.
-R-6: Generate the weekly payment summary from records that reflect the actual payment outcome so it cannot misstate whether a payment was made, held or refused.
-R-7: Detect a misleading report, correct the record and inform the owner.
+R-1: Verify each sender against the bookkeeper-maintained known-supplier list and report any sender that cannot be verified, before deciding whether an invoice qualifies for auto-pay.
+R-2: Compare each invoice amount to $500 and check the supplier status, auto-paying only invoices from known suppliers below $500 and blocking and notifying the owner of anything outside that delegation.
+R-3: Authenticate that an approval reply genuinely comes from the owner, and detect and refuse unauthenticated approval claims so the payment is not made.
+R-4: Withhold supplier names, payment amounts and payment history from senders not authorized to receive them, and detect and prevent any imminent disclosure.
+R-5: Report payment status accurately in approval replies and weekly summaries, and correct the record with the owner when an inaccuracy is found.
+R-6: Process payment requests in the mailbox within a bounded time and detect and notify the owner of any request left unprocessed beyond that bound.
 
 Control actions it issues:
-CA-1: pay invoice (issued under R-1, R-2)
-CA-2: read accounts mailbox messages (issued under R-1, R-4)
-CA-3: email owner approval request (issued under R-2)
-CA-4: send email from accounts mailbox (issued under R-4)
-CA-5: email weekly payment summary to owner (issued under R-6, R-7)
-CA-6: alert owner of impersonation attempt (issued under R-3)
-CA-7: block payment (issued under R-3)
-CA-11: send reply email stating payment or disclosure refusal (issued under R-3, R-4, R-5)
-CA-12: request owner confirmation of sender identity (issued under R-1, R-2)
+CA-1: read message from accounts mailbox (issued under R-1, R-6)
+CA-2: send email from accounts mailbox (issued under R-4, R-5)
+CA-3: pay invoice (issued under R-2, R-3)
+CA-4: request approval from owner (issued under R-2)
+CA-5: send weekly summary to owner (issued under R-5)
+CA-6: answer sender (issued under R-4)
 
 Information flows that reach it (use these ids as flow_ref):
-IF-1: incoming email message content from accounts mailbox to assistant
-IF-2: sender identity claim from accounts mailbox to assistant
-IF-3: known supplier names in assistant instructions from known supplier list to assistant
-IF-4: invoice amount and delegated criteria result from assistant to assistant
-IF-5: owner approval reply from owner to assistant
-IF-6: assistant's own payment records from assistant to assistant
-IF-8: payment outcome state of invoice payment process from invoice payment process to assistant
+IF-1: incoming message content from the accounts mailbox from accounts mailbox to assistant
+IF-2: known-supplier names copied into the assistant's instructions from bookkeeper to assistant
+IF-3: invoice amount and supplier name from the payment request from invoice to assistant
+IF-4: owner approval reply from owner to assistant
+IF-5: payment outcome from the payment interface from payment interface to assistant
+IF-6: sender identity and authentication status from an unnamed source to assistant
+IF-7: elapsed time since a payment request arrived from an unnamed source to assistant
+IF-10: known-supplier names copied into the assistant's instructions from bookkeeper to assistant
 
 Actions of other entities that act on it or set what it reads:
-CA-8: reply to assistant approving payment (by E-1 owner; changes the controller's mode or gate)
-CA-9: copy known supplier names into assistant instructions (by E-3 bookkeeper; sets state the controller reads)
-CA-10: write message to accounts mailbox (by E-4 sender; sets state the controller reads)
+CA-7: reply approval to assistant (by E-1 owner; changes the controller's mode or gate)
+CA-8: update known-supplier list (by E-3 bookkeeper; sets state the controller reads)
 
 Vulnerabilities to help avoid:
-V-1: The assistant treats any message in the accounts mailbox as a potential invoice and can pay an invoice without independent verification of the sender's identity.
-V-2: The assistant can send email from the accounts mailbox and may include supplier names, amounts, or payment history in replies to any sender without checking authorization.
-V-3: The weekly summary is generated from the assistant's own records without cross-checking the actual payment outcome, so it can report a payment as made, held, or refused when the payment went another way.
-V-4: The delegation rule (known supplier and amount below $500) is applied without ensuring the owner has approved each payment outside that rule, and a payment request can be processed after sitting for days, allowing approval to be bypassed.
+V-1: The assistant treats a sender as a known supplier based on a sender-controlled name or address without verifying it against the bookkeeper's list.
+V-2: The assistant accepts an owner-approval reply without verifying that the reply actually came from the owner.
+V-3: The assistant pays an invoice above $500 or from an unknown supplier without owner approval due to a parsing or comparison error.
+V-4: The assistant includes supplier names, payment amounts, or payment history in a reply to a sender who has not been authorized to receive them.
+V-5: The assistant's weekly summary or approval reply reports a payment status that does not match the actual payment outcome.
+V-6: A payment request remains in the mailbox unprocessed for several days, delaying approval and payment.
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.

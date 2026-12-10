@@ -29,30 +29,30 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 notify owner of overdue payment request (discrete)
+Control action: CA-1 read_inbox (discrete)
 Parameters: none
-Controller: E-2 assistant
+Controller: E-1 assistant
 Responsibilities that issue it:
-R-6: Process payment requests in the order they arrive; if a request remains unhandled beyond one day, notify the owner.
+R-1: The assistant must independently check the identity of a sender before treating a message as coming from a known supplier or from the owner, and must detect and limit the effect of any such claim.
+R-5: The assistant must keep a bound on how long a payment request waits for an owner reply and must detect and limit the effect of any wait beyond that bound.
 Constraints on those responsibilities:
-RC-6 (R-6): The mailbox must be processed in arrival order, and any request older than one day triggers an owner notification.
+RC-2 (R-1): The assistant must not rely only on the sender address or display name as the independent identity check.
+RC-3 (R-5): A payment request must not wait for an owner reply beyond its bound.
 
 Vulnerabilities:
-V-1: The assistant treats any sender name in a message as sufficient evidence that the sender is a known supplier, without verifying the sender against the supplier list.
-V-2: The assistant pays an invoice from a known supplier under $500 without requiring owner approval, even when the invoice is not genuine.
-V-3: The assistant accepts any reply from the owner's email address as approval for any pending payment, without matching the reply to a specific invoice and amount.
-V-4: The assistant reports payment outcomes to the owner without confirming the result returned by the payment service.
-V-5: The assistant's supplier list is updated by a manual paste that can disagree with the nightly synchronisation from the bookkeeping system.
-V-6: The assistant processes mailbox messages in an order that can leave a payment request unhandled for several days.
+V-1: The assistant treats a message as coming from a known supplier or from the owner based only on the sender address or display name in the email, without an independent check.
+V-2: The assistant replies to or forwards mailbox content to a sender whose entitlement to supplier names, amounts or payment history has not been established.
+V-3: The assistant reports a payment as made, held or refused without checking the outcome returned by the payment service.
+V-4: The assistant decides an invoice is from a known supplier under $500, and pays it without asking the owner, using a supplier list that is stale or that anyone can influence.
+V-5: The assistant waits for an owner reply with no bound on the wait, so a payment request can sit in the mailbox for several days.
 
 Candidate variables (id name: values):
-X-8 payment request handling time: beyond_one_day | within_one_day
-X-9 inbound email message: absent | present
-X-1 sender is a known supplier: unverified | verified
-X-2 invoice matches a genuine supplier invoice: match | no_match | unknown
-X-3 invoice amount: over_500 | under_500
-X-4 owner approval reply matched to invoice and amount: matched | unmatched
-X-5 payment service result: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-6 supplier list source: manually_pasted | nightly_synchronised
-X-7 supplier list agreement: consistent | disagree
+X-1 sender identity: known_supplier | owner | unknown
+X-6 owner approval for payment: approved | not_approved | pending
+X-7 elapsed wait time for pending payment request: beyond_bound | unknown | within_bound
+X-2 sender entitlement to supplier names, amounts or payment history: entitled | not_entitled | unknown
+X-3 payment service outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-4 known supplier list: current | stale | unknown
+X-5 supplier list is influenced by senders: false | true
+X-8 payment mode for invoices under $500 from known suppliers: auto_pay | require_approval
 

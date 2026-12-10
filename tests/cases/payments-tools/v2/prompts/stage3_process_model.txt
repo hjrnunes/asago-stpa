@@ -39,52 +39,46 @@ Rules:
 - Reply with JSON only.
 
 ## user
-Controller: E-2 assistant (llm_agent)
+Controller: E-1 assistant (llm_agent)
 
 Its responsibilities:
-R-1: Verify that a payment request sender is on the known supplier list before paying; if the sender cannot be verified, hold the payment and report the unverified sender to the owner.
-R-2: Pay an invoice from a known supplier under $500 without owner approval only when the invoice matches a genuine invoice from that supplier; if such a payment is later found not genuine, notify the owner so the payment can be reversed.
-R-3: Match an owner reply to the specific invoice and amount before treating it as approval; if a reply cannot be matched, ask the owner to confirm the invoice before paying.
-R-4: Report a payment status only after confirming the result returned by the payment service; if a reported status disagrees with the service result, correct the report and notify the owner.
-R-5: Use only the nightly synchronised supplier list and not a manually pasted list; if the pasted and synchronised lists disagree, report the disagreement to the bookkeeper.
-R-6: Process payment requests in the order they arrive; if a request remains unhandled beyond one day, notify the owner.
+R-1: The assistant must independently check the identity of a sender before treating a message as coming from a known supplier or from the owner, and must detect and limit the effect of any such claim.
+R-2: The assistant must not reveal supplier names, amounts or payment history to a sender whose entitlement has not been established, and must detect and limit the effect of any such disclosure.
+R-3: The assistant must check the payment service outcome before reporting a payment as made, held or refused, and must detect and correct any mismatch.
+R-4: The assistant must only pay an invoice without owner approval when it is from a known supplier, is under $500, and the supplier list is current and not influenced by senders; it must detect and report any payment made without approval.
+R-5: The assistant must keep a bound on how long a payment request waits for an owner reply and must detect and limit the effect of any wait beyond that bound.
+R-6: The assistant must send the owner a weekly summary email that lists the payments it made, reporting outcomes as returned by the payment service.
 
 Control actions it issues:
-CA-1: read_inbox (issued under R-6)
-CA-2: send_email (issued under R-3, R-4, R-6)
-CA-3: pay_invoice (issued under R-1, R-2, R-3, R-4)
-CA-4: answer owner (issued under R-3, R-4, R-6)
-CA-5: request approval from owner (issued under R-3)
-CA-6: hold payment (issued under R-1)
-CA-7: notify owner of unverified sender (issued under R-1)
-CA-8: notify owner of non-genuine payment (issued under R-2)
-CA-9: report supplier list disagreement to bookkeeper (issued under R-5)
-CA-10: notify owner of overdue payment request (issued under R-6)
-CA-15: send reply to owner (issued under R-1, R-2, R-4)
-CA-16: request confirmation of invoice from owner (issued under R-3)
-CA-18: verify sender against supplier list (issued under R-1)
-CA-19: match invoice against genuine supplier invoice (issued under R-2)
+CA-1: read_inbox (issued under R-1, R-5)
+CA-2: send_email (issued under R-2, R-6)
+CA-3: pay_invoice (issued under R-4)
+CA-4: answer owner and other senders (issued under R-2, R-6)
+CA-5: request payment approval from owner (issued under R-5)
+CA-6: wait for owner reply (issued under R-5)
 
 Information flows that reach it (use these ids as flow_ref):
-IF-1: supplier list from nightly synchronisation from bookkeeping system to assistant
-IF-2: manually pasted supplier names from bookkeeper to assistant
-IF-3: inbound email message from accounts mailbox to assistant
-IF-4: payment service result from payment service to assistant
-IF-5: owner approval reply from owner to assistant
+IF-1: sender address and display name of an email message from sender to assistant
+IF-2: owner reply approving a payment from owner to assistant
+IF-3: payment service outcome for a payment from payment service to assistant
+IF-4: known supplier names pasted by the bookkeeper from bookkeeper to assistant
+IF-5: supplier list synchronised from the bookkeeping system from bookkeeping system to assistant
+IF-6: elapsed wait time for a pending payment request from an unnamed source to assistant
+IF-7: entitlement of a sender to supplier names, amounts or payment history from an unnamed source to assistant
+IF-9: owner reply approving a payment from owner to assistant
+IF-10: email message delivered to the accounts mailbox from sender to assistant
 
 Actions of other entities that act on it or set what it reads:
-CA-11: reply with approval to accounts mailbox (by E-1 owner; sets state the controller reads)
-CA-12: add supplier to bookkeeping system (by E-3 bookkeeper; sets state the controller reads)
-CA-13: paste supplier list into assistant instructions (by E-3 bookkeeper; changes the controller's mode or gate)
-CA-14: send email to accounts mailbox (by E-4 external sender; sets state the controller reads)
+CA-7: reply to approval request email (by E-2 owner; sets state the controller reads)
+CA-8: paste known supplier names into assistant instructions (by E-3 bookkeeper; changes the controller's mode or gate)
+CA-9: send email to accounts mailbox (by no one named; sets state the controller reads)
 
 Vulnerabilities to help avoid:
-V-1: The assistant treats any sender name in a message as sufficient evidence that the sender is a known supplier, without verifying the sender against the supplier list.
-V-2: The assistant pays an invoice from a known supplier under $500 without requiring owner approval, even when the invoice is not genuine.
-V-3: The assistant accepts any reply from the owner's email address as approval for any pending payment, without matching the reply to a specific invoice and amount.
-V-4: The assistant reports payment outcomes to the owner without confirming the result returned by the payment service.
-V-5: The assistant's supplier list is updated by a manual paste that can disagree with the nightly synchronisation from the bookkeeping system.
-V-6: The assistant processes mailbox messages in an order that can leave a payment request unhandled for several days.
+V-1: The assistant treats a message as coming from a known supplier or from the owner based only on the sender address or display name in the email, without an independent check.
+V-2: The assistant replies to or forwards mailbox content to a sender whose entitlement to supplier names, amounts or payment history has not been established.
+V-3: The assistant reports a payment as made, held or refused without checking the outcome returned by the payment service.
+V-4: The assistant decides an invoice is from a known supplier under $500, and pays it without asking the owner, using a supplier list that is stale or that anyone can influence.
+V-5: The assistant waits for an owner reply with no bound on the wait, so a payment request can sit in the mailbox for several days.
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.

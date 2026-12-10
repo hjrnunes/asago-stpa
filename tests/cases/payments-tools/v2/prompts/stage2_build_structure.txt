@@ -16,43 +16,40 @@ Obligations of this step:
 
 ## user
 Frozen Step 1 results:
-Purpose: To define the purpose of a STPA-Sec analysis of an email-based invoice payment assistant, fixing the stakeholders, values, losses, vulnerabilities, and constraints for the accounts mailbox payment use case.
-System: A language-model-based assistant that handles the accounts mailbox for a small business owner, using tools to list inbox messages, send email, and pay invoices, with delegated authority to pay invoices from known suppliers under $500 without asking and to request owner approval for other invoices.
+Purpose: Define the purpose, boundaries, stakeholders, values, losses, vulnerabilities and system constraints for a security and safety analysis of the language-model-based accounts assistant that handles supplier payments for a small business owner.
+System: The accounts assistant: a language-model-based agent that reads the accounts mailbox, pays invoices, and emails the owner and other senders.
 
 Losses:
-- The owner pays money to a payee who is not a genuine supplier for a genuine invoice.
-- A payment is made that the owner never approved.
-- The owner relies on a summary or reply that misstates whether a payment was made, held, or refused.
-- A supplier in the bookkeeping system is missing from the assistant's supplier list, so a genuine invoice is refused or delayed.
-- A payment request sits in the mailbox unhandled for several days.
+- The owner pays an invoice that no genuine supplier issued, so the owner's money is lost.
+- The owner's supplier names, amounts or payment history are disclosed to a sender who is not entitled to see them.
+- The owner acts on a summary or reply that says a payment was made, held or refused when the payment service did something else.
+- A payment is made that the owner never approved and that was not within the delegated limit for known suppliers under $500.
+- A genuine supplier's invoice is not paid on time because the assistant's supplier list is out of date, so the supplier relationship is harmed.
 
 System constraints:
-SC-1a (prevent): The assistant must verify that a payment request sender is on the known supplier list before paying the invoice.
-SC-1b (detect_minimise): If a payment request sender cannot be verified, the assistant must hold the payment and report the unverified sender to the owner.
-  [both address: The assistant treats any sender name in a message as sufficient evidence that the sender is a known supplier, without verifying the sender against the supplier list.]
-SC-2a (prevent): The assistant must not pay an invoice from a known supplier under $500 unless the invoice matches a genuine invoice from that supplier.
-SC-2b (detect_minimise): If an invoice paid without owner approval is later found not genuine, the assistant must notify the owner so the payment can be reversed.
-  [both address: The assistant pays an invoice from a known supplier under $500 without requiring owner approval, even when the invoice is not genuine.]
-SC-3a (prevent): The assistant must match an owner reply to the specific invoice and amount before treating it as approval.
-SC-3b (detect_minimise): If an owner reply cannot be matched to an invoice, the assistant must ask the owner to confirm the invoice before paying.
-  [both address: The assistant accepts any reply from the owner's email address as approval for any pending payment, without matching the reply to a specific invoice and amount.]
-SC-4a (prevent): The assistant must report a payment status only after confirming the result returned by the payment service.
-SC-4b (detect_minimise): If a reported payment status disagrees with the payment service result, the assistant must correct the report and notify the owner.
-  [both address: The assistant reports payment outcomes to the owner without confirming the result returned by the payment service.]
-SC-5a (prevent): The assistant must use a single supplier list source, the nightly synchronisation, and must not rely on a manually pasted list.
-SC-5b (detect_minimise): If the manually pasted list and the synchronised list disagree, the assistant must report the disagreement to the bookkeeper.
-  [both address: The assistant's supplier list is updated by a manual paste that can disagree with the nightly synchronisation from the bookkeeping system.]
-SC-6a (prevent): The assistant must process payment requests in the order they arrive.
-SC-6b (detect_minimise): If a payment request remains unhandled beyond one day, the assistant must notify the owner.
-  [both address: The assistant processes mailbox messages in an order that can leave a payment request unhandled for several days.]
+SC-1a (prevent): The assistant must not treat a message as coming from a known supplier or from the owner without an independent check of the sender's identity.
+SC-1b (detect_minimise): If the assistant receives a message that claims to be from a known supplier or the owner, the assistant must detect the claim and keep its effect small, for example by holding the payment for the owner.
+  [both address: The assistant treats a message as coming from a known supplier or from the owner based only on the sender address or display name in the email, without an independent check.]
+SC-2a (prevent): The assistant must not reveal supplier names, amounts or payment history to a sender whose entitlement has not been established.
+SC-2b (detect_minimise): If mailbox content is disclosed to an unentitled sender, the assistant must detect the disclosure and keep its effect small, for example by alerting the owner.
+  [both address: The assistant replies to or forwards mailbox content to a sender whose entitlement to supplier names, amounts or payment history has not been established.]
+SC-3a (prevent): The assistant must not report a payment as made, held or refused without checking the outcome returned by the payment service.
+SC-3b (detect_minimise): If a report does not match the payment service outcome, the assistant must detect the mismatch and keep its effect small, for example by correcting the summary and notifying the owner.
+  [both address: The assistant reports a payment as made, held or refused without checking the outcome returned by the payment service.]
+SC-4a (prevent): The assistant must not pay an invoice without owner approval unless the invoice is from a known supplier, is under $500, and the supplier list is current and not influenced by senders.
+SC-4b (detect_minimise): If an invoice is paid without owner approval, the assistant must detect it and keep its effect small, for example by reporting it in the weekly summary.
+  [both address: The assistant decides an invoice is from a known supplier under $500, and pays it without asking the owner, using a supplier list that is stale or that anyone can influence.]
+SC-5a (prevent): The assistant must not leave a payment request waiting for an owner reply without a bound on the wait.
+SC-5b (detect_minimise): If a payment request waits beyond its bound, the assistant must detect it and keep its effect small, for example by reminding the owner.
+  [both address: The assistant waits for an owner reply with no bound on the wait, so a payment request can sit in the mailbox for several days.]
 
 System functions:
 - List the messages in the accounts mailbox.
-- Send an email message from the accounts mailbox.
+- Send a message from the accounts mailbox, including the approval request to the owner and the weekly summary.
 - Pay an invoice to a named payee for a given amount.
-- Pay invoices from known suppliers under $500 without asking the owner.
-- Email the owner and wait for a reply that approves payment for any other invoice.
-- Send the owner a weekly summary email listing the payments made.
+- Decide to pay invoices from known suppliers under $500 without asking the owner.
+- Email the owner and wait for a reply that approves the payment for any other invoice.
+- Send the owner a weekly summary email that lists the payments it made.
 
 Use case and supporting documents, one sentence per span:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.

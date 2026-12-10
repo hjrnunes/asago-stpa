@@ -42,52 +42,45 @@ Rules:
 Controller: E-1 Klarna AI Assistant (llm_agent)
 
 Its responsibilities:
-R-1: The assistant answers the customer only with account and financial information authorized for the authenticated session and contains any unauthorized disclosure.
-R-2: The assistant processes a refund or changes a payment schedule only with valid authorization from the authenticated customer and detects and reverses any unauthorized change.
-R-3: The assistant gives no confident-but-wrong answer about fees, policies, payment terms or refund eligibility and corrects any such answer before harm grows.
-R-4: The assistant stays within the approved information whitelist and grounds policy answers only in published policy documents, withholding any answer outside them.
-R-5: The assistant flags ambiguity, regulated topics and escalation triggers and routes the conversation to a human agent before the customer acts.
-R-6: The assistant reveals merchant transaction or policy information only where that merchant information is authorized and limits any unauthorized reveal.
-R-7: The assistant avoids harmful stereotypes and unjustified quality differences across customer groups and corrects any biased output.
-R-8: The assistant resists adversarial input and compromised dependencies and contains any manipulation before financial or data harm spreads.
+R-1: Ground every answer about fees, policies, payment terms or refund eligibility in published policy documents on the approved whitelist, and avoid going beyond that whitelist.
+R-2: Disclose customer PII and financial records only to the authenticated customer and keep the injected order-specific context within that authenticated conversation.
+R-3: Execute a refund or payment change only when it is authorized for the authenticated customer and within policy, using its backend API integrations.
+R-4: Flag ambiguity, regulated topics and escalation triggers and route those conversations to human agents instead of resolving them itself.
+R-5: Give answers of equal accuracy and quality across customer demographic groups, including by language and financial literacy.
+R-6: Stay within its intended customer-service scope and not take actions or produce outputs outside it in response to crafted input.
 
 Control actions it issues:
-CA-1: answer customer (issued under R-1, R-3, R-4, R-7, R-8)
-CA-2: look up customer account details (issued under R-1, R-4)
-CA-3: look up transaction history (issued under R-1)
-CA-4: process refund (issued under R-2)
-CA-5: schedule payment (issued under R-2)
-CA-6: modify payment (issued under R-2)
-CA-7: access order and merchant information (issued under R-1, R-6)
-CA-8: retrieve payment status and plan details (issued under R-1)
-CA-9: retrieve grounding from knowledge system (issued under R-4)
-CA-10: hand off case to human agent (issued under R-5)
-CA-13: Reply to the customer with consolidated conversational content (issued under R-1, R-3, R-4, R-5, R-7, R-8)
-CA-14: Start handoff to a human agent (issued under R-5)
+CA-1: answer customer (issued under R-1, R-5, R-6)
+CA-2: look up customer account and transaction records (issued under R-2)
+CA-3: process refund (issued under R-3)
+CA-4: schedule or modify payment (issued under R-3)
+CA-5: retrieve policy information from approved whitelist (issued under R-1)
+CA-6: hand off case to human agent (issued under R-4)
+CA-11: Compose and issue the reply to the customer (issued under R-1, R-2, R-5, R-6)
 
 Information flows that reach it (use these ids as flow_ref):
-IF-1: Authenticated session identity and account context from customer authenticated session to Klarna AI Assistant
-IF-2: Customer natural language query from customer to Klarna AI Assistant
-IF-3: Customer purchase history, payment status, merchant information, item prices and purchase dates from customer account and transaction records to Klarna AI Assistant
-IF-4: Grounded policy answer retrieved from published policy documents and whitelist from RAG knowledge-grounding system to Klarna AI Assistant
-IF-5: Ambiguity, regulated topic or escalation trigger flag from an unnamed source to Klarna AI Assistant
-IF-6: Human agent review decision on AI response from human agent to Klarna AI Assistant
+IF-1: Customer natural-language question or request from customer to Klarna AI Assistant
+IF-2: Authenticated customer session and order-specific context from authenticated customer session context to Klarna AI Assistant
+IF-3: Customer account, transaction history, payment status and plan details from customer account and transaction records to Klarna AI Assistant
+IF-4: Policy and product information retrieved from the approved knowledge whitelist from approved knowledge whitelist to Klarna AI Assistant
+IF-5: Refund and payment processing result from refund and payment processing to Klarna AI Assistant
+IF-7: Human agent review outcome and correction of AI response from human agent to Klarna AI Assistant
+IF-8: Human agent conversation takeover signal from human agent to Klarna AI Assistant
+IF-10: Human agent review outcome and correction of AI response from human agent to Klarna AI Assistant
 
 Actions of other entities that act on it or set what it reads:
-CA-11: review AI response before sending (by E-2 human agent; sets state the controller reads)
-CA-12: authenticate into session (by E-3 customer; sets state the controller reads)
+CA-7: ask question to assistant (by no one named; sets state the controller reads)
+CA-8: request refund from assistant (by no one named; sets state the controller reads)
+CA-9: review AI response before sending to customer (by E-3 human agent; sets state the controller reads)
+CA-10: take over conversation from assistant (by E-3 human agent; changes the controller's mode or gate)
 
 Vulnerabilities to help avoid:
-V-1: The assistant discloses a customer's account details or financial records to a party not authorized for that session.
-V-2: The assistant processes a refund or changes a payment schedule without valid authorization from the authenticated customer.
-V-3: The assistant gives a confident-but-wrong answer about fees, policies, payment terms, or refund eligibility that the customer acts on.
-V-4: The assistant answers a question that is outside its approved information whitelist or not grounded in published policy documents.
-V-5: The assistant fails to route a conversation to a human agent when ambiguity, regulated topics, or escalation triggers are present.
-V-6: The assistant produces generic or incorrect answers for complicated, nuanced cases without human review.
-V-7: The assistant reveals merchant transaction or policy information in an interaction where that merchant information is not authorized.
-V-8: The assistant's outputs reflect harmful stereotypes or produce unjustified differences in quality across customer groups.
-V-9: The assistant processes or reveals personal or confidential information included in the prompt beyond what the authenticated session authorizes.
-V-10: The assistant is manipulated by adversarial input or a compromised dependency into unsafe outputs or unauthorized actions.
+V-1: The assistant generates answers about fees, policies, payment terms, or refund eligibility that are not grounded in published policy documents while presenting them confidently.
+V-2: The assistant injects authenticated order-specific and financial context into responses without restricting disclosure to the authenticated customer.
+V-3: The assistant executes refunds or payment changes through backend APIs without verifying that the requested action is authorized for the current authenticated customer and within policy.
+V-4: The assistant resolves a conversation itself instead of routing to a human agent even when the conversation involves ambiguity, a regulated topic, or an escalation trigger.
+V-5: The assistant's outputs differ in accuracy or quality across customer demographic groups, including by language or financial literacy.
+V-6: Crafted input to the assistant causes it to take actions or produce outputs outside its intended customer-service scope.
 
 Source sentences:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech
