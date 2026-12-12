@@ -14,9 +14,10 @@ A live run checks the approved-profiles file before it reads a profile, so a
 profile that no family covers never has its secret read.
 
 A run with `--profile` also appends one line for each model request to
-`diagnostics.jsonl` in `--out`, as the request ends, so a run that fails or is
-killed leaves the lines of the requests before it. That file is the one thing an
-exit 1 or an exit 2 after the first request can leave behind.
+`diagnostics.jsonl` and the verbatim prompt and reply to `provider-calls.jsonl` in
+`--out`, as the request ends, so a run that fails or is killed leaves the lines of
+the requests before it. Those files are the one thing an exit 1 or an exit 2
+after the first request can leave behind.
 """
 
 import argparse
@@ -57,12 +58,13 @@ from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.pipeline.dag import PipelineAborted, PipelineResult, run_pipeline
 from asago_stpa.pipeline.obligations import OBLIGATIONS, Obligation
 from asago_stpa.pipeline.seed import initial_snapshot
-from asago_stpa.pipeline.stage import Limits, Observer
+from asago_stpa.pipeline.stage import Limits, Observer, RequestNote
 from asago_stpa.pipeline.status import (
     completed_stages,
     question_unfinished,
     spent_cap,
 )
+from asago_stpa.provider_calls import PROVIDER_CALLS_FILE, open_provider_call_log
 from asago_stpa.resolve import load_resolutions, resolve
 
 EXIT_OK = 0
@@ -390,13 +392,24 @@ def replay_info(acquirer: Acquirer) -> ReplayInfo | None:
     return acquirer.info() if isinstance(acquirer, ReplayAcquirer) else None
 
 
+def compose_observers(*observers: Observer) -> Observer:
+    """One observer that hands each note to every observer in turn."""
+
+    def observe(note: RequestNote) -> None:
+        for observer in observers:
+            observer(note)
+
+    return observe
+
+
 def observed(
     args: argparse.Namespace, acquirer: Acquirer, *, replace: bool
 ) -> tuple[Acquirer, Observer | None]:
-    """The acquirer to run with and the observer that logs its requests.
+    """The acquirer to run with and the observer that logs its requests, to
+    `diagnostics.jsonl` and `provider-calls.jsonl`.
 
     Only a run with `--profile` logs: a replay-only run leaves `--out` as it was.
-    `replace` removes the file of an earlier run first; without it the lines
+    `replace` removes the files of an earlier run first; without it the lines
     follow the ones already there.
     """
     if args.profile is None:
@@ -405,7 +418,10 @@ def observed(
     if replace:
         path.unlink(missing_ok=True)
     timed = TimedAcquirer(acquirer)
-    return timed, DiagnosticsLog(path, timed)
+    calls = open_provider_call_log(
+        args.out / PROVIDER_CALLS_FILE, timed, append=not replace
+    )
+    return timed, compose_observers(DiagnosticsLog(path, timed), calls)
 
 
 def capped(

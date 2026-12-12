@@ -261,6 +261,28 @@ Sample line (wrapped here; the file holds it on one line):
 "transport_retries":0,"user_chars":8316}
 ```
 
+#### Provider-call log
+
+A run with `--profile` also writes `provider-calls.jsonl` into `--out`: one
+line per model request, appended as the request ends, with the verbatim system
+and user messages and the reply text. It follows the lifecycle of
+`diagnostics.jsonl`: `analyse` replaces it, `resolve` appends and continues the
+`sequence`, and a run without `--profile` writes none. It is not part of the
+contract and changes no replay key or byte of `analysis.json`.
+
+Each line is a `provider-call-record-v1` object with sorted keys: `kind`,
+`sequence` (0-based), `identity` (`request_id`, `family`, `attempt`,
+`pass_index`, `children`), `request` (`model_profile`, `messages` as
+`{role, content}` pairs for `system` then `user`, `max_completion_tokens`),
+`request_sha256` (of the canonical JSON of `messages`), `outcome`, `response`
+(`acquirer`, `content`, `finish_reason`, `input_tokens`, `output_tokens`,
+`reasoning_tokens`, `transport_retries`, `calls`), `error`, `corrections`,
+`timestamp` (UTC, ISO 8601) and `seconds`. `response` is null and `error` holds
+the class name when the acquirer failed. For a two-step request the messages
+are the stage prompt and `content` is the extract reply; the text of the
+reason call is not kept. The file holds no key, header or endpoint, but it
+holds the full prompt and reply, so treat it as sensitive as the inputs.
+
 #### Approved profiles
 
 A live run fails closed. Before it reads any secret, it checks that an
