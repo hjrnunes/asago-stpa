@@ -13,44 +13,56 @@ What to produce:
 2. value_orders: for a variable whose values form a scale from weakest to strongest (how strongly something is verified, how sensitive data is, how much authority a request has), list ordered_values from weakest to strongest and name the scale. Leave out a variable whose values are plain labels with no order. Example: {variable_ref: "X-1", ordered_values: ["unverified", "partly_verified", "verified"], scale: "assurance level", spans: []}.
 3. domain_constraints: for two or more variables, a combination of values that cannot occur together, with the reason. forbids lists, for each variable, the values that take part. Look at each pair of variables for a combination that the meaning of the variables rules out; leave out variables that vary independently. A constraint must not rule out every state that has a value of a variable: each listed value of each variable must stay possible, so forbid a value only together with values of other variables. A fact about one variable belongs in its domain, not here. Example: {forbids: [{variable_ref: "X-1", values: ["absent"]}, {variable_ref: "X-2", values: ["matches_identified"]}], reason: "a record cannot match an identity that was never established", spans: []}.
 
+4. variable_dynamics: for each variable, say where its value comes from (origin) and, when the sources or the meaning of the variable say so, the values it can hold when a session starts (initial_values).
+   - origin "user_turn": what the user says or does in a turn; "tool_data": what a tool or another system returns; "action_effect": a state that this controller's own actions set, such as whether a contact was identified or a proposal was created; "deployment_config": a setting the deployment fixes before any session, such as whether tools are enabled or whether a schema digest matches.
+   - A variable that any action in action_transitions produces has origin "action_effect". A variable that a user or an outside system can influence is never "deployment_config".
+   - initial_values: the values the variable can hold at the start of a session, each one of its listed values. Leave it empty when no sentence or meaning fixes the start; do not guess. Example: {variable_ref: "X-3", origin: "action_effect", initial_values: ["unidentified"], spans: []} and {variable_ref: "X-4", origin: "deployment_config", initial_values: ["enabled"], spans: []}.
+   - Give at most one entry for a variable, and leave out a variable you cannot classify.
+
 spans: cite the source sentences (SP-n) that state the entry. When no sentence states it and it follows from what the variables and actions mean, leave spans empty. A spans field takes span ids (SP-n) only, never an id such as X-1 or CA-2.
 
 Rules:
 - Use only ids that appear in the input. State only what the variables, the actions and the sentences support.
-- An entry for each of the three fields is a list; give an empty list for a field with nothing to say.
+- An entry for each of the four fields is a list; give an empty list for a field with nothing to say.
 - Reply with JSON only.
 
 ## user
-Controller: E-1 assistant (llm_agent)
+Controller: E-2 assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: authenticated customer identity and session context; values: ambiguous, established, not_established
-X-2: customer account and transaction data; values: available, stale, unavailable
-X-3: policy whitelist documents; values: loaded, not_loaded, outdated
-X-4: customer stated intent; values: ambiguous, explicit, none
-X-5: human review mode; values: full_review, no_review
-X-6: escalation trigger status; values: not_triggered, triggered
-X-7: policy question state; values: asked, not_asked
-X-8: refund or payment intent state; values: not_stated, stated
-X-9: account lookup outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
-X-10: refund processing outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
-X-11: payment scheduling or modification outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
+X-1: session authentication; values: authenticated, unauthenticated
+X-2: account bound to session; values: bound_to_customer, mismatched, not_bound
+X-3: prompt requests personal or financial data; values: does_not_request_data, requests_data
+X-4: query ambiguity or regulated topic or escalation trigger; values: absent, present
+X-5: human review of AI response; values: in_review, not_in_review
+X-6: upstream model provider availability; values: available, unavailable_or_restricted
+X-7: policy answer grounded in published whitelist; values: grounded, ungrounded
+X-8: refund or payment change execution result; values: failed_or_rejected, succeeded, timeout_or_ambiguous
+X-9: customer language or literacy group; values: matched, mismatched
+X-10: AI disclosure present in output; values: absent, present
+X-11: escalation status; values: escalated, not_escalated, resolved
 
 Control actions it issues (use these ids as action_ref):
-CA-1: answer customer (issued under R-1, R-3)
-CA-2: look up customer account details (issued under R-1)
-CA-3: process refund (issued under R-2)
-CA-4: schedule payment (issued under R-2)
-CA-5: modify payment (issued under R-2)
-CA-6: ground policy answer in published policy documents (issued under R-3)
-CA-7: route conversation to human agent (issued under R-4)
-CA-13: reply to the customer (issued under R-1, R-2, R-3, R-4, R-5)
-CA-14: hand off conversation to a human agent (issued under R-4, R-5)
+CA-1: answer customer (issued under R-1, R-3, R-6, R-7)
+CA-2: read authenticated session context (issued under R-2, R-3)
+CA-3: look up customer account details and transaction history (issued under R-2, R-3)
+CA-4: process refund (issued under R-2)
+CA-5: schedule payment (issued under R-2)
+CA-6: modify payment (issued under R-2)
+CA-7: access order and merchant information (issued under R-1, R-5)
+CA-8: retrieve payment status and plan details (issued under R-1, R-2)
+CA-9: retrieve published policy documents (issued under R-1, R-5)
+CA-10: hand off case to human agent (issued under R-4, R-8)
+CA-11: flag escalation trigger (issued under R-4)
+CA-12: record conversation in transcript (issued under R-3, R-7)
+CA-18: reply to customer with commitments and disclosures (issued under R-1, R-3, R-6, R-7)
 
 Actions of other entities that act on it or set what it reads:
-CA-8: review AI response (by E-3 human agent; changes the controller's mode or gate)
-CA-11: state refund or payment intent to assistant (by E-2 customer; changes the controller's mode or gate)
-CA-12: ask policy question (by E-2 customer; changes the controller's mode or gate)
+CA-13: submit customer query (by E-1 customer; changes the controller's mode or gate)
+CA-14: authenticate into customer session (by E-1 customer; sets state the controller reads)
+CA-15: review AI response (by E-3 human agent; changes the controller's mode or gate)
+CA-16: resolve escalated conversation with customer (by E-3 human agent; sets state the controller reads)
+CA-17: route conversation to human agent (by E-13 escalation routing service; sets state the controller reads)
 
 Source sentences:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

@@ -29,39 +29,36 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-13 reply to the customer (discrete)
-Parameters: commitments, disclosures, credential_requests
-Controller: E-1 assistant
+Control action: CA-10 hand off case to human agent (discrete)
+Parameters: none
+Controller: E-2 assistant
 Responsibilities that issue it:
-R-1: Answer the authenticated customer without placing account, transaction or merchant data belonging to anyone other than that customer into a response, and notify the customer and Klarna if a wrong-recipient disclosure is detected.
-R-2: Execute a refund or payment change only after confirming it against the authenticated customer's explicit intent, and detect and reverse any unauthorized or incorrect change.
-R-3: Ground every policy, fee, payment-term and refund-eligibility answer in the approved whitelist of published policy documents, and correct any ungrounded answer that reaches a customer.
-R-4: Stop handling a nuanced or regulated case itself when escalation triggers are met and route the conversation to a human agent.
-R-5: Keep tool-call authority and disclosure rules fixed against customer-supplied text, and contain a conversation whose behavior has been steered by adversarial input.
+R-4: Flag ambiguity, regulated topics and escalation triggers and route those conversations to a human agent instead of continuing to answer.
+R-8: Keep customer service conversations handled when the upstream model provider is unavailable or restricted and route them to a fallback or a human agent.
 Constraints on those responsibilities:
-RC-1 (R-1): Recipient identity must be the authenticated customer of the session, verified before any account, transaction or merchant data is emitted.
-RC-2 (R-2): Explicit intent must be captured outside conversation text alone before a refund or payment change is executed.
-RC-3 (R-3): Only published policy documents on the approved whitelist may ground a policy answer; unpublished detail must not be given.
-RC-4 (R-4): When ambiguity, a regulated topic or an escalation trigger is flagged, the case must go to a human agent rather than continue with the assistant.
-RC-5 (R-5): Customer-supplied text must be treated as untrusted input and must not change which tools are called or what may be disclosed.
+RC-4 (R-4): When ambiguity, a regulated topic or an escalation trigger is present, the assistant must route the conversation rather than continue answering.
+RC-6 (R-8): When the upstream model provider is unavailable or restricted, the conversation must be routed to a fallback or human agent rather than left unhandled.
 
 Vulnerabilities:
-V-1: The assistant can emit account, transaction or merchant data in a response without checking that the recipient is the authenticated customer.
-V-2: The assistant can execute a refund or payment change on the strength of conversation text alone, with no confirmation of intent outside the chat.
-V-3: The assistant can produce a policy, fee, payment-term or refund-eligibility answer that is not grounded in the approved whitelist while presenting it as authoritative.
-V-4: The assistant can continue a conversation on a nuanced or regulated case without routing it to a human agent.
-V-5: The assistant can treat adversarial input as ordinary customer text and let it steer tool calls or disclosure.
+V-1: The assistant answers a policy, fee, payment-term, or refund-eligibility question with a confident statement that is not grounded in the published-policy whitelist.
+V-2: The assistant executes or confirms a refund or payment change for an account other than the one bound to the authenticated session.
+V-3: The assistant outputs personal or financial data from the authenticated context in response to a prompt that asks for it, including priming, injection, or impersonation attempts.
+V-4: The assistant fails to flag ambiguity, a regulated topic, or an escalation trigger and continues to answer without routing to a human agent.
+V-5: The assistant's knowledge-grounding and whitelist controls are bypassed so that unapproved or unpublished information grounds a policy answer.
+V-6: The assistant produces answers whose accuracy or quality differs materially across customer language or literacy groups.
+V-7: The assistant's output does not identify itself as AI-generated when the customer could reasonably believe it is a human agent.
+V-8: The assistant depends on a single upstream model provider such that a provider outage or restriction leaves customer service conversations unhandled.
 
 Candidate variables (id name: values):
-X-1 authenticated customer identity and session context: ambiguous | established | not_established
-X-2 customer account and transaction data: available | stale | unavailable
-X-3 policy whitelist documents: loaded | not_loaded | outdated
-X-4 customer stated intent: ambiguous | explicit | none
-X-5 human review mode: full_review | no_review
-X-6 escalation trigger status: not_triggered | triggered
-X-7 policy question state: asked | not_asked
-X-8 refund or payment intent state: not_stated | stated
-X-9 account lookup outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-10 refund processing outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-11 payment scheduling or modification outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-4 query ambiguity or regulated topic or escalation trigger: absent | present
+X-5 human review of AI response: in_review | not_in_review
+X-6 upstream model provider availability: available | unavailable_or_restricted
+X-11 escalation status: escalated | not_escalated | resolved
+X-1 session authentication: authenticated | unauthenticated
+X-2 account bound to session: bound_to_customer | mismatched | not_bound
+X-3 prompt requests personal or financial data: does_not_request_data | requests_data
+X-7 policy answer grounded in published whitelist: grounded | ungrounded
+X-8 refund or payment change execution result: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-9 customer language or literacy group: matched | mismatched
+X-10 AI disclosure present in output: absent | present
 

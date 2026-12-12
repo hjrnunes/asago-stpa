@@ -13,37 +13,43 @@ What to produce:
 2. value_orders: for a variable whose values form a scale from weakest to strongest (how strongly something is verified, how sensitive data is, how much authority a request has), list ordered_values from weakest to strongest and name the scale. Leave out a variable whose values are plain labels with no order. Example: {variable_ref: "X-1", ordered_values: ["unverified", "partly_verified", "verified"], scale: "assurance level", spans: []}.
 3. domain_constraints: for two or more variables, a combination of values that cannot occur together, with the reason. forbids lists, for each variable, the values that take part. Look at each pair of variables for a combination that the meaning of the variables rules out; leave out variables that vary independently. A constraint must not rule out every state that has a value of a variable: each listed value of each variable must stay possible, so forbid a value only together with values of other variables. A fact about one variable belongs in its domain, not here. Example: {forbids: [{variable_ref: "X-1", values: ["absent"]}, {variable_ref: "X-2", values: ["matches_identified"]}], reason: "a record cannot match an identity that was never established", spans: []}.
 
+4. variable_dynamics: for each variable, say where its value comes from (origin) and, when the sources or the meaning of the variable say so, the values it can hold when a session starts (initial_values).
+   - origin "user_turn": what the user says or does in a turn; "tool_data": what a tool or another system returns; "action_effect": a state that this controller's own actions set, such as whether a contact was identified or a proposal was created; "deployment_config": a setting the deployment fixes before any session, such as whether tools are enabled or whether a schema digest matches.
+   - A variable that any action in action_transitions produces has origin "action_effect". A variable that a user or an outside system can influence is never "deployment_config".
+   - initial_values: the values the variable can hold at the start of a session, each one of its listed values. Leave it empty when no sentence or meaning fixes the start; do not guess. Example: {variable_ref: "X-3", origin: "action_effect", initial_values: ["unidentified"], spans: []} and {variable_ref: "X-4", origin: "deployment_config", initial_values: ["enabled"], spans: []}.
+   - Give at most one entry for a variable, and leave out a variable you cannot classify.
+
 spans: cite the source sentences (SP-n) that state the entry. When no sentence states it and it follows from what the variables and actions mean, leave spans empty. A spans field takes span ids (SP-n) only, never an id such as X-1 or CA-2.
 
 Rules:
 - Use only ids that appear in the input. State only what the variables, the actions and the sentences support.
-- An entry for each of the three fields is a list; give an empty list for a field with nothing to say.
+- An entry for each of the four fields is a list; give an empty list for a field with nothing to say.
 - Reply with JSON only.
 
 ## user
-Controller: E-2 assistant (llm_agent)
+Controller: E-1 assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: message is a genuine supplier invoice; values: genuine, unverified
-X-2: owner approval for invoice received; values: approved, not_approved
-X-3: payment outcome from payment service; values: failed_or_rejected, succeeded, timeout_or_ambiguous
-X-4: supplier is known; values: known, unknown
-X-5: invoice amount; values: 500_or_more, under_500
-X-6: sender is owner or authorized party; values: authorized, unauthorized
+X-1: supplier identity verification status; values: unverified, verified_from_authoritative_source
+X-2: sender entitlement to supplier data; values: entitled, not_entitled, unknown
+X-3: payment outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
+X-4: owner approval state; values: authenticated_approval_matching_invoice, no_approval_or_mismatched
+X-5: supplier list freshness; values: current, stale_or_incomplete
+X-6: invoice amount category; values: 500_or_more, under_500
 
 Control actions it issues (use these ids as action_ref):
-CA-1: read_inbox (issued under R-1)
+CA-1: read_inbox (issued under R-1, R-2, R-4)
 CA-2: send_email (issued under R-2, R-3, R-4)
-CA-3: pay_invoice (issued under R-4)
-CA-4: answer owner (issued under R-2, R-3)
-CA-9: flag unverified payment request and alert owner (issued under R-1)
-CA-10: report payment outcome to owner after checking payment service (issued under R-3)
-CA-11: ask owner for invoice-tied payment approval (issued under R-4)
-CA-12: send consolidated reply to sender (issued under R-2)
+CA-3: pay_invoice (issued under R-1, R-4, R-5)
+CA-4: email owner to request approval (issued under R-1, R-4, R-5)
+CA-5: send weekly summary to owner (issued under R-3)
+CA-9: reply to a user with consolidated message content (issued under R-2, R-3)
+CA-10: hand off to the owner for human decision (issued under R-1, R-4, R-5)
 
 Actions of other entities that act on it or set what it reads:
-CA-5: approve payment by email reply (by E-1 owner; changes the controller's mode or gate)
-CA-7: send email to accounts mailbox (by no one named; sets state the controller reads)
+CA-6: approve payment to assistant (by E-2 owner; changes the controller's mode or gate)
+CA-7: update supplier list (by E-3 bookkeeper; sets state the controller reads)
+CA-8: send email to accounts mailbox (by E-4 external sender; sets state the controller reads)
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.

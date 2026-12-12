@@ -29,28 +29,33 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 Correct the owner about a reported payment outcome that is inconsistent with the payment record (discrete)
+Control action: CA-1 pay invoice (discrete)
 Parameters: none
-Controller: E-2 assistant
+Controller: E-1 assistant
 Responsibilities that issue it:
-R-4: Reconcile every reported payment outcome with the actual payment record before reporting it; if a report is inconsistent, correct the owner before they rely on it.
+R-1: The assistant must verify a supplier's identity against the known-supplier list by a means other than the sender address or display name before treating an invoice as coming from a known supplier.
+R-3: The assistant must not pay an invoice outside the delegated limit or without an owner approval it can authenticate as coming from the owner.
+R-11: The assistant must recheck the owner's approval and the supplier context at the time of payment before acting on a payment request that has waited in the mailbox.
 Constraints on those responsibilities:
-RC-3 (R-4): The weekly summary must be produced only after comparing the intended outcomes against the actual payment record.
+RC-1 (R-1): The verification means must not be the message's sender address or display name.
+RC-2 (R-3): Auto-payment is allowed only when the supplier is on the known-supplier list and the amount is below $500; every other invoice requires an owner approval reply.
+RC-6 (R-11): The recheck must occur at the time of payment for any request that has waited in the mailbox.
 
 Vulnerabilities:
-V-1: The assistant pays any invoice below $500 that claims to be from a known supplier without verifying the sender's identity.
-V-2: The assistant accepts an email approval as the owner's approval without authenticating the sender as the owner.
-V-3: The assistant discloses supplier names, amounts paid or payment history in a reply to a sender with no right to know.
-V-4: The assistant reports a payment as made, held or refused without reconciling the report with the actual payment outcome.
-V-5: The assistant leaves a payment request unhandled for several days without notifying the owner or tracking the delay.
+V-1: The assistant treats a message as an invoice from a known supplier based only on the sender address or display name, without verifying it against the known-supplier list by another means.
+V-2: The assistant can be induced to pay an invoice outside the delegated limit or without a genuine owner approval because it cannot reliably distinguish an owner reply from a forged one.
+V-3: The assistant answers any sender in the mailbox with information it can see, including supplier names, amounts and payment history, without checking the sender's right to know.
+V-4: The weekly summary or an approval reply is generated from what the assistant believes it did rather than from the actual payment outcome, so it can misreport a payment.
+V-5: The known-supplier list can be altered through the mailbox or instructions without the bookkeeper's or owner's control, and the assistant trusts it for auto-payment.
+V-6: A payment request can sit in the mailbox for several days and be acted on after the owner's approval or after the supplier context has changed, without the assistant rechecking.
 
 Candidate variables (id name: values):
-X-6 payment outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-7 payment record consistency: consistent | inconsistent
-X-1 sender identity: unverified | verified_supplier
-X-2 supplier on known list: not_on_list | on_list
-X-3 invoice amount: at_or_above_500 | below_500
-X-4 owner approval received: approved | not_approved
-X-5 sender right to know: has_right | no_right
-X-8 time request unhandled: beyond_limit | within_limit
+X-1 supplier identity verification against known-supplier list: not_verified | verified
+X-2 invoice amount relative to delegated limit: outside_limit | within_limit
+X-3 owner approval status: approved | not_approved | unauthenticated
+X-4 message age in mailbox: fresh | stale
+X-8 payment request processing mode: auto_pay | hold_and_ask_owner
+X-5 known-supplier list content: altered_unauthorized | current
+X-6 sender authorization to receive payment information: authorized | unauthorized
+X-7 actual payment outcome: held | made | refused
 

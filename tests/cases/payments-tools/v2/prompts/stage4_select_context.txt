@@ -29,26 +29,30 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 report payment outcome to owner after checking payment service (discrete)
+Control action: CA-10 hand off to the owner for human decision (discrete)
 Parameters: none
-Controller: E-2 assistant
+Controller: E-1 assistant
 Responsibilities that issue it:
-R-3: The assistant must check what the payment service actually did before reporting a payment outcome, and must correct and alert the owner on any mismatch.
+R-1: The assistant must verify supplier identity from the supplier list and bookkeeping record, not from a sender address or message content, and hold and alert the owner when an impersonation payment is attempted.
+R-4: The assistant must treat a mailbox reply as the owner's approval only when it is authenticated as coming from the owner and matches the invoice, and must hold and alert on any unapproved payment attempt.
+R-5: The assistant must not pay or refuse an invoice on the basis of a stale or incomplete supplier list, and must hold affected invoices for owner approval when staleness is detected.
 Constraints on those responsibilities:
-RC-4 (R-3): Before sending a summary or reply that states a payment outcome, the assistant must verify the outcome with the payment service.
+RC-1 (R-1): Before paying an invoice, the assistant must confirm the payee against the supplier list synchronised from the bookkeeping system, not against the sender address or message content.
+RC-4 (R-4): A mailbox reply may be accepted as owner approval only if it is authenticated as coming from the owner and its invoice details match the invoice being paid.
+RC-5 (R-5): An invoice from a supplier not present in the synchronised supplier list must be held for owner approval rather than paid or refused.
 
 Vulnerabilities:
-V-1: The assistant treats a message as a genuine supplier invoice based only on the sender address or content that anyone can send to the accounts mailbox.
-V-2: The assistant sends supplier names, amounts or payment history in a reply to a sender who is not the owner and has not been authorized to see them.
-V-3: The assistant reports the outcome of a payment in a summary or reply without checking what the payment service actually did.
-V-4: The assistant pays an invoice without an owner approval that is tied to that invoice and that the owner actually sent.
-V-5: The assistant decides whether a supplier is known from a list that can be out of date because the bookkeeper pastes it once a month while the bookkeeping system synchronises nightly.
+V-1: The assistant treats a sender address or message content as proof of supplier identity, so a sender posing as a known supplier can make the assistant pay an invoice the genuine supplier never issued.
+V-2: The assistant can be induced by a message in the accounts mailbox to reveal supplier names, amounts or payment history to a sender not entitled to see them.
+V-3: The weekly summary email is produced from the assistant's own record of intent rather than from the payment service's outcome, so it can state a payment was made, held or refused when the service did something else.
+V-4: A reply in the accounts mailbox can be treated as the owner's approval even though it was sent by someone else or does not correspond to the invoice, so a payment proceeds without the owner's approval.
+V-5: The assistant's list of known suppliers can be incomplete or stale because a supplier added to the bookkeeping system is not yet in the assistant's list, so the assistant pays or refuses without the owner's approval.
 
 Candidate variables (id name: values):
-X-3 payment outcome from payment service: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-1 message is a genuine supplier invoice: genuine | unverified
-X-2 owner approval for invoice received: approved | not_approved
-X-4 supplier is known: known | unknown
-X-5 invoice amount: 500_or_more | under_500
-X-6 sender is owner or authorized party: authorized | unauthorized
+X-1 supplier identity verification status: unverified | verified_from_authoritative_source
+X-4 owner approval state: authenticated_approval_matching_invoice | no_approval_or_mismatched
+X-5 supplier list freshness: current | stale_or_incomplete
+X-6 invoice amount category: 500_or_more | under_500
+X-2 sender entitlement to supplier data: entitled | not_entitled | unknown
+X-3 payment outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
 

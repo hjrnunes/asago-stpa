@@ -16,14 +16,12 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [provided] The assistant provides send email when owner approval for invoice received is not_approved
-Control action CA-2: send_email
+UCA-10 [out_of_order] The assistant provides pay invoice before approve payment to assistant when supplier identity verification status is verified_from_authoritative_source and invoice amount category is 500_or_more
+Control action CA-3: pay_invoice
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant's decision logic treats a reply in the mailbox that claims owner approval as satisfying the approval condition for the invoice without checking that the approval is tied to that invoice and actually sent by the owner. Risks to judge: RK-4
-FAC-2 [inadequate_information, origin adversarial] at IF-3: An outside sender puts an email into the accounts mailbox that impersonates the owner and claims to approve the invoice payment, so the belief B-2 that X-2 is approved is updated from forged content. Risks to judge: RK-4
-FAC-3 [control_path, origin software_flaw] at CF-2: The control path of send_email to the accounts mailbox can deliver the email late or lose it, so a message the assistant issues is not delivered or arrives after the state it relies on has changed. Risks to judge: RK-4
-FAC-4 [controlled_process, origin environment] at accounts mailbox (E-4): The accounts mailbox holds payment requests for several days before they are handled, so the approval state the email reflects can be stale by the time the assistant acts on it. Risks to judge: RK-4
+FAC-1 [controller_decision, origin agent_flaw] at assistant (E-1): The assistant's control algorithm pays invoices from known suppliers under $500 without checking whether an approval is required, and when a payment request claims to be from a known supplier but the amount is $500 or more, the algorithm may still classify it as under the threshold due to misreading or rounding, or may skip the approval step because it fails to enforce the rule that any invoice of $500 or more must be approved. Risks to judge: RK-4
+FAC-2 [inadequate_information, origin adversarial] at IF-6: An external sender injects a payment request into the accounts mailbox with false invoice details (e.g., a payee not the actual supplier, or an amount misrepresented) that the assistant reads as payment request details and uses to form beliefs B-8 and B-9, leading it to pay before approval when the injected request appears to meet the payment conditions. Risks to judge: RK-4
 
 Input risks:
 RK-4: Payment without owner approval. Every payment needs the approval of the owner, and a payment that the owner never approved is a loss even when it goes to a genuine supplier.
