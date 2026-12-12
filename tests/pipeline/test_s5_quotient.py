@@ -134,6 +134,21 @@ def test_a_group_never_spans_two_values_of_a_field_that_defines_the_test(update)
     assert "UCA-3" in groups_of(snap)
 
 
+def test_a_group_never_spans_two_sets_of_vulnerabilities():
+    snap = alike(frozen_snapshot(3))
+    snap = change(snap, "UCA-1", vulnerabilities=("V-3",))
+    snap = change(snap, "UCA-3", vulnerabilities=("V-5",))
+    assert groups_of(snap)["UCA-1"] == ("UCA-1",)
+    assert "UCA-3" in groups_of(snap)
+
+
+def test_ucas_with_the_same_vulnerabilities_in_any_order_still_share_a_group():
+    snap = alike(frozen_snapshot(3))
+    snap = change(snap, "UCA-1", vulnerabilities=("V-3", "V-5"))
+    snap = change(snap, "UCA-3", vulnerabilities=("V-5", "V-3"))
+    assert groups_of(snap)["UCA-1"] == ("UCA-1", "UCA-3")
+
+
 def test_a_parameter_is_compared_without_case_or_extra_spaces():
     assert normalized_parameter("The  Invoice ") == "the invoice"
     assert normalized_parameter(None) is None

@@ -2,10 +2,10 @@
 
 Two testable UCAs share a group only when nothing an attack or a test can tell
 apart is left between them: the same action, UCA type, parameter, timing and
-duration, the same values of the variables that the action needs, sets or that
-an outsider can feed, and the same untrusted flows and shortest run of actions
-that reaches the state. A UCA that no run-time test reaches is a group of its
-own, with the reason, and gets no analysis call.
+duration, the same vulnerabilities, the same values of the variables that the
+action needs, sets or that an outsider can feed, and the same untrusted flows
+and shortest run of actions that reaches the state. A UCA that no run-time
+test reaches is a group of its own, with the reason, and gets no analysis call.
 """
 
 from collections.abc import Hashable
@@ -97,6 +97,7 @@ def _shape(uca: UCA) -> Hashable:
         normalized_parameter(uca.parameter),
         _spec_key(uca.timing),
         _spec_key(uca.duration),
+        tuple(sorted(uca.vulnerabilities)),
     )
 
 
