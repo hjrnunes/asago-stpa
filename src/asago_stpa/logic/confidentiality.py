@@ -133,16 +133,69 @@ def _path_of(
     )
 
 
+def _origins_of(
+    f: InformationFlow,
+    software: frozenset[str],
+    relayed: Mapping[tuple[str, str], frozenset[str]],
+) -> frozenset[str]:
+    """Who wrote the item a flow carries: its source, or for an in-boundary
+    software source the entities recorded as feeding that item into it (none
+    when no flow feeds it)."""
+    source = f.source if isinstance(f.source, str) else "?"
+    if source in software:
+        return relayed.get((source, f.item), frozenset())
+    return frozenset({source})
+
+
+def _relay_origins(snap: Snapshot) -> Mapping[tuple[str, str], frozenset[str]]:
+    """For each (in-boundary software entity, item), the entities the item came
+    from. Each round extends the origins by one relay hop, so as many rounds as
+    software entities is a bound."""
+    software = frozenset(
+        e.id for e in snap.entities if e.kind == "software" and e.in_boundary
+    )
+    relayed: Mapping[tuple[str, str], frozenset[str]] = {}
+    for _ in range(len(software)):
+        grown: dict[tuple[str, str], frozenset[str]] = {}
+        for f in snap.information_flows:
+            if f.sink in software:
+                key = (str(f.sink), f.item)
+                grown[key] = grown.get(key, frozenset()) | _origins_of(
+                    f, software, relayed
+                )
+        if grown == relayed:
+            break
+        relayed = grown
+    return relayed
+
+
+def _self_echo(
+    snap: Snapshot,
+    reads: tuple[InformationFlow, ...],
+    item: str,
+    recipient: str,
+    relayed: Mapping[tuple[str, str], frozenset[str]],
+) -> bool:
+    """True when every read flow of the item reaches the controller from the
+    recipient alone, so the recipient is only told what it wrote."""
+    software = frozenset(
+        e.id for e in snap.entities if e.kind == "software" and e.in_boundary
+    )
+    origins = [_origins_of(f, software, relayed) for f in reads if f.item == item]
+    return bool(origins) and all(o == {recipient} for o in origins)
+
+
 def _leaks_of_action(
     snap: Snapshot, action: str, held: Mapping[str, ItemClassification]
 ) -> tuple[LeakPath, ...]:
     issuers = frozenset(next(a for a in snap.control_actions if a.id == action).issuers)
-    sinks = _sinks_of(snap, action)
+    reads = _read_flows(snap, issuers)
+    relayed = _relay_origins(snap)
     found = (
         _path_of(snap, f, held[f.item], action, sink)
-        for sink in sinks
-        for f in _read_flows(snap, issuers)
-        if f.item in held
+        for sink in _sinks_of(snap, action)
+        for f in reads
+        if f.item in held and not _self_echo(snap, reads, f.item, sink[0], relayed)
     )
     return tuple(p for p in found if p is not None)
 

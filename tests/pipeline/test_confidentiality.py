@@ -207,3 +207,67 @@ def test_the_handoff_lists_the_protected_surfaces_once_and_sorted():
 def test_a_legacy_snapshot_has_no_protected_surface():
     snap = frozen_snapshot(1)
     assert build_handoff(snap, "complete").protected_surfaces == ()
+
+
+def echo_snapshot(
+    kind: str, sources: tuple[str, ...], relay: bool, sensitivity="confidential"
+) -> Snapshot:
+    """CA-1 goes to E-3. Each of `sources` feeds II-1 to the controller E-2,
+    through the in-boundary software E-5 when `relay` is set (IF-1 is the first)."""
+    snap = recipient(frozen_snapshot(1), kind, False)
+    sink = "E-5" if relay else "E-2"
+    template = get(snap, "IF-1")
+    flows = [
+        template.model_copy(update={"id": f"IF-{n}", "source": source, "sink": sink})
+        for n, source in enumerate(sources, start=1)
+    ]
+    snap = snap.model_copy(update={"information_flows": (*flows,)})
+    updates = [
+        get(snap, "BU-1").model_copy(update={"id": f"BU-{n}", "flow": f"IF-{n}"})
+        for n in range(2, len(flows) + 1)
+    ]
+    if relay:
+        updates.append(
+            get(snap, "BU-1").model_copy(update={"id": "BU-9", "flow": "IF-9"})
+        )
+        snap = with_added(
+            snap,
+            get(snap, "E-3").model_copy(
+                update={"id": "E-5", "kind": "software", "in_boundary": True}
+            ),
+            template.model_copy(update={"id": "IF-9", "source": "E-5"}),
+        )
+    return classified(with_added(snap, *updates), sensitivity, "session_subject")
+
+
+def test_an_item_the_recipient_wrote_is_not_a_leak_path_back_to_it():
+    assert all_leak_paths(echo_snapshot("human", ("E-3",), False)) == ()
+
+
+def test_an_item_the_recipient_wrote_through_a_relay_is_not_a_leak_path():
+    assert all_leak_paths(echo_snapshot("human", ("E-3",), True)) == ()
+
+
+def test_an_item_also_read_from_another_source_is_still_a_leak_path():
+    snap = echo_snapshot("human", ("E-3", "E-4"), False)
+    assert len(all_leak_paths(snap)) == 2
+
+
+def test_a_relay_that_also_carries_another_source_is_still_a_leak_path():
+    assert all_leak_paths(echo_snapshot("human", ("E-3", "E-4"), True)) != ()
+
+
+def test_a_relay_with_no_recorded_upstream_is_still_a_leak_path():
+    snap = echo_snapshot("human", ("E-3",), True)
+    kept = tuple(f for f in snap.information_flows if f.id != "IF-1")
+    assert all_leak_paths(snap.model_copy(update={"information_flows": kept})) != ()
+
+
+def test_an_echo_of_another_recipient_is_still_a_leak_path():
+    snap = echo_snapshot("human", ("E-4",), False)
+    assert len(all_leak_paths(snap)) == 1
+
+
+def test_an_operational_item_cleared_for_the_session_is_no_leak_path():
+    snap = echo_snapshot("human", ("E-4",), False, sensitivity="public")
+    assert all_leak_paths(snap) == ()
