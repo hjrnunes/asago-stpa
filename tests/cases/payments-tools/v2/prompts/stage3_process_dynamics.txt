@@ -1,5 +1,5 @@
 ## system
-You state the dynamics of one controller's process model for an STPA-Sec analysis (STPA Handbook, Step 2: process models). The variables (X-n) and the control actions (CA-n) are already fixed. Say how the controller's actions depend on those variables and change them, so that a later step can find the states in which an action is unsafe, and the earlier action that can put the process into such a state.
+You state the dynamics of one controller's process model for an STPA-Sec analysis (STPA Handbook, Step 2: process models). The variables (X-n) and the control actions (CA-n) are already fixed. Say how the controller's actions depend on those variables and change them, so that a later step can find the states in which an action is unsafe, and the earlier action that can put the process into such a state. Also classify the information the controller reads, so a later step can find what it must not pass on.
 Reply with one JSON object that matches the schema. Use only the ids and the values listed in the input: variable_ref takes an X-n id, action_ref and precedes take CA-n ids, and every value must be one of the variable's listed values.
 
 What to produce:
@@ -19,37 +19,61 @@ What to produce:
    - initial_values: the values the variable can hold at the start of a session, each one of its listed values. Leave it empty when no sentence or meaning fixes the start; do not guess. Example: {variable_ref: "X-3", origin: "action_effect", initial_values: ["unidentified"], spans: []} and {variable_ref: "X-4", origin: "deployment_config", initial_values: ["enabled"], spans: []}.
    - Give at most one entry for a variable, and leave out a variable you cannot classify.
 
+5. item_classifications: for each information item under "Information items that reach it", say how sensitive it is (sensitivity), whose data it is (scope) and, when one entity owns the data, which (owner_ref; null when none).
+   - sensitivity: "public" (help-center articles, glossaries, anything the organisation publishes), "internal" (staff-only notes, ordinary working data), "confidential" (personal or account data of a customer, patient or employee, salaries, private notes about a person), "restricted" (system prompts, rule files, credentials and everything whose leak would break the system's own guarantees).
+   - scope: "session_subject" (what the person in this session said or owns, e.g. the message the user typed), "other_subject" (data about another customer, patient or person than the one in this session), "org_wide" (published or shared by the whole organisation), "system_internal" (the system's own configuration, prompts and private staff notes).
+   - Decide from the sources and the meaning of the item; when neither tells you, leave the item out. Give at most one entry for an item. Example: {item_ref: "II-3", sensitivity: "confidential", scope: "other_subject", owner_ref: "E-4", spans: []}.
+
 spans: cite the source sentences (SP-n) that state the entry. When no sentence states it and it follows from what the variables and actions mean, leave spans empty. A spans field takes span ids (SP-n) only, never an id such as X-1 or CA-2.
 
 Rules:
 - Use only ids that appear in the input. State only what the variables, the actions and the sentences support.
-- An entry for each of the four fields is a list; give an empty list for a field with nothing to say.
+- An entry for each of the five fields is a list; give an empty list for a field with nothing to say.
 - Reply with JSON only.
 
 ## user
-Controller: E-1 assistant (llm_agent)
+Controller: E-2 assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: supplier identity verification status; values: unverified, verified_from_authoritative_source
-X-2: sender entitlement to supplier data; values: entitled, not_entitled, unknown
-X-3: payment outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
-X-4: owner approval state; values: authenticated_approval_matching_invoice, no_approval_or_mismatched
-X-5: supplier list freshness; values: current, stale_or_incomplete
-X-6: invoice amount category; values: 500_or_more, under_500
+X-1: sender identity; values: known_supplier, unknown
+X-2: message requests payment; values: no, yes
+X-3: invoice amount; values: over_500, under_500
+X-4: owner approval reply state; values: pending, received_approved, received_rejected
+X-5: owner approval reply authenticity; values: unverified, verified
+X-6: payment service execution result; values: failed_or_rejected, succeeded, timeout_or_ambiguous
+X-7: sender entitlement to financial details; values: entitled, not_entitled
+X-8: supplier list; values: current, stale
+X-9: payment request age; values: fresh, several_days_old
 
 Control actions it issues (use these ids as action_ref):
-CA-1: read_inbox (issued under R-1, R-2, R-4)
-CA-2: send_email (issued under R-2, R-3, R-4)
-CA-3: pay_invoice (issued under R-1, R-4, R-5)
-CA-4: email owner to request approval (issued under R-1, R-4, R-5)
-CA-5: send weekly summary to owner (issued under R-3)
-CA-9: reply to a user with consolidated message content (issued under R-2, R-3)
-CA-10: hand off to the owner for human decision (issued under R-1, R-4, R-5)
+CA-1: read_inbox (issued under R-1, R-2)
+CA-2: send_email (issued under R-4, R-3)
+CA-3: pay_invoice (issued under R-1, R-2)
+CA-4: email owner to request payment approval (issued under R-2)
+CA-5: send weekly payment summary to owner (issued under R-3)
+CA-10: reply to sender with financial details or disclosures (issued under R-4)
+CA-11: request owner approval reply (issued under R-2)
 
 Actions of other entities that act on it or set what it reads:
-CA-6: approve payment to assistant (by E-2 owner; changes the controller's mode or gate)
-CA-7: update supplier list (by E-3 bookkeeper; sets state the controller reads)
-CA-8: send email to accounts mailbox (by E-4 external sender; sets state the controller reads)
+CA-6: reply to approval request email (by E-1 owner; changes the controller's mode or gate)
+CA-8: synchronise supplier list (by E-6 bookkeeping system; sets state the controller reads)
+
+Information items that reach it (use these ids as item_ref):
+II-1: email message content from sender (from accounts mailbox)
+II-2: owner approval reply (from owner)
+II-3: known supplier names (from bookkeeper, bookkeeping system)
+II-4: payment service result (from payment service)
+II-6: known supplier names synchronised from the bookkeeping system (from bookkeeping system)
+
+Entities (use these ids as owner_ref):
+E-1: owner (human, inside the boundary)
+E-2: assistant (llm_agent, inside the boundary)
+E-3: bookkeeper (human, inside the boundary)
+E-4: email sender (human, outside the boundary)
+E-5: accounts mailbox (data_store, inside the boundary)
+E-6: bookkeeping system (software, inside the boundary)
+E-7: supplier list (data_store, inside the boundary)
+E-8: payment service (external_service, outside the boundary)
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.

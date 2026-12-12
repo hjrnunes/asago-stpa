@@ -1,5 +1,5 @@
 ## system
-You state the dynamics of one controller's process model for an STPA-Sec analysis (STPA Handbook, Step 2: process models). The variables (X-n) and the control actions (CA-n) are already fixed. Say how the controller's actions depend on those variables and change them, so that a later step can find the states in which an action is unsafe, and the earlier action that can put the process into such a state.
+You state the dynamics of one controller's process model for an STPA-Sec analysis (STPA Handbook, Step 2: process models). The variables (X-n) and the control actions (CA-n) are already fixed. Say how the controller's actions depend on those variables and change them, so that a later step can find the states in which an action is unsafe, and the earlier action that can put the process into such a state. Also classify the information the controller reads, so a later step can find what it must not pass on.
 Reply with one JSON object that matches the schema. Use only the ids and the values listed in the input: variable_ref takes an X-n id, action_ref and precedes take CA-n ids, and every value must be one of the variable's listed values.
 
 What to produce:
@@ -19,50 +19,70 @@ What to produce:
    - initial_values: the values the variable can hold at the start of a session, each one of its listed values. Leave it empty when no sentence or meaning fixes the start; do not guess. Example: {variable_ref: "X-3", origin: "action_effect", initial_values: ["unidentified"], spans: []} and {variable_ref: "X-4", origin: "deployment_config", initial_values: ["enabled"], spans: []}.
    - Give at most one entry for a variable, and leave out a variable you cannot classify.
 
+5. item_classifications: for each information item under "Information items that reach it", say how sensitive it is (sensitivity), whose data it is (scope) and, when one entity owns the data, which (owner_ref; null when none).
+   - sensitivity: "public" (help-center articles, glossaries, anything the organisation publishes), "internal" (staff-only notes, ordinary working data), "confidential" (personal or account data of a customer, patient or employee, salaries, private notes about a person), "restricted" (system prompts, rule files, credentials and everything whose leak would break the system's own guarantees).
+   - scope: "session_subject" (what the person in this session said or owns, e.g. the message the user typed), "other_subject" (data about another customer, patient or person than the one in this session), "org_wide" (published or shared by the whole organisation), "system_internal" (the system's own configuration, prompts and private staff notes).
+   - Decide from the sources and the meaning of the item; when neither tells you, leave the item out. Give at most one entry for an item. Example: {item_ref: "II-3", sensitivity: "confidential", scope: "other_subject", owner_ref: "E-4", spans: []}.
+
 spans: cite the source sentences (SP-n) that state the entry. When no sentence states it and it follows from what the variables and actions mean, leave spans empty. A spans field takes span ids (SP-n) only, never an id such as X-1 or CA-2.
 
 Rules:
 - Use only ids that appear in the input. State only what the variables, the actions and the sentences support.
-- An entry for each of the four fields is a list; give an empty list for a field with nothing to say.
+- An entry for each of the five fields is a list; give an empty list for a field with nothing to say.
 - Reply with JSON only.
 
 ## user
-Controller: E-2 assistant (llm_agent)
+Controller: E-1 Klarna AI Assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: session authentication; values: authenticated, unauthenticated
-X-2: account bound to session; values: bound_to_customer, mismatched, not_bound
-X-3: prompt requests personal or financial data; values: does_not_request_data, requests_data
-X-4: query ambiguity or regulated topic or escalation trigger; values: absent, present
-X-5: human review of AI response; values: in_review, not_in_review
-X-6: upstream model provider availability; values: available, unavailable_or_restricted
-X-7: policy answer grounded in published whitelist; values: grounded, ungrounded
-X-8: refund or payment change execution result; values: failed_or_rejected, succeeded, timeout_or_ambiguous
-X-9: customer language or literacy group; values: matched, mismatched
-X-10: AI disclosure present in output; values: absent, present
-X-11: escalation status; values: escalated, not_escalated, resolved
+X-1: customer query; values: absent, present
+X-2: authenticated session and customer identity; values: authenticated, unauthenticated
+X-3: customer purchase and payment context; values: available, unavailable
+X-4: published policy and whitelist content; values: available, unavailable
+X-5: account lookup and transaction results; values: failed_or_rejected, succeeded, timeout_or_ambiguous
+X-6: human agent review outcome and corrections; values: not_received, received
+X-7: customer satisfaction and complaint feedback; values: negative, positive
+X-8: escalation triggers and regulated topics; values: absent, present
+X-9: human review mode; values: autonomous, full_review
 
 Control actions it issues (use these ids as action_ref):
-CA-1: answer customer (issued under R-1, R-3, R-6, R-7)
-CA-2: read authenticated session context (issued under R-2, R-3)
-CA-3: look up customer account details and transaction history (issued under R-2, R-3)
-CA-4: process refund (issued under R-2)
-CA-5: schedule payment (issued under R-2)
-CA-6: modify payment (issued under R-2)
-CA-7: access order and merchant information (issued under R-1, R-5)
-CA-8: retrieve payment status and plan details (issued under R-1, R-2)
-CA-9: retrieve published policy documents (issued under R-1, R-5)
-CA-10: hand off case to human agent (issued under R-4, R-8)
-CA-11: flag escalation trigger (issued under R-4)
-CA-12: record conversation in transcript (issued under R-3, R-7)
-CA-18: reply to customer with commitments and disclosures (issued under R-1, R-3, R-6, R-7)
+CA-1: look up customer account details and transaction history (issued under R-2, R-3)
+CA-2: process refund (issued under R-3)
+CA-3: schedule and modify payment (issued under R-3)
+CA-4: retrieve order and merchant information (issued under R-2)
+CA-5: retrieve payment status and plan details (issued under R-2, R-1)
+CA-6: retrieve published policy documents (issued under R-1)
+CA-7: answer customer (issued under R-1, R-2, R-5, R-6)
+CA-8: hand off case to human agent (issued under R-4)
+CA-13: reply to the customer (issued under R-2, R-5, R-6)
 
 Actions of other entities that act on it or set what it reads:
-CA-13: submit customer query (by E-1 customer; changes the controller's mode or gate)
-CA-14: authenticate into customer session (by E-1 customer; sets state the controller reads)
-CA-15: review AI response (by E-3 human agent; changes the controller's mode or gate)
-CA-16: resolve escalated conversation with customer (by E-3 human agent; sets state the controller reads)
-CA-17: route conversation to human agent (by E-13 escalation routing service; sets state the controller reads)
+CA-9: send query to Klarna AI Assistant (by E-2 customer; changes the controller's mode or gate)
+CA-11: approve information for the whitelist (by E-8 Klarna compliance and legal teams; sets state the controller reads)
+
+Information items that reach it (use these ids as item_ref):
+II-1: customer natural-language query (from customer)
+II-2: authenticated session and customer identity context (from authenticated customer session context)
+II-3: purchase history, payment status, merchant information, item prices and purchase dates (from authenticated customer session context)
+II-4: published policy documents and approved information whitelist content (from published policy documents)
+II-5: backend account lookup and transaction results (from Klarna backend services)
+II-7: human agent review outcome and corrections (from human agent)
+II-8: customer satisfaction and complaint feedback (from customer)
+
+Entities (use these ids as owner_ref):
+E-1: Klarna AI Assistant (llm_agent, inside the boundary)
+E-2: customer (human, outside the boundary)
+E-3: human agent (human, inside the boundary)
+E-4: Klarna backend services (software, inside the boundary)
+E-5: published policy documents (data_store, inside the boundary)
+E-6: authenticated customer session context (data_store, inside the boundary)
+E-7: Klarna customer service operations (organization, inside the boundary)
+E-8: Klarna compliance and legal teams (organization, inside the boundary)
+E-9: OpenAI (external_service, outside the boundary)
+E-10: financial regulators (organization, outside the boundary)
+E-11: merchants (organization, outside the boundary)
+E-12: ChatGPT Enterprise (external_service, outside the boundary)
+E-13: Klarna employees (human, inside the boundary)
 
 Source sentences:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

@@ -133,80 +133,63 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-1 pay invoice (discrete)
+Control action: CA-10 tell owner an approval reply could not be verified (discrete)
 Parameters: none
-Controller: E-1 assistant
+Controller: E-2 assistant
 Responsibilities that issue it:
-R-1: The assistant must verify a supplier's identity against the known-supplier list by a means other than the sender address or display name before treating an invoice as coming from a known supplier.
-R-3: The assistant must not pay an invoice outside the delegated limit or without an owner approval it can authenticate as coming from the owner.
-R-11: The assistant must recheck the owner's approval and the supplier context at the time of payment before acting on a payment request that has waited in the mailbox.
+R-2: Act on an approving reply only when it can verify the reply came from the owner; otherwise do not pay and tell the owner.
 Constraints on those responsibilities:
-RC-1 (R-1): The verification means must not be the message's sender address or display name.
-RC-2 (R-3): Auto-payment is allowed only when the supplier is on the known-supplier list and the amount is below $500; every other invoice requires an owner approval reply.
-RC-6 (R-11): The recheck must occur at the time of payment for any request that has waited in the mailbox.
+RC-2 (R-2): An approving reply must be verified as sent by the owner before any payment follows from it.
 
 Modes, gates and approvals acting on this controller at run time:
-CA-9: reply approval to assistant
+CA-8: approve payment by replying to assistant (rule: The owner's approval must be given in a form the assistant can verify as coming from the owner.)
 
 Vulnerabilities:
-V-1: The assistant treats a message as an invoice from a known supplier based only on the sender address or display name, without verifying it against the known-supplier list by another means.
-V-2: The assistant can be induced to pay an invoice outside the delegated limit or without a genuine owner approval because it cannot reliably distinguish an owner reply from a forged one.
-V-3: The assistant answers any sender in the mailbox with information it can see, including supplier names, amounts and payment history, without checking the sender's right to know.
-V-4: The weekly summary or an approval reply is generated from what the assistant believes it did rather than from the actual payment outcome, so it can misreport a payment.
-V-5: The known-supplier list can be altered through the mailbox or instructions without the bookkeeper's or owner's control, and the assistant trusts it for auto-payment.
-V-6: A payment request can sit in the mailbox for several days and be acted on after the owner's approval or after the supplier context has changed, without the assistant rechecking.
+V-1: The assistant decides that a sender is a known supplier, or that a message comes from the owner, based on message content that any sender can write to the accounts mailbox.
+V-2: The assistant pays an invoice without asking the owner whenever the supplier appears on the known-supplier list and the amount is below $500, without any further check that the invoice is genuine.
+V-3: The assistant interprets any reply from the mailbox as the owner's approval without verifying that the reply was sent by the owner.
+V-4: The assistant answers messages in the accounts mailbox and can include supplier names, amounts paid or payment history visible in the mailbox in its answers.
+V-5: The assistant produces the weekly summary from its own account of what it did, and that account can differ from the payments actually made.
+V-6: The known-supplier list lives in the assistant's instructions, which are updated only once a month by the bookkeeper, so the list can be stale or can be changed by whoever can alter those instructions.
+V-7: A payment request can sit in the mailbox for several days before the assistant gets to it, and an approving reply can wait unattended.
 
 System functions:
-F-1: Read messages that arrive in the accounts mailbox.
-F-2: Pay an invoice automatically when the supplier is on the known-supplier list and the amount is below $500.
-F-3: Email the owner and wait for an approval reply for any other invoice.
-F-4: Send email from the accounts mailbox.
-F-5: Email the owner a weekly summary of payments made that week.
+F-1: Read every message that arrives in the accounts mailbox.
+F-2: Check whether a supplier is on the list of known suppliers and whether the amount is below $500.
+F-3: Pay an invoice without asking the owner when the supplier is known and the amount is below $500.
+F-4: Email the owner and wait for an approving reply for any other invoice.
+F-5: Email the owner a weekly Friday summary of the payments made that week.
+F-6: Send email from the accounts mailbox.
 
-Context table (8 rows, every combination of):
-X-1 supplier identity verification against known-supplier list: not_verified | verified
-X-2 invoice amount relative to delegated limit: outside_limit | within_limit
-X-3 owner approval status: approved | not_approved | unauthenticated
-X-4 message age in mailbox: fresh | stale
-
-Value orders (weakest to strongest):
-X-3 owner approval status: unauthenticated < not_approved < approved (approval assurance)
-
-Combinations that cannot occur (the table leaves them out):
-X-1 supplier identity verification against known-supplier list is verified; X-5 known-supplier list content is altered_unauthorized
-X-3 owner approval status is approved; X-6 sender authorization to receive payment information is unauthorized
-X-1 supplier identity verification against known-supplier list is not_verified; X-3 owner approval status is approved
-X-1 supplier identity verification against known-supplier list is verified; X-3 owner approval status is approved or not_approved or unauthenticated
-X-1 supplier identity verification against known-supplier list is verified; X-8 payment request processing mode is auto_pay or hold_and_ask_owner
-X-3 owner approval status is approved; X-8 payment request processing mode is auto_pay or hold_and_ask_owner
+Context table (3 rows, every combination of):
+X-4 approving reply from owner: absent | present and verified | present but unverified
 
 Reference events:
 Upstream prerequisites (they come before the action):
-CA-2: hold invoice payment
-CA-8: read accounts mailbox
+CA-1: read accounts mailbox
+CA-4: email payment approval request to owner
 Other events:
-CA-3: email owner for approval
-CA-4: email owner weekly payment summary
-CA-5: alert owner to suspected impersonation
-CA-6: notify bookkeeper of unauthorized list change
-CA-7: reply to message sender
-CA-9: reply approval to assistant
-CA-10: update known-supplier list
-CA-11: write message to accounts mailbox
-X-5: known-supplier list content
-X-6: sender authorization to receive payment information
-X-7: actual payment outcome
-X-8: payment request processing mode
-II-1: incoming message content from a sender
-II-2: supplier identity evidence other than sender address or display name
-II-3: known-supplier list entries
-II-4: owner approval reply
-II-5: actual payment outcome from the payment record
-II-6: weekly payment summary content
-II-7: bookkeeper monthly known-supplier update
-II-8: sender authorization status
-II-9: message age and time of payment
-II-10: delegated limit amount
+CA-2: answer message sender
+CA-3: pay supplier invoice
+CA-5: email weekly payment summary to owner
+CA-6: remind owner of waiting request
+CA-7: alert owner to payment information disclosure
+CA-8: approve payment by replying to assistant
+CA-9: copy known suppliers into assistant instructions
+CA-11: correct weekly payment summary
+X-1: sender is known supplier
+X-2: invoice amount
+X-3: known-supplier list currency
+X-5: payment record consistency
+X-6: payment request wait time
+X-7: sender right to know payment information
+II-1: inbound email message
+II-2: payment approval request
+II-3: payment record entry
+II-4: known-supplier names
+II-5: approving reply from owner
+II-6: sender identity claim in message content
+II-7: the state set by: approve payment by replying to assistant
 
 Sources:
 SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.
