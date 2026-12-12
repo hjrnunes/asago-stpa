@@ -10,7 +10,7 @@ content comes through something else: a tool output, a stored record, a service
 or a document that an outsider wrote.
 """
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -118,6 +118,32 @@ def untrusted_flows(snap: Snapshot, uca: UCA) -> tuple[InformationFlow, ...]:
     items = _outsider_items(snap, outside)
     return tuple(
         f for f in _fed_flows(snap, uca) if f.item in items or _from_outside(f, outside)
+    )
+
+
+def _outsider_flow_ids(snap: Snapshot) -> frozenset[str]:
+    outside = {e.id for e in snap.entities if not e.in_boundary} | _humans(snap)
+    items = _outsider_items(snap, outside)
+    return frozenset(
+        f.id
+        for f in snap.information_flows
+        if f.item in items or _from_outside(f, outside)
+    )
+
+
+def untrusted_variables(
+    snap: Snapshot, holders: Collection[str] | None = None
+) -> frozenset[str]:
+    """The variables that a belief represents and a flow of outsider content
+    updates: the variables a person or an outside service can set. With
+    `holders`, only the beliefs those responsibilities hold count."""
+    flows = _outsider_flow_ids(snap)
+    updated = {u.belief for u in snap.belief_updates if u.flow in flows}
+    return frozenset(
+        var
+        for b in snap.beliefs
+        if b.id in updated and (holders is None or b.holder in holders)
+        for var in b.represents
     )
 
 

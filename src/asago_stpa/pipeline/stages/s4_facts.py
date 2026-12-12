@@ -6,7 +6,9 @@ ids a reply may cite.
 """
 
 from asago_stpa.logic.claim_state import active_claims
+from asago_stpa.logic.constraints import feasible_row_count
 from asago_stpa.logic.context_table import ROW_SEPARATOR
+from asago_stpa.logic.fsm import reachability
 from asago_stpa.logic.taint import direct_flow_ids
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import (
@@ -65,6 +67,20 @@ def constraints_of(
     if controller is None:
         return ()
     return tuple(c for c in snap.domain_constraints if c.controller == controller.id)
+
+
+def table_constraints(
+    snap: Snapshot, action: ControlAction, columns: Domains
+) -> tuple[DomainConstraint, ...]:
+    """The constraints that prune the table of `action` over `columns`: the
+    controller's own, plus the combinations that no run of actions reaches. The
+    reached ones are left out when they would leave the table no row."""
+    own = constraints_of(snap, action)
+    inferred = reachability(snap).inferred_constraints
+    both = (*own, *inferred)
+    if not inferred or feasible_row_count(columns, both) == 0:
+        return own
+    return both
 
 
 def orders_of(snap: Snapshot, columns: Domains) -> tuple[ValueOrder, ...]:

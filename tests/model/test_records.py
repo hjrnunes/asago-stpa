@@ -63,6 +63,7 @@ from asago_stpa.model.structure import (
     ResponsibilityAllocation,
     ResponsibilityConstraint,
     ValueOrder,
+    VarDynamics,
     VarEffect,
     Variable,
 )
@@ -353,6 +354,7 @@ MINIMAL: dict[type[BaseModel], dict] = {
     | BASED,
     VarEffect: {"variable": "X-1", "values": frozenset({"a"})},
     ActionTransition: {"id": "AT-1", "action": "CA-1"} | BASED,
+    VarDynamics: {"id": "VD-1", "variable": "X-1", "origin": "action_effect"} | BASED,
 }
 
 
@@ -399,6 +401,7 @@ def test_the_records_with_a_basis_are_the_expected_ones():
         "DomainConstraint",
         "ValueOrder",
         "ActionTransition",
+        "VarDynamics",
     }
 
 
@@ -536,6 +539,7 @@ EXPECTED_REFERENCES = {
     },
     ValueOrder: {ref("variable", "element", "X")},
     VarEffect: {ref("variable", "element", "X")},
+    VarDynamics: {ref("variable", "element", "X")},
     ActionTransition: {
         ref("action", "element", "CA"),
         ref("requires_state[].var", "element", "X"),

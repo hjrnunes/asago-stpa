@@ -68,12 +68,12 @@ from asago_stpa.pipeline.schemas.s4 import (
 )
 from asago_stpa.pipeline.stages.s4_facts import (
     Domains,
-    constraints_of,
     controller_of,
     inbound_events,
     inbound_triggers,
     left_out,
     orders_of,
+    table_constraints,
 )
 from asago_stpa.pipeline.validators.common import strip_articles
 from asago_stpa.pipeline.validators.s4 import (
@@ -247,7 +247,7 @@ def add_table(snap: Snapshot, w: Written) -> tuple[Snapshot, ContextTable]:
         table_id,
         w.action.id,
         w.columns,
-        constraints=constraints_of(snap, w.action),
+        constraints=table_constraints(snap, w.action, w.columns),
     )
     table = built.table.model_copy(update={"derived_from": (ref,)})
     selection = ContextSelection(
@@ -773,7 +773,7 @@ def write_action(snap: Snapshot, written: Written) -> Snapshot:
     snap, conflicts = add_conflicts(snap, table, cells, functions, run)
     named = named_parameters(held, kept)
     free = (
-        infeasible_rows(w.columns, constraints_of(snap, w.action))
+        infeasible_rows(w.columns, table_constraints(snap, w.action, w.columns))
         if table.coverage == "exhaustive"
         else frozenset()
     )

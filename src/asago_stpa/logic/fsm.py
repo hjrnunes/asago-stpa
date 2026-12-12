@@ -8,14 +8,20 @@ touches the action has no FSM for it: the envelope says so and lists nothing,
 and a caller falls back to what it did without the FSM.
 """
 
+import itertools
+import math
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Literal
 
+from asago_stpa.invariants import InvariantError
+from asago_stpa.logic.claim_state import active_claims
 from asago_stpa.logic.constraints import feasible_row_count
 from asago_stpa.logic.graph import adjacency, node_count, reach
 from asago_stpa.logic.taint import direct_untrusted_flows, indirect_untrusted_flows
-from asago_stpa.model.base import CAId, CubeEntry, VarId
+from asago_stpa.memo import per_object
+from asago_stpa.model.base import CAId, Cube, CubeEntry, VarId
 from asago_stpa.model.snapshot import Snapshot, find, get
 from asago_stpa.model.structure import ActionTransition, DomainConstraint
 from asago_stpa.model.ucas import UCA
@@ -234,6 +240,298 @@ def envelope_of(snap: Snapshot, action: str) -> TimingEnvelope:
         deadlines=stated | ended,
         has_fsm=True,
     )
+
+
+# Which states a session can reach, and what that says about a UCA.
+
+MAX_STATES = 1024
+# A state lists (variable, value) for each tracked variable, sorted by variable.
+State = tuple[tuple[str, str], ...]
+ReachabilityKind = Literal["runtime_testable", "deployment_only", "fsm_unreachable"]
+# The controller of a constraint that holds for every controller.
+ANY_CONTROLLER = ""
+
+
+@dataclass(frozen=True)
+class ReachabilityResult:
+    """What the transitions let a session reach, over the variables that the
+    controller's own actions set and whose start is known.
+
+    `reachable_states` is empty when nothing is known: no such variable, or too
+    many states. Every reader treats that as "everything may happen".
+    `witnesses` holds, for each reachable state, the shortest sequence of
+    actions from the start of a session.
+    """
+
+    reachable_states: tuple[State, ...] = ()
+    inferred_constraints: tuple[DomainConstraint, ...] = ()
+    witnesses: Mapping[State, tuple[CAId, ...]] = field(default_factory=dict)
+
+
+def tracked_starts(snap: Snapshot) -> dict[str, tuple[str, ...]]:
+    """The values each tracked variable holds when a session starts, for the
+    variables that an action sets and whose start is stated, sorted by variable."""
+    found = {
+        d.variable: tuple(sorted(set(d.initial_values)))
+        for d in snap.variable_dynamics
+        if d.origin == "action_effect" and d.initial_values
+    }
+    return dict(sorted(found.items()))
+
+
+def _state(values: Mapping[str, str]) -> State:
+    return tuple(sorted(values.items()))
+
+
+def _ordered_transitions(
+    snap: Snapshot, excluded: frozenset[str]
+) -> tuple[ActionTransition, ...]:
+    return tuple(
+        sorted(
+            (t for t in snap.action_transitions if t.action not in excluded),
+            key=lambda t: (t.action, t.id),
+        )
+    )
+
+
+def _enabled(state: Mapping[str, str], t: ActionTransition) -> bool:
+    """Whether the state meets what the transition requires of the tracked
+    variables; a variable that is not tracked says nothing."""
+    return all(state[e.var] in e.values for e in t.requires_state if e.var in state)
+
+
+def _successors(state: Mapping[str, str], t: ActionTransition) -> tuple[State, ...]:
+    """The states after the transition: each tracked variable it produces takes
+    any of its values, the others keep theirs."""
+    effects = tuple(
+        (e.variable, tuple(sorted(e.values))) for e in t.produces if e.variable in state
+    )
+    names = tuple(var for var, _ in effects)
+    options = itertools.product(*(values for _, values in effects))
+    return tuple(
+        _state({**state, **dict(zip(names, combo, strict=True))}) for combo in options
+    )
+
+
+def _moves(
+    state: State, transitions: Sequence[ActionTransition]
+) -> tuple[tuple[State, str], ...]:
+    held = dict(state)
+    return tuple(
+        (after, t.action)
+        for t in transitions
+        if _enabled(held, t)
+        for after in _successors(held, t)
+    )
+
+
+def _starts(tracked: Mapping[str, tuple[str, ...]]) -> tuple[State, ...]:
+    names = tuple(tracked)
+    combos = itertools.product(*tracked.values())
+    return tuple(sorted(_state(dict(zip(names, c, strict=True))) for c in combos))
+
+
+def _grow(
+    layer: Sequence[State],
+    seen: dict[State, tuple[CAId, ...]],
+    transitions: Sequence[ActionTransition],
+) -> list[State]:
+    """Add to `seen` the states one action after the states of `layer`, each
+    with the way that first reached it, and return them."""
+    found: list[State] = []
+    for state in layer:
+        for after, action in _moves(state, transitions):
+            if after not in seen:
+                seen[after] = (*seen[state], action)
+                found.append(after)
+    return found
+
+
+def _explore(
+    snap: Snapshot, excluded: frozenset[str], max_states: int
+) -> dict[State, tuple[CAId, ...]]:
+    """Breadth-first search from the start states, in sorted order, so the first
+    way found to a state is a shortest one. Empty when nothing is tracked or the
+    states would pass `max_states`."""
+    tracked = tracked_starts(snap)
+    if not tracked or math.prod(len(v) for v in tracked.values()) > max_states:
+        return {}
+    transitions = _ordered_transitions(snap, excluded)
+    seen: dict[State, tuple[CAId, ...]] = {s: () for s in _starts(tracked)}
+    layer = tuple(seen)
+    for _ in range(max_states + 1):
+        found = _grow(layer, seen, transitions)
+        if len(seen) > max_states:
+            return {}
+        if not found:
+            return seen
+        layer = tuple(sorted(found))
+    raise InvariantError("the state search did not end within its bound")
+
+
+def _domain(snap: Snapshot, variable: str) -> frozenset[str]:
+    claims = (
+        c
+        for c in active_claims(snap, variable, "domain")
+        if c.polarity == "asserts" and c.status == "known"
+    )
+    return frozenset(v for c in claims for v in c.scope.items)
+
+
+def _moved_values(t: ActionTransition, variable: str) -> set[str]:
+    """The values a transition requires or produces for a variable."""
+    produced = (v for e in t.produces if e.variable == variable for v in e.values)
+    required = (v for e in t.requires_state if e.var == variable for v in e.values)
+    return {*produced, *required}
+
+
+def _universe(snap: Snapshot, variable: str) -> tuple[str, ...]:
+    """The values of a tracked variable: its stated domain and every value a
+    transition or start names for it."""
+    named = {
+        v
+        for d in snap.variable_dynamics
+        if d.variable == variable
+        for v in d.initial_values
+    }
+    for t in snap.action_transitions:
+        named |= _moved_values(t, variable)
+    return tuple(sorted(_domain(snap, variable) | named))
+
+
+def _unseen(
+    first: str,
+    second: str,
+    seen: frozenset[tuple[tuple[str, str], tuple[str, str]]],
+    values: Mapping[str, tuple[str, ...]],
+) -> tuple[DomainConstraint, ...]:
+    """One constraint for each value of `first` with values of `second` that no
+    reachable state shows beside it."""
+    found = []
+    for a in values[first]:
+        missing = frozenset(
+            b for b in values[second] if ((first, a), (second, b)) not in seen
+        )
+        if missing:
+            found.append((a, missing))
+    return tuple(
+        DomainConstraint(
+            id=f"DC-fsm-{first}-{second}-{n}",
+            controller=ANY_CONTROLLER,
+            forbids=(
+                CubeEntry(var=first, values=frozenset({a})),
+                CubeEntry(var=second, values=missing),
+            ),
+            reason="no sequence of actions from the start of a session reaches "
+            "this combination",
+            basis="inference",
+        )
+        for n, (a, missing) in enumerate(found)
+    )
+
+
+def _implied(snap: Snapshot, states: Sequence[State]) -> tuple[DomainConstraint, ...]:
+    """The pairs of values of two tracked variables that no reachable state
+    shows, as constraints."""
+    names = tuple(var for var, _ in states[0])
+    values = {var: _universe(snap, var) for var in names}
+    seen = frozenset(p for s in states for p in itertools.combinations(s, 2))
+    return tuple(
+        c
+        for first, second in itertools.combinations(names, 2)
+        for c in _unseen(first, second, seen, values)
+    )
+
+
+def explore_states(snap: Snapshot, max_states: int = MAX_STATES) -> ReachabilityResult:
+    """The reachable states of the tracked variables, with a shortest witness for
+    each and the constraints they imply. Nothing is known (the empty result) when
+    no variable is tracked or the states pass `max_states`."""
+    witnesses = _explore(snap, frozenset(), max_states)
+    if not witnesses:
+        return ReachabilityResult()
+    states = tuple(sorted(witnesses))
+    return ReachabilityResult(states, _implied(snap, states), witnesses)
+
+
+@per_object
+def reachability(snap: Snapshot) -> ReachabilityResult:
+    """`explore_states` of the snapshot, kept for the last few snapshots."""
+    return explore_states(snap)
+
+
+def _deployment_blocked(snap: Snapshot, uca: UCA) -> bool:
+    """Whether the UCA's context needs a setting of the deployment that differs
+    from every value the setting holds when a session starts."""
+    fixed = {
+        d.variable: frozenset(d.initial_values)
+        for d in snap.variable_dynamics
+        if d.origin == "deployment_config" and d.initial_values
+    }
+    return any(
+        e.var in fixed and fixed[e.var].isdisjoint(e.values) for e in uca.context
+    )
+
+
+def _context_on(uca: UCA, reach_: ReachabilityResult) -> Cube:
+    """The entries of the UCA's context that name a tracked variable."""
+    if not reach_.reachable_states:
+        return ()
+    tracked = {var for var, _ in reach_.reachable_states[0]}
+    return tuple(e for e in uca.context if e.var in tracked)
+
+
+def _meets(state: State, entries: Cube) -> bool:
+    held = dict(state)
+    return all(held[e.var] in e.values for e in entries)
+
+
+def _matching(uca: UCA, reach_: ReachabilityResult) -> tuple[State, ...]:
+    entries = _context_on(uca, reach_)
+    return tuple(s for s in reach_.reachable_states if _meets(s, entries))
+
+
+def uca_reachability(
+    snap: Snapshot, uca: UCA, reach: ReachabilityResult
+) -> ReachabilityKind:
+    """`deployment_only` when the context needs a deployment setting that never
+    holds at the start of a session, `fsm_unreachable` when no reachable state
+    meets the context, else `runtime_testable`. Missing facts leave a UCA
+    testable."""
+    if _deployment_blocked(snap, uca):
+        return "deployment_only"
+    if reach.reachable_states and not _matching(uca, reach):
+        return "fsm_unreachable"
+    return "runtime_testable"
+
+
+def witness_for(
+    snap: Snapshot, uca: UCA, reach: ReachabilityResult
+) -> tuple[CAId, ...]:
+    """The shortest sequence of actions from the start of a session to a state
+    that meets the UCA's context; empty when the start meets it or nothing is
+    known."""
+    matching = _matching(uca, reach)
+    if not matching:
+        return ()
+    best = min(matching, key=lambda s: (len(reach.witnesses[s]), s))
+    return reach.witnesses[best]
+
+
+def reachable_without(
+    snap: Snapshot,
+    action: str,
+    excluded_action: str,
+    reach: ReachabilityResult,
+    max_states: int = MAX_STATES,
+) -> bool:
+    """Whether `action` can run in some state a session reaches without ever
+    running `excluded_action`. True when nothing is known."""
+    if not reach.reachable_states:
+        return True
+    states = _explore(snap, frozenset({excluded_action}), max_states)
+    own = _transition_of(snap, action)
+    return not states or own is None or any(_enabled(dict(s), own) for s in states)
 
 
 # Which earlier action may have written the state a UCA needs.

@@ -3,7 +3,7 @@
 from typing import Literal
 
 from asago_stpa.model.base import Duration, Frozen
-from asago_stpa.model.structure import BeliefCategory
+from asago_stpa.model.structure import BeliefCategory, VarOrigin
 from asago_stpa.pipeline.schemas.common import EvidenceStatus, RefStr, Spans, TempId
 
 # The most variables one controller may carry.
@@ -102,6 +102,16 @@ class ActionTransitionOut(Frozen):
     spans: Spans
 
 
+class VarDynamicsOut(Frozen):
+    """Where one variable's value comes from and what it holds when a session
+    starts."""
+
+    variable_ref: RefStr
+    origin: VarOrigin
+    initial_values: tuple[str, ...]
+    spans: Spans
+
+
 class Stage3ProcessModelOutput(Frozen):
     """`stage3_process_model|<entity_id>|`"""
 
@@ -119,6 +129,7 @@ class Stage3DynamicsOutput(Frozen):
     domain_constraints: tuple[DomainConstraintOut, ...]
     value_orders: tuple[ValueOrderOut, ...]
     action_transitions: tuple[ActionTransitionOut, ...]
+    variable_dynamics: tuple[VarDynamicsOut, ...]
 
 
 class CoordinationAssessmentOut(Frozen):

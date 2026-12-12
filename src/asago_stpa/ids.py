@@ -38,6 +38,7 @@ PREFIXES: tuple[tuple[str, str], ...] = (
     ("DomainConstraint", "DC"),
     ("ValueOrder", "VO"),
     ("ActionTransition", "AT"),
+    ("VarDynamics", "VD"),
     ("Claim", "CL"),
     ("ClaimConflict", "CCF"),
     ("ClaimResolution", "RES"),

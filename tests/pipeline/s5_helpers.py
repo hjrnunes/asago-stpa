@@ -233,7 +233,7 @@ def _uca(number: int) -> tuple:
         action="CA-1",
         type="provided",
         context=cube({var: ("no",)}),
-        parameter=None,
+        parameter=f"invoice {number}",
         timing=None,
         duration=None,
         vulnerabilities=("V-1",),

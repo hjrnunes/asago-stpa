@@ -1,6 +1,7 @@
 """Stage 3b: the dynamics of a controller's process model, over canonical ids."""
 
 import json
+from dataclasses import replace
 
 import pytest
 from helpers import FakeAcquirer
@@ -74,8 +75,21 @@ GOOD = {
             "spans": [],
         },
     ],
+    "variable_dynamics": [
+        {
+            "variable_ref": "X-4",
+            "origin": "action_effect",
+            "initial_values": ["not approved"],
+            "spans": [],
+        }
+    ],
 }
-EMPTY = {"domain_constraints": [], "value_orders": [], "action_transitions": []}
+EMPTY = {
+    "domain_constraints": [],
+    "value_orders": [],
+    "action_transitions": [],
+    "variable_dynamics": [],
+}
 
 
 def output(**extra) -> Stage3DynamicsOutput:
@@ -210,6 +224,9 @@ def test_a_stated_dynamics_becomes_records():
     assert first.deadline_after == ("CA-2",)
     assert second.precedes == ("CA-1",) and second.produces[0].variable == "X-4"
     assert not [f for f in snap.findings if f.rule == "structure.review_note"]
+    (vd,) = snap.variable_dynamics
+    assert (vd.id, vd.variable, vd.origin) == ("VD-1", "X-4", "action_effect")
+    assert vd.initial_values == ("not approved",) and vd.basis == "inference"
 
 
 def test_a_reply_without_dynamics_writes_none():
@@ -258,12 +275,97 @@ def test_the_process_model_prompt_no_longer_asks_for_the_dynamics():
 def test_the_dynamics_prompt_gives_an_example_for_each_field_and_no_discouragement():
     snap, _ = run_with(GOOD)
     system, _ = dynamics_prompt(snap, "E-2")
-    for name in ("action_transitions", "value_orders", "domain_constraints"):
+    for name in (
+        "action_transitions",
+        "value_orders",
+        "domain_constraints",
+        "variable_dynamics",
+    ):
         assert name in system
-    assert system.count("Example") == 3
+    assert system.count("Example") == 4
     assert "sparse" not in system and "leave each empty" not in system
 
 
 def test_the_keys_of_the_run_name_the_new_family_after_the_process_model():
     assert KEYS["assistant"].startswith("stage3_process_model|")
     assert DYNAMICS.startswith("stage3_process_dynamics|")
+
+
+# Variable dynamics.
+
+
+def vd(var="X-4", origin="action_effect", initial=("not approved",), **over):
+    return {
+        "variable_ref": var,
+        "origin": origin,
+        "initial_values": list(initial),
+        "spans": [],
+        **over,
+    }
+
+
+def tainted_frame(*vars_):
+    return replace(FRAME, tainted=frozenset(vars_))
+
+
+@pytest.mark.parametrize(
+    ("entry", "frame", "expected"),
+    [
+        (vd(var="X-9"), FRAME, "unknown variable X-9"),
+        (vd(initial=("maybe",)), FRAME, "are not values of X-4"),
+        (vd(origin="deployment_config"), FRAME, "an action produces X-4"),
+        (
+            vd(var="X-2", origin="deployment_config", initial=("known supplier",)),
+            tainted_frame("X-2"),
+            "outsider",
+        ),
+        (vd(spans=["SP-9"]), FRAME, "SP-9"),
+    ],
+    ids=["unknown", "out_of_domain", "hides_effect", "tainted_config", "span"],
+)
+def test_a_variable_dynamics_that_could_hide_a_reachable_state_is_reported(
+    entry, frame, expected
+):
+    out = output(**{**GOOD, "variable_dynamics": [entry]})
+    assert any(expected in p for p in problems(out, frame))
+
+
+def test_a_variable_the_agent_cannot_reach_may_be_a_deployment_setting():
+    entry = vd(var="X-2", origin="deployment_config", initial=("known supplier",))
+    assert problems(output(**{**GOOD, "variable_dynamics": [entry]})) == ()
+    assert problems(output(variable_dynamics=[entry, entry]))[0].endswith(
+        "listed more than once"
+    )
+
+
+def test_a_variable_dynamics_with_no_initial_values_is_sound():
+    out = output(variable_dynamics=[vd(var="X-2", initial=())])
+    assert problems(out) == ()
+
+
+def test_the_last_attempt_leaves_the_variable_dynamics_to_the_stage():
+    out = output(**{**GOOD, "variable_dynamics": [vd(initial=("maybe",))]})
+    assert dynamics_problems(out, FRAME, final=True) == ()
+    assert dynamics_problems(out, FRAME) != ()
+
+
+def test_a_dropped_variable_dynamics_leaves_a_finding_and_the_rest_stays():
+    good = vd(var="X-3", initial=("under 500",))
+    bad = vd(var="X-4", initial=("maybe",))
+    snap, _ = run_with({**GOOD, "variable_dynamics": [good, bad]})
+    assert [v.variable for v in snap.variable_dynamics] == ["X-3"]
+    (note,) = [f for f in snap.findings if f.rule == "structure.var_dynamics_dropped"]
+    assert note.kind == "review" and "X-4" in note.message
+    assert len(snap.action_transitions) == 2
+
+
+def test_a_reply_that_lists_a_variable_twice_keeps_the_first():
+    one = vd(initial=("not approved",))
+    two = vd(initial=("approved",))
+    snap, _ = run_with({**GOOD, "variable_dynamics": [one, two]})
+    (kept,) = snap.variable_dynamics
+    assert kept.initial_values == ("not approved",)
+    assert (
+        len([f for f in snap.findings if f.rule == "structure.var_dynamics_dropped"])
+        == 1
+    )

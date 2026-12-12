@@ -1,8 +1,11 @@
-"""Stage 5: one call per surviving UCA, then deterministic records and handoff.
+"""Stage 5: one call per group of UCAs, then deterministic records and handoff.
 
-Each UCA is analysed alone, from its frozen slice. A call that stays invalid after
+UCAs that a run-time test cannot tell apart form one group (logic/quotient.py),
+and the first of a group is analysed from its frozen slice for all of them. A UCA
+that no run-time test reaches gets no call: each of its seeds has a stated
+disposition and one finding names the reason. A call that stays invalid after
 its correction and its fresh ask ends "unknown" with a scenarios.uca_unanalysed
-finding, and the other UCAs go on. The replies are consolidated (see
+finding, and the other groups go on. The replies are consolidated (see
 validators/s5.py), taken in UCA id order, and only then do ids get allocated, so
 the records never depend on which call finished first.
 """
@@ -14,6 +17,7 @@ from typing import Protocol, cast
 from pydantic import BaseModel
 
 from asago_stpa.logic.eligibility import build_handoff
+from asago_stpa.logic.quotient import SeedGroup, seed_groups
 from asago_stpa.model.base import EvidenceRef, ProvenanceRef, QuestionDeps, Record
 from asago_stpa.model.findings import Finding
 from asago_stpa.model.ledger import DeterministicRun, QuestionKey
@@ -318,17 +322,36 @@ def _add_dispositions(
     return with_added(snap, *built)
 
 
+def _scenario_seeds(
+    categories: Iterable[str],
+    seeds: Mapping[str, str],
+    members: Mapping[str, tuple[str, ...]],
+) -> tuple[str, ...]:
+    """The seeds of a scenario: for each category, the seed of the analysed UCA
+    and those of the UCAs it stands for."""
+    held = (x for c in categories for x in (seeds[c], *members.get(c, ())))
+    return tuple(dict.fromkeys(held))
+
+
+def _member_seeds(sl: Slice) -> dict[str, tuple[str, ...]]:
+    found: dict[str, list[str]] = {}
+    for seed, category in sl.member_seeds:
+        found.setdefault(category, []).append(seed)
+    return {category: tuple(ids) for category, ids in found.items()}
+
+
 def _add_scenarios(
     snap: Snapshot,
     out: Stage5UcaOutput,
     factors: Ids,
     cited: Cited,
     seeds: Mapping[str, str],
+    members: Mapping[str, tuple[str, ...]],
 ) -> tuple[Snapshot, Ids]:
     def build(rid: str, s: LossScenarioOut) -> Record:
         return LossScenario(
             id=rid,
-            seeds=tuple(seeds[c] for c in s.causal_categories),
+            seeds=_scenario_seeds(s.causal_categories, seeds, members),
             vulnerabilities=s.vulnerability_refs,
             requires=tuple(factors[f] for f in s.requires),
             alternatives=tuple(tuple(factors[f] for f in g) for g in s.alternatives),
@@ -410,14 +433,18 @@ def _analysed(
     seeds = seed_of(sl)
     snap, factors = _add_factors(snap, out, adversaries, cited, seeds)
     snap = _add_dispositions(snap, out, cited, seeds)
-    snap, scenarios = _add_scenarios(snap, out, factors, cited, seeds)
+    snap, scenarios = _add_scenarios(
+        snap, out, factors, cited, seeds, _member_seeds(sl)
+    )
     return _add_requirements(snap, out, scenarios, cited)
 
 
 # A UCA that could not be analysed.
 
 
-def _unanalysed(snap: Snapshot, uca: UCA, reason: str | None) -> Snapshot:
+def _unanalysed(
+    snap: Snapshot, uca: UCA, reason: str | None, group: SeedGroup
+) -> Snapshot:
     (fid,) = new_ids(snap, "Finding", 1)
     text = (reason or "no valid reply")[:REASON_LIMIT]
     return with_added(
@@ -427,11 +454,95 @@ def _unanalysed(snap: Snapshot, uca: UCA, reason: str | None) -> Snapshot:
             rule="scenarios.uca_unanalysed",
             kind="coverage_gap",
             severity="warning",
-            subjects=(uca.id,),
+            subjects=group.member_ucas,
             status="open",
             message=f"{uca.id} has no scenarios or requirements: {text}",
         ),
     )
+
+
+# A UCA that no test reaches, and the UCAs one analysis stands for.
+
+MERGED_RULE = "scenarios.quotient_merged"
+SKIP_RULES = {
+    "deployment_only": "fsm.deployment_only_uca",
+    "fsm_unreachable": "fsm.unreachable_uca",
+}
+SKIP_REASONS = {
+    "deployment_only": (
+        "The deployment fixes a setting this UCA's context needs to differ, so no "
+        "test run reaches it."
+    ),
+    "fsm_unreachable": (
+        "No sequence of actions from the start of a session reaches the state "
+        "this UCA's context needs."
+    ),
+}
+
+
+def _review(
+    snap: Snapshot, rule: str, subjects: tuple[str, ...], message: str
+) -> Snapshot:
+    (fid,) = new_ids(snap, "Finding", 1)
+    return with_added(
+        snap,
+        Finding(
+            id=fid,
+            rule=rule,
+            kind="review",
+            severity="info",
+            subjects=subjects,
+            status="open",
+            message=message,
+        ),
+    )
+
+
+def _routed(snap: Snapshot, group: SeedGroup) -> Snapshot:
+    """The record of a UCA that is not run-time testable: each of its seeds
+    gets a stated disposition and one finding names the reason, and no call is
+    made. The UCA stays in the safety record and offers no scenario."""
+    reason = SKIP_REASONS[group.reachability]
+    for member in group.member_ucas:
+        uca = cast(UCA, get(snap, member))
+        cited = (ProvenanceRef(kind="record", ref=uca.id, rev=uca.rev),)
+        seeds = sorted((s for s in snap.seeds if s.derived_from_uca == uca.id), key=_id)
+        ids = new_ids(snap, "CategoryDisposition", len(seeds))
+        built = tuple(
+            CategoryDisposition(
+                id=rid,
+                seed=s.id,
+                causal_category=s.causal_category,
+                status="not_applicable",
+                reason=reason,
+                derived_from=cited,
+            )
+            for rid, s in zip(ids, seeds, strict=True)
+        )
+        snap = with_added(snap, *built)
+        snap = _review(
+            snap, SKIP_RULES[group.reachability], (uca.id,), f"{uca.id}: {reason}"
+        )
+    return snap
+
+
+def _id(record: Record) -> str:
+    return record.id
+
+
+def _merged(snap: Snapshot, group: SeedGroup) -> Snapshot:
+    """One finding when a group has more than one UCA: the analysis of the first
+    stands for the others."""
+    if len(group.member_ucas) < 2:
+        return snap
+    first, *rest = group.member_ucas
+    message = (
+        f"{first} stands for {', '.join(rest)}: they share the action, type, "
+        "parameter, timing, duration, the state the action depends on and the "
+        "untrusted flows, so one analysis covers them and the scenarios cite "
+        "the seeds of all of them."
+    )
+    return _review(snap, MERGED_RULE, group.member_ucas, message)
 
 
 # The repairs made to a reply.
@@ -497,10 +608,6 @@ def _eligibility_run(snap: Snapshot) -> DeterministicRun:
 # The stage.
 
 
-def _ucas(snap: Snapshot) -> tuple[UCA, ...]:
-    return tuple(sorted(snap.ucas, key=lambda u: u.id))
-
-
 def _answers_by_key(snap: Snapshot) -> dict[str, str]:
     return {a.question.text(): a.id for a in snap.answers}
 
@@ -511,10 +618,11 @@ def _apply(
     sl: Slice,
     jaccards: tuple[float, float],
     answers: Ids,
+    group: SeedGroup,
 ) -> Snapshot:
     uca = cast(UCA, get(snap, result.call.subjects[0]))
     if not isinstance(result.output, Stage5UcaOutput):
-        return _unanalysed(snap, uca, result.reason)
+        return _unanalysed(snap, uca, result.reason, group)
     repaired, notes = repair(sl, result.output)
     linked, dangling = drop_dangling(repaired)
     kept, dropped = drop_degenerate(sl, linked)
@@ -533,12 +641,16 @@ def _apply(
         *injection_notes(sl, whole),
         *observability_notes(whole),
     )
-    return _repairs(snap, uca, found)
+    return _merged(_repairs(snap, uca, found), group)
 
 
 async def run(snap: Snapshot, ctx: StageContext) -> Snapshot:
     """Analyse every UCA of the frozen snapshot, one call each, concurrently."""
-    slices = {u.id: slice_of(snap, u.id) for u in _ucas(snap)}
+    groups = seed_groups(snap)
+    tested = {
+        g.representative_uca: g for g in groups if g.reachability == "runtime_testable"
+    }
+    slices = {rep: slice_of(snap, rep, g.member_ucas) for rep, g in tested.items()}
     calls = tuple(_call(snap, sl) for sl in slices.values())
     results = await _gather(ctx, calls, slices)
     snap = record_calls(snap, results)
@@ -546,7 +658,11 @@ async def run(snap: Snapshot, ctx: StageContext) -> Snapshot:
     jaccards = (ctx.limits.factor_jaccard, ctx.limits.dedup_jaccard)
     for result in results:
         sl = slices[result.call.subjects[0]]
-        snap = _apply(snap, result, sl, jaccards, answers)
+        group = tested[result.call.subjects[0]]
+        snap = _apply(snap, result, sl, jaccards, answers, group)
+    for group in groups:
+        if group.reachability != "runtime_testable":
+            snap = _routed(snap, group)
     snap = await attribute_risks(ctx, snap)
     return with_added(snap, _eligibility_run(snap))
 
