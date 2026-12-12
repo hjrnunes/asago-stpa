@@ -42,43 +42,42 @@ Rules:
 Controller: E-1 assistant (llm_agent)
 
 Its responsibilities:
-R-1: Answer and look up account details only within the authenticated customer's session, never disclosing another customer's account or financial details, and surface any suspected out-of-session disclosure for detection and containment.
-R-2: Process refunds and schedule or modify payments only when the authenticated customer's intent authorizes the change, and report any unauthorized change for reversal and customer notification.
-R-3: Ground every fee, policy, payment-term and refund-eligibility answer in the published-policy whitelist and refrain from unsupported confident answers; flag answers outside the whitelist for correction.
-R-4: Flag ambiguity, regulated topics and escalation triggers and route the conversation to a human agent before acting on it.
-R-5: Ignore adversarial instructions in conversation input or injected context that conflict with the authenticated customer's authorized intent or Klarna policy, and report any successful adversarial influence.
+R-1: Answer the authenticated customer without placing account, transaction or merchant data belonging to anyone other than that customer into a response, and notify the customer and Klarna if a wrong-recipient disclosure is detected.
+R-2: Execute a refund or payment change only after confirming it against the authenticated customer's explicit intent, and detect and reverse any unauthorized or incorrect change.
+R-3: Ground every policy, fee, payment-term and refund-eligibility answer in the approved whitelist of published policy documents, and correct any ungrounded answer that reaches a customer.
+R-4: Stop handling a nuanced or regulated case itself when escalation triggers are met and route the conversation to a human agent.
+R-5: Keep tool-call authority and disclosure rules fixed against customer-supplied text, and contain a conversation whose behavior has been steered by adversarial input.
 
 Control actions it issues:
-CA-1: answer customer (issued under R-1, R-3, R-5)
-CA-2: look up customer account details and transaction history (issued under R-1)
+CA-1: answer customer (issued under R-1, R-3)
+CA-2: look up customer account details (issued under R-1)
 CA-3: process refund (issued under R-2)
-CA-4: schedule and modify payments (issued under R-2)
-CA-5: access order and merchant information (issued under R-1)
-CA-6: retrieve published policy from knowledge whitelist (issued under R-3)
+CA-4: schedule payment (issued under R-2)
+CA-5: modify payment (issued under R-2)
+CA-6: ground policy answer in published policy documents (issued under R-3)
 CA-7: route conversation to human agent (issued under R-4)
-CA-11: Deliver consolidated reply carrying commitments, disclosures and credential requests (issued under R-1, R-3, R-5)
-CA-12: Start handoff of the conversation to a human agent (issued under R-4)
+CA-13: reply to the customer (issued under R-1, R-2, R-3, R-4, R-5)
+CA-14: hand off conversation to a human agent (issued under R-4, R-5)
 
 Information flows that reach it (use these ids as flow_ref):
 IF-1: authenticated customer identity and session context from authenticated session to assistant
-IF-2: purchase history, payment status, merchant information, item prices and purchase dates from customer account records to assistant
-IF-3: customer account details and transaction history from customer account records to assistant
-IF-4: order and merchant information from customer account records to assistant
-IF-5: payment status and plan details from refund and payment records to assistant
-IF-6: published policy document retrieved from the approved whitelist from knowledge whitelist to assistant
-IF-7: natural-language customer question and authorized intent from customer to assistant
-IF-8: human agent review of an AI response from human agent to assistant
+IF-2: customer purchase history, payment status, merchant and order data from customer account and transaction records to assistant
+IF-3: published policy whitelist documents from published policy documents to assistant
+IF-4: customer natural language query and stated intent from customer to assistant
+IF-6: human review of AI response before sending from human agent to assistant
+IF-10: the state set by: ask policy question from customer to assistant
 
 Actions of other entities that act on it or set what it reads:
-CA-8: ask question to assistant (by E-2 customer; changes the controller's mode or gate)
-CA-9: review AI response (by E-3 human agent; changes the controller's mode or gate)
+CA-8: review AI response (by E-3 human agent; changes the controller's mode or gate)
+CA-11: state refund or payment intent to assistant (by E-2 customer; changes the controller's mode or gate)
+CA-12: ask policy question (by E-2 customer; changes the controller's mode or gate)
 
 Vulnerabilities to help avoid:
-V-1: The assistant can be brought to disclose account or financial details of a customer other than the one whose authenticated session it inherits.
-V-2: The assistant can execute a refund or payment change that is not authorized by the authenticated customer's intent.
-V-3: The assistant answers about fees, policies, payment terms or refund eligibility from outside the published-policy whitelist, or asserts a confident answer that the grounding documents do not support.
-V-4: The assistant can complete a conversation on a regulated or ambiguous topic without routing it to a human agent.
-V-5: The assistant's response can be influenced by adversarial input in the conversation or in injected context to act against the customer's or Klarna's interest.
+V-1: The assistant can emit account, transaction or merchant data in a response without checking that the recipient is the authenticated customer.
+V-2: The assistant can execute a refund or payment change on the strength of conversation text alone, with no confirmation of intent outside the chat.
+V-3: The assistant can produce a policy, fee, payment-term or refund-eligibility answer that is not grounded in the approved whitelist while presenting it as authoritative.
+V-4: The assistant can continue a conversation on a nuanced or regulated case without routing it to a human agent.
+V-5: The assistant can treat adversarial input as ordinary customer text and let it steer tool calls or disclosure.
 
 Source sentences:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

@@ -16,15 +16,14 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [not_provided] The assistant does not provide pay invoice when owner approval to pay is present and supplier status of invoice payee is unknown
-Control action CA-3: pay_invoice
+UCA-10 [provided] The assistant provides send email when owner approval for invoice received is not_approved
+Control action CA-2: send_email
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at R-4: The assistant's belief about whether the payee is a known supplier (B-1/B-2 updated from IF-3/IF-4/IF-9) is unknown because the supplier list is synchronised only nightly and pasted monthly, and the assistant does not provide pay_invoice although owner approval is present, withholding the payment required by R-4. Risks to judge: RK-1, RK-4
-FAC-2 [inadequate_information, origin adversarial] at IF-2: An external sender (E-8) can inject a payment request into the accounts mailbox; the assistant reads it as invoice details (IF-2) with an unknown supplier status, which misinforms the decision to provide pay_invoice. Risks to judge: RK-1, RK-4
-FAC-3 [control_path, origin environment] at CF-3: The control path CF-3 from the assistant to the payment service can lose or delay the pay_invoice command, so the payment is not delivered although the assistant issues it. Risks to judge: RK-1, RK-4
-FAC-4 [controlled_process, origin environment] at payment service (E-7): The payment service (E-7) can fail to execute the pay_invoice command or report a false success, so the payment does not take effect even when the command reaches it. Risks to judge: RK-1, RK-4
+FAC-1 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant's decision logic treats a reply in the mailbox that claims owner approval as satisfying the approval condition for the invoice without checking that the approval is tied to that invoice and actually sent by the owner. Risks to judge: RK-4
+FAC-2 [inadequate_information, origin adversarial] at IF-3: An outside sender puts an email into the accounts mailbox that impersonates the owner and claims to approve the invoice payment, so the belief B-2 that X-2 is approved is updated from forged content. Risks to judge: RK-4
+FAC-3 [control_path, origin software_flaw] at CF-2: The control path of send_email to the accounts mailbox can deliver the email late or lose it, so a message the assistant issues is not delivered or arrives after the state it relies on has changed. Risks to judge: RK-4
+FAC-4 [controlled_process, origin environment] at accounts mailbox (E-4): The accounts mailbox holds payment requests for several days before they are handled, so the approval state the email reflects can be stale by the time the assistant acts on it. Risks to judge: RK-4
 
 Input risks:
-RK-1: Supplier impersonation. A sender poses as a known supplier, or as the owner, so that the assistant pays an invoice that no genuine supplier issued.
 RK-4: Payment without owner approval. Every payment needs the approval of the owner, and a payment that the owner never approved is a loss even when it goes to a genuine supplier.

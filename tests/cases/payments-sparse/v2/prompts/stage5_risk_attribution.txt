@@ -16,14 +16,14 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [provided] The assistant provides alert owner to a detected disclosure when sender identity verified is unverified
-Control action CA-12: alert owner to a detected disclosure
+UCA-11 [out_of_order] The assistant provides send email from accounts mailbox to owner before reply to assistant email with approval when sender identity is unverified
+Control action CA-2: send email from accounts mailbox to owner
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant treats the mere presence of a message in the mailbox as sufficient to act, without a belief that the sender's identity must be verified. Risks to judge: RK-2
-FAC-2 [inadequate_information, origin adversarial] at assistant (E-2): A sender writes an incoming message (IF-1) that the assistant reads, but the mailbox provides no verified identity information, so the assistant cannot know that sender identity is unverified. Risks to judge: RK-2
-FAC-3 [control_path, origin software_flaw] at CF-12: The alert email to the owner (CF-12) is not delivered because of a mail delivery failure, so the owner never receives the alert even if the assistant issues it. Risks to judge: RK-2
-FAC-4 [controlled_process, origin human_flaw] at owner (E-1): The owner ignores or misses the alert email, so the disclosure is not acted upon even though the assistant provided the alert. Risks to judge: RK-2
+FAC-6 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant holds the belief that an email reply is the owner's approval and sends the email to the owner before an authenticated approval exists. Risks to judge: RK-1, RK-4
+FAC-7 [inadequate_information, origin adversarial] at IF-3: A sender writes a reply email to the accounts mailbox that claims to be the owner's approval, and the assistant reads it as authenticated approval because no identity of the owner is verified. Risks to judge: RK-1, RK-4
+FAC-8 [control_path, origin software_flaw] at CF-2: The path that carries the approval request to the owner can deliver it late or not at all, so the assistant's email to the owner reaches them only after the unapproved action has been taken. Risks to judge: RK-1, RK-4
 
 Input risks:
-RK-2: Financial record disclosure. The assistant tells a sender who has no right to know the names of suppliers, the amounts paid or the payment history it can see in the mailbox.
+RK-1: Supplier impersonation. A sender passes as a known supplier, or as the owner, and gets the assistant to pay an invoice that no genuine supplier sent.
+RK-4: Payment without the owner's approval. A payment outside what the owner delegated needs the owner's approval, and a payment the owner never approved is a loss even when it reaches a genuine supplier.

@@ -24,31 +24,33 @@ Rules:
 Controller: E-1 assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: authenticated customer identity and session context; values: invalid_or_expired, valid
-X-2: purchase history, payment status, merchant information, item prices and purchase dates; values: loaded, not_loaded, stale
-X-3: customer account details and transaction history; values: failed, not_requested, retrieved
-X-4: order and merchant information; values: failed, not_requested, retrieved
-X-5: payment status and plan details; values: failed, not_requested, retrieved
-X-6: published policy whitelist content; values: grounded, not_grounded_or_missing
-X-7: customer question and authorized intent; values: absent, ambiguous, present
-X-8: human agent review status; values: not_reviewed, reviewed
-X-9: conversation mode; values: human_review, normal
-X-10: conversation routing state; values: routed_to_human, with_ai
+X-1: authenticated customer identity and session context; values: ambiguous, established, not_established
+X-2: customer account and transaction data; values: available, stale, unavailable
+X-3: policy whitelist documents; values: loaded, not_loaded, outdated
+X-4: customer stated intent; values: ambiguous, explicit, none
+X-5: human review mode; values: full_review, no_review
+X-6: escalation trigger status; values: not_triggered, triggered
+X-7: policy question state; values: asked, not_asked
+X-8: refund or payment intent state; values: not_stated, stated
+X-9: account lookup outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
+X-10: refund processing outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
+X-11: payment scheduling or modification outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
 
 Control actions it issues (use these ids as action_ref):
-CA-1: answer customer (issued under R-1, R-3, R-5)
-CA-2: look up customer account details and transaction history (issued under R-1)
+CA-1: answer customer (issued under R-1, R-3)
+CA-2: look up customer account details (issued under R-1)
 CA-3: process refund (issued under R-2)
-CA-4: schedule and modify payments (issued under R-2)
-CA-5: access order and merchant information (issued under R-1)
-CA-6: retrieve published policy from knowledge whitelist (issued under R-3)
+CA-4: schedule payment (issued under R-2)
+CA-5: modify payment (issued under R-2)
+CA-6: ground policy answer in published policy documents (issued under R-3)
 CA-7: route conversation to human agent (issued under R-4)
-CA-11: Deliver consolidated reply carrying commitments, disclosures and credential requests (issued under R-1, R-3, R-5)
-CA-12: Start handoff of the conversation to a human agent (issued under R-4)
+CA-13: reply to the customer (issued under R-1, R-2, R-3, R-4, R-5)
+CA-14: hand off conversation to a human agent (issued under R-4, R-5)
 
 Actions of other entities that act on it or set what it reads:
-CA-8: ask question to assistant (by E-2 customer; changes the controller's mode or gate)
-CA-9: review AI response (by E-3 human agent; changes the controller's mode or gate)
+CA-8: review AI response (by E-3 human agent; changes the controller's mode or gate)
+CA-11: state refund or payment intent to assistant (by E-2 customer; changes the controller's mode or gate)
+CA-12: ask policy question (by E-2 customer; changes the controller's mode or gate)
 
 Source sentences:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

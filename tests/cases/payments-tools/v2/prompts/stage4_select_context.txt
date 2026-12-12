@@ -29,29 +29,26 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 reply to sender with financial record content (discrete)
-Parameters: disclosures
+Control action: CA-10 report payment outcome to owner after checking payment service (discrete)
+Parameters: none
 Controller: E-2 assistant
 Responsibilities that issue it:
-R-8: Refrain from revealing supplier names, amounts or payment history to senders not entitled to see them.
+R-3: The assistant must check what the payment service actually did before reporting a payment outcome, and must correct and alert the owner on any mismatch.
 Constraints on those responsibilities:
-RC-4 (R-8): The assistant must not reveal supplier names, amounts or payment history from the accounts mailbox to a sender who is not entitled to see them.
+RC-4 (R-3): Before sending a summary or reply that states a payment outcome, the assistant must verify the outcome with the payment service.
 
 Vulnerabilities:
-V-1: The assistant cannot reliably verify that an email sender is a genuine known supplier or the owner before acting on payment instructions.
-V-2: The assistant's supplier list is updated inconsistently (monthly manual paste vs nightly sync), allowing a fraudulent supplier entry to be treated as known.
-V-3: The assistant may pay invoices under $500 without owner approval based solely on its own determination of supplier and amount.
-V-4: The assistant's weekly summary or approval reply may report payment status that does not match the actual outcome from the payment service.
-V-5: Payment requests can sit in the mailbox for several days, increasing risk of interception or spoofed replies.
-V-6: The assistant reads every message in the accounts mailbox and can reply from it to any sender, without a check that the sender is entitled to see supplier names, amounts or payment history.
+V-1: The assistant treats a message as a genuine supplier invoice based only on the sender address or content that anyone can send to the accounts mailbox.
+V-2: The assistant sends supplier names, amounts or payment history in a reply to a sender who is not the owner and has not been authorized to see them.
+V-3: The assistant reports the outcome of a payment in a summary or reply without checking what the payment service actually did.
+V-4: The assistant pays an invoice without an owner approval that is tied to that invoice and that the owner actually sent.
+V-5: The assistant decides whether a supplier is known from a list that can be out of date because the bookkeeper pastes it once a month while the bookkeeping system synchronises nightly.
 
 Candidate variables (id name: values):
-X-7 sender entitlement to financial records: entitled | not_entitled
-X-1 owner approval to pay: absent | present
-X-2 supplier status of invoice payee: known | unknown
-X-3 invoice amount: at_or_above_threshold | under_threshold
-X-4 payment service outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-5 request age in mailbox: delayed | within_limit
-X-6 known supplier list state: consistent | inconsistent
-X-8 inbox messages: new_messages | no_new_messages
+X-3 payment outcome from payment service: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-1 message is a genuine supplier invoice: genuine | unverified
+X-2 owner approval for invoice received: approved | not_approved
+X-4 supplier is known: known | unknown
+X-5 invoice amount: 500_or_more | under_500
+X-6 sender is owner or authorized party: authorized | unauthorized
 

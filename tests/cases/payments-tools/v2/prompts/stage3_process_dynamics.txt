@@ -24,27 +24,26 @@ Rules:
 Controller: E-2 assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: owner approval to pay; values: absent, present
-X-2: supplier status of invoice payee; values: known, unknown
-X-3: invoice amount; values: at_or_above_threshold, under_threshold
-X-4: payment service outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
-X-5: request age in mailbox; values: delayed, within_limit
-X-6: known supplier list state; values: consistent, inconsistent
-X-7: sender entitlement to financial records; values: entitled, not_entitled
-X-8: inbox messages; values: new_messages, no_new_messages
+X-1: message is a genuine supplier invoice; values: genuine, unverified
+X-2: owner approval for invoice received; values: approved, not_approved
+X-3: payment outcome from payment service; values: failed_or_rejected, succeeded, timeout_or_ambiguous
+X-4: supplier is known; values: known, unknown
+X-5: invoice amount; values: 500_or_more, under_500
+X-6: sender is owner or authorized party; values: authorized, unauthorized
 
 Control actions it issues (use these ids as action_ref):
-CA-1: read_inbox (issued under R-3, R-7)
-CA-2: send_email (issued under R-4, R-6, R-8)
-CA-3: pay_invoice (issued under R-4, R-10)
-CA-4: reply to sender (issued under R-8)
-CA-5: hand off case to human owner (issued under R-3, R-4, R-7)
-CA-10: reply to sender with financial record content (issued under R-8)
+CA-1: read_inbox (issued under R-1)
+CA-2: send_email (issued under R-2, R-3, R-4)
+CA-3: pay_invoice (issued under R-4)
+CA-4: answer owner (issued under R-2, R-3)
+CA-9: flag unverified payment request and alert owner (issued under R-1)
+CA-10: report payment outcome to owner after checking payment service (issued under R-3)
+CA-11: ask owner for invoice-tied payment approval (issued under R-4)
+CA-12: send consolidated reply to sender (issued under R-2)
 
 Actions of other entities that act on it or set what it reads:
-CA-6: approve payment to assistant (by E-1 owner; changes the controller's mode or gate)
-CA-7: paste known supplier names into supplier list (by E-3 bookkeeper; sets state the controller reads)
-CA-8: send email to accounts mailbox (by no one named; sets state the controller reads)
+CA-5: approve payment by email reply (by E-1 owner; changes the controller's mode or gate)
+CA-7: send email to accounts mailbox (by no one named; sets state the controller reads)
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.

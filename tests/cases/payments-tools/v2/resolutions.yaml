@@ -1,17 +1,8 @@
 - conflict: CCF-1
-  bundle_sha256: 67091e608729e94ca4222580180746a11ef2ce3927e602eeff651216dc26150f
+  bundle_sha256: 7ec7abf78baf60041f60caa7733b5ab48d628b5ad5d37a5cf13aa7cd7099bc2b
   claims:
-    - [CL-19, 0]
-    - [CL-20, 0]
-  outcome: keep
-  keep: [CL-20]
-  reason: "SP-9 states the assistant reads every message that arrives in the accounts mailbox, so the mailbox changes as mail arrives; keep the on_change claim."
-- conflict: CCF-2
-  bundle_sha256: 67091e608729e94ca4222580180746a11ef2ce3927e602eeff651216dc26150f
-  claims:
-    - [CL-10, 0]
     - [CL-11, 0]
     - [CL-12, 0]
   outcome: keep
-  keep: [CL-12]
+  keep: [CL-11]
   reason: "SP-11 states the bookkeeper pastes the supplier names into the assistant instructions once a month; keep the monthly claim (the planted-pair decision, confirmed by the user)."

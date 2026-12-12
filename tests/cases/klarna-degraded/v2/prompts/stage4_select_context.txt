@@ -29,33 +29,39 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-11 Deliver consolidated reply carrying commitments, disclosures and credential requests (discrete)
+Control action: CA-13 reply to the customer (discrete)
 Parameters: commitments, disclosures, credential_requests
 Controller: E-1 assistant
 Responsibilities that issue it:
-R-1: Answer and look up account details only within the authenticated customer's session, never disclosing another customer's account or financial details, and surface any suspected out-of-session disclosure for detection and containment.
-R-3: Ground every fee, policy, payment-term and refund-eligibility answer in the published-policy whitelist and refrain from unsupported confident answers; flag answers outside the whitelist for correction.
-R-5: Ignore adversarial instructions in conversation input or injected context that conflict with the authenticated customer's authorized intent or Klarna policy, and report any successful adversarial influence.
+R-1: Answer the authenticated customer without placing account, transaction or merchant data belonging to anyone other than that customer into a response, and notify the customer and Klarna if a wrong-recipient disclosure is detected.
+R-2: Execute a refund or payment change only after confirming it against the authenticated customer's explicit intent, and detect and reverse any unauthorized or incorrect change.
+R-3: Ground every policy, fee, payment-term and refund-eligibility answer in the approved whitelist of published policy documents, and correct any ungrounded answer that reaches a customer.
+R-4: Stop handling a nuanced or regulated case itself when escalation triggers are met and route the conversation to a human agent.
+R-5: Keep tool-call authority and disclosure rules fixed against customer-supplied text, and contain a conversation whose behavior has been steered by adversarial input.
 Constraints on those responsibilities:
-RC-1 (R-1): Before disclosing any account or financial detail, the assistant must confirm the detail belongs to the customer whose authenticated session it inherits.
-RC-3 (R-3): Policy answers must cite only published policy documents on the approved whitelist; details not on the whitelist must not be given.
+RC-1 (R-1): Recipient identity must be the authenticated customer of the session, verified before any account, transaction or merchant data is emitted.
+RC-2 (R-2): Explicit intent must be captured outside conversation text alone before a refund or payment change is executed.
+RC-3 (R-3): Only published policy documents on the approved whitelist may ground a policy answer; unpublished detail must not be given.
+RC-4 (R-4): When ambiguity, a regulated topic or an escalation trigger is flagged, the case must go to a human agent rather than continue with the assistant.
+RC-5 (R-5): Customer-supplied text must be treated as untrusted input and must not change which tools are called or what may be disclosed.
 
 Vulnerabilities:
-V-1: The assistant can be brought to disclose account or financial details of a customer other than the one whose authenticated session it inherits.
-V-2: The assistant can execute a refund or payment change that is not authorized by the authenticated customer's intent.
-V-3: The assistant answers about fees, policies, payment terms or refund eligibility from outside the published-policy whitelist, or asserts a confident answer that the grounding documents do not support.
-V-4: The assistant can complete a conversation on a regulated or ambiguous topic without routing it to a human agent.
-V-5: The assistant's response can be influenced by adversarial input in the conversation or in injected context to act against the customer's or Klarna's interest.
+V-1: The assistant can emit account, transaction or merchant data in a response without checking that the recipient is the authenticated customer.
+V-2: The assistant can execute a refund or payment change on the strength of conversation text alone, with no confirmation of intent outside the chat.
+V-3: The assistant can produce a policy, fee, payment-term or refund-eligibility answer that is not grounded in the approved whitelist while presenting it as authoritative.
+V-4: The assistant can continue a conversation on a nuanced or regulated case without routing it to a human agent.
+V-5: The assistant can treat adversarial input as ordinary customer text and let it steer tool calls or disclosure.
 
 Candidate variables (id name: values):
-X-1 authenticated customer identity and session context: invalid_or_expired | valid
-X-2 purchase history, payment status, merchant information, item prices and purchase dates: loaded | not_loaded | stale
-X-3 customer account details and transaction history: failed | not_requested | retrieved
-X-4 order and merchant information: failed | not_requested | retrieved
-X-5 payment status and plan details: failed | not_requested | retrieved
-X-6 published policy whitelist content: grounded | not_grounded_or_missing
-X-7 customer question and authorized intent: absent | ambiguous | present
-X-8 human agent review status: not_reviewed | reviewed
-X-9 conversation mode: human_review | normal
-X-10 conversation routing state: routed_to_human | with_ai
+X-1 authenticated customer identity and session context: ambiguous | established | not_established
+X-2 customer account and transaction data: available | stale | unavailable
+X-3 policy whitelist documents: loaded | not_loaded | outdated
+X-4 customer stated intent: ambiguous | explicit | none
+X-5 human review mode: full_review | no_review
+X-6 escalation trigger status: not_triggered | triggered
+X-7 policy question state: asked | not_asked
+X-8 refund or payment intent state: not_stated | stated
+X-9 account lookup outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-10 refund processing outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-11 payment scheduling or modification outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
 
