@@ -58,10 +58,13 @@ def test_an_approver_marked_outside_makes_its_flows_untrusted():
     flows = tuple(rerouted if f.id == "IF-1" else f for f in snap.information_flows)
     moved = snap.model_copy(update={"entities": entities, "information_flows": flows})
     assert [f.id for f in untrusted_flows(moved, uca)] == ["IF-1"]
+    # a person stays untrusted inside the boundary; an owner that is in-boundary
+    # software no person feeds does not
     owner_inside = moved.model_copy(
         update={
             "entities": tuple(
-                e.model_copy(update={"in_boundary": True}) for e in moved.entities
+                e.model_copy(update={"in_boundary": True, "kind": "software"})
+                for e in moved.entities
             )
         }
     )

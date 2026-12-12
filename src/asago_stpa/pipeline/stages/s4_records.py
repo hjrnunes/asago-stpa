@@ -9,7 +9,7 @@ of `logic/` as they are and records one deterministic run for the action.
 
 import hashlib
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from asago_stpa.ids import id_prefix
@@ -80,10 +80,12 @@ from asago_stpa.pipeline.validators.s4 import (
     Reading,
     Rejection,
     Reply,
+    apply_need_gates,
     apply_region_gates,
     cap_unspecified,
     dedup_ucas,
     effective_context,
+    strip_context_labels,
 )
 
 RUN_ACTION = "stage4_derive_ucas"
@@ -258,7 +260,11 @@ def add_table(snap: Snapshot, w: Written) -> tuple[Snapshot, ContextTable]:
 
 
 def add_judgements(
-    snap: Snapshot, w: Written, table: ContextTable, regions: tuple[RegionOut, ...]
+    snap: Snapshot,
+    w: Written,
+    table: ContextTable,
+    regions: tuple[RegionOut, ...],
+    needs: tuple[FunctionNeedOut, ...],
 ) -> tuple[Snapshot, tuple[RegionJudgement, ...], tuple[FunctionJudgement, ...]]:
     """The region and function judgements of the reply."""
     ids = new_ids(snap, "RegionJudgement", len(regions))
@@ -267,7 +273,6 @@ def add_judgements(
         for i, r in zip(ids, regions, strict=True)
     )
     snap = with_added(snap, *held)
-    needs = w.judgement.function_needs
     fids = new_ids(snap, "FunctionJudgement", len(needs))
     functions = tuple(
         function_record(i, table, n, w.judge_ref)
@@ -723,23 +728,46 @@ def run_record(
     )
 
 
-def write_action(snap: Snapshot, w: Written) -> Snapshot:
+def label_notes(action: str, pairs: tuple[tuple[str, str], ...]) -> tuple[Note, ...]:
+    """A note for each context column read as the id its label starts with."""
+    return tuple(
+        (
+            "reply.ref_label_stripped",
+            (action,),
+            f"{action} judgement: read {old!r} as {new}",
+        )
+        for old, new in pairs
+    )
+
+
+def write_action(snap: Snapshot, written: Written) -> Snapshot:
     """The snapshot with every record stage 4 derives for one action."""
+    judgement, stripped = strip_context_labels(written.judgement, dict(written.columns))
+    w = replace(
+        written,
+        judgement=judgement,
+        notes=(*written.notes, *label_notes(written.action.id, stripped)),
+    )
     (run_id,) = new_ids(snap, "DeterministicRun", 1)
     run = ProvenanceRef(kind="deterministic", ref=run_id, rev=0)
+    needs, spurned = apply_need_gates(
+        w.judgement.function_needs,
+        dict(w.columns),
+        tuple(f.id for f in snap.system_functions),
+    )
     reply = Reply(
         action=w.action.id,
         continuous=w.action.temporality == "continuous",
         parameters=tuple(p.name for p in w.action.params),
         regions=w.judgement.regions,
-        needs=w.judgement.function_needs,
+        needs=needs,
         inbound_events=inbound_events(snap, w.action),
         inbound_triggers=inbound_triggers(snap, w.action),
         forbidden_events=envelope_of(snap, w.action.id).downstream_forbidden,
     )
     kept, rejected = apply_region_gates(w.judgement.regions, dict(w.columns), reply)
     snap, table = add_table(snap, w)
-    snap, held, functions = add_judgements(snap, w, table, kept)
+    snap, held, functions = add_judgements(snap, w, table, kept, needs)
     read = read_as_safe(held)
     cells = cells_of(table, read)
     snap, conflicts = add_conflicts(snap, table, cells, functions, run)
@@ -757,7 +785,7 @@ def write_action(snap: Snapshot, w: Written) -> Snapshot:
         *left_out_notes(snap, w.action),
         *w.notes,
         *trimmed_notes(w),
-        *gate_notes(w.action.id, rejected),
+        *gate_notes(w.action.id, (*rejected, *spurned)),
         *dropped_notes(snap, dropped),
         *unconditional_notes(kept, held, ucas),
         *conflict_notes(snap, table, conflicts),

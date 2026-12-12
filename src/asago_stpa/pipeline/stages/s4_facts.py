@@ -7,13 +7,13 @@ ids a reply may cite.
 
 from asago_stpa.logic.claim_state import active_claims
 from asago_stpa.logic.context_table import ROW_SEPARATOR
+from asago_stpa.logic.taint import direct_flow_ids
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import (
     Belief,
     ControlAction,
     DomainConstraint,
     Entity,
-    InformationFlow,
     ResponsibilityAllocation,
     ValueOrder,
     Variable,
@@ -151,31 +151,19 @@ def inbound_events(snap: Snapshot, action: ControlAction) -> frozenset[str]:
 
 
 def inbound_triggers(snap: Snapshot, action: ControlAction) -> frozenset[str]:
-    """The inbound items that only an outside human sends to the controller of
-    `action`: the requests and messages that start a turn. An item that any
+    """The inbound items that only a person (or software relaying a person's
+    message, such as a chat widget) sends to the controller of `action`: the
+    requests and messages that start a turn. An item that any
     other source (a tool, a store, an internal component, an unknown origin) also
     delivers to the controller is feedback and not a trigger."""
     controller = controller_of(snap, action)
     if controller is None:
         return frozenset()
-    outside = _outside_humans(snap)
+    direct = direct_flow_ids(snap)
     inbound = [f for f in snap.information_flows if f.sink == controller.id]
-    heard_inside = _items_from(inbound, outside, inside=True)
-    return _items_from(inbound, outside, inside=False) - heard_inside
-
-
-def _outside_humans(snap: Snapshot) -> frozenset[str]:
-    return frozenset(
-        e.id for e in snap.entities if e.kind == "human" and not e.in_boundary
-    )
-
-
-def _items_from(
-    flows: list[InformationFlow], outside: frozenset[str], inside: bool
-) -> frozenset[str]:
-    """The items of the flows whose source is not an outside human (`inside`) or
-    is one."""
-    return frozenset(f.item for f in flows if (f.source in outside) != inside)
+    sent = frozenset(f.item for f in inbound if f.id in direct)
+    heard = frozenset(f.item for f in inbound if f.id not in direct)
+    return sent - heard
 
 
 def event_ids(snap: Snapshot) -> tuple[str, ...]:

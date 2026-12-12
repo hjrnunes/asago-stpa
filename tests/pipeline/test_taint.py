@@ -69,11 +69,121 @@ def test_an_outside_source_that_is_not_a_person_is_indirect():
     assert ids(indirect_untrusted_flows(snap, uca)) == ["IF-1", "IF-2"]
 
 
-def test_a_person_inside_the_boundary_is_not_untrusted():
+def test_a_person_inside_the_boundary_is_still_a_direct_untrusted_source():
     snap = with_user(frozen_snapshot(1), outside=False)
     uca = uca_of(snap)
+    assert ids(direct_untrusted_flows(snap, uca)) == ["IF-2"]
+    assert ids(indirect_untrusted_flows(snap, uca)) == ["IF-1"]
+    assert ids(untrusted_flows(snap, uca)) == ["IF-1", "IF-2"]
+
+
+def with_relay(snap: Snapshot, kind: str) -> Snapshot:
+    """The snapshot where the person E-1 writes to a new in-boundary entity E-9
+    of `kind` (IF-3), which passes the same item to the assistant (IF-4)."""
+    base = get(snap, "E-1")
+    relay = base.model_copy(update={"id": "E-9", "kind": kind, "in_boundary": True})
+    moved = snap.model_copy(update={"entities": (*snap.entities, relay)})
+    flows = (
+        InformationFlow(
+            id="IF-3",
+            item="II-3",
+            source="E-1",
+            sink="E-9",
+            role="descriptive",
+            basis="inference",
+        ),
+        InformationFlow(
+            id="IF-4",
+            item="II-3",
+            source="E-9",
+            sink="E-2",
+            role="descriptive",
+            basis="inference",
+        ),
+    )
+    return with_added(
+        moved,
+        InformationItem(id="II-3", label="typed message", describes=("X-1",)),
+        *flows,
+        BeliefUpdate(id="BU-3", flow="IF-4", belief="B-1"),
+    )
+
+
+def test_a_person_through_an_in_boundary_software_relay_is_direct():
+    snap = with_relay(with_user(frozen_snapshot(1)), "software")
+    uca = uca_of(snap)
+    assert ids(direct_untrusted_flows(snap, uca)) == ["IF-2", "IF-4"]
+    assert ids(indirect_untrusted_flows(snap, uca)) == ["IF-1"]
+
+
+def test_a_person_through_a_data_store_stays_indirect():
+    snap = with_relay(with_user(frozen_snapshot(1)), "data_store")
+    uca = uca_of(snap)
+    assert ids(direct_untrusted_flows(snap, uca)) == ["IF-2"]
+    assert ids(indirect_untrusted_flows(snap, uca)) == ["IF-1", "IF-4"]
+
+
+def test_a_relay_that_no_person_feeds_is_not_untrusted():
+    snap = with_relay(frozen_snapshot(1), "software")
+    flows = tuple(f for f in snap.information_flows if f.id != "IF-3")
+    snap = snap.model_copy(update={"information_flows": flows})
+    assert "IF-4" not in ids(untrusted_flows(snap, uca_of(snap)))
+
+
+def test_a_chain_of_relays_from_a_person_is_direct():
+    snap = with_relay(with_user(frozen_snapshot(1)), "software")
+    relay = get(snap, "E-9").model_copy(update={"id": "E-8"})
+    hop = snap.information_flows[-1]
+    first = hop.model_copy(update={"id": "IF-5", "source": "E-9", "sink": "E-8"})
+    last = hop.model_copy(update={"source": "E-8"})
+    flows = (*(f for f in snap.information_flows if f.id != "IF-4"), first, last)
+    chained = snap.model_copy(
+        update={"entities": (*snap.entities, relay), "information_flows": flows}
+    )
+    assert "IF-4" in ids(direct_untrusted_flows(chained, uca_of(chained)))
+
+
+def test_a_relay_makes_only_the_items_a_person_wrote_direct():
+    snap = with_relay(with_user(frozen_snapshot(1)), "software")
+    store = get(snap, "E-9").model_copy(update={"id": "E-8", "kind": "data_store"})
+    hop = get(snap, "IF-4")
+    from_store = hop.model_copy(
+        update={"id": "IF-5", "item": "II-5", "source": "E-8", "sink": "E-9"}
+    )
+    onward = hop.model_copy(update={"id": "IF-6", "item": "II-5"})
+    moved = snap.model_copy(
+        update={
+            "entities": (*snap.entities, store),
+            "information_flows": (*snap.information_flows, from_store, onward),
+        }
+    )
+    moved = with_added(
+        moved,
+        InformationItem(id="II-5", label="stored record", describes=("X-1",)),
+        BeliefUpdate(id="BU-4", flow="IF-6", belief="B-1"),
+    )
+    uca = uca_of(moved)
+    assert "IF-4" in ids(direct_untrusted_flows(moved, uca))
+    assert "IF-6" not in ids(untrusted_flows(moved, uca))
+    assert "IF-6" not in ids(direct_untrusted_flows(moved, uca))
+
+
+def test_an_external_service_caller_stays_indirect():
+    snap = with_user(frozen_snapshot(1), outside=False, kind="external_service")
+    uca = uca_of(snap)
     assert direct_untrusted_flows(snap, uca) == ()
-    assert ids(untrusted_flows(snap, uca)) == ["IF-1"]
+    assert ids(indirect_untrusted_flows(snap, uca)) == ["IF-1"]
+
+
+@pytest.mark.parametrize("kind", ["software", "data_store", "external_service"])
+@pytest.mark.parametrize("outside", [True, False])
+def test_the_direct_and_indirect_flows_partition_the_untrusted_ones(kind, outside):
+    snap = with_relay(with_user(frozen_snapshot(1), outside=outside), kind)
+    uca = uca_of(snap)
+    direct = set(ids(direct_untrusted_flows(snap, uca)))
+    indirect = set(ids(indirect_untrusted_flows(snap, uca)))
+    assert direct | indirect == set(ids(untrusted_flows(snap, uca)))
+    assert direct & indirect == set()
 
 
 def test_a_flow_with_no_named_source_is_not_direct():

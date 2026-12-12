@@ -464,5 +464,44 @@ def test_inbound_triggers_are_the_items_only_an_outside_human_sends():
             ),
         }
     )
-    assert inbound_triggers(snap, action) == frozenset({"II-1"})
+    # II-2 comes from a person inside the boundary, which still starts a turn;
+    # II-3 is also fed back by E-1, and II-4 has no known source.
+    assert inbound_triggers(snap, action) == frozenset({"II-1", "II-2"})
     assert inbound_triggers(snap, make_action(9, "orphan", "R-9")) == frozenset()
+
+
+def _widget(n: int, kind: str):
+    return _person(n, True).model_copy(update={"kind": kind})
+
+
+def _into(flow, sink):
+    return flow.model_copy(update={"sink": sink})
+
+
+def test_inbound_triggers_follow_a_persons_item_through_an_in_boundary_widget():
+    from asago_stpa.pipeline.stages.s4_facts import inbound_triggers
+
+    snap = frozen()
+    action = snap.control_actions[0]
+    snap = snap.model_copy(
+        update={
+            "entities": (
+                *snap.entities,
+                _person(8, False),
+                _widget(9, "software"),
+                _widget(7, "data_store"),
+            ),
+            "information_flows": (
+                _into(_flow(1, "II-1", "E-8"), "E-9"),
+                _flow(2, "II-1", "E-9"),
+                _flow(3, "II-2", "E-9"),
+                _flow(4, "II-3", "E-9"),
+                _flow(5, "II-3", "E-7"),
+                _flow(6, "II-4", "E-9"),
+                _into(_flow(7, "II-4", "E-7"), "E-9"),
+            ),
+        }
+    )
+    # II-1 reaches the widget from a person. II-2 and II-3 do not come from a
+    # person, II-4 reaches the widget from a store, and a store also sends II-3.
+    assert inbound_triggers(snap, action) == frozenset({"II-1"})

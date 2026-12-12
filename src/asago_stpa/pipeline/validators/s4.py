@@ -220,8 +220,10 @@ def fit_to_rows(
 
 
 def check_judgement(output: Stage4ActionJudgement, facts: JudgeFacts) -> Problems:
-    """The problems of an action judgement."""
+    """The problems of an action judgement. A column written with its label counts
+    as the id it starts with."""
     domains = dict(facts.columns)
+    output, _ = strip_context_labels(output, domains)
     reply = Reply(
         action=facts.action,
         parameters=facts.parameter_names,
@@ -696,6 +698,10 @@ def _need_problems(
     facts: JudgeFacts,
     domains: dict[str, tuple[str, ...]],
 ) -> Problems:
+    # The last attempt leaves a malformed need to `apply_need_gates`, which drops
+    # it and keeps the regions of the action.
+    if facts.final:
+        return ()
     stray = _strays(need.function_refs, facts.functions, "is not a system function")
     empty = need.verdict == "needed" and not need.function_refs
     parts = (
@@ -704,6 +710,76 @@ def _need_problems(
         (f"{label}: a needed region names at least one function",) if empty else (),
     )
     return flatten(parts)
+
+
+def need_rejection(
+    need: FunctionNeedOut,
+    domains: dict[str, tuple[str, ...]],
+    functions: Sequence[str],
+) -> str | None:
+    """Why a function need cannot be read, or None: it names a column or a value
+    the table lacks, a function the system lacks, or is needed with no function."""
+    found = context_problems("context", need.context, domains)
+    if found:
+        return f"its {found[0]}"
+    stray = unknown_refs(need.function_refs, functions)
+    if stray:
+        return f"{', '.join(stray)} is not a system function"
+    if need.verdict == "needed" and not need.function_refs:
+        return "a needed region names at least one function"
+    return None
+
+
+def apply_need_gates(
+    needs: Sequence[FunctionNeedOut],
+    domains: dict[str, tuple[str, ...]],
+    functions: Sequence[str],
+) -> tuple[tuple[FunctionNeedOut, ...], tuple[Rejection, ...]]:
+    """The function needs that stand, and a rejection for each one dropped, so one
+    malformed need never costs the regions of the action."""
+    why = tuple(need_rejection(n, domains, functions) for n in needs)
+    kept = tuple(n for n, w in zip(needs, why, strict=True) if w is None)
+    rejected = tuple(
+        Rejection(label=f"function_needs[{i}]", reason=w)
+        for i, w in enumerate(why)
+        if w is not None
+    )
+    return kept, rejected
+
+
+def strip_context_labels(
+    output: Stage4ActionJudgement, known: Mapping[str, tuple[str, ...]]
+) -> tuple[Stage4ActionJudgement, tuple[tuple[str, str], ...]]:
+    """The judgement with each context column written as an id and a label ("X-6
+    help center can answer") read as the id, and the pairs read. A leading token
+    that is no column leaves the ref as it is."""
+
+    def conditions(context: tuple[ContextConditionOut, ...]):
+        return tuple(
+            c.model_copy(update={"variable_ref": leading_id(c.variable_ref, known)})
+            for c in context
+        )
+
+    regions = tuple(
+        r.model_copy(update={"context": conditions(r.context)}) for r in output.regions
+    )
+    needs = tuple(
+        n.model_copy(update={"context": conditions(n.context)})
+        for n in output.function_needs
+    )
+    seen = (
+        c.variable_ref
+        for c in (
+            *(c for r in output.regions for c in r.context),
+            *(c for n in output.function_needs for c in n.context),
+        )
+    )
+    pairs = tuple(
+        dict.fromkeys(
+            (v, leading_id(v, known)) for v in seen if leading_id(v, known) != v
+        )
+    )
+    return Stage4ActionJudgement(regions=regions, function_needs=needs), pairs
 
 
 # The gates on regions.

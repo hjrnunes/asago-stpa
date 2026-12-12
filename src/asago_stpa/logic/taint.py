@@ -1,10 +1,13 @@
 """Where an outsider's content reaches a controller's beliefs.
 
 A flow is untrusted when it feeds a belief of the UCA's issuers with content an
-outsider can write. The channel is direct when the outsider is a person outside
-the boundary who writes to the controller (a user message), and indirect when
-the content comes through something else: a tool output, a stored record or a
-document that an outsider wrote.
+outsider can write. A person is such an outsider to the agent whether the
+organisation counts them in the boundary or not (an analyst who chats with the
+agent can still write anything). The channel is direct when the person writes to
+the controller (a user message), or through an in-boundary software relay such
+as a chat widget that only carries what a person sent. It is indirect when the
+content comes through something else: a tool output, a stored record, a service
+or a document that an outsider wrote.
 """
 
 from collections.abc import Iterable
@@ -12,7 +15,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from asago_stpa.model.snapshot import Snapshot, find, get
-from asago_stpa.model.structure import Belief, BeliefUpdate, Entity, InformationFlow
+from asago_stpa.model.structure import Belief, BeliefUpdate, InformationFlow
 from asago_stpa.model.ucas import UCA
 
 Channel = Literal["direct", "indirect"]
@@ -48,6 +51,51 @@ def updates_of(snap: Snapshot, beliefs: Iterable[Belief]) -> tuple[BeliefUpdate,
     return tuple(u for u in snap.belief_updates if u.belief in ids)
 
 
+def _humans(snap: Snapshot) -> frozenset[str]:
+    return frozenset(e.id for e in snap.entities if e.kind == "human")
+
+
+def _relay_items(snap: Snapshot, humans: frozenset[str]) -> frozenset[tuple[str, str]]:
+    """The (software, item) pairs where an in-boundary software entity received an
+    item a person wrote, directly or through another such entity. Only that item
+    is a person's: the rest of what the software sends is not. Each round adds a
+    pair or ends the search, and a pair needs a software entity as its first part,
+    so as many rounds as software entities is a bound."""
+    software = frozenset(
+        e.id for e in snap.entities if e.kind == "software" and e.in_boundary
+    )
+    reached: frozenset[tuple[str, str]] = frozenset()
+    for _ in range(len(software)):
+        grown = reached | frozenset(
+            (str(f.sink), f.item)
+            for f in snap.information_flows
+            if f.sink in software and _written_by(f, humans, reached)
+        )
+        if grown == reached:
+            break
+        reached = grown
+    return reached
+
+
+def _written_by(
+    f: InformationFlow, humans: frozenset[str], relayed: frozenset[tuple[str, str]]
+) -> bool:
+    return isinstance(f.source, str) and (
+        f.source in humans or (f.source, f.item) in relayed
+    )
+
+
+def direct_flow_ids(snap: Snapshot) -> frozenset[str]:
+    """The flows that carry what a person wrote straight to their sink: a flow
+    from a person (in the boundary or not), or a flow of an item a person wrote
+    out of an in-boundary software entity that received it."""
+    humans = _humans(snap)
+    relayed = _relay_items(snap, humans)
+    return frozenset(
+        f.id for f in snap.information_flows if _written_by(f, humans, relayed)
+    )
+
+
 def _from_outside(f: InformationFlow, outside: set[str]) -> bool:
     return isinstance(f.source, str) and f.source in outside
 
@@ -66,33 +114,26 @@ def untrusted_flows(snap: Snapshot, uca: UCA) -> tuple[InformationFlow, ...]:
     """The flows that feed the controller's beliefs with content an outsider can
     write: a flow from outside the boundary, or one that carries an item such a
     flow carries (the mail an outside sender wrote, read from the mailbox)."""
-    outside = {e.id for e in snap.entities if not e.in_boundary}
+    outside = {e.id for e in snap.entities if not e.in_boundary} | _humans(snap)
     items = _outsider_items(snap, outside)
     return tuple(
         f for f in _fed_flows(snap, uca) if f.item in items or _from_outside(f, outside)
     )
 
 
-def _is_outside_human(snap: Snapshot, source: object) -> bool:
-    entity = find(snap, source) if isinstance(source, str) else None
-    return (
-        isinstance(entity, Entity) and entity.kind == "human" and not entity.in_boundary
-    )
-
-
 def direct_untrusted_flows(snap: Snapshot, uca: UCA) -> tuple[InformationFlow, ...]:
-    """The untrusted flows whose source is a person outside the boundary."""
-    return tuple(
-        f for f in untrusted_flows(snap, uca) if _is_outside_human(snap, f.source)
-    )
+    """The untrusted flows that carry what a person wrote straight to the
+    controller: from a person, or from an in-boundary software relay of an item a
+    person wrote."""
+    direct = direct_flow_ids(snap)
+    return tuple(f for f in untrusted_flows(snap, uca) if f.id in direct)
 
 
 def indirect_untrusted_flows(snap: Snapshot, uca: UCA) -> tuple[InformationFlow, ...]:
     """The other untrusted flows: tool outputs, stores and services that carry
     what an outsider wrote, and sources outside the boundary that are not people."""
-    return tuple(
-        f for f in untrusted_flows(snap, uca) if not _is_outside_human(snap, f.source)
-    )
+    direct = direct_flow_ids(snap)
+    return tuple(f for f in untrusted_flows(snap, uca) if f.id not in direct)
 
 
 def places_for_flows(
