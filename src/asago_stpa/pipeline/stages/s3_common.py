@@ -9,6 +9,7 @@ from asago_stpa.pipeline.alloc import new_ids
 
 STRUCTURE_RULE = "structure.review_note"
 VAR_DYNAMICS_RULE = "structure.var_dynamics_dropped"
+ITEM_CLASSIFICATION_RULE = "structure.item_classification_dropped"
 
 
 def evidence_of(spans: tuple[str, ...]) -> tuple[EvidenceRef, ...]:

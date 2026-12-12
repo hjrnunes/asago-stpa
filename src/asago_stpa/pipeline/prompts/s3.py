@@ -134,6 +134,34 @@ def _variable_lines(snap: Snapshot, controller: str) -> str:
     )
 
 
+def _item_lines(snap: Snapshot, controller: str) -> str:
+    """The information items that reach `controller`, once each, with where they
+    come from."""
+    wanted = set(flows_of(snap, controller))
+    labels = {i.id: i.label for i in snap.information_items}
+    names = _names(snap)
+    sources: dict[str, list[str]] = {}
+    for f in snap.information_flows:
+        if f.id in wanted:
+            src = _who(names, f.source, "an unnamed source")
+            sources.setdefault(f.item, []).append(src)
+    return (
+        "\n".join(
+            f"{item}: {labels.get(item, item)} (from {', '.join(sorted(set(srcs)))})"
+            for item, srcs in sorted(sources.items())
+        )
+        or "No information item reaches this controller."
+    )
+
+
+def _entity_lines(snap: Snapshot) -> str:
+    side = {True: "inside", False: "outside"}
+    return "\n".join(
+        f"{e.id}: {e.name} ({e.kind}, {side[e.in_boundary]} the boundary)"
+        for e in snap.entities
+    )
+
+
 def dynamics_prompt(snap: Snapshot, controller: str) -> tuple[str, str]:
     """The system and user prompts of the dynamics call for `controller`."""
     user = render(
@@ -142,6 +170,8 @@ def dynamics_prompt(snap: Snapshot, controller: str) -> tuple[str, str]:
         variables=_variable_lines(snap, controller),
         actions=_action_lines(snap, controller),
         environment=_environment_lines(snap, controller),
+        items=_item_lines(snap, controller),
+        entities=_entity_lines(snap),
         spans=render_spans(snap),
     )
     return render("s3_dynamics_system.j2"), user

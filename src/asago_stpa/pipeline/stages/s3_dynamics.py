@@ -15,6 +15,7 @@ from asago_stpa.model.snapshot import Snapshot, with_added
 from asago_stpa.model.structure import (
     ActionTransition,
     DomainConstraint,
+    ItemClassification,
     ValueOrder,
     VarDynamics,
     VarEffect,
@@ -25,6 +26,7 @@ from asago_stpa.pipeline.prompts.s3 import dynamics_prompt
 from asago_stpa.pipeline.schemas.s3 import Stage3DynamicsOutput
 from asago_stpa.pipeline.stage import StageContext
 from asago_stpa.pipeline.stages.s3_common import (
+    ITEM_CLASSIFICATION_RULE,
     STRUCTURE_RULE,
     VAR_DYNAMICS_RULE,
     answer_ref,
@@ -37,6 +39,7 @@ from asago_stpa.pipeline.validators.s3_structure import (
     dynamics_frame_of,
     merged,
     needs_dynamics,
+    valid_item_classifications,
     valid_var_dynamics,
 )
 
@@ -134,6 +137,37 @@ def add_var_dynamics(
     return with_findings(snap, VAR_DYNAMICS_RULE, gaps, origin)
 
 
+def add_item_classifications(
+    snap: Snapshot, controller: str, out: Stage3DynamicsOutput, origin: Origin
+) -> Snapshot:
+    """One record per valid classification of the reply for an item no earlier
+    controller classified, and one finding per entry dropped."""
+    held = frozenset(c.item for c in snap.item_classifications)
+    kept, dropped = valid_item_classifications(
+        out, dynamics_frame_of(snap, controller), held
+    )
+    ids = new_ids(snap, "ItemClassification", len(kept))
+    records = [
+        ItemClassification(
+            id=i,
+            item=e.item_ref,
+            sensitivity=e.sensitivity,
+            scope=e.scope,
+            owner_entity=e.owner_ref,
+            basis=basis_of(e.spans),
+            evidence=evidence_of(e.spans),
+            derived_from=origin,
+        )
+        for i, e in zip(ids, kept, strict=True)
+    ]
+    snap = with_added(snap, *records)
+    gaps = [
+        ((item,), f"The classification of {item} was dropped: {why}")
+        for item, why in dropped
+    ]
+    return with_findings(snap, ITEM_CLASSIFICATION_RULE, gaps, origin)
+
+
 def write_dynamics(snap: Snapshot, result: CallResult) -> Snapshot:
     """The records of one controller's dynamics reply, or one finding when it
     failed."""
@@ -148,7 +182,8 @@ def write_dynamics(snap: Snapshot, result: CallResult) -> Snapshot:
     snap = add_constraints(snap, controller, out, origin)
     snap = add_orders(snap, out, origin)
     snap = add_transitions(snap, out, origin)
-    return add_var_dynamics(snap, controller, out, origin)
+    snap = add_var_dynamics(snap, controller, out, origin)
+    return add_item_classifications(snap, controller, out, origin)
 
 
 def dynamics_call(snap: Snapshot, controller: str) -> Call:

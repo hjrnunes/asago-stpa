@@ -52,6 +52,7 @@ EMPTY_DYNAMICS = json.dumps(
         "value_orders": [],
         "action_transitions": [],
         "variable_dynamics": [],
+        "item_classifications": [],
     }
 )
 FACTOR_LINE = re.compile(r"^(FAC-\d+) .*Risks to judge: (.*)$", re.MULTILINE)

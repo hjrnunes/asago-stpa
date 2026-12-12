@@ -8,10 +8,11 @@ an unknown key fails to load.
 
 from typing import Literal
 
-from asago_stpa.model.base import Frozen, SortedSet
+from asago_stpa.model.base import CAId, Frozen, SortedSet
 from asago_stpa.model.ledger import Budgets, RunStatus
 from asago_stpa.model.scenarios import CausalCategory
 from asago_stpa.model.snapshot import Snapshot
+from asago_stpa.model.structure import DataScope, Sensitivity, ViolationKind
 from asago_stpa.model.ucas import UcaType
 
 SCHEMA_VERSION = "stpa-analysis-v1"
@@ -91,6 +92,21 @@ class ScenarioFacts(Frozen):
     fingerprints: tuple[Fingerprint, ...]
 
 
+class ProtectedSurface(Frozen):
+    """One way a classified item can reach a recipient it is not cleared for: the
+    item a controller reads, the action that sends content to the recipient, and
+    which clearance the item breaches."""
+
+    source_entity: str
+    item_id: str
+    item_label: str
+    sensitivity: Sensitivity
+    scope: DataScope
+    sink_action: CAId
+    sink_recipient: str
+    violation_kind: ViolationKind
+
+
 class Handoff(Frozen):
     """What the analysis offers to the test designer.
 
@@ -103,7 +119,8 @@ class Handoff(Frozen):
     and no consumer takes them. `open` holds the eligible ones with status `open`
     and `not_applicable` the available ones assessed not applicable.
     `requirements` lists the eligible requirements and `scenario_facts` holds
-    one entry per offered loss scenario.
+    one entry per offered loss scenario. `protected_surfaces` lists the places a
+    test can look for a leak of classified data, sorted.
     """
 
     status: HandoffStatus
@@ -115,6 +132,7 @@ class Handoff(Frozen):
     requirements: tuple[str, ...]
     scenario_facts: tuple[ScenarioFacts, ...]
     ineligible: tuple[Ineligible, ...]
+    protected_surfaces: tuple[ProtectedSurface, ...] = ()
 
 
 class CoverageRow(Frozen):

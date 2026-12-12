@@ -14,6 +14,7 @@ import re
 from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from typing import Any, Protocol
 
+from asago_stpa.logic.confidentiality import leak_paths
 from asago_stpa.logic.ownership import agent_owned_loci
 from asago_stpa.logic.taint import beliefs_of as beliefs_of
 from asago_stpa.logic.taint import (
@@ -81,6 +82,9 @@ class Slice(Frozen):
     untrusted: SortedSet = frozenset()
     untrusted_direct: SortedSet = frozenset()
     untrusted_indirect: SortedSet = frozenset()
+    # Where classified data can leave through the UCA's action: the flows that
+    # carry it, its items and their sources.
+    leak_places: SortedSet = frozenset()
     uca_type: str = ""
     # The (seed, category) of the UCAs this analysis stands for besides `uca`.
     member_seeds: tuple[tuple[str, str], ...] = ()
@@ -106,6 +110,16 @@ def untrusted_places(snap: Snapshot, uca: UCA) -> frozenset[str]:
     """Where an injection can sit: the untrusted flows, every flow that carries
     their items, the items, and the sources outside the boundary."""
     return places_for_flows(snap, untrusted_flows(snap, uca))
+
+
+def leak_places_of(snap: Snapshot, uca: UCA) -> frozenset[str]:
+    """Where a leak through the UCA's action can sit: the flows that carry
+    classified data to the controller, the items and their sources."""
+    return frozenset(
+        place
+        for p in leak_paths(snap, uca)
+        for place in (p.source_flow, p.item_id, p.source_entity)
+    )
 
 
 def _seeds_of(snap: Snapshot, uca_id: str) -> tuple[tuple[str, str], ...]:
@@ -141,6 +155,7 @@ def slice_of(snap: Snapshot, uca_id: str, members: Sequence[str] = ()) -> Slice:
         untrusted=untrusted_places(snap, uca),
         untrusted_direct=places_for_flows(snap, direct_untrusted_flows(snap, uca)),
         untrusted_indirect=places_for_flows(snap, indirect_untrusted_flows(snap, uca)),
+        leak_places=leak_places_of(snap, uca),
         uca_type=uca.type,
     )
 
@@ -739,6 +754,7 @@ def _check_explanations(sl: Slice, out: Stage5UcaOutput) -> tuple[str, ...]:
 
 INJECTION_RULE = "scenarios.injection_unmodelled"
 DIRECT_ATTACK_RULE = "scenarios.direct_attack_unmodelled"
+LEAK_PATH_RULE = "scenarios.leak_path_unmodelled"
 _INJECT = frozenset({"inject"})
 _DIRECT_VERBS = frozenset({"inject", "impersonate"})
 
@@ -800,11 +816,44 @@ def _direct_notes(sl: Slice, out: Stage5UcaOutput) -> tuple[Note, ...]:
     )
 
 
+def _models_leak(sl: Slice, out: Stage5UcaOutput) -> bool:
+    """Does a factor sit at a leak place, rest on an assumption that does, or
+    name one in its explanation?"""
+    at_place = {
+        a.temp_id for a in out.adversary_assumptions if a.locus_ref in sl.leak_places
+    }
+    return any(
+        f.locus_ref in sl.leak_places
+        or f.adversary_ref in at_place
+        or any(place in f.explanation for place in sl.leak_places)
+        for f in out.causal_factors
+    )
+
+
+def _leak_notes(sl: Slice, out: Stage5UcaOutput) -> tuple[Note, ...]:
+    flows = _flow_ids(sl.leak_places)
+    if not flows or _models_leak(sl, out):
+        return ()
+    return (
+        (
+            LEAK_PATH_RULE,
+            f"the controller reads classified data ({', '.join(flows)}) that this "
+            "action may pass to a recipient who is not cleared for it and no "
+            "causal factor models that leak",
+        ),
+    )
+
+
 def injection_notes(sl: Slice, out: Stage5UcaOutput) -> tuple[Note, ...]:
     """A note for each channel of an outsider's content that the reply leaves
-    unmodelled: injected text in what the controller reads, and an outside
-    person's own message to it. Modelling one does not cover the other."""
-    return (*_indirect_notes(sl, out), *_direct_notes(sl, out))
+    unmodelled (injected text in what the controller reads, and an outside
+    person's own message to it; modelling one does not cover the other), and one
+    for classified data the action may leak that no factor models."""
+    return (
+        *_indirect_notes(sl, out),
+        *_direct_notes(sl, out),
+        *_leak_notes(sl, out),
+    )
 
 
 def repair(sl: Slice, out: Stage5UcaOutput) -> tuple[Stage5UcaOutput, tuple[Note, ...]]:

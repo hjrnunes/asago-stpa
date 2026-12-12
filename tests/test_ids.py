@@ -40,6 +40,7 @@ EXPECTED_PREFIXES = {
     "ValueOrder": "VO",
     "ActionTransition": "AT",
     "VarDynamics": "VD",
+    "ItemClassification": "IC",
     "Claim": "CL",
     "ClaimConflict": "CCF",
     "ClaimResolution": "RES",

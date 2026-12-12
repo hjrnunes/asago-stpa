@@ -83,12 +83,14 @@ GOOD = {
             "spans": [],
         }
     ],
+    "item_classifications": [],
 }
 EMPTY = {
     "domain_constraints": [],
     "value_orders": [],
     "action_transitions": [],
     "variable_dynamics": [],
+    "item_classifications": [],
 }
 
 
@@ -280,9 +282,10 @@ def test_the_dynamics_prompt_gives_an_example_for_each_field_and_no_discourageme
         "value_orders",
         "domain_constraints",
         "variable_dynamics",
+        "item_classifications",
     ):
         assert name in system
-    assert system.count("Example") == 4
+    assert system.count("Example") == 5
     assert "sparse" not in system and "leave each empty" not in system
 
 
@@ -369,3 +372,79 @@ def test_a_reply_that_lists_a_variable_twice_keeps_the_first():
         len([f for f in snap.findings if f.rule == "structure.var_dynamics_dropped"])
         == 1
     )
+
+
+# Item classifications.
+
+
+def ic(item="II-1", sens="confidential", scope="other_subject", owner="E-1", spans=()):
+    return {
+        "item_ref": item,
+        "sensitivity": sens,
+        "scope": scope,
+        "owner_ref": owner,
+        "spans": list(spans),
+    }
+
+
+CLASSIFY_FRAME = replace(
+    FRAME, items=frozenset({"II-1", "II-2"}), entities=frozenset({"E-1", "E-2"})
+)
+
+
+def test_a_sound_classification_has_no_problems():
+    out = output(item_classifications=[ic(), ic("II-2", owner=None)])
+    assert problems(out, CLASSIFY_FRAME) == ()
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        ([ic("II-9")], "unknown item II-9"),
+        ([ic(owner="E-9")], "unknown owner E-9"),
+        ([ic(), ic()], "II-1 listed more than once"),
+        ([ic(spans=["SP-99"])], "SP-99"),
+    ],
+)
+def test_a_bad_classification_is_reported(entries, expected):
+    found = problems(output(item_classifications=entries), CLASSIFY_FRAME)
+    assert any(expected in p for p in found)
+
+
+def test_the_last_attempt_leaves_the_classifications_to_the_stage():
+    out = output(item_classifications=[ic("II-9")])
+    assert dynamics_problems(out, CLASSIFY_FRAME, final=True) == ()
+
+
+def test_a_classified_item_becomes_a_record_with_its_owner_and_evidence():
+    snap, _ = run_with({**GOOD, "item_classifications": [ic(spans=["SP-1"])]})
+    (record,) = snap.item_classifications
+    assert (record.id, record.item, record.owner_entity) == ("IC-1", "II-1", "E-1")
+    assert (record.sensitivity, record.scope) == ("confidential", "other_subject")
+    assert record.basis == "source" and len(record.evidence) == 1
+
+
+def test_a_classification_without_spans_is_an_inference():
+    snap, _ = run_with({**GOOD, "item_classifications": [ic(owner=None)]})
+    (record,) = snap.item_classifications
+    assert record.basis == "inference" and record.owner_entity is None
+
+
+def test_a_dropped_classification_leaves_a_finding_and_the_rest_stays():
+    reply = {**GOOD, "item_classifications": [ic("II-9"), ic(owner="E-9"), ic()]}
+    snap, _ = run_with(reply)
+    assert [c.item for c in snap.item_classifications] == ["II-1"]
+    notes = [
+        f for f in snap.findings if f.rule == "structure.item_classification_dropped"
+    ]
+    assert len(notes) == 2 and all(n.kind == "review" for n in notes)
+    assert {n.subjects for n in notes} == {("II-9",), ("II-1",)}
+    assert len(snap.action_transitions) == 2 and len(snap.variable_dynamics) == 1
+
+
+def test_an_item_listed_twice_keeps_the_first_with_a_finding():
+    reply = {**GOOD, "item_classifications": [ic(), ic(sens="public")]}
+    snap, _ = run_with(reply)
+    (record,) = snap.item_classifications
+    assert record.sensitivity == "confidential"
+    assert any(f.rule == "structure.item_classification_dropped" for f in snap.findings)

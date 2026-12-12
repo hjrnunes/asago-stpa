@@ -3,9 +3,10 @@
 One call per UCA and part judges its refined causal factors against the input
 risks the graph offers them (`logic/attribution.py`); a UCA whose pairs exceed
 `PAIR_LIMIT` is judged in parts, so a reply stays within the output budget. The
-scenario calls never see a risk card. A reply that stays invalid is repaired pair
-by pair, and a UCA whose call fails leaves its factors without a verdict, with a
-finding. A risk that no factor tests gets a finding too.
+scenario calls never see a risk card. A reply lists only the pairs it judges
+`tests` or `unresolved`; the rest are `motivated_only`. A reply that stays invalid
+is repaired pair by pair, and a UCA whose call fails leaves its factors without a
+verdict, with a finding. A risk that no factor tests gets a finding too.
 """
 
 import asyncio
@@ -37,7 +38,7 @@ FAMILY = "stage5_risk_attribution"
 UNATTRIBUTED_RULE = "attribution.unattributed"
 UNTESTED_RULE = "attribution.risk_untested"
 REASON_LIMIT = 300
-PAIR_LIMIT = 30
+PAIR_LIMIT = 150
 
 Pairs = tuple[tuple[CausalFactor, tuple[str, ...]], ...]
 

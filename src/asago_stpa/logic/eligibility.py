@@ -19,6 +19,7 @@ from asago_stpa.logic.availability import (
     reached_conflicts,
     unavailable_ids,
 )
+from asago_stpa.logic.confidentiality import all_leak_paths
 from asago_stpa.logic.current import current_requirements, current_scenarios
 from asago_stpa.logic.graph import adjacency, node_count, reach
 from asago_stpa.model.base import Frozen, Placeholder, Record
@@ -28,6 +29,7 @@ from asago_stpa.model.bundle import (
     Handoff,
     HandoffStatus,
     Ineligible,
+    ProtectedSurface,
     ScenarioFacts,
     SeedFact,
 )
@@ -317,6 +319,25 @@ def scenario_facts(snap: Snapshot, ls_id: str) -> ScenarioFacts:
     )
 
 
+def protected_surfaces(snap: Snapshot) -> tuple[ProtectedSurface, ...]:
+    """The leak paths of the snapshot as handoff entries: one per source, item,
+    action and recipient, sorted."""
+    surfaces = {
+        ProtectedSurface(
+            source_entity=p.source_entity,
+            item_id=p.item_id,
+            item_label=p.item_label,
+            sensitivity=p.sensitivity,
+            scope=p.scope,
+            sink_action=p.sink_action,
+            sink_recipient=p.sink_recipient,
+            violation_kind=p.violation_kind,
+        )
+        for p in all_leak_paths(snap)
+    }
+    return tuple(sorted(surfaces, key=lambda s: tuple(s.model_dump().values())))
+
+
 def build_handoff(snap: Snapshot, run: RunStatus) -> Handoff:
     """What the analysis offers the test designer, and what it withholds.
 
@@ -346,4 +367,5 @@ def build_handoff(snap: Snapshot, run: RunStatus) -> Handoff:
         requirements=tuple(item for item, reason in checked if reason is None),
         scenario_facts=tuple(scenario_facts(snap, item) for item in sorted(offered)),
         ineligible=(*split.ineligible, *(r for _, r in checked if r is not None)),
+        protected_surfaces=protected_surfaces(snap),
     )

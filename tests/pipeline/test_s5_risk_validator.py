@@ -10,7 +10,7 @@ from asago_stpa.pipeline.schemas.s5 import (
 from asago_stpa.pipeline.validators.s5_risk import (
     NO_FLAG,
     NO_RATIONALE,
-    NO_VERDICT,
+    OMITTED,
     RiskFrame,
     needs_adversary,
     risk_problems,
@@ -58,12 +58,20 @@ def test_the_last_attempt_has_no_problem_and_leaves_the_repair_to_settle():
     assert risk_problems(_out(risks=()), FRAME, final=True) == ()
 
 
-def test_an_earlier_attempt_names_each_missing_pair():
-    out = _out(_v("FAC-1", "R1"))
-    assert risk_problems(out, FRAME) == (
-        "verdicts: gives no verdict for FAC-1 / R2",
-        "verdicts: gives no verdict for FAC-2 / R1",
-    )
+def test_a_sparse_reply_is_no_problem_for_the_pairs_it_leaves_out():
+    assert risk_problems(_out(_v("FAC-1", "R1", verdict="unresolved")), FRAME) == ()
+    assert risk_problems(_out(), FRAME) == ()
+
+
+def test_an_explicit_motivated_only_with_a_rationale_is_accepted():
+    out = _out(_v("FAC-1", "R2", verdict="motivated_only", why="other mechanism"))
+    assert risk_problems(out, FRAME) == ()
+    assert settle(out, FRAME).verdicts[1].rationale == "other mechanism"
+
+
+def test_an_explicit_motivated_only_with_a_blank_rationale_is_a_problem():
+    out = _out(_v("FAC-1", "R2", verdict="motivated_only", why=" "))
+    assert risk_problems(out, FRAME) == ("verdicts: FAC-1 / R2 has an empty rationale",)
 
 
 def test_a_risk_without_an_answer_is_named():
@@ -147,19 +155,24 @@ def test_settle_gives_one_verdict_per_pair_in_frame_order():
     assert [(v.factor_ref, v.risk_ref) for v in verdicts] == list(FRAME.pairs)
 
 
-def test_settle_marks_a_missing_pair_unresolved_with_a_note():
+def test_settle_fills_an_omitted_pair_as_motivated_only_without_a_note():
     settled = settle(_out(_v("FAC-1", "R1")), FRAME)
-    missing = settled.verdicts[1]
-    assert (missing.verdict, missing.rationale) == ("unresolved", NO_VERDICT)
-    assert len(settled.notes) == 2
-    assert all(rule == "attribution.verdict_repaired" for rule, _ in settled.notes)
-    assert settled.notes[0][1] == f"FAC-1 / R2: {NO_VERDICT}; set to unresolved."
+    assert [(v.factor_ref, v.risk_ref, v.verdict) for v in settled.verdicts] == [
+        ("FAC-1", "R1", "tests"),
+        ("FAC-1", "R2", "motivated_only"),
+        ("FAC-2", "R1", "motivated_only"),
+    ]
+    assert {v.rationale for v in settled.verdicts[1:]} == {OMITTED}
+    assert OMITTED == (
+        "Graph-motivated via shared loss; factor does not directly test this risk."
+    )
+    assert settled.notes == ()
 
 
-def test_settle_with_no_reply_leaves_every_pair_unresolved():
+def test_settle_with_no_reply_leaves_every_pair_motivated_only():
     settled = settle(None, FRAME)
-    assert [v.verdict for v in settled.verdicts] == ["unresolved"] * 3
-    assert len(settled.notes) == 3 + 2
+    assert [v.verdict for v in settled.verdicts] == ["motivated_only"] * 3
+    assert len(settled.notes) == 2
     assert settled.needs == {"R1": False, "R2": False}
 
 
@@ -241,7 +254,8 @@ def test_a_missing_answer_is_one_problem_not_two_before_the_last_attempt():
 
 
 def test_the_notes_print_the_names_the_caller_gives_for_the_risks():
-    settled = settle(_out(_v("FAC-1", "R1")), FRAME, {"R1": "real-1", "R2": "real-2"})
+    out = _out(_v("FAC-1", "R2", why=" "))
+    settled = settle(out, FRAME, {"R1": "real-1", "R2": "real-2"})
     assert settled.notes[0][1].startswith("FAC-1 / real-2: ")
 
 

@@ -16,6 +16,7 @@ from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import ActionTransition, DomainConstraint, VarEffect
 from asago_stpa.pipeline.schemas.s3 import (
     ActionTransitionOut,
+    ItemClassificationOut,
     Stage3DynamicsOutput,
     StateOut,
     ValueOrderOut,
@@ -41,6 +42,8 @@ class DynamicsFrame:
     facts: FsmFacts
     spans: frozenset[str]
     tainted: frozenset[str] = frozenset()
+    items: frozenset[str] = frozenset()
+    entities: frozenset[str] = frozenset()
 
 
 def domains_of(snap: Snapshot, controller: str) -> dict[str, tuple[str, ...]]:
@@ -77,6 +80,8 @@ def dynamics_frame_of(snap: Snapshot, controller: str) -> DynamicsFrame:
         facts=facts,
         spans=frozenset(s.id for s in snap.spans),
         tainted=untrusted_variables(snap),
+        items=frozenset(i.id for i in snap.information_items),
+        entities=frozenset(e.id for e in snap.entities),
     )
 
 
@@ -287,19 +292,86 @@ def valid_var_dynamics(
     return tuple(kept.values()), tuple(dropped)
 
 
+def _classification_problems(
+    n: int, entry: ItemClassificationOut, frame: DynamicsFrame
+) -> tuple[str, ...]:
+    label = f"item_classifications[{n}]"
+    unknown_item = (
+        ()
+        if entry.item_ref in frame.items
+        else (f"{label}: unknown item {entry.item_ref}",)
+    )
+    unknown_owner = (
+        (f"{label}: unknown owner {entry.owner_ref}",)
+        if entry.owner_ref is not None and entry.owner_ref not in frame.entities
+        else ()
+    )
+    return (
+        *unknown_item,
+        *unknown_owner,
+        *check_spans(label, entry.spans, frame.spans),
+    )
+
+
+def item_classification_problems(
+    out: Stage3DynamicsOutput, frame: DynamicsFrame
+) -> tuple[str, ...]:
+    """The problems of the item classifications: an unknown item or owner, an item
+    listed twice, and bad spans."""
+    twice = tuple(
+        f"item_classifications: {item} listed more than once"
+        for item in repeated(e.item_ref for e in out.item_classifications)
+    )
+    return (
+        *(
+            p
+            for n, e in enumerate(out.item_classifications)
+            for p in _classification_problems(n, e, frame)
+        ),
+        *twice,
+    )
+
+
+def valid_item_classifications(
+    out: Stage3DynamicsOutput, frame: DynamicsFrame, held: frozenset[str]
+) -> tuple[tuple[ItemClassificationOut, ...], tuple[tuple[str, str], ...]]:
+    """The entries that have no problem and name an item no other controller
+    classified (`held`), the first of an item listed twice, and an (item, message)
+    note for each entry dropped. An item classified before is left out without a
+    note."""
+    kept: dict[str, ItemClassificationOut] = {}
+    dropped: list[tuple[str, str]] = []
+    for n, entry in enumerate(out.item_classifications):
+        issues = _classification_problems(n, entry, frame)
+        if entry.item_ref in kept:
+            issues = (*issues, f"{entry.item_ref} is listed more than once")
+        if issues:
+            dropped.append((entry.item_ref, issues[0]))
+        elif entry.item_ref not in held:
+            kept[entry.item_ref] = entry
+    return tuple(kept.values()), tuple(dropped)
+
+
 def dynamics_problems(
     out: Stage3DynamicsOutput, frame: DynamicsFrame, final: bool = False
 ) -> tuple[str, ...]:
     """Every problem of a dynamics reply: references, values, order and spans.
-    The last attempt leaves the variable dynamics to the stage, which drops an
-    entry with a finding instead of losing the whole reply."""
+    The last attempt leaves the variable dynamics and the item classifications to
+    the stage, which drops an entry with a finding instead of losing the whole
+    reply."""
     own = (
         *constraint_problems(out, frame.controller, frame.facts.domains),
         *order_problems(out, frame.facts.domains),
         *transition_problems(out, frame),
         *span_problems(out, frame.spans),
     )
-    return own if final else (*own, *var_dynamics_problems(out, frame))
+    if final:
+        return own
+    return (
+        *own,
+        *var_dynamics_problems(out, frame),
+        *item_classification_problems(out, frame),
+    )
 
 
 def dynamics_check(

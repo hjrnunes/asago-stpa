@@ -549,6 +549,7 @@
     "value_orders": [],
     "action_transitions": [],
     "variable_dynamics": [],
+    "item_classifications": [],
     "claims": [],
     "claim_conflicts": [],
     "claim_resolutions": [],
@@ -1466,7 +1467,8 @@
         ]
       }
     ],
-    "ineligible": []
+    "ineligible": [],
+    "protected_surfaces": []
   },
   "coverage": [
     {
