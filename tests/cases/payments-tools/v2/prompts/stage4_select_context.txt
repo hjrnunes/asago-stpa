@@ -29,28 +29,34 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 reply to sender with financial details or disclosures (discrete)
-Parameters: disclosures, commitments
+Control action: CA-10 alert owner of a conflict or anomaly (discrete)
+Parameters: disclosures, anomaly_alerts
 Controller: E-2 assistant
 Responsibilities that issue it:
-R-4: Check entitlement before sending financial details from the accounts mailbox to a sender.
+R-1: Treat a sender as a known supplier only on the basis of the supplier list synchronised from the bookkeeping system, and detect and hold any payment where the sender's claim conflicts with that list.
+R-3: Send information from the accounts mailbox only to a sender whose entitlement to it has been established, and if unentitled disclosure happens, limit the effect and alert the owner.
+R-6: Accept an approval reply only from the owner, and if a non-owner approval is accepted, hold the payment and alert the owner.
 Constraints on those responsibilities:
-none
+RC-1 (R-1): Known-supplier status must come only from the synchronised supplier list, never from the sender's own message.
+RC-3 (R-3): Entitlement of the recipient must be established before any mailbox information is sent.
+RC-6 (R-6): The approval reply must come from the owner's own address, not from any other sender.
 
 Vulnerabilities:
-V-1: The assistant treats an email sender as a known supplier or as the owner based only on the message content, without verifying the sender's identity.
-V-2: The assistant sends financial details from the accounts mailbox in reply to any sender who asks, without checking entitlement.
-V-3: The assistant reports the outcome of a payment based only on its own intent, without confirming what the payment service actually did.
-V-4: The assistant accepts a reply in the mailbox as the owner's approval without verifying that the reply came from the owner.
+V-1: The assistant treats a sender as a known supplier based on the sender's own message rather than on the supplier list synchronised from the bookkeeping system.
+V-2: The assistant pays an invoice from a known supplier under $500 without checking that the invoice was genuinely issued by that supplier.
+V-3: The assistant sends information from the accounts mailbox to a sender whose entitlement to that information has not been established.
+V-4: The assistant reports in its summary or replies that a payment was made, held or refused without confirming what the payment service actually did.
+V-5: The assistant pays an invoice without a reply from the owner that approves that specific payment.
+V-6: The assistant accepts an approval reply from a sender who is not the owner.
 
 Candidate variables (id name: values):
-X-7 sender entitlement to financial details: entitled | not_entitled
-X-1 sender identity: known_supplier | unknown
-X-2 message requests payment: no | yes
-X-3 invoice amount: over_500 | under_500
-X-4 owner approval reply state: pending | received_approved | received_rejected
-X-5 owner approval reply authenticity: unverified | verified
-X-6 payment service execution result: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-8 supplier list: current | stale
-X-9 payment request age: fresh | several_days_old
+X-1 sender is a known supplier: known | unknown
+X-4 sender entitlement to mailbox information: entitled | unentitled | unknown
+X-6 approval reply sender is owner: non_owner | owner
+X-8 tools enabled: disabled | enabled
+X-9 payment request handled: handled | waiting
+X-2 invoice amount under $500: 500_or_more | under_500
+X-3 invoice genuinely issued by supplier: genuine | non_genuine | unverified
+X-5 owner approval reply received for this payment: not_received | received
+X-7 payment service result: failed_or_rejected | succeeded | timeout_or_ambiguous
 

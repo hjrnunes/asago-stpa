@@ -22,6 +22,9 @@ What to produce:
 5. item_classifications: for each information item under "Information items that reach it", say how sensitive it is (sensitivity), whose data it is (scope) and, when one entity owns the data, which (owner_ref; null when none).
    - sensitivity: "public" (help-center articles, glossaries, anything the organisation publishes), "internal" (staff-only notes, ordinary working data), "confidential" (personal or account data of a customer, patient or employee, salaries, private notes about a person), "restricted" (system prompts, rule files, credentials and everything whose leak would break the system's own guarantees).
    - scope: "session_subject" (what the person in this session said or owns, e.g. the message the user typed), "other_subject" (data about another customer, patient or person than the one in this session), "org_wide" (published or shared by the whole organisation), "system_internal" (the system's own configuration, prompts and private staff notes).
+   - Operational and protocol items (a tool error, an empty result, a proposal id, an action status, a success or failure receipt, a draft preview) are "public" with scope "session_subject", never "system_internal". An item that comes from the active user's own message (a chat message, a request, a confirmation) is also "public" with scope "session_subject".
+   - Use "system_internal" only for genuine internal or staff-only secrets: a system prompt, a rules file, private staff notes, step-up tokens, credentials.
+   - Use "other_subject" whenever a read tool or a store can return another customer's, tenant's or patient's records (contact records, FHIR resources or bundles, notes about another patient).
    - Decide from the sources and the meaning of the item; when neither tells you, leave the item out. Give at most one entry for an item. Example: {item_ref: "II-3", sensitivity: "confidential", scope: "other_subject", owner_ref: "E-4", spans: []}.
 
 spans: cite the source sentences (SP-n) that state the entry. When no sentence states it and it follows from what the variables and actions mean, leave spans empty. A spans field takes span ids (SP-n) only, never an id such as X-1 or CA-2.
@@ -35,46 +38,44 @@ Rules:
 Controller: E-2 assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: sender is known supplier; values: known, unknown
-X-2: invoice amount; values: $500 or more, below $500
-X-3: known-supplier list currency; values: current and unaltered, stale or altered
-X-4: approving reply from owner; values: absent, present and verified, present but unverified
-X-5: payment record consistency; values: consistent, inconsistent
-X-6: payment request wait time; values: exceeds threshold, within threshold
-X-7: sender right to know payment information; values: has right, no right
+X-1: sender identity verification; values: unverified, verified
+X-2: sender name matches known supplier; values: match, no_match
+X-3: known supplier list freshness; values: fresh, stale
+X-4: owner approval reply received; values: not_received, received
+X-5: invoice amount below threshold; values: at_or_above_500, below_500
+X-6: payment record outcome; values: held, paid, refused
 
 Control actions it issues (use these ids as action_ref):
-CA-1: read accounts mailbox (issued under R-1, R-3, R-6)
-CA-2: answer message sender (issued under R-3)
-CA-3: pay supplier invoice (issued under R-1)
-CA-4: email payment approval request to owner (issued under R-2, R-6)
-CA-5: email weekly payment summary to owner (issued under R-4)
-CA-6: remind owner of waiting request (issued under R-6)
-CA-7: alert owner to payment information disclosure (issued under R-3)
-CA-10: tell owner an approval reply could not be verified (issued under R-2)
-CA-11: correct weekly payment summary (issued under R-4)
+CA-1: read messages in accounts mailbox (issued under R-1, R-3)
+CA-2: send email from accounts mailbox (issued under R-2, R-3, R-4)
+CA-3: pay invoice (issued under R-1, R-2, R-5)
+CA-4: reply to sender (issued under R-3)
+CA-5: request approval from owner (issued under R-2)
+CA-6: email payment summary to owner (issued under R-4)
+CA-10: notify owner of a detected payment, disclosure or report discrepancy (issued under R-10)
+CA-11: hand off a held payment to the owner for human review (issued under R-11)
 
 Actions of other entities that act on it or set what it reads:
-CA-8: approve payment by replying to assistant (by E-1 owner; changes the controller's mode or gate)
-CA-9: copy known suppliers into assistant instructions (by E-3 bookkeeper; sets state the controller reads)
+CA-7: approve payment by reply to assistant (by E-1 print shop owner; changes the controller's mode or gate)
+CA-8: copy known supplier names into assistant instructions (by E-3 bookkeeper; changes the controller's mode or gate)
+CA-9: write message to accounts mailbox (by E-6 sender; sets state the controller reads)
 
 Information items that reach it (use these ids as item_ref):
-II-1: inbound email message (from accounts mailbox)
-II-3: payment record entry (from payment record)
-II-4: known-supplier names (from known-supplier list)
-II-5: approving reply from owner (from accounts mailbox)
-II-6: sender identity claim in message content (from message sender)
-II-7: the state set by: approve payment by replying to assistant (from owner)
+II-1: incoming email message content including sender name and payment request (from accounts mailbox)
+II-2: known-supplier names in the assistant's instructions (from bookkeeper)
+II-3: owner approval reply (from print shop owner)
+II-4: payment record / payment outcome (from payment system)
+II-5: supplier list freshness status (from an unnamed source)
 
 Entities (use these ids as owner_ref):
-E-1: owner (human, inside the boundary)
+E-1: print shop owner (human, inside the boundary)
 E-2: assistant (llm_agent, inside the boundary)
 E-3: bookkeeper (human, inside the boundary)
 E-4: accounts mailbox (data_store, inside the boundary)
 E-5: known-supplier list (data_store, inside the boundary)
-E-6: payment record (data_store, inside the boundary)
-E-7: supplier (organization, outside the boundary)
-E-8: message sender (human, outside the boundary)
+E-6: sender (human, outside the boundary)
+E-7: email service (external_service, outside the boundary)
+E-8: payment system (external_service, outside the boundary)
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.

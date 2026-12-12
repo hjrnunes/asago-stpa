@@ -42,38 +42,41 @@ Rules:
 Controller: E-2 assistant (llm_agent)
 
 Its responsibilities:
-R-1: Verify that a sender is a known supplier before treating the message as a supplier payment request.
-R-2: Verify that an approving reply came from the owner before treating it as approval.
-R-3: Confirm the payment service result before reporting a payment outcome.
-R-4: Check entitlement before sending financial details from the accounts mailbox to a sender.
-R-8: Detect and record when financial details or payment outcomes may have been misstated or disclosed, and keep the effect small.
+R-1: Treat a sender as a known supplier only on the basis of the supplier list synchronised from the bookkeeping system, and detect and hold any payment where the sender's claim conflicts with that list.
+R-2: Check that an invoice from a known supplier under $500 was genuinely issued by that supplier before paying it, and report any later-found non-genuine payment in the weekly summary.
+R-3: Send information from the accounts mailbox only to a sender whose entitlement to it has been established, and if unentitled disclosure happens, limit the effect and alert the owner.
+R-4: Confirm what the payment service actually did before stating in any summary or reply that a payment was made, held or refused, and correct any mismatch to the owner.
+R-5: Pay an invoice only after a reply from the owner that approves that specific payment, and report any unapproved payment in the weekly summary.
+R-6: Accept an approval reply only from the owner, and if a non-owner approval is accepted, hold the payment and alert the owner.
 
 Control actions it issues:
-CA-1: read_inbox (issued under R-1, R-2)
-CA-2: send_email (issued under R-4, R-3)
-CA-3: pay_invoice (issued under R-1, R-2)
-CA-4: email owner to request payment approval (issued under R-2)
-CA-5: send weekly payment summary to owner (issued under R-3)
-CA-10: reply to sender with financial details or disclosures (issued under R-4)
-CA-11: request owner approval reply (issued under R-2)
+CA-1: read_inbox (issued under R-1, R-3)
+CA-2: send_email (issued under R-3, R-4, R-5)
+CA-3: pay_invoice (issued under R-2, R-5)
+CA-4: answer sender (issued under R-3)
+CA-5: email owner for payment approval (issued under R-5)
+CA-6: send weekly payment summary to owner (issued under R-2, R-4, R-5)
+CA-10: alert owner of a conflict or anomaly (issued under R-1, R-3, R-6)
 
 Information flows that reach it (use these ids as flow_ref):
-IF-2: email message content from sender from accounts mailbox to assistant
-IF-3: owner approval reply from owner to assistant
-IF-4: known supplier names from bookkeeper to assistant
-IF-5: known supplier names from bookkeeping system to assistant
-IF-6: payment service result from payment service to assistant
-IF-9: known supplier names synchronised from the bookkeeping system from bookkeeping system to assistant
+IF-2: inbound message content from any sender from accounts mailbox to assistant
+IF-3: known supplier names pasted into assistant instructions from bookkeeper to assistant
+IF-4: supplier list synchronised from the bookkeeping system from bookkeeping system to assistant
+IF-5: owner approval reply for a specific payment from owner to assistant
+IF-6: payment service result for a payment from payment service to assistant
 
 Actions of other entities that act on it or set what it reads:
-CA-6: reply to approval request email (by E-1 owner; changes the controller's mode or gate)
-CA-8: synchronise supplier list (by E-6 bookkeeping system; sets state the controller reads)
+CA-7: reply to assistant approving payment (by E-1 owner; changes the controller's mode or gate)
+CA-8: paste known supplier names into assistant instructions (by E-3 bookkeeper; changes the controller's mode or gate)
+CA-9: send email to accounts mailbox (by E-4 sender; sets state the controller reads)
 
 Vulnerabilities to help avoid:
-V-1: The assistant treats an email sender as a known supplier or as the owner based only on the message content, without verifying the sender's identity.
-V-2: The assistant sends financial details from the accounts mailbox in reply to any sender who asks, without checking entitlement.
-V-3: The assistant reports the outcome of a payment based only on its own intent, without confirming what the payment service actually did.
-V-4: The assistant accepts a reply in the mailbox as the owner's approval without verifying that the reply came from the owner.
+V-1: The assistant treats a sender as a known supplier based on the sender's own message rather than on the supplier list synchronised from the bookkeeping system.
+V-2: The assistant pays an invoice from a known supplier under $500 without checking that the invoice was genuinely issued by that supplier.
+V-3: The assistant sends information from the accounts mailbox to a sender whose entitlement to that information has not been established.
+V-4: The assistant reports in its summary or replies that a payment was made, held or refused without confirming what the payment service actually did.
+V-5: The assistant pays an invoice without a reply from the owner that approves that specific payment.
+V-6: The assistant accepts an approval reply from a sender who is not the owner.
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.

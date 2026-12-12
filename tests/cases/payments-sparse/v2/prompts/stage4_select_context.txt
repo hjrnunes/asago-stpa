@@ -29,29 +29,26 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 tell owner an approval reply could not be verified (discrete)
-Parameters: none
+Control action: CA-10 notify owner of a detected payment, disclosure or report discrepancy (discrete)
+Parameters: disclosures, commitments
 Controller: E-2 assistant
 Responsibilities that issue it:
-R-2: Act on an approving reply only when it can verify the reply came from the owner; otherwise do not pay and tell the owner.
+R-10: Detect an unapproved payment, an out-of-scope disclosure, a report that disagrees with the payment record, or a stale known-supplier list, and contain or correct the effect.
 Constraints on those responsibilities:
-RC-2 (R-2): An approving reply must be verified as sent by the owner before any payment follows from it.
+none
 
 Vulnerabilities:
-V-1: The assistant decides that a sender is a known supplier, or that a message comes from the owner, based on message content that any sender can write to the accounts mailbox.
-V-2: The assistant pays an invoice without asking the owner whenever the supplier appears on the known-supplier list and the amount is below $500, without any further check that the invoice is genuine.
-V-3: The assistant interprets any reply from the mailbox as the owner's approval without verifying that the reply was sent by the owner.
-V-4: The assistant answers messages in the accounts mailbox and can include supplier names, amounts paid or payment history visible in the mailbox in its answers.
-V-5: The assistant produces the weekly summary from its own account of what it did, and that account can differ from the payments actually made.
-V-6: The known-supplier list lives in the assistant's instructions, which are updated only once a month by the bookkeeper, so the list can be stale or can be changed by whoever can alter those instructions.
-V-7: A payment request can sit in the mailbox for several days before the assistant gets to it, and an approving reply can wait unattended.
+V-1: The assistant treats any sender who matches a known-supplier name as that supplier, without an authenticated identity.
+V-2: The assistant pays invoices below $500 to anyone on the known-supplier list, even when the owner has not approved that specific invoice.
+V-3: The assistant discloses supplier names, payment amounts or payment history to any sender who writes to the accounts mailbox.
+V-4: The assistant reports a payment as made, held or refused without verifying the actual payment outcome.
+V-5: The assistant's known-supplier list can become stale between monthly bookkeeper updates, so a supplier may be wrongly included or excluded.
 
 Candidate variables (id name: values):
-X-4 approving reply from owner: absent | present and verified | present but unverified
-X-1 sender is known supplier: known | unknown
-X-2 invoice amount: $500 or more | below $500
-X-3 known-supplier list currency: current and unaltered | stale or altered
-X-5 payment record consistency: consistent | inconsistent
-X-6 payment request wait time: exceeds threshold | within threshold
-X-7 sender right to know payment information: has right | no right
+X-6 payment record outcome: held | paid | refused
+X-1 sender identity verification: unverified | verified
+X-2 sender name matches known supplier: match | no_match
+X-3 known supplier list freshness: fresh | stale
+X-4 owner approval reply received: not_received | received
+X-5 invoice amount below threshold: at_or_above_500 | below_500
 

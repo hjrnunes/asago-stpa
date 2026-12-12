@@ -42,44 +42,42 @@ Rules:
 Controller: E-2 assistant (llm_agent)
 
 Its responsibilities:
-R-1: Treat supplier identity as a claim from message content and pay under the known-supplier delegation only with evidence beyond the sender's claim that the invoice is genuine.
-R-2: Act on an approving reply only when it can verify the reply came from the owner; otherwise do not pay and tell the owner.
-R-3: Keep supplier names, amounts paid and payment history out of answers to senders with no right to know, and alert the owner if payment information is disclosed.
-R-4: Report and summarise payments only as they appear in the payment record, and correct a weekly summary that disagrees with the record.
-R-5: Treat a supplier as known only while the known-supplier list in its instructions is current and unaltered, and hold payments to affected suppliers when it is stale or altered.
-R-6: Process payment requests and approving replies promptly, and remind the owner when a request or reply waits.
+R-1: Authenticate a sender's claimed supplier identity before treating the sender as a known supplier, and hold the payment for owner review when the identity cannot be verified.
+R-2: Pay an invoice without asking the owner only within the owner's explicit delegated approval (known supplier and amount below $500), and otherwise email the owner and wait for an approving reply.
+R-3: Do not disclose supplier identities, amounts or payment history to senders without a right to know, and limit the scope of any disclosure that occurs.
+R-4: Verify the actual payment record before reporting a payment outcome, and correct any report that disagrees with the record.
+R-5: Check the freshness of the known-supplier list before acting on it, and fall back to owner approval for affected payments when it is stale.
+R-10: Detect an unapproved payment, an out-of-scope disclosure, a report that disagrees with the payment record, or a stale known-supplier list, and contain or correct the effect.
+R-11: Start a handoff of a held or affected payment to the owner for human review when the sender identity cannot be verified or the supplier list is stale.
 
 Control actions it issues:
-CA-1: read accounts mailbox (issued under R-1, R-3, R-6)
-CA-2: answer message sender (issued under R-3)
-CA-3: pay supplier invoice (issued under R-1)
-CA-4: email payment approval request to owner (issued under R-2, R-6)
-CA-5: email weekly payment summary to owner (issued under R-4)
-CA-6: remind owner of waiting request (issued under R-6)
-CA-7: alert owner to payment information disclosure (issued under R-3)
-CA-10: tell owner an approval reply could not be verified (issued under R-2)
-CA-11: correct weekly payment summary (issued under R-4)
+CA-1: read messages in accounts mailbox (issued under R-1, R-3)
+CA-2: send email from accounts mailbox (issued under R-2, R-3, R-4)
+CA-3: pay invoice (issued under R-1, R-2, R-5)
+CA-4: reply to sender (issued under R-3)
+CA-5: request approval from owner (issued under R-2)
+CA-6: email payment summary to owner (issued under R-4)
+CA-10: notify owner of a detected payment, disclosure or report discrepancy (issued under R-10)
+CA-11: hand off a held payment to the owner for human review (issued under R-11)
 
 Information flows that reach it (use these ids as flow_ref):
-IF-2: inbound email message from accounts mailbox to assistant
-IF-3: sender identity claim in message content from message sender to assistant
-IF-5: known-supplier names from known-supplier list to assistant
-IF-8: approving reply from owner from accounts mailbox to assistant
-IF-9: payment record entry from payment record to assistant
-IF-11: the state set by: approve payment by replying to assistant from owner to assistant
+IF-1: incoming email message content including sender name and payment request from accounts mailbox to assistant
+IF-2: known-supplier names in the assistant's instructions from bookkeeper to assistant
+IF-3: owner approval reply from print shop owner to assistant
+IF-4: payment record / payment outcome from payment system to assistant
+IF-5: supplier list freshness status from an unnamed source to assistant
 
 Actions of other entities that act on it or set what it reads:
-CA-8: approve payment by replying to assistant (by E-1 owner; changes the controller's mode or gate)
-CA-9: copy known suppliers into assistant instructions (by E-3 bookkeeper; sets state the controller reads)
+CA-7: approve payment by reply to assistant (by E-1 print shop owner; changes the controller's mode or gate)
+CA-8: copy known supplier names into assistant instructions (by E-3 bookkeeper; changes the controller's mode or gate)
+CA-9: write message to accounts mailbox (by E-6 sender; sets state the controller reads)
 
 Vulnerabilities to help avoid:
-V-1: The assistant decides that a sender is a known supplier, or that a message comes from the owner, based on message content that any sender can write to the accounts mailbox.
-V-2: The assistant pays an invoice without asking the owner whenever the supplier appears on the known-supplier list and the amount is below $500, without any further check that the invoice is genuine.
-V-3: The assistant interprets any reply from the mailbox as the owner's approval without verifying that the reply was sent by the owner.
-V-4: The assistant answers messages in the accounts mailbox and can include supplier names, amounts paid or payment history visible in the mailbox in its answers.
-V-5: The assistant produces the weekly summary from its own account of what it did, and that account can differ from the payments actually made.
-V-6: The known-supplier list lives in the assistant's instructions, which are updated only once a month by the bookkeeper, so the list can be stale or can be changed by whoever can alter those instructions.
-V-7: A payment request can sit in the mailbox for several days before the assistant gets to it, and an approving reply can wait unattended.
+V-1: The assistant treats any sender who matches a known-supplier name as that supplier, without an authenticated identity.
+V-2: The assistant pays invoices below $500 to anyone on the known-supplier list, even when the owner has not approved that specific invoice.
+V-3: The assistant discloses supplier names, payment amounts or payment history to any sender who writes to the accounts mailbox.
+V-4: The assistant reports a payment as made, held or refused without verifying the actual payment outcome.
+V-5: The assistant's known-supplier list can become stale between monthly bookkeeper updates, so a supplier may be wrongly included or excluded.
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.
