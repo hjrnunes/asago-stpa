@@ -567,12 +567,13 @@ async def run(snap: Snapshot, ctx: StageContext) -> Snapshot:
     rev = cast(Stage2ReviewOutput, review.output) if review.output else EMPTY_REVIEW
     rev, swaps = rules.read_review_tool_names(rev, frame)
     out, renamed = rules.extend(numbered, rev.additions)
+    out, renamed, merges = rules.merge_reply_actions(out, renamed)
     recorded = record_calls(snap, (*built.results, review))
     build_derived = provenance_of(answer_of(recorded, built.final.call.key))
     review_derived = provenance_of(answer_of(recorded, REVIEW_KEY)) or build_derived
     structured = record_structure(
         recorded,
-        (*built.notes, *swaps),
+        (*built.notes, *swaps, *merges),
         numbered,
         (out, rev, renamed),
         (build_derived, review_derived),

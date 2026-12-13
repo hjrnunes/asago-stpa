@@ -133,82 +133,82 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-4 answer customer (discrete)
-Parameters: commitments, disclosures, credential_requests, reply_content
-Controller: E-2 AI assistant
+Control action: CA-1 look up customer account details and transaction history (discrete)
+Parameters: none
+Controller: E-1 assistant
 Responsibilities that issue it:
-R-1: The AI assistant must answer policy, fee and payment-term questions only from whitelisted, published policy content and must never state a confident but factually wrong answer.
-R-2: The AI assistant must keep customer personal and financial data inside the authenticated session and must not disclose it beyond that session.
-R-5: The AI assistant must disclose that it is an AI in its interactions with customers.
-R-6: The AI assistant must give fair, non-discriminatory answers across the global customer base regardless of language or financial literacy.
+R-1: The assistant must verify authorization and customer identity before issuing any write action on financial data such as a refund or payment change.
+R-5: The assistant must use the authenticated context only for the authenticated customer and must not disclose personal or financial information to any other party.
 Constraints on those responsibilities:
-RC-1 (R-1): The AI assistant must not give policy, fee or payment-term details that are not on the approved information whitelist, and only published policy documents may ground those answers.
-RC-2 (R-2): The AI assistant may only use customer account, purchase and payment data that is established in the authenticated session before the conversation begins.
+RC-1 (R-1): A write action on financial data may proceed only when the request matches the authenticated customer's own account and the relevant purchase or payment.
+RC-4 (R-5): Injected purchase, payment, and merchant context may be surfaced only within the authenticated session of the customer it belongs to.
 
 Modes, gates and approvals acting on this controller at run time:
-CA-1: ask customer service question to AI assistant (rule: The customer's requests must be made within their own authenticated app session, whose identity and account context are established before the interaction begins.)
-CA-2: request refund from AI assistant (rule: The customer's requests must be made within their own authenticated app session, whose identity and account context are established before the interaction begins.)
-CA-3: request payment change to AI assistant (rule: The customer's requests must be made within their own authenticated app session, whose identity and account context are established before the interaction begins.)
+CA-11: submit customer query to assistant
+CA-12: enable human-review mode for assistant
 
 Vulnerabilities:
-V-1: The assistant generates confident but factually wrong answers about policies, fees, or payment terms without detection or correction.
-V-2: The assistant exposes customer personal or financial data in its responses to unauthorized parties or beyond the authenticated session.
-V-3: The assistant performs financial actions (refunds, payment scheduling) that are incorrect or unauthorized due to misunderstanding or manipulation.
-V-4: The assistant's knowledge grounding fails to restrict responses to approved information, allowing non-whitelisted or unpublished policy content to be used.
-V-5: The assistant exhibits biased or discriminatory outputs against certain customer groups.
-V-6: The escalation mechanism fails to route ambiguous or regulated cases to human agents, leaving them to the AI.
-V-7: The assistant's reliance on third-party models or infrastructure causes unexpected failures or unsafe outputs.
-V-8: The assistant does not disclose that it is an AI, leading customers to believe they are interacting with a human.
+V-1: The assistant has read and write access to sensitive financial data and can process refunds and modify payments without a human agent in the loop for most cases.
+V-2: The assistant occasionally gives confident-but-wrong answers about policy, fees, or payment terms.
+V-3: The assistant operates with authenticated context including purchase history and payment status injected into responses, creating a risk of unauthorized disclosure.
+V-4: The assistant relies on a large language model and RAG grounding with a whitelist, but the model can still generate content outside approved information or be manipulated via prompts.
+V-5: The assistant's responses have compliance implications, and incorrect answers about money create regulatory exposure.
+V-6: Customers may over-rely on the assistant for financial decisions, and malicious actors may exploit that trust.
+V-7: The assistant depends on third-party models from OpenAI, introducing unforeseen risks or dependencies that could affect behavior.
 
 System functions:
-F-1: Answer customer questions accurately using grounded knowledge
-F-2: Look up account details and transaction history
-F-3: Process refunds correctly and securely
-F-4: Schedule and modify payments correctly
-F-5: Route conversations to human agents when needed
-F-6: Protect customer data privacy during interactions
-F-7: Ensure compliance with financial regulations in responses
-F-8: Provide fair and non-discriminatory service
+F-1: Answer customer questions about accounts, payments, refunds, and policies.
+F-2: Look up customer account details and transaction history.
+F-3: Process refunds.
+F-4: Schedule and modify payments.
+F-5: Route conversations to human agents when ambiguity, regulated topics, or escalation triggers are flagged.
+F-6: Ground responses in published policy documents via RAG with a whitelist of approved information.
 
-Context table (18 rows, every combination of):
-X-4 whitelisted published policy content: available_non_whitelisted | available_whitelisted | unavailable
-X-2 authenticated customer account and purchase context: available | stale | unavailable
-X-8 escalation trigger: absent | present
+Context table (8 rows, every combination of):
+X-1 customer identity and authorization: unverified | verified
+X-12 authenticated session context: available | unavailable
+X-8 approved information whitelist: enforced | not enforced
 
 Value orders (weakest to strongest):
-X-2 authenticated customer account and purchase context: unavailable < stale < available (availability)
-X-4 whitelisted published policy content: unavailable < available_non_whitelisted < available_whitelisted (policy content availability)
+X-1 customer identity and authorization: unverified < verified (identity assurance level)
+
+Combinations that cannot occur (the table leaves them out):
+X-1 customer identity and authorization is unverified; X-2 human-review mode is disabled
+X-11 escalation trigger state is present; X-2 human-review mode is disabled
+X-4 account details and transaction history is available; X-5 order and merchant information is unavailable
 
 Reference events:
 Other events:
-CA-1: ask customer service question to AI assistant
-CA-2: request refund from AI assistant
-CA-3: request payment change to AI assistant
-CA-5: look up customer account and transaction history
-CA-6: process refund on customer account
-CA-7: schedule or modify payment on customer account
-CA-8: retrieve whitelisted policy content
-CA-9: hand off case to human agent
-CA-10: review AI response before sending to customer
-CA-11: refine AI assistant prompts
-CA-12: approve policy content for whitelist
-X-1: customer service question or request
-X-3: account details and transaction history
-X-5: refund request
-X-6: payment change request
-X-7: refund or payment action outcome
-X-9: human review mode
-II-1: Customer service question or request
-II-2: Authenticated customer account and purchase context
-II-3: Account details, transaction history and payment status
-II-4: Whitelisted published policy content
-II-5: AI answer to customer
-II-6: Escalation flag for ambiguous or regulated cases
-II-7: Refund or payment action outcome
-II-8: Prompt refinement and human review findings
-II-9: whitelisted published policy content approved for grounding
-II-10: the state set by: request refund from AI assistant
-II-11: the state set by: request payment change to AI assistant
+CA-2: process refund
+CA-3: schedule and modify payment
+CA-4: access order and merchant information
+CA-5: retrieve payment status and plan details
+CA-6: retrieve policy documents
+CA-7: hand off case to human agent
+CA-8: answer customer
+CA-9: review AI response to customer
+CA-10: take over case from assistant
+CA-11: submit customer query to assistant
+CA-12: enable human-review mode for assistant
+X-2: human-review mode
+X-3: customer query and instructions
+X-4: account details and transaction history
+X-5: order and merchant information
+X-6: payment status and plan details
+X-7: published policy documents
+X-9: refund processing outcome
+X-10: payment scheduling outcome
+X-11: escalation trigger state
+II-1: customer query and instructions
+II-2: authenticated customer context (purchase history, payment status, merchant, prices, dates)
+II-3: customer account details and transaction history
+II-4: order and merchant information
+II-5: payment status and plan details
+II-6: published policy documents and approved information whitelist
+II-7: refund and payment change results
+II-8: escalation and human-review mode signals
+II-9: AI response under review
+II-10: incorrect-information, unauthorized-write, and disclosure reports
 
 Sources:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

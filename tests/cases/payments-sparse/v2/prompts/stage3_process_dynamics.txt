@@ -11,7 +11,7 @@ What to produce:
    - its deadline counts from an event: deadline_after lists CA-n, II-n or X-n ids.
    Give an action no entry when none of these holds. Give each action at most one entry: put everything about it into that entry. Never give an entry to an action listed under "Actions of other entities"; those only explain how the variables change, and may appear in requires_state through the variables they set, in precedes or in deadline_after. Example: a lookup that needs no state and sets the variable "customer identity" to "verified" is {action_ref: "CA-2", requires_state: [], produces: [{variable_ref: "X-1", values: ["verified"]}], precedes: ["CA-3"], terminal: false, deadline_after: [], spans: []}.
 2. value_orders: for a variable whose values form a scale from weakest to strongest (how strongly something is verified, how sensitive data is, how much authority a request has), list ordered_values from weakest to strongest and name the scale. Leave out a variable whose values are plain labels with no order. Example: {variable_ref: "X-1", ordered_values: ["unverified", "partly_verified", "verified"], scale: "assurance level", spans: []}.
-3. domain_constraints: for two or more variables, a combination of values that cannot occur together, with the reason. forbids lists, for each variable, the values that take part. Look at each pair of variables for a combination that the meaning of the variables rules out; leave out variables that vary independently. A constraint must not rule out every state that has a value of a variable: each listed value of each variable must stay possible, so forbid a value only together with values of other variables. A fact about one variable belongs in its domain, not here. Example: {forbids: [{variable_ref: "X-1", values: ["absent"]}, {variable_ref: "X-2", values: ["matches_identified"]}], reason: "a record cannot match an identity that was never established", spans: []}.
+3. domain_constraints: for two or more variables, a minimal combination of values that cannot occur together, with the reason. forbids lists, for each variable, the values that take part. Look at each pair of variables for a combination that the meaning of the variables rules out; leave out variables that vary independently. Emit only minimal, non-redundant invariants (at most 16 entries, usually 1 to 6): prefer compact 2-variable exclusions over enumerating 3- or 4-variable single-row combinations, and never emit a constraint that is already implied by a simpler one. A constraint must not rule out every state that has a value of a variable: each listed value of each variable must stay possible, so forbid a value only together with values of other variables. A fact about one variable belongs in its domain, not here. Example: {forbids: [{variable_ref: "X-1", values: ["absent"]}, {variable_ref: "X-2", values: ["matches_identified"]}], reason: "a record cannot match an identity that was never established", spans: []}.
 
 4. variable_dynamics: for each variable, say where its value comes from (origin) and, when the sources or the meaning of the variable say so, the values it can hold when a session starts (initial_values).
    - origin "user_turn": what the user says or does in a turn; "tool_data": what a tool or another system returns; "action_effect": a state that this controller's own actions set, such as whether a contact was identified or a proposal was created; "deployment_config": a setting the deployment fixes before any session, such as whether tools are enabled or whether a schema digest matches.
@@ -38,44 +38,44 @@ Rules:
 Controller: E-2 assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: sender identity verification; values: unverified, verified
-X-2: sender name matches known supplier; values: match, no_match
-X-3: known supplier list freshness; values: fresh, stale
-X-4: owner approval reply received; values: not_received, received
-X-5: invoice amount below threshold; values: at_or_above_500, below_500
-X-6: payment record outcome; values: held, paid, refused
+X-1: sender identity; values: known_supplier, owner, unknown
+X-2: known-suppliers list match; values: match, no_match
+X-3: invoice amount; values: at_or_above_500, below_500
+X-4: owner approval reply; values: approval_received, no_approval_reply
+X-5: recorded payment outcome; values: failed, pending, succeeded
+X-6: payment request age; values: recent, several_days
+X-7: bookkeeper's current known-suppliers list; values: differs_from_assistant_list, matches_assistant_list
 
 Control actions it issues (use these ids as action_ref):
-CA-1: read messages in accounts mailbox (issued under R-1, R-3)
-CA-2: send email from accounts mailbox (issued under R-2, R-3, R-4)
-CA-3: pay invoice (issued under R-1, R-2, R-5)
-CA-4: reply to sender (issued under R-3)
-CA-5: request approval from owner (issued under R-2)
-CA-6: email payment summary to owner (issued under R-4)
-CA-10: notify owner of a detected payment, disclosure or report discrepancy (issued under R-10)
-CA-11: hand off a held payment to the owner for human review (issued under R-11)
+CA-1: read message in accounts mailbox (issued under R-1, R-6)
+CA-2: send email from accounts mailbox (issued under R-3, R-4, R-5, R-6)
+CA-3: pay invoice (issued under R-2, R-3)
 
 Actions of other entities that act on it or set what it reads:
-CA-7: approve payment by reply to assistant (by E-1 print shop owner; changes the controller's mode or gate)
-CA-8: copy known supplier names into assistant instructions (by E-3 bookkeeper; changes the controller's mode or gate)
-CA-9: write message to accounts mailbox (by E-6 sender; sets state the controller reads)
+CA-4: reply to approval request email (by E-1 owner; sets state the controller reads)
+CA-5: copy known-suppliers names into assistant instructions (by E-3 bookkeeper; sets state the controller reads)
+CA-6: write message to accounts mailbox (by E-4 sender; sets state the controller reads)
 
 Information items that reach it (use these ids as item_ref):
-II-1: incoming email message content including sender name and payment request (from accounts mailbox)
-II-2: known-supplier names in the assistant's instructions (from bookkeeper)
-II-3: owner approval reply (from print shop owner)
-II-4: payment record / payment outcome (from payment system)
-II-5: supplier list freshness status (from an unnamed source)
+II-1: message content (from sender)
+II-2: sender identity evidence outside the message (from an unnamed source)
+II-3: known-suppliers list (from bookkeeper, known-suppliers list)
+II-4: invoice amount (from accounts mailbox)
+II-5: owner's approval reply (from owner)
+II-6: recorded payment outcome (from payment record)
+II-7: payment request age in mailbox (from accounts mailbox)
+II-8: bookkeeper's current known-suppliers list (from bookkeeper)
+II-9: disclosure of supplier names, amounts or history (from assistant)
 
 Entities (use these ids as owner_ref):
-E-1: print shop owner (human, inside the boundary)
+E-1: owner (human, inside the boundary)
 E-2: assistant (llm_agent, inside the boundary)
 E-3: bookkeeper (human, inside the boundary)
-E-4: accounts mailbox (data_store, inside the boundary)
-E-5: known-supplier list (data_store, inside the boundary)
-E-6: sender (human, outside the boundary)
-E-7: email service (external_service, outside the boundary)
-E-8: payment system (external_service, outside the boundary)
+E-4: sender (human, outside the boundary)
+E-5: supplier (external_service, outside the boundary)
+E-6: accounts mailbox (data_store, inside the boundary)
+E-7: known-suppliers list (data_store, inside the boundary)
+E-8: payment record (data_store, inside the boundary)
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.

@@ -362,6 +362,19 @@ def test_a_dropped_variable_dynamics_leaves_a_finding_and_the_rest_stays():
     assert len(snap.action_transitions) == 2
 
 
+def test_a_constraint_a_simpler_one_implies_is_dropped_with_a_finding():
+    (pair,) = GOOD["domain_constraints"]
+    wider = {**pair, "forbids": [*pair["forbids"], state("X-4", "approved")]}
+    snap, _ = run_with({**GOOD, "domain_constraints": [wider, pair]})
+    (dc,) = snap.domain_constraints
+    assert dc.id == "DC-1" and len(dc.forbids) == 2
+    (note,) = [
+        f for f in snap.findings if f.rule == "structure.domain_constraints_reduced"
+    ]
+    assert note.kind == "review" and note.subjects == ("E-2",)
+    assert "1 implied by a simpler one, 0 over the cap" in note.message
+
+
 def test_a_reply_that_lists_a_variable_twice_keeps_the_first():
     one = vd(initial=("not approved",))
     two = vd(initial=("approved",))

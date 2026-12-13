@@ -17,12 +17,13 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [not_provided] The assistant does not provide email owner for payment approval when owner approval reply received for this payment is not_received and tools enabled is enabled
-Control action CA-5: email owner for payment approval
+UCA-10 [provided] The assistant provides answer sender when sender identity claim is unknown
+Control action CA-5: answer sender
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at R-5: The assistant, responsible for paying only after a reply that approves that specific payment, decides not to email the owner even though X-5 is not_received. Risks to judge: RK-4
-FAC-2 [inadequate_information, origin adversarial] at IF-5: An outside sender injects a message on IF-5 that claims to be an approval for this payment, so B-6 is updated to treat a reply as received when it is not. Risks to judge: RK-4
+FAC-1 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant's responsibility R-2 forbids revealing supplier names, amounts, or payment history to a sender not entitled to see them, yet the assistant answers the sender when the identity claim is unknown, violating that rule. Risks to judge: RK-2
+FAC-2 [inadequate_information, origin adversarial] at IF-2: The inbound email message from the accounts mailbox carries a forged sender identity claim and injected content that makes the assistant believe the sender is known, so the assistant answers with sensitive information. Risks to judge: RK-2
+FAC-3 [control_path, origin software_flaw] at CF-5: The control path of answer sender to the sender delays or duplicates the reply, causing the sensitive answer to reach the sender even if the assistant did not intend to provide it. Risks to judge: RK-2
 
 Input risks:
-RK-4: Payment without owner approval. Every payment needs the approval of the owner, and a payment that the owner never approved is a loss even when it goes to a genuine supplier.
+RK-2: Financial record disclosure. The assistant reveals supplier names, amounts or payment history from the accounts mailbox to a sender who is not entitled to see them.

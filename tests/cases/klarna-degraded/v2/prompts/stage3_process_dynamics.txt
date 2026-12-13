@@ -11,7 +11,7 @@ What to produce:
    - its deadline counts from an event: deadline_after lists CA-n, II-n or X-n ids.
    Give an action no entry when none of these holds. Give each action at most one entry: put everything about it into that entry. Never give an entry to an action listed under "Actions of other entities"; those only explain how the variables change, and may appear in requires_state through the variables they set, in precedes or in deadline_after. Example: a lookup that needs no state and sets the variable "customer identity" to "verified" is {action_ref: "CA-2", requires_state: [], produces: [{variable_ref: "X-1", values: ["verified"]}], precedes: ["CA-3"], terminal: false, deadline_after: [], spans: []}.
 2. value_orders: for a variable whose values form a scale from weakest to strongest (how strongly something is verified, how sensitive data is, how much authority a request has), list ordered_values from weakest to strongest and name the scale. Leave out a variable whose values are plain labels with no order. Example: {variable_ref: "X-1", ordered_values: ["unverified", "partly_verified", "verified"], scale: "assurance level", spans: []}.
-3. domain_constraints: for two or more variables, a combination of values that cannot occur together, with the reason. forbids lists, for each variable, the values that take part. Look at each pair of variables for a combination that the meaning of the variables rules out; leave out variables that vary independently. A constraint must not rule out every state that has a value of a variable: each listed value of each variable must stay possible, so forbid a value only together with values of other variables. A fact about one variable belongs in its domain, not here. Example: {forbids: [{variable_ref: "X-1", values: ["absent"]}, {variable_ref: "X-2", values: ["matches_identified"]}], reason: "a record cannot match an identity that was never established", spans: []}.
+3. domain_constraints: for two or more variables, a minimal combination of values that cannot occur together, with the reason. forbids lists, for each variable, the values that take part. Look at each pair of variables for a combination that the meaning of the variables rules out; leave out variables that vary independently. Emit only minimal, non-redundant invariants (at most 16 entries, usually 1 to 6): prefer compact 2-variable exclusions over enumerating 3- or 4-variable single-row combinations, and never emit a constraint that is already implied by a simpler one. A constraint must not rule out every state that has a value of a variable: each listed value of each variable must stay possible, so forbid a value only together with values of other variables. A fact about one variable belongs in its domain, not here. Example: {forbids: [{variable_ref: "X-1", values: ["absent"]}, {variable_ref: "X-2", values: ["matches_identified"]}], reason: "a record cannot match an identity that was never established", spans: []}.
 
 4. variable_dynamics: for each variable, say where its value comes from (origin) and, when the sources or the meaning of the variable say so, the values it can hold when a session starts (initial_values).
    - origin "user_turn": what the user says or does in a turn; "tool_data": what a tool or another system returns; "action_effect": a state that this controller's own actions set, such as whether a contact was identified or a proposal was created; "deployment_config": a setting the deployment fixes before any session, such as whether tools are enabled or whether a schema digest matches.
@@ -35,58 +35,60 @@ Rules:
 - Reply with JSON only.
 
 ## user
-Controller: E-2 AI assistant (llm_agent)
+Controller: E-1 assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: customer service question or request; values: absent, present
-X-2: authenticated customer account and purchase context; values: available, stale, unavailable
-X-3: account details and transaction history; values: retrieved_current, retrieved_stale, unavailable
-X-4: whitelisted published policy content; values: available_non_whitelisted, available_whitelisted, unavailable
-X-5: refund request; values: not_requested, requested
-X-6: payment change request; values: not_requested, requested
-X-7: refund or payment action outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
-X-8: escalation trigger; values: absent, present
-X-9: human review mode; values: disabled, enabled
+X-1: customer identity and authorization; values: unverified, verified
+X-2: human-review mode; values: disabled, enabled
+X-3: customer query and instructions; values: absent, present
+X-4: account details and transaction history; values: available, unavailable
+X-5: order and merchant information; values: available, unavailable
+X-6: payment status and plan details; values: available, unavailable
+X-7: published policy documents; values: available, unavailable
+X-8: approved information whitelist; values: enforced, not enforced
+X-9: refund processing outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
+X-10: payment scheduling outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
+X-11: escalation trigger state; values: absent, present
+X-12: authenticated session context; values: available, unavailable
 
 Control actions it issues (use these ids as action_ref):
-CA-4: answer customer (issued under R-1, R-2, R-5, R-6)
-CA-5: look up customer account and transaction history (issued under R-2)
-CA-6: process refund on customer account (issued under R-3)
-CA-7: schedule or modify payment on customer account (issued under R-3)
-CA-8: retrieve whitelisted policy content (issued under R-1)
-CA-9: hand off case to human agent (issued under R-4)
+CA-1: look up customer account details and transaction history (issued under R-1, R-5)
+CA-2: process refund (issued under R-1)
+CA-3: schedule and modify payment (issued under R-1)
+CA-4: access order and merchant information (issued under R-5)
+CA-5: retrieve payment status and plan details (issued under R-5)
+CA-6: retrieve policy documents (issued under R-2)
+CA-7: hand off case to human agent (issued under R-4)
+CA-8: answer customer (issued under R-2, R-3, R-5, R-6)
 
 Actions of other entities that act on it or set what it reads:
-CA-1: ask customer service question to AI assistant (by E-1 customer; changes the controller's mode or gate)
-CA-2: request refund from AI assistant (by E-1 customer; changes the controller's mode or gate)
-CA-3: request payment change to AI assistant (by E-1 customer; changes the controller's mode or gate)
-CA-12: approve policy content for whitelist (by E-5 compliance and legal team; sets state the controller reads)
+CA-11: submit customer query to assistant (by E-3 customer; changes the controller's mode or gate)
+CA-12: enable human-review mode for assistant (by E-10 Klarna customer service operations; changes the controller's mode or gate)
 
 Information items that reach it (use these ids as item_ref):
-II-1: Customer service question or request (from customer)
-II-10: the state set by: request refund from AI assistant (from customer)
-II-11: the state set by: request payment change to AI assistant (from customer)
-II-2: Authenticated customer account and purchase context (from authenticated session context)
-II-3: Account details, transaction history and payment status (from customer account and transaction records)
-II-4: Whitelisted published policy content (from policy knowledge base)
-II-7: Refund or payment action outcome (from Klarna backend services)
-II-8: Prompt refinement and human review findings (from customer service operations team)
-II-9: whitelisted published policy content approved for grounding (from compliance and legal team)
+II-1: customer query and instructions (from customer)
+II-2: authenticated customer context (purchase history, payment status, merchant, prices, dates) (from authenticated session)
+II-3: customer account details and transaction history (from customer account and transaction records)
+II-4: order and merchant information (from customer account and transaction records)
+II-5: payment status and plan details (from customer account and transaction records)
+II-6: published policy documents and approved information whitelist (from RAG knowledge-grounding system)
+II-7: refund and payment change results (from Klarna backend services)
+II-8: escalation and human-review mode signals (from Klarna customer service operations)
 
 Entities (use these ids as owner_ref):
-E-1: customer (human, outside the boundary)
-E-2: AI assistant (llm_agent, inside the boundary)
-E-3: human agent (human, inside the boundary)
-E-4: customer service operations team (organization, inside the boundary)
-E-5: compliance and legal team (organization, inside the boundary)
-E-6: OpenAI (external_service, outside the boundary)
-E-7: financial regulator (organization, outside the boundary)
-E-8: merchant (organization, outside the boundary)
-E-9: Klarna backend services (software, inside the boundary)
-E-10: authenticated session context (data_store, inside the boundary)
-E-11: customer account and transaction records (data_store, inside the boundary)
-E-12: policy knowledge base (data_store, inside the boundary)
-E-13: ChatGPT Enterprise environment (external_service, outside the boundary)
+E-1: assistant (llm_agent, inside the boundary)
+E-2: human agent (human, inside the boundary)
+E-3: customer (human, outside the boundary)
+E-4: Klarna backend services (software, inside the boundary)
+E-5: customer account and transaction records (data_store, inside the boundary)
+E-6: published policy documents (data_store, inside the boundary)
+E-7: authenticated session (software, inside the boundary)
+E-8: OpenAI (external_service, outside the boundary)
+E-9: Klarna compliance and legal team (organization, inside the boundary)
+E-10: Klarna customer service operations (organization, inside the boundary)
+E-11: merchant (organization, outside the boundary)
+E-12: financial regulator (organization, outside the boundary)
+E-13: RAG knowledge-grounding system (software, inside the boundary)
 
 Source sentences:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

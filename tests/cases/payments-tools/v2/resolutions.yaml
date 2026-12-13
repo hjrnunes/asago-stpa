@@ -1,8 +1,11 @@
+# The bookkeeper's monthly paste is the practice that stands today. The
+# procedures note describes an earlier arrangement, so its nightly reading goes.
+# The digest is the sha256 of the checked-in analysis.json that the reviewer read.
 - conflict: CCF-1
-  bundle_sha256: 7a1f992996231f6aeae75dc895a687a3d8571ef50b7a2b8137dffa9b0e3dff80
+  bundle_sha256: 3dc0169b3ed667c7655c49a3600436e5c3c23ba65077c0d5ee1e2de63b9c36c1
   claims:
-    - [CL-10, 0]
-    - [CL-11, 0]
+    - [CL-8, 0]
+    - [CL-9, 0]
   outcome: keep
-  keep: [CL-11]
-  reason: "SP-11 states the bookkeeper pastes the supplier names into the assistant instructions once a month; keep the monthly claim (the planted-pair decision, confirmed by the user)."
+  keep: [CL-8]
+  reason: The procedures note predates the current process. The bookkeeper pastes the supplier names into the assistant's instructions once a month, so the monthly reading describes how the list is kept up to date.

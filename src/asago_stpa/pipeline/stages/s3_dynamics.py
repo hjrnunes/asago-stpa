@@ -9,6 +9,7 @@ that list a domain has nothing to relate and is skipped.
 
 import asyncio
 
+from asago_stpa.logic.constraints import MAX_DOMAIN_CONSTRAINTS, minimal_positions
 from asago_stpa.model.base import ProvenanceRef, cube
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import Snapshot, with_added
@@ -23,9 +24,10 @@ from asago_stpa.model.structure import (
 from asago_stpa.pipeline.alloc import new_ids
 from asago_stpa.pipeline.calls import Call, CallResult, ask, record_calls
 from asago_stpa.pipeline.prompts.s3 import dynamics_prompt
-from asago_stpa.pipeline.schemas.s3 import Stage3DynamicsOutput
+from asago_stpa.pipeline.schemas.s3 import DomainConstraintOut, Stage3DynamicsOutput
 from asago_stpa.pipeline.stage import StageContext
 from asago_stpa.pipeline.stages.s3_common import (
+    CONSTRAINTS_REDUCED_RULE,
     ITEM_CLASSIFICATION_RULE,
     STRUCTURE_RULE,
     VAR_DYNAMICS_RULE,
@@ -46,11 +48,29 @@ from asago_stpa.pipeline.validators.s3_structure import (
 Origin = tuple[ProvenanceRef, ...]
 
 
+def reduced_constraints(
+    out: Stage3DynamicsOutput,
+) -> tuple[tuple[DomainConstraintOut, ...], int, int]:
+    """The constraints that no other one subsumes, at most
+    `MAX_DOMAIN_CONSTRAINTS`, with the number dropped as subsumed and as over
+    the cap."""
+    given = out.domain_constraints
+    minimal = minimal_positions([cube(merged(c.forbids)) for c in given])
+    kept = minimal[:MAX_DOMAIN_CONSTRAINTS]
+    return (
+        tuple(given[i] for i in kept),
+        len(given) - len(minimal),
+        len(minimal) - len(kept),
+    )
+
+
 def add_constraints(
     snap: Snapshot, controller: str, out: Stage3DynamicsOutput, origin: Origin
 ) -> Snapshot:
-    """One domain constraint per constraint of the reply."""
-    ids = new_ids(snap, "DomainConstraint", len(out.domain_constraints))
+    """One domain constraint per constraint of the reply that is not redundant,
+    and one finding when some were dropped."""
+    kept, subsumed, capped = reduced_constraints(out)
+    ids = new_ids(snap, "DomainConstraint", len(kept))
     records = [
         DomainConstraint(
             id=i,
@@ -61,9 +81,19 @@ def add_constraints(
             evidence=evidence_of(c.spans),
             derived_from=origin,
         )
-        for i, c in zip(ids, out.domain_constraints, strict=True)
+        for i, c in zip(ids, kept, strict=True)
     ]
-    return with_added(snap, *records)
+    snap = with_added(snap, *records)
+    if not subsumed and not capped:
+        return snap
+    message = (
+        f"The domain constraints of {controller} were reduced to {len(kept)}: "
+        f"{subsumed} implied by a simpler one, {capped} over the cap of "
+        f"{MAX_DOMAIN_CONSTRAINTS}."
+    )
+    return with_findings(
+        snap, CONSTRAINTS_REDUCED_RULE, [((controller,), message)], origin
+    )
 
 
 def add_orders(snap: Snapshot, out: Stage3DynamicsOutput, origin: Origin) -> Snapshot:
