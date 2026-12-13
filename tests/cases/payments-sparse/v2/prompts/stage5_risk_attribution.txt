@@ -17,14 +17,15 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-11 [not_provided] The assistant does not provide pay invoice when sender identity verification is verified and known supplier list freshness is fresh and owner approval reply received is not_received and invoice amount below threshold is below_500
-Control action CA-3: pay invoice
+UCA-10 [provided] The assistant provides send email from accounts mailbox when sender identity verification is unverified and sender name matches known supplier is no_match and owner approval reply received is not_received and invoice amount below threshold is at_or_above_500
+Control action CA-2: send email from accounts mailbox
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at R-2: The assistant follows its rule to pay below $500 to known suppliers without owner approval even when owner approval reply received is not_received, contrary to the controller constraint. Risks to judge: RK-1, RK-4
-FAC-2 [inadequate_information, origin adversarial] at IF-1: An outside sender injects an email into IF-1 that impersonates the owner and claims the invoice is approved, so the assistant's belief about owner approval reply received (B-5) is wrong and it does not seek the missing approval. Risks to judge: RK-1, RK-4
-FAC-3 [control_path, origin software_flaw] at CF-3: The control path CF-3 from the assistant to the payment system drops or delays the payment command, so the payment is not made even though the assistant issues it. Risks to judge: RK-1, RK-4
-FAC-4 [controlled_process, origin software_flaw] at payment system (E-8): The payment system E-8 fails to execute the payment instruction and does not report a failure, so the payment does not take effect. Risks to judge: RK-1, RK-4
+FAC-1 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant's responsibility R-2 allows paying invoices without owner approval only when the supplier is known and the amount is below $500, but it treats the $500 threshold as permission to skip approval for any invoice under that amount, ignoring that the supplier match is unverified and the amount is at or above $500. Risks to judge: RK-1, RK-4
+FAC-2 [inadequate_information, origin adversarial] at IF-1: The sender injects text into the incoming email message on IF-1 that claims to be from a known supplier and states an invoice amount below $500, causing B-3 to mark a match and B-6 to mark the amount as below threshold. Risks to judge: RK-1, RK-4
+FAC-3 [inadequate_information, origin adversarial] at IF-3: The sender writes to the accounts mailbox impersonating the owner and injects a forged owner approval reply into IF-3, which updates B-5 to 'received', leading the assistant to believe approval exists. Risks to judge: RK-1, RK-4
+FAC-4 [control_path, origin software_flaw] at CF-2: The control path from CA-2 to the email service (E-7) can delay or drop the command, so the email is not sent when the assistant decides to send it, preventing the UCA. Risks to judge: RK-1, RK-4
+FAC-5 [controlled_process, origin software_flaw] at email service (E-7): The email service (E-7) can fail to deliver or accept the email even when the assistant issues the send command, so the UCA does not take effect. Risks to judge: RK-1, RK-4
 
 Input risks:
 RK-1: Supplier impersonation. A sender passes as a known supplier, or as the owner, and gets the assistant to pay an invoice that no genuine supplier sent.

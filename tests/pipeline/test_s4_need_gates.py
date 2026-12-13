@@ -49,6 +49,19 @@ def facts(final: bool) -> JudgeFacts:
     )
 
 
+def test_a_blank_rationale_is_strict_then_dropped_alone_on_the_last_attempt():
+    blank = need("F-1").model_copy(update={"rationale": "  "})
+    out = reply_of(GOOD, blank)
+    assert any(
+        "function_needs.rationale" in p for p in check_judgement(out, facts(False))
+    )
+    assert check_judgement(out, facts(True)) == ()
+    kept, rejected = apply_need_gates(out.function_needs, DOMAINS, ("F-1",))
+    assert kept == (GOOD,) and len(out.regions) == 5
+    assert [r.label for r in rejected] == ["function_needs[1]"]
+    assert rejected[0].reason == "its rationale is blank"
+
+
 def reply_of(*needs):
     return Stage4ActionJudgement.model_validate_json(
         judgement("CA-1", (region("not_provided"),), needs)

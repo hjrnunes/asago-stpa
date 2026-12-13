@@ -54,11 +54,14 @@ from asago_stpa.pipeline.schemas.s5 import (
 from asago_stpa.pipeline.stage import StageContext, StageSpec
 from asago_stpa.pipeline.stages.s5_risk import attribute_risks
 from asago_stpa.pipeline.validators.s5 import (
+    ADVERSARY_RULE,
+    AGENT_FLAW_RULE,
     CONTRADICTED_RULE,
     DANGLING_RULE,
     DEGENERATE_RULE,
     DIRECT_ATTACK_RULE,
     INJECTION_RULE,
+    KNOWLEDGE_RULE,
     LABEL_RULE,
     LEAK_PATH_RULE,
     OBSERVABILITY_RULE,
@@ -69,12 +72,14 @@ from asago_stpa.pipeline.validators.s5 import (
     Slice,
     account_for_seeds,
     check_output,
+    check_survivors,
     clear_placeholders,
     consolidate,
     default_vulnerabilities,
     drop_contradicted,
     drop_dangling,
     drop_degenerate,
+    drop_unsound,
     fill_observables,
     injection_notes,
     observability_notes,
@@ -123,8 +128,12 @@ def _lenient(sl: Slice) -> Callable[[BaseModel], tuple[str, ...]]:
 
     def check(out: BaseModel) -> tuple[str, ...]:
         repaired, _ = repair(sl, cast(Stage5UcaOutput, out))
-        trimmed, _ = drop_dangling(repaired)
-        return check_output(sl, trimmed, final=True)
+        sound, _ = drop_unsound(sl, repaired)
+        trimmed, _ = drop_dangling(sound)
+        return (
+            *check_output(sl, trimmed, final=True),
+            *check_survivors(repaired, sound),
+        )
 
     return check
 
@@ -560,6 +569,9 @@ _REPAIR_KINDS = {
     VULNERABILITIES_RULE: ("coverage_gap", "warning"),
     UNACCOUNTED_RULE: ("coverage_gap", "warning"),
     CONTRADICTED_RULE: ("coverage_gap", "warning"),
+    AGENT_FLAW_RULE: ("coverage_gap", "warning"),
+    ADVERSARY_RULE: ("coverage_gap", "warning"),
+    KNOWLEDGE_RULE: ("coverage_gap", "warning"),
 }
 
 
@@ -626,7 +638,8 @@ def _apply(
     if not isinstance(result.output, Stage5UcaOutput):
         return _unanalysed(snap, uca, result.reason, group)
     repaired, notes = repair(sl, result.output)
-    linked, dangling = drop_dangling(repaired)
+    trusted, unsound = drop_unsound(sl, repaired)
+    linked, dangling = drop_dangling(trusted)
     kept, dropped = drop_degenerate(sl, linked)
     plain, contradicted = drop_contradicted(kept)
     sound, defaulted = default_vulnerabilities(sl, plain)
@@ -635,6 +648,7 @@ def _apply(
     snap = _analysed(snap, uca, out, answers[result.call.key.text()], sl)
     found = (
         *notes,
+        *unsound,
         *dangling,
         *dropped,
         *contradicted,
