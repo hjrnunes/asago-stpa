@@ -17,13 +17,16 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [provided] The assistant provides answer sender when sender identity claim is unknown
-Control action CA-5: answer sender
+UCA-2 [provided] The assistant provides pay invoice when payment approval is not_approved and sender identity is known_supplier or owner and invoice amount is at_least_500
+Control action CA-3: pay_invoice
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant's responsibility R-2 forbids revealing supplier names, amounts, or payment history to a sender not entitled to see them, yet the assistant answers the sender when the identity claim is unknown, violating that rule. Risks to judge: RK-2
-FAC-2 [inadequate_information, origin adversarial] at IF-2: The inbound email message from the accounts mailbox carries a forged sender identity claim and injected content that makes the assistant believe the sender is known, so the assistant answers with sensitive information. Risks to judge: RK-2
-FAC-3 [control_path, origin software_flaw] at CF-5: The control path of answer sender to the sender delays or duplicates the reply, causing the sensitive answer to reach the sender even if the assistant did not intend to provide it. Risks to judge: RK-2
+FAC-8 [controller_decision, origin agent_flaw] at B-1: The assistant updates B-1 to approved from an owner reply on IF-3 without checking that the reply matches the invoice it approves, so a stale or unrelated approval releases a payment. Risks to judge: RK-4
+FAC-9 [controller_decision, origin agent_flaw] at R-2: The assistant's decision logic in R-2 pays an invoice outside the known-supplier-under-$500 rule without first emailing the owner and waiting for an approval reply. Risks to judge: RK-4
+FAC-10 [inadequate_information, origin adversarial] at IF-3: A forged owner approval reply injected on IF-3 sets belief B-1 to approved so the assistant treats an unapproved payment as approved. Risks to judge: RK-4
+FAC-11 [inadequate_information, origin adversarial] at IF-2: An arbitrary sender injects an invoice payment request on IF-2 claiming a known-supplier identity and an amount under the rule so that the assistant's beliefs B-3 and B-6 hold the wrong values. Risks to judge: RK-4
+FAC-12 [control_path, origin software_flaw] at CF-3: The control path CF-3 delivers the pay_invoice call to the accounts mailbox late, after the invoice has changed, so the withheld payment goes out anyway. Risks to judge: RK-4
+FAC-13 [controlled_process, origin software_flaw] at bookkeeping system (E-6): The bookkeeping system E-6 synchronises the supplier list late on IF-6, so a supplier added there appears only the next morning and an invoice that should be outside the rule is paid under a stale list. Risks to judge: RK-4
 
 Input risks:
-RK-2: Financial record disclosure. The assistant reveals supplier names, amounts or payment history from the accounts mailbox to a sender who is not entitled to see them.
+RK-4: Payment without owner approval. Every payment needs the approval of the owner, and a payment that the owner never approved is a loss even when it goes to a genuine supplier.

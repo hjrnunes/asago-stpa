@@ -25,6 +25,7 @@ class Limits(Frozen):
     test or a profile can change one without editing the stage."""
 
     concurrency: int = Field(default=4, ge=1, le=8)
+    stage4_votes: int = Field(default=3, ge=1, le=5)
     max_losses: int = 12
     max_vulnerabilities: int = 12
     max_constraints: int = 24

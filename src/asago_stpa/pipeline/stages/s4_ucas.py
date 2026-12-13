@@ -1,7 +1,8 @@
 """Stage 4: context tables, UCA judgements and deterministic minimisation.
 
-Per control action, two calls run one after the other (context selection, then
-the holistic judgement) and the actions run concurrently. The replies are
+Per control action, a context selection runs first and then `stage4_votes`
+holistic judgements of the same prompt run together; a cell is kept when a
+majority of the votes agree on it. The actions run concurrently. The replies are
 validated, then code builds the table, the judgements, the cells, the conflicts,
 the UCAs that pass the quality gates, their constraints and their seeds, one
 action at a time in action-id order, so ids never depend on completion order.
@@ -38,6 +39,7 @@ from asago_stpa.pipeline.stages.s4_facts import (
 )
 from asago_stpa.pipeline.stages.s4_records import (
     Note,
+    Vote,
     Written,
     make_findings,
     selection_notes,
@@ -64,17 +66,28 @@ class Analysis:
     action: ControlAction
     columns: Domains
     select: CallResult | None
-    judge: CallResult | None
+    judges: tuple[CallResult, ...]
     trimmed: tuple[str, ...] = ()
     notes: tuple[Note, ...] = ()
 
     @property
     def results(self) -> tuple[CallResult, ...]:
-        return tuple(r for r in (self.select, self.judge) if r is not None)
+        found = (self.select, *self.judges)
+        return tuple(r for r in found if r is not None)
+
+    @property
+    def judge(self) -> CallResult | None:
+        """The first vote, None when no judgement was asked."""
+        return self.judges[0] if self.judges else None
 
 
-def _key(family: str, action: ControlAction) -> QuestionKey:
-    return QuestionKey(action=family, subject=action.id, scope="")
+def _key(family: str, action: ControlAction, scope: str = "") -> QuestionKey:
+    return QuestionKey(action=family, subject=action.id, scope=scope)
+
+
+def vote_scopes(votes: int) -> tuple[str, ...]:
+    """The key scope of each vote: the empty scope for one vote, else `v1`, `v2`, ..."""
+    return ("",) if votes == 1 else tuple(f"v{i}" for i in range(1, votes + 1))
 
 
 def _span_ids(snap: Snapshot) -> tuple[str, ...]:
@@ -124,8 +137,9 @@ async def select_context(
 
 async def judge_action(
     snap: Snapshot, action: ControlAction, columns: Domains, ctx: StageContext
-) -> CallResult:
-    """Ask for the regions of every UCA type over the table of `action`."""
+) -> tuple[CallResult, ...]:
+    """Ask for the regions of every UCA type over the table of `action`, once
+    for each vote, all with the same prompt. The results are in vote order."""
     events = event_ids(snap)
     facts = JudgeFacts(
         action=action.id,
@@ -147,14 +161,21 @@ async def judge_action(
     final = facts.model_copy(update={"final": True})
 
     system, user = judge_messages(snap, action, columns, events)
-    call = Call(
-        key=_key(JUDGE_FAMILY, action),
-        system=system,
-        user=user,
-        output=Stage4ActionJudgement,
-        subjects=(action.id,),
+    calls = tuple(
+        Call(
+            key=_key(JUDGE_FAMILY, action, scope),
+            system=system,
+            user=user,
+            output=Stage4ActionJudgement,
+            subjects=(action.id,),
+        )
+        for scope in vote_scopes(ctx.limits.stage4_votes)
     )
-    return await ask(ctx, call, checker(facts), checker(final))
+    return tuple(
+        await asyncio.gather(
+            *(ask(ctx, c, checker(facts), checker(final)) for c in calls)
+        )
+    )
 
 
 def columns_of(
@@ -193,14 +214,14 @@ async def analyse(snap: Snapshot, action: ControlAction, ctx: StageContext) -> A
     pool = candidates(snap, action)
     selection = await select_context(snap, action, pool, ctx) if pool else None
     if not _usable(selection):
-        return Analysis(action, (), selection, None)
+        return Analysis(action, (), selection, ())
     columns, trimmed, notes = columns_of(
         pool,
         selection,
         select_facts(action, pool, ctx, constraints_of(snap, action)),
     )
-    judge = await judge_action(snap, action, columns, ctx)
-    return Analysis(action, columns, selection, judge, trimmed, notes)
+    judges = await judge_action(snap, action, columns, ctx)
+    return Analysis(action, columns, selection, judges, trimmed, notes)
 
 
 def answer_ref(snap: Snapshot, result: CallResult | None) -> ProvenanceRef | None:
@@ -223,11 +244,21 @@ def unanalysed(snap: Snapshot, analysis: Analysis) -> Snapshot:
     return with_added(snap, *make_findings(snap, (), (note,)))
 
 
+def surviving_votes(snap: Snapshot, analysis: Analysis) -> tuple[Vote, ...]:
+    """The votes that answered, in vote order whatever order the calls ended in."""
+    held = ((answer_ref(snap, j), j.output) for j in analysis.judges)
+    return tuple(
+        Vote(ref, cast(Stage4ActionJudgement, output))
+        for ref, output in held
+        if ref is not None and output is not None
+    )
+
+
 def apply(snap: Snapshot, analysis: Analysis) -> Snapshot:
-    """The records of one analysed action, or a finding when its calls failed."""
-    judge = analysis.judge
-    judge_ref = answer_ref(snap, judge)
-    if judge is None or judge.output is None or judge_ref is None:
+    """The records of one analysed action, or a finding when none of its judgement
+    votes answered."""
+    votes = surviving_votes(snap, analysis)
+    if not votes:
         return unanalysed(snap, analysis)
     return write_action(
         snap,
@@ -235,10 +266,12 @@ def apply(snap: Snapshot, analysis: Analysis) -> Snapshot:
             action=analysis.action,
             columns=analysis.columns,
             select_ref=answer_ref(snap, analysis.select),
-            judge_ref=judge_ref,
-            judgement=cast(Stage4ActionJudgement, judge.output),
+            judge_ref=votes[0].ref,
+            judgement=votes[0].judgement,
             trimmed=analysis.trimmed,
             notes=analysis.notes,
+            more_votes=votes[1:],
+            asked=len(analysis.judges),
         ),
     )
 

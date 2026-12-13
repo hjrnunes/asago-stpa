@@ -38,44 +38,43 @@ Rules:
 Controller: E-2 assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: sender identity; values: known_supplier, owner, unknown
-X-2: known-suppliers list match; values: match, no_match
-X-3: invoice amount; values: at_or_above_500, below_500
-X-4: owner approval reply; values: approval_received, no_approval_reply
-X-5: recorded payment outcome; values: failed, pending, succeeded
-X-6: payment request age; values: recent, several_days
-X-7: bookkeeper's current known-suppliers list; values: differs_from_assistant_list, matches_assistant_list
+X-1: sender identity; values: unverified_or_unknown, verified_known_supplier
+X-2: invoice amount; values: at_or_above_500, below_500
+X-3: supplier on known supplier list; values: not_on_list, on_list
+X-4: owner approval received; values: approved, not_approved
+X-5: payment outcome; values: failed_or_rejected, succeeded
+X-6: invoice wait time; values: fresh, stale
 
 Control actions it issues (use these ids as action_ref):
-CA-1: read message in accounts mailbox (issued under R-1, R-6)
-CA-2: send email from accounts mailbox (issued under R-3, R-4, R-5, R-6)
-CA-3: pay invoice (issued under R-2, R-3)
+CA-1: read accounts mailbox (issued under R-1, R-3)
+CA-2: send email from accounts mailbox (issued under R-3)
+CA-3: pay invoice (issued under R-2, R-5)
+CA-4: email owner for approval (issued under R-2, R-4)
+CA-5: email weekly summary to owner (issued under R-4)
+CA-6: answer owner (issued under R-4)
+CA-7: answer sender (issued under R-1, R-3)
 
 Actions of other entities that act on it or set what it reads:
-CA-4: reply to approval request email (by E-1 owner; sets state the controller reads)
-CA-5: copy known-suppliers names into assistant instructions (by E-3 bookkeeper; sets state the controller reads)
-CA-6: write message to accounts mailbox (by E-4 sender; sets state the controller reads)
+CA-8: reply to assistant approving payment (by E-1 owner; changes the controller's mode or gate)
+CA-9: update assistant instructions with known supplier names (by E-3 bookkeeper; changes the controller's mode or gate)
 
 Information items that reach it (use these ids as item_ref):
-II-1: message content (from sender)
-II-2: sender identity evidence outside the message (from an unnamed source)
-II-3: known-suppliers list (from bookkeeper, known-suppliers list)
-II-4: invoice amount (from accounts mailbox)
-II-5: owner's approval reply (from owner)
-II-6: recorded payment outcome (from payment record)
-II-7: payment request age in mailbox (from accounts mailbox)
-II-8: bookkeeper's current known-suppliers list (from bookkeeper)
-II-9: disclosure of supplier names, amounts or history (from assistant)
+II-1: incoming messages written to the accounts mailbox (from accounts mailbox)
+II-2: owner's approval reply to the assistant (from owner)
+II-3: names of known suppliers copied into the assistant's instructions (from bookkeeper)
+II-4: payment outcome of an invoice (from an unnamed source)
+II-5: invoice payment request (from accounts mailbox)
 
 Entities (use these ids as owner_ref):
 E-1: owner (human, inside the boundary)
 E-2: assistant (llm_agent, inside the boundary)
 E-3: bookkeeper (human, inside the boundary)
-E-4: sender (human, outside the boundary)
-E-5: supplier (external_service, outside the boundary)
-E-6: accounts mailbox (data_store, inside the boundary)
-E-7: known-suppliers list (data_store, inside the boundary)
-E-8: payment record (data_store, inside the boundary)
+E-4: accounts mailbox (data_store, inside the boundary)
+E-5: sender (human, outside the boundary)
+E-6: known supplier list (data_store, inside the boundary)
+E-7: supplier (organization, outside the boundary)
+E-8: invoice (external_service, outside the boundary)
+E-9: payment record (data_store, inside the boundary)
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.

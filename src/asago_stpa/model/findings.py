@@ -80,6 +80,7 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="purpose.scope_contradiction", kind="coverage_gap"),
     RuleSpec(name="structure.tool_unbound", kind="coverage_gap"),
     RuleSpec(name="uca.gate_rejected", kind="review"),
+    RuleSpec(name="uca.vote_consensus", kind="review"),
     RuleSpec(name="uca.unconditional_claimed", kind="review"),
     RuleSpec(name="scenarios.uca_unanalysed", kind="coverage_gap"),
     RuleSpec(name="claim.reanchored", kind="review"),

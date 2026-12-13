@@ -15,7 +15,7 @@ from asago_stpa.export.bundle import build_bundle
 from asago_stpa.model.ledger import Budgets
 from asago_stpa.model.snapshot import with_added
 from asago_stpa.pipeline.dag import run_pipeline
-from asago_stpa.pipeline.stage import DEFAULT_LIMITS
+from asago_stpa.pipeline.stage import Limits
 from asago_stpa.pipeline.stages.s5_scenarios import STAGE
 
 # The loci of the stage 4 fixture: it has no information flow and one entity.
@@ -42,7 +42,7 @@ def test_stage_four_output_feeds_stage_five():
             held,
             FakeAcquirer(stage_five_replies(held)),
             budgets(),
-            DEFAULT_LIMITS,
+            Limits(stage4_votes=1),
             None,
             (STAGE,),
         )

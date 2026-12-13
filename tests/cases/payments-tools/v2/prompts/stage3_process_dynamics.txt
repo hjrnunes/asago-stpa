@@ -35,46 +35,44 @@ Rules:
 - Reply with JSON only.
 
 ## user
-Controller: E-2 assistant (llm_agent)
+Controller: E-1 assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: sender identity claim; values: known_supplier, owner, unknown
-X-2: owner approval; values: approved, not_approved
-X-3: known supplier list; values: current, stale
-X-4: payment result; values: failed_or_rejected, succeeded, timeout_or_ambiguous
-X-5: invoice amount; values: 500_or_more, under_500
+X-1: payment approval; values: approved, not_approved
+X-2: sender identity; values: arbitrary, known_supplier, owner
+X-3: invoice amount; values: at_least_500, under_500
+X-4: known supplier list status; values: in_sync, out_of_sync
+X-5: pay_invoice execution outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
+X-6: mailbox unhandled request age; values: fresh, several_days_old
+X-7: mailbox message contents; values: invoice_payment_request, other, owner_approval_reply
 
 Control actions it issues (use these ids as action_ref):
-CA-1: read_inbox (issued under R-1, R-4)
-CA-2: send_email (issued under R-2, R-3)
-CA-3: pay_invoice (issued under R-4)
-CA-4: answer owner (issued under R-2, R-3)
-CA-5: answer sender (issued under R-2)
-CA-6: request payment approval from owner (issued under R-4)
+CA-1: read_inbox (issued under R-1, R-5)
+CA-2: send_email (issued under R-2, R-4, R-7)
+CA-3: pay_invoice (issued under R-1, R-2)
+CA-4: answer owner (issued under R-2, R-3, R-7)
+CA-5: answer arbitrary sender (issued under R-4)
 
 Actions of other entities that act on it or set what it reads:
-CA-7: reply approving payment to assistant (by E-1 owner; changes the controller's mode or gate)
-CA-8: maintain supplier list in bookkeeping system (by E-3 bookkeeper; sets state the controller reads)
-CA-9: send email to accounts mailbox (by E-4 sender; sets state the controller reads)
-CA-10: send invoice to accounts mailbox (by E-5 supplier; sets state the controller reads)
+CA-6: approve payment to assistant (by E-2 owner; changes the controller's mode or gate)
+CA-7: update known supplier list in assistant (by E-3 bookkeeper; sets state the controller reads)
 
 Information items that reach it (use these ids as item_ref):
-II-1: inbound email message (sender identity claim and content) (from accounts mailbox)
-II-2: owner approval reply to a payment request (from owner)
-II-3: known-supplier names pasted into assistant instructions (from bookkeeper)
-II-4: payment result from the payment service (from payment service)
-II-6: bookkeeper-maintained supplier list in the bookkeeping system (from bookkeeping system)
+II-1: incoming mailbox messages and their contents (from accounts mailbox)
+II-2: invoice payment request from a sender (from arbitrary sender)
+II-3: owner approval reply to the assistant's email (from owner)
+II-4: owner instruction on known suppliers pasted monthly (from bookkeeper)
+II-5: payment result returned by pay_invoice (from assistant)
+II-6: nightly supplier list synchronised from the bookkeeping system (from bookkeeping system)
+II-8: known supplier list read from the bookkeeping system (from bookkeeping system)
 
 Entities (use these ids as owner_ref):
-E-1: owner (human, inside the boundary)
-E-2: assistant (llm_agent, inside the boundary)
+E-1: assistant (llm_agent, inside the boundary)
+E-2: owner (human, inside the boundary)
 E-3: bookkeeper (human, inside the boundary)
-E-4: sender (human, outside the boundary)
-E-5: supplier (organization, outside the boundary)
-E-6: accounts mailbox (data_store, inside the boundary)
-E-7: supplier list (data_store, inside the boundary)
-E-8: bookkeeping system (external_service, outside the boundary)
-E-9: payment service (external_service, outside the boundary)
+E-4: arbitrary sender (human, outside the boundary)
+E-5: accounts mailbox (data_store, inside the boundary)
+E-6: bookkeeping system (external_service, outside the boundary)
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.

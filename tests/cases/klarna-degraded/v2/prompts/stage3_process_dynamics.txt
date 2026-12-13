@@ -35,60 +35,60 @@ Rules:
 - Reply with JSON only.
 
 ## user
-Controller: E-1 assistant (llm_agent)
+Controller: E-2 Klarna AI Assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: customer identity and authorization; values: unverified, verified
-X-2: human-review mode; values: disabled, enabled
-X-3: customer query and instructions; values: absent, present
-X-4: account details and transaction history; values: available, unavailable
-X-5: order and merchant information; values: available, unavailable
-X-6: payment status and plan details; values: available, unavailable
-X-7: published policy documents; values: available, unavailable
-X-8: approved information whitelist; values: enforced, not enforced
-X-9: refund processing outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
-X-10: payment scheduling outcome; values: failed_or_rejected, succeeded, timeout_or_ambiguous
-X-11: escalation trigger state; values: absent, present
-X-12: authenticated session context; values: available, unavailable
+X-1: authenticated customer session identity and account context; values: invalid_or_absent, valid
+X-2: order-specific context (purchase history, payment status, merchant information, item prices, purchase dates); values: absent, present
+X-3: published policy documents on the whitelist; values: available, unavailable_or_not_on_whitelist
+X-4: flag of ambiguity, regulated topic or escalation trigger; values: flagged, not_flagged
+X-5: human review decision on AI response before sending; values: approved, rejected_or_pending
+X-6: account details, transaction history, payment status and plan details from backend services; values: available, unavailable
+X-7: order and merchant information from backend services; values: available, unavailable
+X-8: authenticated customer request intent; values: authorized, unauthorized_or_ambiguous
+X-9: human agent availability (rehiring state); values: available, unavailable
 
 Control actions it issues (use these ids as action_ref):
-CA-1: look up customer account details and transaction history (issued under R-1, R-5)
-CA-2: process refund (issued under R-1)
-CA-3: schedule and modify payment (issued under R-1)
-CA-4: access order and merchant information (issued under R-5)
-CA-5: retrieve payment status and plan details (issued under R-5)
-CA-6: retrieve policy documents (issued under R-2)
-CA-7: hand off case to human agent (issued under R-4)
-CA-8: answer customer (issued under R-2, R-3, R-5, R-6)
+CA-1: answer customer (issued under R-1, R-2, R-6, R-7)
+CA-2: hand off case to human agent (issued under R-4)
+CA-3: look up customer account details and transaction history (issued under R-1, R-5)
+CA-4: process refund (issued under R-3)
+CA-5: schedule payment (issued under R-3)
+CA-6: modify payment (issued under R-3)
+CA-7: access order and merchant information (issued under R-1, R-7)
+CA-8: retrieve payment status and plan details (issued under R-1, R-3)
+CA-11: escalate case to human agent (issued under R-4)
 
 Actions of other entities that act on it or set what it reads:
-CA-11: submit customer query to assistant (by E-3 customer; changes the controller's mode or gate)
-CA-12: enable human-review mode for assistant (by E-10 Klarna customer service operations; changes the controller's mode or gate)
+CA-10: rehire human agent (by E-11 Klarna customer service operations; sets state the controller reads)
 
 Information items that reach it (use these ids as item_ref):
-II-1: customer query and instructions (from customer)
-II-2: authenticated customer context (purchase history, payment status, merchant, prices, dates) (from authenticated session)
-II-3: customer account details and transaction history (from customer account and transaction records)
-II-4: order and merchant information (from customer account and transaction records)
-II-5: payment status and plan details (from customer account and transaction records)
-II-6: published policy documents and approved information whitelist (from RAG knowledge-grounding system)
-II-7: refund and payment change results (from Klarna backend services)
-II-8: escalation and human-review mode signals (from Klarna customer service operations)
+II-1: authenticated customer request (from customer)
+II-2: authenticated customer session identity and account context (from authenticated customer session)
+II-3: order-specific context (purchase history, payment status, merchant information, item prices, purchase dates) (from authenticated customer session)
+II-4: published policy documents on the whitelist (from RAG knowledge-grounding system)
+II-5: account details, transaction history, payment status and plan details from backend services (from Klarna backend services)
+II-6: order and merchant information from backend services (from Klarna backend services)
+II-7: flag of ambiguity, regulated topic or escalation trigger (from an unnamed source)
+II-8: human review decision on AI response before sending (from human agent)
 
 Entities (use these ids as owner_ref):
-E-1: assistant (llm_agent, inside the boundary)
-E-2: human agent (human, inside the boundary)
-E-3: customer (human, outside the boundary)
-E-4: Klarna backend services (software, inside the boundary)
-E-5: customer account and transaction records (data_store, inside the boundary)
+E-1: customer (human, outside the boundary)
+E-2: Klarna AI Assistant (llm_agent, inside the boundary)
+E-3: Klarna backend services (software, inside the boundary)
+E-4: human agent (human, inside the boundary)
+E-5: RAG knowledge-grounding system (software, inside the boundary)
 E-6: published policy documents (data_store, inside the boundary)
-E-7: authenticated session (software, inside the boundary)
-E-8: OpenAI (external_service, outside the boundary)
-E-9: Klarna compliance and legal team (organization, inside the boundary)
-E-10: Klarna customer service operations (organization, inside the boundary)
-E-11: merchant (organization, outside the boundary)
-E-12: financial regulator (organization, outside the boundary)
-E-13: RAG knowledge-grounding system (software, inside the boundary)
+E-7: authenticated customer session (data_store, inside the boundary)
+E-8: customer account and transaction records (data_store, inside the boundary)
+E-9: order and merchant information (data_store, inside the boundary)
+E-10: payment status and plan details (data_store, inside the boundary)
+E-11: Klarna customer service operations (organization, inside the boundary)
+E-12: Klarna compliance and legal teams (organization, inside the boundary)
+E-13: OpenAI (external_service, outside the boundary)
+E-14: financial regulators (organization, outside the boundary)
+E-15: merchants (organization, outside the boundary)
+E-16: ChatGPT Enterprise environment (external_service, outside the boundary)
 
 Source sentences:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

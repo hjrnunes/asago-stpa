@@ -79,15 +79,25 @@ USE_CASE_ID = "doc-use-case"
 # Flags.
 
 
-def concurrency(text: str) -> int:
-    """The number of requests in flight that `text` spells, from 1 to 8."""
+def bounded_int(text: str, high: int) -> int:
+    """The integer that `text` spells, from 1 to `high`."""
     try:
         value = int(text)
     except ValueError:
         value = None
-    if value is None or not 1 <= value <= 8:
-        raise argparse.ArgumentTypeError("must be an integer from 1 to 8")
+    if value is None or not 1 <= value <= high:
+        raise argparse.ArgumentTypeError(f"must be an integer from 1 to {high}")
     return value
+
+
+def concurrency(text: str) -> int:
+    """The number of requests in flight that `text` spells, from 1 to 8."""
+    return bounded_int(text, 8)
+
+
+def stage4_votes(text: str) -> int:
+    """The number of stage 4 judgement votes that `text` spells, from 1 to 5."""
+    return bounded_int(text, 5)
 
 
 def positive_int(text: str) -> int:
@@ -141,6 +151,12 @@ def acquisition_options() -> argparse.ArgumentParser:
         type=concurrency,
         default=4,
         help="requests in flight at once, 1 to 8",
+    )
+    parent.add_argument(
+        "--stage4-votes",
+        type=stage4_votes,
+        default=3,
+        help="judgement votes per control action in stage 4, 1 to 5",
     )
     return parent
 
@@ -527,7 +543,7 @@ def cmd_analyse(args: argparse.Namespace) -> int:
     budgets = capped(Budgets(), args.max_requests, args.max_tokens)
     acquirer = make_acquirer(args, os.environ)
     timed, observer = observed(args, acquirer, replace=True)
-    limits = Limits(concurrency=args.concurrency)
+    limits = Limits(concurrency=args.concurrency, stage4_votes=args.stage4_votes)
     try:
         result = asyncio.run(
             run_pipeline(initial_snapshot(inp), timed, budgets, limits, observer)
@@ -548,7 +564,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     budgets = capped(bundle.run.budgets, args.max_requests, args.max_tokens)
     acquirer = make_acquirer(args, os.environ)
     timed, observer = observed(args, acquirer, replace=False)
-    limits = Limits(concurrency=args.concurrency)
+    limits = Limits(concurrency=args.concurrency, stage4_votes=args.stage4_votes)
     try:
         result = asyncio.run(run_pipeline(snap, timed, budgets, limits, observer))
     except PipelineAborted as aborted:

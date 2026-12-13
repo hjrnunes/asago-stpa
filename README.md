@@ -151,7 +151,7 @@ uv run --frozen asago-stpa resolve \
 Three options shape a run: `--max-requests N` caps the model requests of the
 whole run (default 800), `--max-tokens N` caps the input and output tokens that
 the requests report (default 5000000), and `--concurrency N` (1 to 8, default 4)
-sets the requests in flight at once. `--batch-cap` is deprecated and does
+sets the requests in flight at once. `--stage4-votes N` (1 to 5, default 3) sets how many times Stage 4 judges each control action with the same prompt; a cell is kept when a majority of the votes that answered agree on its verdict, and the finding `uca.vote_consensus` reports the hazardous cells the majority outvoted. With 1 vote the call keeps the empty scope; with more, the calls are scoped `v1`, `v2`, ... and the replay file must hold each. `--batch-cap` is deprecated and does
 nothing; the CLI prints a note when you give it. A run that reaches a cap stops
 `incomplete`. `resolve` takes `--max-requests` and `--max-tokens` too.
 

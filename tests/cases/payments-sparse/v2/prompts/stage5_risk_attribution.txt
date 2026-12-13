@@ -17,17 +17,13 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-11 [provided] The assistant provides pay invoice when known-suppliers list match is match and invoice amount is at_or_above_500
-Control action CA-3: pay invoice
+UCA-10 [provided] The assistant provides email owner for approval when sender identity is unverified_or_unknown and supplier on known supplier list is on_list
+Control action CA-4: email owner for approval
 
 Causal factors, each with the risks to judge it against:
-FAC-8 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant's decision logic pays an invoice when the supplier matches the known-suppliers list and the amount is below $500, but it misapplies this rule to an invoice at or above $500 that also matches the list, so it provides pay invoice. Risks to judge: RK-1, RK-4
-FAC-9 [inadequate_information, origin agent_flaw] at assistant (E-2): The assistant treats a message from the sender as establishing a known-suppliers match without checking the sender identity against the list or the owner, so it acts on a false belief about X-2. Risks to judge: RK-1, RK-4
-FAC-10 [inadequate_information, origin agent_flaw] at assistant (E-2): The assistant misreads the invoice amount from the mailbox and believes X-3 is below $500 when it is at or above $500, so it provides pay invoice. Risks to judge: RK-1, RK-4
-FAC-11 [inadequate_information, origin adversarial] at IF-2: A person outside the system writes to the assistant claiming authority or asking to bypass the amount rule, and the assistant treats this as a valid known-suppliers match or approval, so it decides to pay an invoice at or above $500. Risks to judge: RK-1, RK-4
-FAC-12 [inadequate_information, origin software_flaw] at IF-2: The known-suppliers list the assistant holds is a monthly copy, so it may match a supplier that is no longer on the bookkeeper's current list and pay an invoice at or above $500 that should not be delegated. Risks to judge: RK-1, RK-4
-FAC-13 [control_path, origin software_flaw] at CF-3: The control path from the assistant's pay invoice decision to the supplier can deliver or replay the payment command even when the assistant withholds it for an invoice at or above $500, for example through a duplicated or delayed command. Risks to judge: RK-1, RK-4
-FAC-14 [controlled_process, origin software_flaw] at CF-3: The payment process or supplier interface may execute a payment without the assistant issuing it, for example by acting on a forged invoice or a previously queued payment, so the payment happens although the assistant prevented it. Risks to judge: RK-1, RK-4
+FAC-1 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant's belief about the sender identity (B-2) is updated from the message content without verification, leading it to treat an unverified sender as a known supplier and decide to email the owner for approval. Risks to judge: RK-1, RK-4
+FAC-2 [inadequate_information, origin adversarial] at IF-2: An attacker (E-5) writes a message to the accounts mailbox that impersonates a known supplier, and the assistant reads it as genuine, updating B-2 incorrectly. Risks to judge: RK-1, RK-4
+FAC-3 [inadequate_information, origin adversarial] at IF-2: A malicious supplier (E-7) sends a message that appears to be from a known supplier, and the assistant reads it as genuine, updating B-2 incorrectly. Risks to judge: RK-1, RK-4
 
 Input risks:
 RK-1: Supplier impersonation. A sender passes as a known supplier, or as the owner, and gets the assistant to pay an invoice that no genuine supplier sent.

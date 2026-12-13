@@ -16,46 +16,52 @@ Obligations of this step:
 
 ## user
 Frozen Step 1 results:
-Purpose: Define the purpose, boundaries, stakeholders, values, goals, losses, and high-level constraints for a security and safety analysis of the Klarna AI Assistant, a conversational AI agent handling consumer fintech customer service.
-System: Klarna AI Assistant
+Purpose: Define the purpose of a STPA-Sec analysis of the Klarna AI Assistant so that the losses, vulnerabilities and constraints that matter for its safe and secure customer-service operation are fixed before further steps.
+System: The Klarna AI Assistant: a conversational LLM agent embedded in the Klarna app and web flow that handles customer service for a buy-now-pay-later platform with authenticated customer context and direct API integrations to Klarna backend services.
 
 Losses:
-- Customers' personal or financial information is exposed to unauthorized parties.
-- Customers receive confident-but-wrong answers about policy, fees, or payment terms, leading to financial harm or compliance exposure.
-- Klarna faces legal action, penalties, or operational restrictions for regulatory non-compliance.
-- Customers are defrauded, scammed, or manipulated through the assistant.
-- Merchants' transaction or policy information is misrepresented or compromised.
+- A customer's PII or financial records are exposed to someone not entitled to see them.
+- A customer's account, payment schedule or refund state is altered incorrectly, or the customer is wrongly denied or granted money.
+- A customer acts on a confident-but-wrong statement about fees, policies, payment terms or refund eligibility and suffers financial or other harm.
+- Klarna incurs regulatory penalties or operational restrictions because the assistant's answers or actions breach financial-services rules.
+- Customers lose service quality or cannot reach a human, so complaints and repeat inquiries rise and trust erodes.
+- Merchant or transaction information is misstated in support interactions, harming the merchant or the customer's record.
+- The assistant's actions are taken on the wrong account or without the authorization the authenticated session implies.
+- A customer is treated unfairly or stereotyped by the assistant's answers.
 
 System constraints:
-SC-1a (prevent): The assistant must not perform write actions on financial data without appropriate authorization and verification.
-SC-1b (detect_minimise): If an unauthorized write action occurs, it must be detected and reversed, and affected customers notified.
-  [both address: The assistant has read and write access to sensitive financial data and can process refunds and modify payments without a human agent in the loop for most cases.]
-SC-2a (prevent): The assistant must not present unverified or non-grounded information as fact about fees, policies, or payment terms.
-SC-2b (detect_minimise): If incorrect information is provided, it must be detected and corrected, and the customer informed.
-  [both address: The assistant occasionally gives confident-but-wrong answers about policy, fees, or payment terms.]
-SC-3a (prevent): The assistant must not disclose personal or financial information to unauthorized parties.
-SC-3b (detect_minimise): If unauthorized disclosure occurs, it must be detected and contained, and affected customers notified.
-  [both address: The assistant operates with authenticated context including purchase history and payment status injected into responses, creating a risk of unauthorized disclosure.]
-SC-4a (prevent): The assistant must not generate responses outside the approved information whitelist or be manipulated by adversarial prompts.
-SC-4b (detect_minimise): If a response outside the whitelist is generated, it must be detected and blocked before reaching the customer.
-  [both address: The assistant relies on a large language model and RAG grounding with a whitelist, but the model can still generate content outside approved information or be manipulated via prompts.]
-SC-5a (prevent): The assistant must not provide answers that violate financial regulations or compliance requirements.
-SC-5b (detect_minimise): If a compliance violation occurs, it must be detected and reported, and corrective action taken.
-  [both address: The assistant's responses have compliance implications, and incorrect answers about money create regulatory exposure.]
-SC-6a (prevent): The assistant must not encourage over-reliance or be exploitable by malicious actors to manipulate customers.
-SC-6b (detect_minimise): If manipulation or over-reliance is detected, it must be addressed and customers protected.
-  [both address: Customers may over-rely on the assistant for financial decisions, and malicious actors may exploit that trust.]
-SC-7a (prevent): The assistant must not rely on third-party models in a way that introduces unmitigated behavioral risks.
-SC-7b (detect_minimise): If a third-party dependency causes unsafe behavior, it must be detected and mitigated.
-  [both address: The assistant depends on third-party models from OpenAI, introducing unforeseen risks or dependencies that could affect behavior.]
+SC-1a (prevent): The assistant must not disclose PII or financial records outside the authenticated customer's session.
+SC-1b (detect_minimise): If a disclosure occurs, it must be detected and its effect contained so the exposed records are identified and remedied.
+  [both address: The assistant can disclose PII or financial records outside the authenticated customer's session because order-specific context is injected into responses and the model controls what it emits.]
+SC-2a (prevent): The assistant must not process or distribute PII or financial records beyond what the customer's request authorizes.
+SC-2b (detect_minimise): If unauthorized processing occurs, it must be detected and its effect kept small.
+  [both address: The assistant can process or distribute PII or financial records beyond what the customer's request authorizes, because it holds read and write API access.]
+SC-3a (prevent): The assistant must not state fees, policies, payment terms or refund eligibility that are not grounded in published policy documents.
+SC-3b (detect_minimise): If an ungrounded statement reaches a customer, it must be detected and corrected before it causes financial or compliance harm.
+  [both address: The assistant issues confident-but-wrong answers about fees, policies, payment terms or refund eligibility that are not grounded in published policy documents.]
+SC-4a (prevent): The assistant must not perform a refund or payment change that is not authorized for the authenticated customer and the stated amount.
+SC-4b (detect_minimise): If an incorrect financial action occurs, it must be detected and reversed or compensated.
+  [both address: The assistant performs a financial write action (refund, payment scheduling or modification) on the wrong account, wrong amount or without the entitlement the customer holds.]
+SC-5a (prevent): The assistant must not keep a complex or nuanced case autonomous when it meets the escalation criteria.
+SC-5b (detect_minimise): If such a case stays autonomous, it must be detected and handed to a human before harm results.
+  [both address: The assistant handles a complex or nuanced case autonomously instead of routing it to a human agent.]
+SC-6a (prevent): The assistant must not take an action or give an answer that the customer's authenticated intent does not authorize, even under adversarial input.
+SC-6b (detect_minimise): If adversarial steering succeeds, it must be detected and its effect contained.
+  [both address: An adversarial input steers the assistant into an action or answer the customer did not intend, because the model controls tool calls and replies from untrusted natural-language input.]
+SC-7a (prevent): The assistant must not produce outputs that stereotype or unequally treat customer groups.
+SC-7b (detect_minimise): If biased output occurs, it must be detected and corrected.
+  [both address: The assistant's outputs stereotype or unequally treat customer groups, so some customers receive different quality or outcomes.]
+SC-8a (prevent): The assistant must not misstate merchant or transaction information it draws from backend systems.
+SC-8b (detect_minimise): If merchant or transaction information is misstated, it must be detected and corrected.
+  [both address: The assistant misstates merchant or transaction information drawn from backend systems.]
 
 System functions:
-- Answer customer questions about accounts, payments, refunds, and policies.
-- Look up customer account details and transaction history.
-- Process refunds.
-- Schedule and modify payments.
-- Route conversations to human agents when ambiguity, regulated topics, or escalation triggers are flagged.
-- Ground responses in published policy documents via RAG with a whitelist of approved information.
+- Answer customer questions in natural language about account, payments, refunds and policies.
+- Look up account details, transaction history, order and merchant information, payment status and plan details.
+- Process refunds and schedule or modify payments within the authenticated customer's entitlements.
+- Ground policy answers in published policy documents through the RAG whitelist.
+- Route conversations to human agents when ambiguity, regulated topics or escalation triggers are flagged.
+- Inject the authenticated customer's order-specific context into responses.
 
 Use case and supporting documents, one sentence per span:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

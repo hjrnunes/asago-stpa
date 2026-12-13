@@ -31,7 +31,7 @@ from asago_stpa.pipeline.schemas.s4 import (
     Stage4ActionJudgement,
     Stage4ContextSelection,
 )
-from asago_stpa.pipeline.stage import DEFAULT_LIMITS
+from asago_stpa.pipeline.stage import Limits
 from asago_stpa.pipeline.stages import s4_records as records
 from asago_stpa.pipeline.stages import s4_ucas as stage
 from asago_stpa.pipeline.stages.s4_ucas import Analysis
@@ -331,14 +331,14 @@ def test_an_action_without_a_judgement_gets_a_finding_that_says_why():
     chosen = Stage4ContextSelection(variable_refs=(), rationale="r")
     fine = CallResult(call, chosen, None, 1, None, "")
     failed = CallResult(call, None, "the reply was cut off", 3, None, "")
-    nothing = Analysis(action, (), None, None)
+    nothing = Analysis(action, (), None, ())
     (silent,) = stage.unanalysed(snap_of_run(), nothing).findings[-1:]
     assert (silent.rule, silent.subjects, silent.message) == (
         "uca.unassessed_cells",
         ("CA-1",),
         "CA-1 has no UCAs: the model call did not run",
     )
-    blamed = Analysis(action, (), fine, failed)
+    blamed = Analysis(action, (), fine, (failed,))
     (said,) = stage.unanalysed(snap_of_run(), blamed).findings[-1:]
     assert said.message == "CA-1 has no UCAs: the reply was cut off"
 
@@ -353,9 +353,12 @@ def test_a_judgement_is_written_only_with_an_output_and_an_answer_to_its_call():
     action = snap.control_actions[0]
     key = stage._key(stage.JUDGE_FAMILY, action)
     output = Stage4ActionJudgement.model_validate_json(judgement("CA-1"))
-    no_output = Analysis(action, (), None, judged(key, None))
+    no_output = Analysis(action, (), None, (judged(key, None),))
     no_answer = Analysis(
-        action, (), None, judged(QuestionKey(action="other", subject="CA-1"), output)
+        action,
+        (),
+        None,
+        (judged(QuestionKey(action="other", subject="CA-1"), output),),
     )
     for analysis in (no_output, no_answer):
         after = stage.apply(snap, analysis)
@@ -366,7 +369,7 @@ def test_a_judgement_is_written_only_with_an_output_and_an_answer_to_its_call():
 def test_a_failed_selection_leaves_no_columns():
     snap = snap_of_run()
     action = snap.control_actions[0]
-    ctx = make_context(snap, FakeAcquirer({}), budgets(0), DEFAULT_LIMITS, None)
+    ctx = make_context(snap, FakeAcquirer({}), budgets(0), Limits(stage4_votes=1), None)
     analysis = asyncio.run(stage.analyse(snap, action, ctx))
     assert analysis.columns == ()
     assert analysis.judge is None

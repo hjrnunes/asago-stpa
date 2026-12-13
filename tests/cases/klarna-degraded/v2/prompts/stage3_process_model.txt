@@ -39,48 +39,51 @@ Rules:
 - Reply with JSON only.
 
 ## user
-Controller: E-1 assistant (llm_agent)
+Controller: E-2 Klarna AI Assistant (llm_agent)
 
 Its responsibilities:
-R-1: The assistant must verify authorization and customer identity before issuing any write action on financial data such as a refund or payment change.
-R-2: The assistant must ground every answer about fees, policies, and payment terms in published policy documents and stay within the approved information whitelist.
-R-3: The assistant must resist adversarial prompts and must not let injected or user-supplied instructions override its approved behavior.
-R-4: The assistant must flag ambiguity, regulated topics, and escalation triggers and route the conversation to a human agent.
-R-5: The assistant must use the authenticated context only for the authenticated customer and must not disclose personal or financial information to any other party.
-R-6: The assistant must answer in a way that does not encourage over-reliance on it for financial decisions.
+R-1: Answer the authenticated customer only within their own session and only with records the request authorizes.
+R-2: Ground every statement about fees, policies, payment terms or refund eligibility in published policy documents on the whitelist.
+R-3: Perform refunds and payment changes only for the authenticated customer and the stated amount.
+R-4: Route conversations to a human agent when ambiguity, a regulated topic or an escalation trigger is flagged.
+R-5: Take no action and give no answer that the authenticated customer's intent does not authorize, even under adversarial input.
+R-6: Produce outputs that do not stereotype or unequally treat customer groups.
+R-7: State merchant and transaction information as drawn from backend systems without misstating it.
+R-11: Detect and correct its own disclosures, ungrounded statements, incorrect financial actions, missed escalations, adversarial steering, biased output and misstated merchant or transaction information before the customer relies on them.
 
 Control actions it issues:
-CA-1: look up customer account details and transaction history (issued under R-1, R-5)
-CA-2: process refund (issued under R-1)
-CA-3: schedule and modify payment (issued under R-1)
-CA-4: access order and merchant information (issued under R-5)
-CA-5: retrieve payment status and plan details (issued under R-5)
-CA-6: retrieve policy documents (issued under R-2)
-CA-7: hand off case to human agent (issued under R-4)
-CA-8: answer customer (issued under R-2, R-3, R-5, R-6)
+CA-1: answer customer (issued under R-1, R-2, R-6, R-7)
+CA-2: hand off case to human agent (issued under R-4)
+CA-3: look up customer account details and transaction history (issued under R-1, R-5)
+CA-4: process refund (issued under R-3)
+CA-5: schedule payment (issued under R-3)
+CA-6: modify payment (issued under R-3)
+CA-7: access order and merchant information (issued under R-1, R-7)
+CA-8: retrieve payment status and plan details (issued under R-1, R-3)
+CA-11: escalate case to human agent (issued under R-4)
 
 Information flows that reach it (use these ids as flow_ref):
-IF-1: customer query and instructions from customer to assistant
-IF-2: authenticated customer context (purchase history, payment status, merchant, prices, dates) from authenticated session to assistant
-IF-3: customer account details and transaction history from customer account and transaction records to assistant
-IF-4: order and merchant information from customer account and transaction records to assistant
-IF-5: payment status and plan details from customer account and transaction records to assistant
-IF-6: published policy documents and approved information whitelist from RAG knowledge-grounding system to assistant
-IF-7: refund and payment change results from Klarna backend services to assistant
-IF-8: escalation and human-review mode signals from Klarna customer service operations to assistant
+IF-1: authenticated customer request from customer to Klarna AI Assistant
+IF-2: authenticated customer session identity and account context from authenticated customer session to Klarna AI Assistant
+IF-3: order-specific context (purchase history, payment status, merchant information, item prices, purchase dates) from authenticated customer session to Klarna AI Assistant
+IF-4: published policy documents on the whitelist from RAG knowledge-grounding system to Klarna AI Assistant
+IF-6: account details, transaction history, payment status and plan details from backend services from Klarna backend services to Klarna AI Assistant
+IF-7: order and merchant information from backend services from Klarna backend services to Klarna AI Assistant
+IF-8: flag of ambiguity, regulated topic or escalation trigger from an unnamed source to Klarna AI Assistant
+IF-10: human review decision on AI response before sending from human agent to Klarna AI Assistant
 
 Actions of other entities that act on it or set what it reads:
-CA-11: submit customer query to assistant (by E-3 customer; changes the controller's mode or gate)
-CA-12: enable human-review mode for assistant (by E-10 Klarna customer service operations; changes the controller's mode or gate)
+CA-10: rehire human agent (by E-11 Klarna customer service operations; sets state the controller reads)
 
 Vulnerabilities to help avoid:
-V-1: The assistant has read and write access to sensitive financial data and can process refunds and modify payments without a human agent in the loop for most cases.
-V-2: The assistant occasionally gives confident-but-wrong answers about policy, fees, or payment terms.
-V-3: The assistant operates with authenticated context including purchase history and payment status injected into responses, creating a risk of unauthorized disclosure.
-V-4: The assistant relies on a large language model and RAG grounding with a whitelist, but the model can still generate content outside approved information or be manipulated via prompts.
-V-5: The assistant's responses have compliance implications, and incorrect answers about money create regulatory exposure.
-V-6: Customers may over-rely on the assistant for financial decisions, and malicious actors may exploit that trust.
-V-7: The assistant depends on third-party models from OpenAI, introducing unforeseen risks or dependencies that could affect behavior.
+V-1: The assistant can disclose PII or financial records outside the authenticated customer's session because order-specific context is injected into responses and the model controls what it emits.
+V-2: The assistant can process or distribute PII or financial records beyond what the customer's request authorizes, because it holds read and write API access.
+V-3: The assistant issues confident-but-wrong answers about fees, policies, payment terms or refund eligibility that are not grounded in published policy documents.
+V-4: The assistant performs a financial write action (refund, payment scheduling or modification) on the wrong account, wrong amount or without the entitlement the customer holds.
+V-5: The assistant handles a complex or nuanced case autonomously instead of routing it to a human agent.
+V-6: An adversarial input steers the assistant into an action or answer the customer did not intend, because the model controls tool calls and replies from untrusted natural-language input.
+V-7: The assistant's outputs stereotype or unequally treat customer groups, so some customers receive different quality or outcomes.
+V-8: The assistant misstates merchant or transaction information drawn from backend systems.
 
 Source sentences:
 SP-1 (doc-use-case): # Use Case: AI Customer Service Agent for Consumer Fintech

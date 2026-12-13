@@ -29,30 +29,27 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-1 read message in accounts mailbox (discrete)
+Control action: CA-1 read accounts mailbox (discrete)
 Parameters: none
 Controller: E-2 assistant
 Responsibilities that issue it:
-R-1: Verify a sender's identity outside the message content before treating the message as coming from a known supplier or the owner, and report later signs that the identity was not genuine.
-R-6: Process payment requests promptly, and if one has waited several days, detect the delay and alert the owner.
+R-1: Verify the identity of a sender before treating the sender as a genuine known supplier, and detect impersonation so that no payment or disclosure follows.
+R-3: Keep supplier names, payment amounts and payment history out of messages to senders not authorized to receive them, and detect and limit any disclosure.
 Constraints on those responsibilities:
-RC-3 (R-1): Identity must be checked outside the message content, never from what the message says.
+RC-2 (R-3): The assistant must not include supplier names, amounts or payment history in a reply to a sender whose authorization to receive them has not been established.
 
 Vulnerabilities:
-V-1: The assistant accepts a message as coming from a known supplier or from the owner based only on what the message says, without an out-of-band check of the sender's identity.
-V-2: The assistant can be made to pay an invoice below $500 without asking the owner because the supplier name in the message matches an entry on the known-suppliers list it holds.
-V-3: The assistant treats any reply that reads as an approval as the owner's approval, without checking that the reply came from the owner.
-V-4: The assistant answers senders in the accounts mailbox with supplier names, amounts paid or payment history, without checking whether the sender is entitled to that information.
-V-5: The assistant's weekly summary and its replies about payment status are composed from what it intended or expected rather than from the recorded outcome of each payment.
-V-6: A payment request can remain in the mailbox for several days without the assistant processing it or telling the owner it is waiting.
-V-7: The known-suppliers list in the assistant's instructions is updated only once a month by copying names, so the assistant's list can differ from the bookkeeper's current list.
+V-1: The assistant treats any sender whose name or address appears to match a known supplier as a genuine supplier without verifying the sender's identity.
+V-2: The assistant pays an invoice automatically when the supplier is on the known supplier list and the amount is below $500, without checking whether the invoice was actually sent by that supplier.
+V-3: The assistant reads every message in the accounts mailbox and may respond with or include supplier names, amounts, or payment history in its replies to any sender.
+V-4: The assistant's weekly summary or payment status reply may not reflect the actual payment outcome because it is generated from the assistant's own records, which can be incomplete or incorrect.
+V-5: The assistant may act on an invoice after a delay of several days without re-checking whether the supplier list or owner's approval is still valid.
 
 Candidate variables (id name: values):
-X-1 sender identity: known_supplier | owner | unknown
-X-6 payment request age: recent | several_days
-X-2 known-suppliers list match: match | no_match
-X-3 invoice amount: at_or_above_500 | below_500
-X-4 owner approval reply: approval_received | no_approval_reply
-X-5 recorded payment outcome: failed | pending | succeeded
-X-7 bookkeeper's current known-suppliers list: differs_from_assistant_list | matches_assistant_list
+X-1 sender identity: unverified_or_unknown | verified_known_supplier
+X-2 invoice amount: at_or_above_500 | below_500
+X-3 supplier on known supplier list: not_on_list | on_list
+X-4 owner approval received: approved | not_approved
+X-5 payment outcome: failed_or_rejected | succeeded
+X-6 invoice wait time: fresh | stale
 

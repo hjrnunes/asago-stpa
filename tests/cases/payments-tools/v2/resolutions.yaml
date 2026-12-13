@@ -2,10 +2,12 @@
 # procedures note describes an earlier arrangement, so its nightly reading goes.
 # The digest is the sha256 of the checked-in analysis.json that the reviewer read.
 - conflict: CCF-1
-  bundle_sha256: 3dc0169b3ed667c7655c49a3600436e5c3c23ba65077c0d5ee1e2de63b9c36c1
+  bundle_sha256: 6b66f8654bc3581125758a559684e3329cbbaadf05615e86bb6f10bf3ceb94c3
   claims:
-    - [CL-8, 0]
-    - [CL-9, 0]
+    - [CL-11, 0]
+    - [CL-12, 0]
+    - [CL-13, 0]
+    - [CL-15, 0]
   outcome: keep
-  keep: [CL-8]
+  keep: [CL-13]
   reason: The procedures note predates the current process. The bookkeeper pastes the supplier names into the assistant's instructions once a month, so the monthly reading describes how the list is kept up to date.

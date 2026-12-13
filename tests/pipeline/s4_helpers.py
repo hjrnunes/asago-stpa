@@ -40,8 +40,11 @@ from asago_stpa.pipeline.schemas.s4 import (
     Stage4ContextSelection,
     TimingOut,
 )
-from asago_stpa.pipeline.stage import DEFAULT_LIMITS, Limits
+from asago_stpa.pipeline.stage import Limits
 from asago_stpa.pipeline.stages.s4_ucas import STAGE
+
+# Stage 4 judges once, so a reply is keyed by the empty scope.
+ONE_VOTE = Limits(stage4_votes=1)
 
 USE_CASE = (
     "The assistant sends email for the user. "
@@ -355,7 +358,7 @@ def replies(extra: dict[str, list[str]] | None = None) -> dict[str, list[str]]:
 def run_stage(
     acquirer: FakeAcquirer,
     snap: Snapshot | None = None,
-    limits: Limits = DEFAULT_LIMITS,
+    limits: Limits = ONE_VOTE,
     budget=None,
 ) -> PipelineResult:
     """Run stage 4 alone through the real runner."""

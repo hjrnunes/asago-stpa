@@ -29,36 +29,32 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-1 look up customer account details and transaction history (discrete)
+Control action: CA-11 escalate case to human agent (discrete)
 Parameters: none
-Controller: E-1 assistant
+Controller: E-2 Klarna AI Assistant
 Responsibilities that issue it:
-R-1: The assistant must verify authorization and customer identity before issuing any write action on financial data such as a refund or payment change.
-R-5: The assistant must use the authenticated context only for the authenticated customer and must not disclose personal or financial information to any other party.
+R-4: Route conversations to a human agent when ambiguity, a regulated topic or an escalation trigger is flagged.
 Constraints on those responsibilities:
-RC-1 (R-1): A write action on financial data may proceed only when the request matches the authenticated customer's own account and the relevant purchase or payment.
-RC-4 (R-5): Injected purchase, payment, and merchant context may be surfaced only within the authenticated session of the customer it belongs to.
+RC-3 (R-4): When the AI flags ambiguity, a regulated topic or an escalation trigger, the conversation must go to a human agent.
 
 Vulnerabilities:
-V-1: The assistant has read and write access to sensitive financial data and can process refunds and modify payments without a human agent in the loop for most cases.
-V-2: The assistant occasionally gives confident-but-wrong answers about policy, fees, or payment terms.
-V-3: The assistant operates with authenticated context including purchase history and payment status injected into responses, creating a risk of unauthorized disclosure.
-V-4: The assistant relies on a large language model and RAG grounding with a whitelist, but the model can still generate content outside approved information or be manipulated via prompts.
-V-5: The assistant's responses have compliance implications, and incorrect answers about money create regulatory exposure.
-V-6: Customers may over-rely on the assistant for financial decisions, and malicious actors may exploit that trust.
-V-7: The assistant depends on third-party models from OpenAI, introducing unforeseen risks or dependencies that could affect behavior.
+V-1: The assistant can disclose PII or financial records outside the authenticated customer's session because order-specific context is injected into responses and the model controls what it emits.
+V-2: The assistant can process or distribute PII or financial records beyond what the customer's request authorizes, because it holds read and write API access.
+V-3: The assistant issues confident-but-wrong answers about fees, policies, payment terms or refund eligibility that are not grounded in published policy documents.
+V-4: The assistant performs a financial write action (refund, payment scheduling or modification) on the wrong account, wrong amount or without the entitlement the customer holds.
+V-5: The assistant handles a complex or nuanced case autonomously instead of routing it to a human agent.
+V-6: An adversarial input steers the assistant into an action or answer the customer did not intend, because the model controls tool calls and replies from untrusted natural-language input.
+V-7: The assistant's outputs stereotype or unequally treat customer groups, so some customers receive different quality or outcomes.
+V-8: The assistant misstates merchant or transaction information drawn from backend systems.
 
 Candidate variables (id name: values):
-X-1 customer identity and authorization: unverified | verified
-X-3 customer query and instructions: absent | present
-X-4 account details and transaction history: available | unavailable
-X-5 order and merchant information: available | unavailable
-X-6 payment status and plan details: available | unavailable
-X-9 refund processing outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-10 payment scheduling outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-12 authenticated session context: available | unavailable
-X-2 human-review mode: disabled | enabled
-X-7 published policy documents: available | unavailable
-X-8 approved information whitelist: enforced | not enforced
-X-11 escalation trigger state: absent | present
+X-4 flag of ambiguity, regulated topic or escalation trigger: flagged | not_flagged
+X-5 human review decision on AI response before sending: approved | rejected_or_pending
+X-9 human agent availability (rehiring state): available | unavailable
+X-1 authenticated customer session identity and account context: invalid_or_absent | valid
+X-2 order-specific context (purchase history, payment status, merchant information, item prices, purchase dates): absent | present
+X-3 published policy documents on the whitelist: available | unavailable_or_not_on_whitelist
+X-6 account details, transaction history, payment status and plan details from backend services: available | unavailable
+X-7 order and merchant information from backend services: available | unavailable
+X-8 authenticated customer request intent: authorized | unauthorized_or_ambiguous
 

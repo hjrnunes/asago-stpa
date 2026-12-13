@@ -5,7 +5,7 @@ from helpers import FakeAcquirer
 from s4_helpers import cond, frozen, judgement, region, replies, run_stage
 
 from asago_stpa.pipeline.schemas.s4 import FunctionNeedOut, Stage4ActionJudgement
-from asago_stpa.pipeline.stage import DEFAULT_LIMITS
+from asago_stpa.pipeline.stage import Limits
 from asago_stpa.pipeline.validators.s4 import (
     JudgeFacts,
     apply_need_gates,
@@ -125,7 +125,7 @@ def test_a_malformed_need_on_every_attempt_keeps_the_regions_and_the_good_need()
     bad = judgement("CA-1", (region("not_provided"),), (GOOD, BAD[3]))
     key = "stage4_judge_action|CA-1|"
     acquirer = FakeAcquirer(replies({key: [bad, bad, bad]}))
-    snap = run_stage(acquirer, snap=frozen(), limits=DEFAULT_LIMITS).snapshot
+    snap = run_stage(acquirer, snap=frozen(), limits=Limits(stage4_votes=1)).snapshot
     assert [u.type for u in snap.ucas if u.action == "CA-1"] == ["not_provided"]
     assert [f.functions for f in snap.function_judgements if f.action == "CA-1"] == [
         ("F-1",)

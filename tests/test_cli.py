@@ -66,6 +66,25 @@ def test_both_commands_take_concurrency():
         assert args.concurrency == 3
 
 
+@pytest.mark.parametrize("flag", ["0", "6", "x"])
+def test_stage4_votes_is_one_to_five(tmp_path, flag):
+    assert cli.main(analyse_args(tmp_path / "o", "--stage4-votes", flag)) == 2
+
+
+def test_both_commands_take_stage4_votes_and_default_to_three():
+    parser = cli.build_parser()
+    base = {
+        "analyse": ["--use-case", "u", "--risks", "r"],
+        "resolve": ["--analysis", "a", "--resolutions", "r", "--person", "p"],
+    }
+    for command in ("analyse", "resolve"):
+        plain = parser.parse_args([command, *base[command], "--out", "o"])
+        five = parser.parse_args(
+            [command, *base[command], "--out", "o", "--stage4-votes", "5"]
+        )
+        assert (plain.stage4_votes, five.stage4_votes) == (3, 5)
+
+
 def test_batch_cap_is_a_noted_no_op(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "make_acquirer", lambda args, env: Down())
     cli.main(analyse_args(tmp_path / "o", "--batch-cap", "5"))

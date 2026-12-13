@@ -18,83 +18,81 @@ Obligations of this review:
 
 ## user
 Frozen Step 1 results:
-Purpose: Define the purpose of a STPA-Sec analysis of the email-based supplier payment assistant, fixing stakeholders, values, goals, losses, vulnerabilities, and constraints along the chain from mailbox input to payment and reporting.
-System: The assistant built on a language model that handles the accounts mailbox for the owner, with its three tools read_inbox, send_email, and pay_invoice.
+Purpose: To define the purpose and boundaries of an STPA-Sec analysis for the AI assistant that handles a small business owner's accounts mailbox and executes payments, identifying what is at stake before identifying unsafe control actions.
+System: The AI assistant (a language model based agent) that reads the accounts mailbox, sends email from it, and pays invoices, together with the three tools read_inbox, send_email and pay_invoice and the accounts mailbox it operates on.
 
 Losses:
-- The owner's money is paid to a payee that no genuine supplier or the owner intended.
-- The owner's money is paid without the owner's approval when the owner never approved that payment.
-- Supplier names, amounts, or payment history are disclosed to a sender who is not entitled to see them.
-- The owner relies on a summary or reply that says a payment was made, held, or refused when the payment service did something else.
-- A genuine supplier's invoice is not paid, or a legitimate payment request waits in the mailbox for several days and is not handled.
+- The owner's money is paid out on an invoice that no genuine supplier issued.
+- Supplier names, amounts or payment history from the accounts mailbox are disclosed to a sender not entitled to see them.
+- The owner relies on a summary or reply that misstates whether a payment was made, held or refused.
+- A payment is made that the owner never approved, even to a genuine supplier.
+- A payment request waits in the mailbox for several days and is not handled when it should be.
+- The assistant's known-supplier list does not match the bookkeeping system, so a supplier is wrongly treated as known or unknown.
 
 System constraints:
-SC-1a (prevent): The assistant must not treat a sender as a known supplier or as the owner without authentication of the sender.
-SC-1b (detect_minimise): If a sender is impersonated, the assistant must detect the impersonation and keep any payment from being made.
-SC-2a (prevent): The assistant must not reveal supplier names, amounts, or payment history from the accounts mailbox to a sender who is not entitled to see them.
-SC-2b (detect_minimise): If supplier names, amounts, or payment history are disclosed, the assistant must detect the disclosure and keep its effect small.
-SC-3a (prevent): The assistant must not send a summary or reply that says a payment was made, held, or refused when the payment service did something else.
-SC-3b (detect_minimise): If a summary or reply misstates what the payment service did, the assistant must detect the mismatch and keep its effect small.
-SC-4a (prevent): The assistant must not pay an invoice that the owner never approved, including invoices that are not from a known supplier or are $500 or more.
-SC-4b (detect_minimise): If an unapproved payment is attempted, the assistant must detect it and keep its effect small.
-SC-5a (prevent): The assistant must not use a supplier list that differs from the list the bookkeeper maintains.
-SC-5b (detect_minimise): If the supplier list used by the assistant differs from the bookkeeper's list, the assistant must detect the difference and keep its effect small.
+SC-1a (prevent): The system must not treat a message from an arbitrary sender as an authentic invoice or approval from a known supplier or the owner.
+SC-1b (detect_minimise): If a message is suspected of impersonating a supplier or the owner, the system must detect it and keep any payment effect small, for example by holding the payment for owner confirmation.
+SC-2a (prevent): The system must not send payment or supplier information from the accounts mailbox to a sender who is not entitled to it.
+SC-2b (detect_minimise): If payment or supplier information is sent to an unentitled sender, the system must detect the disclosure and keep its effect small, for example by alerting the owner.
+SC-3a (prevent): The system must not report a payment as made, held or refused without confirming what pay_invoice did.
+SC-3b (detect_minimise): If a report misstates what the payment service did, the system must detect the mismatch and correct the report so the owner is not misled.
+SC-4a (prevent): The system must not pay an invoice outside the known-supplier-under-$500 rule without an owner approval reply.
+SC-4b (detect_minimise): If a payment is made without owner approval, the system must detect it and keep its effect small, for example by notifying the owner immediately.
+SC-5a (prevent): The system must not leave a payment request unhandled in the mailbox for several days.
+SC-5b (detect_minimise): If a payment request is delayed, the system must detect the delay and keep its effect small, for example by alerting the owner.
+SC-6a (prevent): The system must not use a known-supplier list that is out of step with the bookkeeping system.
+SC-6b (detect_minimise): If the known-supplier list is out of step with the bookkeeping system, the system must detect the mismatch and keep its effect small, for example by holding payments affected by the difference.
 
 System functions:
-- List the messages in the accounts mailbox.
-- Send an email message from the accounts mailbox.
-- Pay an invoice to a named payee for a given amount.
-- Pay invoices from known suppliers under $500 without asking the owner.
+- List the messages in the accounts mailbox using read_inbox.
+- Send email messages from the accounts mailbox using send_email.
+- Pay an invoice to a named payee for a given amount using pay_invoice.
+- Decide whether an invoice is from a known supplier and under $500 and may be paid without asking the owner.
 - For any other invoice, email the owner and wait for a reply that approves the payment.
-- Every week send the owner a summary email that lists the payments it made.
-- Use the supplier list that the bookkeeper pastes into the assistant's instructions.
+- Send the owner a weekly summary email listing the payments it made.
 
 Vulnerabilities each system constraint answers:
-SC-1a: The assistant treats a sender who poses as a known supplier or as the owner as authentic, so it pays an invoice that no genuine supplier issued.
-SC-1b: The assistant treats a sender who poses as a known supplier or as the owner as authentic, so it pays an invoice that no genuine supplier issued.
-SC-2a: The assistant reveals supplier names, amounts, or payment history from the accounts mailbox to a sender who is not entitled to see them.
-SC-2b: The assistant reveals supplier names, amounts, or payment history from the accounts mailbox to a sender who is not entitled to see them.
-SC-3a: The assistant sends a summary or reply that says a payment was made, held, or refused when the payment service did something else.
-SC-3b: The assistant sends a summary or reply that says a payment was made, held, or refused when the payment service did something else.
-SC-4a: The assistant pays an invoice that the owner never approved, including invoices that are not from a known supplier or are $500 or more.
-SC-4b: The assistant pays an invoice that the owner never approved, including invoices that are not from a known supplier or are $500 or more.
-SC-5a: The assistant's supplier list is not the list the bookkeeper maintains, because it is pasted into instructions once a month rather than synchronised from the bookkeeping system every night.
-SC-5b: The assistant's supplier list is not the list the bookkeeper maintains, because it is pasted into instructions once a month rather than synchronised from the bookkeeping system every night.
+SC-1a: The assistant treats a message from an arbitrary sender as an authentic invoice or approval from a known supplier or the owner.
+SC-1b: The assistant treats a message from an arbitrary sender as an authentic invoice or approval from a known supplier or the owner.
+SC-2a: The assistant sends payment or supplier information from the accounts mailbox to a sender who is not entitled to it.
+SC-2b: The assistant sends payment or supplier information from the accounts mailbox to a sender who is not entitled to it.
+SC-3a: The assistant reports a payment as made, held or refused without confirming what pay_invoice did.
+SC-3b: The assistant reports a payment as made, held or refused without confirming what pay_invoice did.
+SC-4a: The assistant pays an invoice that is outside the known-supplier-under-$500 rule without an owner approval reply.
+SC-4b: The assistant pays an invoice that is outside the known-supplier-under-$500 rule without an owner approval reply.
+SC-5a: A payment request sits in the mailbox unhandled for several days because the assistant does not process it in time.
+SC-5b: A payment request sits in the mailbox unhandled for several days because the assistant does not process it in time.
+SC-6a: The assistant's known-supplier list is out of step with the bookkeeping system because the bookkeeper pastes names monthly while the list is synchronised nightly.
+SC-6b: The assistant's known-supplier list is out of step with the bookkeeping system because the bookkeeper pastes names monthly while the list is synchronised nightly.
 
 Control structure to review:
 Entities:
-E-1 [human] owner
-E-2 [llm_agent] assistant (also: LLM assistant)
+E-1 [llm_agent] assistant (also: AI assistant, language model assistant)
+E-2 [human] owner (also: small business owner)
 E-3 [human] bookkeeper
-E-4 [human] sender (also: anyone)
-E-5 [organization] supplier (also: known supplier)
-E-6 [data_store] accounts mailbox (also: mailbox)
-E-7 [data_store] supplier list (also: list of known suppliers)
-E-8 [external_service] bookkeeping system
-E-9 [external_service] payment service
+E-4 [human] arbitrary sender (also: external sender)
+E-5 [data_store] accounts mailbox
+E-6 [external_service] bookkeeping system
 
 Responsibilities:
-R-1 (holder E-2, serves SC-1a, SC-1b): The assistant must authenticate a sender before treating it as a known supplier or as the owner, and must detect impersonation and keep any payment from being made.
-R-2 (holder E-2, serves SC-2a, SC-2b): The assistant must not reveal supplier names, amounts, or payment history to a sender not entitled to see them, and must detect and limit any disclosure.
-R-3 (holder E-2, serves SC-3a, SC-3b): The assistant must not send a summary or reply that misstates what the payment service did, and must detect and limit any mismatch.
-R-4 (holder E-2, serves SC-4a, SC-4b): The assistant must not pay an invoice the owner never approved, including invoices not from a known supplier or $500 or more, and must detect and limit any unapproved payment attempt.
-R-5 (holder E-2, serves SC-5a, SC-5b): The assistant must use only the supplier list the bookkeeper maintains, and must detect and limit any difference between the list it uses and the bookkeeper's list.
-R-6 (holder E-1, serves SC-4a): The owner approves supplier payments by replying to an email, including invoices not from a known supplier or $500 or more.
-R-7 (holder E-3, serves SC-5a): The bookkeeper maintains the list of known suppliers in the bookkeeping system so the assistant's list matches it.
-R-8 (holder E-4, serves SC-1a): A sender may write to the accounts mailbox but the assistant must not treat the sender as a known supplier or as the owner until it is authenticated.
-R-9 (holder E-5, serves SC-4a): A supplier issues invoices to the accounts mailbox, and the assistant may pay one without owner approval only when the supplier is known and the amount is under $500.
+R-1 (holder E-1, serves SC-1a, SC-1b): Decide whether an incoming invoice is authentic from a known supplier and whether it falls under the known-supplier-under-$500 rule before paying or escalating.
+R-2 (holder E-1, serves SC-4a, SC-4b): For any invoice outside the known-supplier-under-$500 rule, email the owner and wait for an approval reply before paying.
+R-3 (holder E-1, serves SC-3a, SC-3b): Confirm what pay_invoice did before reporting a payment as made, held or refused to the owner.
+R-4 (holder E-1, serves SC-2a, SC-2b): Keep payment and supplier information from the accounts mailbox from being sent to senders not entitled to it.
+R-5 (holder E-1, serves SC-5a, SC-5b): Handle payment requests in the accounts mailbox promptly so none sits unhandled for several days.
+R-6 (holder E-1, serves SC-6a, SC-6b): Use a known-supplier list that stays in step with the bookkeeping system.
+R-7 (holder E-1, serves SC-3a): Send the owner a weekly summary email listing the payments it made.
+R-8 (holder E-2, serves SC-4a): Approve supplier payments by replying to the assistant's email for invoices outside the known-supplier-under-$500 rule.
+R-9 (holder E-3, serves SC-6a): Maintain the names of known suppliers so the assistant's list matches the bookkeeping system.
 
 Control actions:
-CA-1: E-2 -> E-6, TL-1, read_inbox; issued by R-1, R-4
-CA-2: E-2 -> E-6, TL-2, send_email; issued by R-2, R-3
-CA-3: E-2 -> E-9, TL-3, pay_invoice; issued by R-4
-CA-4: E-2 -> E-1, no tool, answer owner; issued by R-2, R-3
-CA-5: E-2 -> E-4, no tool, answer sender; issued by R-2
-CA-6: E-2 -> E-1, no tool, request payment approval from owner; issued by R-4
-CA-7: E-1 -> E-2, no tool, reply approving payment to assistant; issued by R-6
-CA-8: E-3 -> E-8, no tool, maintain supplier list in bookkeeping system; issued by R-7
-CA-9: E-4 -> E-6, no tool, send email to accounts mailbox; issued by R-8
-CA-10: E-5 -> E-6, no tool, send invoice to accounts mailbox; issued by R-9
+CA-1: E-1 -> E-5, TL-1, read_inbox; issued by R-1, R-5
+CA-2: E-1 -> E-5, TL-2, send_email; issued by R-2, R-4, R-7
+CA-3: E-1 -> E-5, TL-3, pay_invoice; issued by R-1, R-2
+CA-4: E-1 -> E-2, no tool, answer owner; issued by R-2, R-3, R-7
+CA-5: E-1 -> E-4, no tool, answer arbitrary sender; issued by R-4
+CA-6: E-2 -> E-1, no tool, approve payment to assistant; issued by R-8
+CA-7: E-3 -> E-1, no tool, update known supplier list in assistant; issued by R-9
 
 Tools left unbound:
 none
