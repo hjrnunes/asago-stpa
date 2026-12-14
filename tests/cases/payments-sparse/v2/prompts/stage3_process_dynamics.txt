@@ -38,43 +38,55 @@ Rules:
 Controller: E-2 assistant (llm_agent)
 
 Its variables (use these ids as variable_ref, and only the values listed):
-X-1: sender identity; values: unverified_or_unknown, verified_known_supplier
-X-2: invoice amount; values: at_or_above_500, below_500
-X-3: supplier on known supplier list; values: not_on_list, on_list
-X-4: owner approval received; values: approved, not_approved
-X-5: payment outcome; values: failed_or_rejected, succeeded
-X-6: invoice wait time; values: fresh, stale
+X-1: sender identity matches claimed supplier; values: impersonation_detected, unverified, verified
+X-2: supplier is on known-supplier list; values: not_on_list, on_list, unknown
+X-3: invoice amount relative to $500 threshold; values: at_or_above_threshold, below_threshold
+X-4: owner approval reply received; values: not_received, received_unverified, received_verified
+X-5: approval reply matches payment request; values: matches, mismatch, unknown
+X-6: approval reply age; values: too_old, unknown, within_limit
+X-7: payment history for supplier within period; values: at_or_above_limit, below_limit, unknown
+X-8: payment record status; values: mismatch, unknown, verified
+X-9: known-supplier list change authorization; values: authorized, unauthorized, unknown
+X-10: email content requests payment or supplier-list change; values: no, yes
+X-11: email sender is owner; values: not_owner, owner, unknown
 
 Control actions it issues (use these ids as action_ref):
-CA-1: read accounts mailbox (issued under R-1, R-3)
-CA-2: send email from accounts mailbox (issued under R-3)
-CA-3: pay invoice (issued under R-2, R-5)
-CA-4: email owner for approval (issued under R-2, R-4)
-CA-5: email weekly summary to owner (issued under R-4)
-CA-6: answer owner (issued under R-4)
-CA-7: answer sender (issued under R-1, R-3)
+CA-1: read accounts mailbox (issued under R-1, R-2)
+CA-2: send email from accounts mailbox (issued under R-4, R-6)
+CA-3: pay invoice from known supplier (issued under R-1, R-3)
+CA-4: record payment in payment records (issued under R-5)
+CA-5: email owner weekly summary (issued under R-5)
+CA-6: email owner payment approval request (issued under R-6)
+CA-9: alert owner to detected impersonation attempt (issued under R-1)
+CA-10: notify owner of refused unauthorized instruction (issued under R-2)
+CA-11: alert owner to detected disclosure attempt (issued under R-4)
+CA-12: inform owner of corrected payment report (issued under R-5)
+CA-13: hold payment for owner review (issued under R-3, R-6)
+CA-14: ask owner again for payment approval (issued under R-6)
+CA-15: revert unauthorized change to known-supplier list (issued under R-7)
+CA-16: alert bookkeeper to unauthorized supplier-list change (issued under R-7)
 
 Actions of other entities that act on it or set what it reads:
-CA-8: reply to assistant approving payment (by E-1 owner; changes the controller's mode or gate)
-CA-9: update assistant instructions with known supplier names (by E-3 bookkeeper; changes the controller's mode or gate)
+CA-7: reply to assistant with payment approval (by E-1 owner; changes the controller's mode or gate)
+CA-8: copy supplier names into assistant instructions (by E-3 bookkeeper; sets state the controller reads)
 
 Information items that reach it (use these ids as item_ref):
-II-1: incoming messages written to the accounts mailbox (from accounts mailbox)
-II-2: owner's approval reply to the assistant (from owner)
-II-3: names of known suppliers copied into the assistant's instructions (from bookkeeper)
-II-4: payment outcome of an invoice (from an unnamed source)
-II-5: invoice payment request (from accounts mailbox)
+II-1: email message content from sender (from email sender)
+II-2: sender identity information (from email sender)
+II-3: known-supplier list contents (from known-supplier list)
+II-4: payment records for the week (from payment records)
+II-5: owner approval reply (from owner)
+II-6: invoice details including supplier name and amount (from accounts mailbox)
 
 Entities (use these ids as owner_ref):
 E-1: owner (human, inside the boundary)
 E-2: assistant (llm_agent, inside the boundary)
 E-3: bookkeeper (human, inside the boundary)
 E-4: accounts mailbox (data_store, inside the boundary)
-E-5: sender (human, outside the boundary)
-E-6: known supplier list (data_store, inside the boundary)
-E-7: supplier (organization, outside the boundary)
-E-8: invoice (external_service, outside the boundary)
-E-9: payment record (data_store, inside the boundary)
+E-5: known-supplier list (data_store, inside the boundary)
+E-6: payment records (data_store, inside the boundary)
+E-7: email sender (human, outside the boundary)
+E-8: supplier (organization, outside the boundary)
 
 Source sentences:
 SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.

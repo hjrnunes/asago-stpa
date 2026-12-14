@@ -16,6 +16,7 @@ from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import ActionTransition, DomainConstraint, VarEffect
 from asago_stpa.pipeline.schemas.s3 import (
     ActionTransitionOut,
+    DomainConstraintOut,
     ItemClassificationOut,
     Stage3DynamicsOutput,
     StateOut,
@@ -79,10 +80,57 @@ def dynamics_frame_of(snap: Snapshot, controller: str) -> DynamicsFrame:
         own_actions=actions_issued_by(snap, controller),
         facts=facts,
         spans=frozenset(s.id for s in snap.spans),
-        tainted=untrusted_variables(snap),
+        tainted=config_tainted(snap, controller),
         items=frozenset(i.id for i in snap.information_items),
         entities=frozenset(e.id for e in snap.entities),
     )
+
+
+def config_actors(snap: Snapshot, controller: str) -> frozenset[str]:
+    """The in-boundary people who configure the controller and never talk with it:
+    they hold a responsibility that issues an environment_control action sent to
+    the controller, and no action of the controller is sent to them. A person the
+    controller answers is a conversation partner, who can write anything."""
+    people = {e.id for e in snap.entities if e.kind == "human" and e.in_boundary}
+    issuing = _configuring_responsibilities(snap, controller)
+    eligible = people - _addressed_by(snap, controller)
+    return frozenset(
+        al.holder
+        for al in snap.allocations
+        if al.responsibility in issuing and al.holder in eligible
+    )
+
+
+def _addressed_by(snap: Snapshot, controller: str) -> frozenset[str]:
+    """The elements that actions of the controller are sent to."""
+    mine = actions_issued_by(snap, controller)
+    return frozenset(str(c.recipient) for c in snap.control_flows if c.action in mine)
+
+
+def _configuring_responsibilities(snap: Snapshot, controller: str) -> frozenset[str]:
+    """The responsibilities that issue an environment_control action sent to the
+    controller."""
+    configuring = frozenset(
+        s.action for s in snap.action_scopes if s.scope == "environment_control"
+    ) & frozenset(c.action for c in snap.control_flows if c.recipient == controller)
+    return frozenset(
+        r for a in snap.control_actions if a.id in configuring for r in a.issuers
+    )
+
+
+def config_tainted(snap: Snapshot, controller: str) -> frozenset[str]:
+    """The variables an outsider can set, for the deployment_config guard: what
+    `untrusted_variables` finds when the people who only configure the controller
+    count as software of the system, not as outsiders. A configuration item that
+    an outsider flow also carries stays tainted."""
+    admins = config_actors(snap, controller)
+    if not admins:
+        return untrusted_variables(snap)
+    entities = tuple(
+        e.model_copy(update={"kind": "software"}) if e.id in admins else e
+        for e in snap.entities
+    )
+    return untrusted_variables(snap.model_copy(update={"entities": entities}))
 
 
 def merged(states: Iterable[StateOut]) -> dict[str, frozenset[str]]:
@@ -99,14 +147,20 @@ def constraint_records(
 ) -> tuple[DomainConstraint, ...]:
     """The constraints of the reply as records, labelled by their position."""
     return tuple(
-        DomainConstraint(
-            id=f"domain_constraints[{n}]",
-            controller=controller,
-            forbids=cube(merged(c.forbids)),
-            reason=c.reason,
-            basis="inference",
-        )
+        _constraint_record(n, c, controller)
         for n, c in enumerate(out.domain_constraints)
+    )
+
+
+def _constraint_record(
+    n: int, c: DomainConstraintOut, controller: str
+) -> DomainConstraint:
+    return DomainConstraint(
+        id=f"domain_constraints[{n}]",
+        controller=controller,
+        forbids=cube(merged(c.forbids)),
+        reason=c.reason,
+        basis="inference",
     )
 
 
@@ -356,22 +410,185 @@ def dynamics_problems(
     out: Stage3DynamicsOutput, frame: DynamicsFrame, final: bool = False
 ) -> tuple[str, ...]:
     """Every problem of a dynamics reply: references, values, order and spans.
-    The last attempt leaves the variable dynamics and the item classifications to
-    the stage, which drops an entry with a finding instead of losing the whole
-    reply."""
+    The last attempt finds none: `filtered_dynamics` drops each unsound item with
+    a note, and the stage drops an unsound variable dynamics or item
+    classification with a finding, instead of losing the whole reply."""
+    if final:
+        return ()
     own = (
         *constraint_problems(out, frame.controller, frame.facts.domains),
         *order_problems(out, frame.facts.domains),
         *transition_problems(out, frame),
         *span_problems(out, frame.spans),
     )
-    if final:
-        return own
     return (
         *own,
         *var_dynamics_problems(out, frame),
         *item_classification_problems(out, frame),
     )
+
+
+# The last attempt: keep each sound item, drop each unsound one with a note.
+
+Notes = tuple[str, ...]
+
+
+def _stripped_spans[T: (DomainConstraintOut, ValueOrderOut, ActionTransitionOut)](
+    label: str, items: tuple[T, ...], known: frozenset[str]
+) -> tuple[tuple[T, ...], Notes]:
+    kept: list[T] = []
+    notes: list[str] = []
+    for n, item in enumerate(items):
+        unknown = tuple(s for s in item.spans if s not in known)
+        if unknown:
+            notes.append(f"{label}[{n}]: unknown spans {', '.join(unknown)} removed")
+            item = item.model_copy(
+                update={"spans": tuple(s for s in item.spans if s in known)}
+            )
+        kept.append(item)
+    return tuple(kept), tuple(notes)
+
+
+def valid_value_orders(
+    out: Stage3DynamicsOutput, domains: Domains
+) -> tuple[tuple[ValueOrderOut, ...], Notes]:
+    """The orders that have no problem, the first of a variable listed twice,
+    and a note for each order dropped."""
+    kept: dict[str, ValueOrderOut] = {}
+    notes: list[str] = []
+    for n, order in enumerate(out.value_orders):
+        issues = _order_problem(n, order, domains)
+        if order.variable_ref in kept:
+            issues = (*issues, f"value_orders[{n}]: {order.variable_ref} listed twice")
+        if issues:
+            notes.append(f"value order dropped: {issues[0]}")
+        else:
+            kept[order.variable_ref] = order
+    return tuple(kept.values()), tuple(notes)
+
+
+def _constraint_issues(
+    n: int, c: DomainConstraintOut, controller: str, domains: Domains
+) -> tuple[str, ...]:
+    label = f"domain_constraints[{n}]"
+    blank = () if c.reason.strip() else (f"{label}: the reason is blank",)
+    again = repeated(s.variable_ref for s in c.forbids)
+    twice = (f"{label}: {', '.join(again)} listed more than once",) if again else ()
+    record = _constraint_record(n, c, controller)
+    return (*blank, *twice, *satisfiability_problems(domains, (record,)))
+
+
+def _problem_count(
+    items: tuple[DomainConstraintOut, ...], controller: str, domains: Domains
+) -> int:
+    records = tuple(_constraint_record(n, c, controller) for n, c in enumerate(items))
+    return len(satisfiability_problems(domains, records))
+
+
+def _without(
+    items: tuple[DomainConstraintOut, ...], at: int
+) -> tuple[DomainConstraintOut, ...]:
+    return (*items[:at], *items[at + 1 :])
+
+
+def _best_drop(
+    items: tuple[DomainConstraintOut, ...], controller: str, domains: Domains
+) -> int:
+    """The position whose removal leaves the fewest problems; the last one on a
+    tie, so an earlier constraint, which the model gave first, stays."""
+    return min(
+        reversed(range(len(items))),
+        key=lambda at: _problem_count(_without(items, at), controller, domains),
+    )
+
+
+def _satisfiable(
+    items: tuple[DomainConstraintOut, ...], controller: str, domains: Domains
+) -> tuple[tuple[DomainConstraintOut, ...], Notes]:
+    """Drop constraints one at a time until the rest leave every value of every
+    domain a feasible row. Each round drops one, so as many rounds as
+    constraints is a bound, and the empty set is always sound."""
+    notes: list[str] = []
+    for _ in range(len(items)):
+        records = tuple(
+            _constraint_record(n, c, controller) for n, c in enumerate(items)
+        )
+        found = satisfiability_problems(domains, records)
+        if not found:
+            break
+        at = _best_drop(items, controller, domains)
+        notes.append(
+            f"domain constraint dropped ({items[at].reason.strip()}): {found[0]}"
+        )
+        items = _without(items, at)
+    return items, tuple(notes)
+
+
+def valid_domain_constraints(
+    out: Stage3DynamicsOutput, controller: str, domains: Domains
+) -> tuple[tuple[DomainConstraintOut, ...], Notes]:
+    """The constraints that have no problem alone and, with the fewest dropped,
+    leave every domain value a feasible row, and a note for each one dropped."""
+    notes: list[str] = []
+    sound: list[DomainConstraintOut] = []
+    for n, c in enumerate(out.domain_constraints):
+        issues = _constraint_issues(n, c, controller, domains)
+        if issues:
+            notes.append(f"domain constraint dropped: {issues[0]}")
+        else:
+            sound.append(c)
+    kept, more = _satisfiable(tuple(sound), controller, domains)
+    return kept, (*notes, *more)
+
+
+def valid_action_transitions(
+    out: Stage3DynamicsOutput, frame: DynamicsFrame
+) -> tuple[tuple[ActionTransitionOut, ...], Notes]:
+    """The transitions that, added one by one in order, leave no problem: an
+    action the controller does not issue, an unknown reference, a loop of
+    `precedes` or a required state the constraints forbid. A note for each
+    transition dropped."""
+    kept: list[ActionTransitionOut] = []
+    notes: list[str] = []
+    for n, t in enumerate(out.action_transitions):
+        trial = out.model_copy(update={"action_transitions": (*kept, t)})
+        found = transition_problems(trial, frame)
+        if found:
+            notes.append(f"action transition {n} of {t.action_ref} dropped: {found[0]}")
+        else:
+            kept.append(t)
+    return tuple(kept), tuple(notes)
+
+
+def filtered_dynamics(
+    out: Stage3DynamicsOutput, frame: DynamicsFrame
+) -> tuple[Stage3DynamicsOutput, Notes]:
+    """The reply with every unsound constraint, order and transition removed, and
+    a note for each removal. Unknown spans are removed from the items that cite
+    them. The transitions are judged against the constraints that stay."""
+    domains = frame.facts.domains
+    constraints, n1 = _stripped_spans(
+        "domain_constraints", out.domain_constraints, frame.spans
+    )
+    orders, n2 = _stripped_spans("value_orders", out.value_orders, frame.spans)
+    moves, n3 = _stripped_spans(
+        "action_transitions", out.action_transitions, frame.spans
+    )
+    spanned = out.model_copy(
+        update={
+            "domain_constraints": constraints,
+            "value_orders": orders,
+            "action_transitions": moves,
+        }
+    )
+    kept_dc, n4 = valid_domain_constraints(spanned, frame.controller, domains)
+    kept_vo, n5 = valid_value_orders(spanned, domains)
+    base = spanned.model_copy(
+        update={"domain_constraints": kept_dc, "value_orders": kept_vo}
+    )
+    kept_at, n6 = valid_action_transitions(base, frame)
+    result = base.model_copy(update={"action_transitions": kept_at})
+    return result, (*n1, *n2, *n3, *n4, *n5, *n6)
 
 
 def dynamics_check(

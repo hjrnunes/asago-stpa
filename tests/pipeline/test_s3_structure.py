@@ -258,9 +258,17 @@ def test_an_invalid_dynamics_is_corrected_when_a_retry_fixes_it():
     assert len(retry) == 2 and "name the scale" in retry[1].user
 
 
-def test_dynamics_that_stay_invalid_leave_no_records_and_a_note():
+def test_an_unsound_order_on_every_attempt_is_dropped_and_the_rest_stays():
     bad = {**GOOD["value_orders"][0], "scale": ""}
     snap, _ = run_with({**GOOD, "value_orders": [bad]})
+    assert snap.value_orders == ()
+    assert len(snap.domain_constraints) == 1 and len(snap.action_transitions) == 2
+    (note,) = [f for f in snap.findings if f.rule == "structure.dynamics_item_dropped"]
+    assert "name the scale" in note.message
+
+
+def test_a_reply_that_is_not_json_on_every_attempt_leaves_no_records_and_a_note():
+    snap, _ = run_with("not json")
     assert snap.value_orders == snap.domain_constraints == snap.action_transitions == ()
     (note,) = [f for f in snap.findings if f.rule == "structure.review_note"]
     assert "process dynamics of E-2 were not obtained" in note.message

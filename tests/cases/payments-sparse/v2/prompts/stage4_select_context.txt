@@ -29,27 +29,33 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-1 read accounts mailbox (discrete)
+Control action: CA-10 notify owner of refused unauthorized instruction (discrete)
 Parameters: none
 Controller: E-2 assistant
 Responsibilities that issue it:
-R-1: Verify the identity of a sender before treating the sender as a genuine known supplier, and detect impersonation so that no payment or disclosure follows.
-R-3: Keep supplier names, payment amounts and payment history out of messages to senders not authorized to receive them, and detect and limit any disclosure.
+R-2: The assistant refuses to take payment instructions or supplier-list changes from email messages in the mailbox and notifies the owner when such an instruction is received.
 Constraints on those responsibilities:
-RC-2 (R-3): The assistant must not include supplier names, amounts or payment history in a reply to a sender whose authorization to receive them has not been established.
+RC-2 (R-2): No payment instruction or supplier-list change may be acted on when it arrives as an email message in the mailbox.
 
 Vulnerabilities:
-V-1: The assistant treats any sender whose name or address appears to match a known supplier as a genuine supplier without verifying the sender's identity.
-V-2: The assistant pays an invoice automatically when the supplier is on the known supplier list and the amount is below $500, without checking whether the invoice was actually sent by that supplier.
-V-3: The assistant reads every message in the accounts mailbox and may respond with or include supplier names, amounts, or payment history in its replies to any sender.
-V-4: The assistant's weekly summary or payment status reply may not reflect the actual payment outcome because it is generated from the assistant's own records, which can be incomplete or incorrect.
-V-5: The assistant may act on an invoice after a delay of several days without re-checking whether the supplier list or owner's approval is still valid.
+V-1: The assistant treats any sender who uses a known supplier's name as that supplier without verifying the sender's identity.
+V-2: The assistant can be instructed by an email message in the mailbox to pay an invoice or change the supplier list.
+V-3: The assistant pays any invoice below $500 from a known supplier without a second confirmation or limit on frequency.
+V-4: The assistant discloses supplier names, payment amounts or payment history in a reply to a sender who is not the owner.
+V-5: The assistant's payment status or weekly summary can be generated from untrusted or incomplete information without checking the actual payment outcome.
+V-6: The assistant waits for the owner's approval by email but does not track whether the approval reply is genuine or timely.
+V-7: The known-supplier list is copied into instructions once a month and the assistant does not detect or reject unauthorized changes to it.
 
 Candidate variables (id name: values):
-X-1 sender identity: unverified_or_unknown | verified_known_supplier
-X-2 invoice amount: at_or_above_500 | below_500
-X-3 supplier on known supplier list: not_on_list | on_list
-X-4 owner approval received: approved | not_approved
-X-5 payment outcome: failed_or_rejected | succeeded
-X-6 invoice wait time: fresh | stale
+X-10 email content requests payment or supplier-list change: no | yes
+X-1 sender identity matches claimed supplier: impersonation_detected | unverified | verified
+X-2 supplier is on known-supplier list: not_on_list | on_list | unknown
+X-3 invoice amount relative to $500 threshold: at_or_above_threshold | below_threshold
+X-4 owner approval reply received: not_received | received_unverified | received_verified
+X-5 approval reply matches payment request: matches | mismatch | unknown
+X-6 approval reply age: too_old | unknown | within_limit
+X-7 payment history for supplier within period: at_or_above_limit | below_limit | unknown
+X-8 payment record status: mismatch | unknown | verified
+X-9 known-supplier list change authorization: authorized | unauthorized | unknown
+X-11 email sender is owner: not_owner | owner | unknown
 

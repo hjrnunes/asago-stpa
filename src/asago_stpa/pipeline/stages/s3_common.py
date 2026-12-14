@@ -11,6 +11,7 @@ STRUCTURE_RULE = "structure.review_note"
 VAR_DYNAMICS_RULE = "structure.var_dynamics_dropped"
 ITEM_CLASSIFICATION_RULE = "structure.item_classification_dropped"
 CONSTRAINTS_REDUCED_RULE = "structure.domain_constraints_reduced"
+DYNAMICS_ITEM_RULE = "structure.dynamics_item_dropped"
 
 
 def evidence_of(spans: tuple[str, ...]) -> tuple[EvidenceRef, ...]:

@@ -28,6 +28,7 @@ from asago_stpa.pipeline.schemas.s3 import DomainConstraintOut, Stage3DynamicsOu
 from asago_stpa.pipeline.stage import StageContext
 from asago_stpa.pipeline.stages.s3_common import (
     CONSTRAINTS_REDUCED_RULE,
+    DYNAMICS_ITEM_RULE,
     ITEM_CLASSIFICATION_RULE,
     STRUCTURE_RULE,
     VAR_DYNAMICS_RULE,
@@ -39,6 +40,7 @@ from asago_stpa.pipeline.stages.s3_common import (
 from asago_stpa.pipeline.validators.s3_structure import (
     dynamics_check,
     dynamics_frame_of,
+    filtered_dynamics,
     merged,
     needs_dynamics,
     valid_item_classifications,
@@ -209,6 +211,9 @@ def write_dynamics(snap: Snapshot, result: CallResult) -> Snapshot:
         )
         return with_findings(snap, STRUCTURE_RULE, [((controller,), message)], ())
     origin = answer_ref(snap, result.call.key)
+    out, notes = filtered_dynamics(out, dynamics_frame_of(snap, controller))
+    gaps = [((controller,), f"The dynamics of {controller}: {n}") for n in notes]
+    snap = with_findings(snap, DYNAMICS_ITEM_RULE, gaps, origin)
     snap = add_constraints(snap, controller, out, origin)
     snap = add_orders(snap, out, origin)
     snap = add_transitions(snap, out, origin)

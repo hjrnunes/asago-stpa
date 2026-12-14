@@ -119,6 +119,7 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="scenarios.knowledge_variable_unknown", kind="coverage_gap"),
     RuleSpec(name="structure.reply_actions_merged", kind="review"),
     RuleSpec(name="structure.domain_constraints_reduced", kind="review"),
+    RuleSpec(name="structure.dynamics_item_dropped", kind="review"),
 )
 
 _RULES_BY_NAME: dict[str, RuleSpec] = {rule.name: rule for rule in RULES}

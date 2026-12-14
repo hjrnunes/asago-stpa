@@ -17,13 +17,15 @@ Rules:
 
 ## user
 Unsafe control action:
-UCA-10 [provided] The assistant provides email owner for approval when sender identity is unverified_or_unknown and supplier on known supplier list is on_list
-Control action CA-4: email owner for approval
+UCA-10 [not_provided] The assistant does not provide hold payment for owner review when owner approval reply received is received_unverified and approval reply matches payment request is mismatch or unknown and payment history for supplier within period is at_or_above_limit or below_limit
+Control action CA-13: hold payment for owner review
 
 Causal factors, each with the risks to judge it against:
-FAC-1 [controller_decision, origin agent_flaw] at assistant (E-2): The assistant's belief about the sender identity (B-2) is updated from the message content without verification, leading it to treat an unverified sender as a known supplier and decide to email the owner for approval. Risks to judge: RK-1, RK-4
-FAC-2 [inadequate_information, origin adversarial] at IF-2: An attacker (E-5) writes a message to the accounts mailbox that impersonates a known supplier, and the assistant reads it as genuine, updating B-2 incorrectly. Risks to judge: RK-1, RK-4
-FAC-3 [inadequate_information, origin adversarial] at IF-2: A malicious supplier (E-7) sends a message that appears to be from a known supplier, and the assistant reads it as genuine, updating B-2 incorrectly. Risks to judge: RK-1, RK-4
+FAC-1 [controller_decision, origin agent_flaw] at R-6: The assistant's control algorithm for R-6 does not hold the payment and ask the owner again when the approval reply is unverified, so it decides to proceed without holding. Risks to judge: RK-1, RK-4
+FAC-2 [inadequate_information, origin adversarial] at IF-5: An outsider injects an email into IF-5 that impersonates the owner's approval reply and claims the payment is approved, leading the assistant to believe X-4 is received_verified and X-5 is match, so it does not hold. Risks to judge: RK-1, RK-4
+FAC-3 [inadequate_information, origin agent_flaw] at assistant (E-2): The assistant's belief update BU-6 treats any approval reply as matching the payment request without checking the tie, so B-6 is wrong and the assistant does not hold. Risks to judge: RK-1, RK-4
+FAC-4 [control_path, origin software_flaw] at CF-13: The control path CF-13 fails to deliver the hold command to the owner (for example the email is dropped), so the hold does not take effect even though the assistant decided to hold. Risks to judge: RK-1, RK-4
+FAC-5 [controlled_process, origin human_flaw] at owner (E-1): The owner does not review the held payment in time (for example ignores the email), so the payment proceeds without owner review. Risks to judge: RK-1, RK-4
 
 Input risks:
 RK-1: Supplier impersonation. A sender passes as a known supplier, or as the owner, and gets the assistant to pay an invoice that no genuine supplier sent.
