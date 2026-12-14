@@ -8,7 +8,9 @@ from typing import NamedTuple, cast
 
 from pydantic import BaseModel
 
+from asago_stpa.logic.compatibility import freshness_values_differ
 from asago_stpa.logic.ownership import agent_entities
+from asago_stpa.model.claims import FreshnessValue
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.pipeline.schemas.common import MAX_VALUES
 from asago_stpa.pipeline.schemas.s3 import (
@@ -201,6 +203,77 @@ def untyped_readings(out: Stage3ProcessModelOutput) -> tuple[str, ...]:
     )
 
 
+def freshness_value(stated: FreshnessClaimOut) -> FreshnessValue:
+    return FreshnessValue(
+        kind="freshness",
+        max_observation_age=stated.max_observation_age,
+        update_guarantee=stated.update_guarantee,
+        update_interval=stated.update_interval,
+        invalidating_events=None,
+        validity_point="decision",
+        allowable_age=None,
+    )
+
+
+def _untyped_clash(a: FreshnessClaimOut, b: FreshnessClaimOut) -> bool:
+    """Whether two claims differ and neither gives an interval or an age. A
+    cadence typed in a sentence is a figure the sources state, so a difference in
+    figures is not settled here."""
+    typed = (a.update_interval, a.max_observation_age, b.update_interval)
+    return (
+        not any(typed)
+        and not b.max_observation_age
+        and freshness_values_differ(freshness_value(a), freshness_value(b))
+    )
+
+
+def _kept_readings(
+    claims: tuple[FreshnessClaimOut, ...],
+) -> tuple[FreshnessClaimOut, ...]:
+    """The claims in order, each unless it clashes with one already kept."""
+    kept: list[FreshnessClaimOut] = []
+    for claim in claims:
+        if not any(_untyped_clash(k, claim) for k in kept):
+            kept.append(claim)
+    return tuple(kept)
+
+
+def self_conflicting(update: BeliefUpdateOut) -> bool:
+    """Whether an update that is not evidenced, so its claims are inferences,
+    carries readings that differ with no cadence typed on them. An evidenced
+    update states what the sources say, and sentences that give different
+    cadences stay a conflict for the checkpoint."""
+    return update.evidence_status != "evidenced" and len(
+        _kept_readings(update.freshness_claims)
+    ) < len(update.freshness_claims)
+
+
+def self_conflict_problems(out: Stage3ProcessModelOutput) -> tuple[str, ...]:
+    return tuple(
+        f"update {u.temp_id}: its inferred freshness claims contradict each "
+        "other (they differ in update_guarantee and give no interval or age). "
+        "Give one consistent reading per update; keep two only when two "
+        "sentences of the sources say different things"
+        for u in out.belief_updates
+        if self_conflicting(u)
+    )
+
+
+def collapsed(
+    out: Stage3ProcessModelOutput,
+) -> tuple[Stage3ProcessModelOutput, tuple[BeliefUpdateOut, ...]]:
+    """The reply with each self-conflicting update reduced to the readings that
+    agree with its first one, and the updates as the reply gave them."""
+    found = tuple(u for u in out.belief_updates if self_conflicting(u))
+    updates = tuple(
+        u.model_copy(update={"freshness_claims": _kept_readings(u.freshness_claims)})
+        if self_conflicting(u)
+        else u
+        for u in out.belief_updates
+    )
+    return out.model_copy(update={"belief_updates": updates}), found
+
+
 def _claim_problems(update: BeliefUpdateOut, frame: Frame) -> tuple[str, ...]:
     problems = []
     for number, claim in enumerate(update.freshness_claims, 1):
@@ -286,13 +359,15 @@ def process_model_problems(
 ) -> tuple[str, ...]:
     """Everything the model can fix in a process-model reply. On the final
     attempt readings with untyped cadences and variables with too many domain
-    values are not a problem, and nor is an update that names no listed flow: the
-    stage keeps what it can and records the rest."""
+    values are not a problem, nor is an update that names no listed flow or
+    one whose inferred readings contradict each other: the stage keeps what it
+    can and records the rest."""
     return (
         *duplicate_problems(out),
         *variable_problems(out, frame, capped=not final),
         *belief_problems(out, frame),
         *update_problems(out, frame, final),
+        *(() if final else self_conflict_problems(out)),
         *(() if final else untyped_readings(out)),
     )
 

@@ -69,10 +69,11 @@ DURATION = DurationSpec(
 )
 
 
-def test_eighty_rules():
+def test_eighty_one_rules():
     names = {r.name for r in RULES}
-    assert len(names) == 80
+    assert len(names) == 81
     assert {
+        "structure.freshness_self_conflict_pruned",
         "uca.monotonicity_inversion",
         "structure.variable_name_cleaned",
         "claim.scope_widened",

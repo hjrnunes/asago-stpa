@@ -88,6 +88,7 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="claim.folded", kind="review"),
     RuleSpec(name="structure.variable_name_cleaned", kind="review"),
     RuleSpec(name="structure.update_unbacked", kind="coverage_gap"),
+    RuleSpec(name="structure.freshness_self_conflict_pruned", kind="review"),
     RuleSpec(name="structure.process_model_missing", kind="coverage_gap"),
     RuleSpec(name="claim.cadence_untyped", kind="coverage_gap"),
     RuleSpec(name="reply.ref_label_stripped", kind="review"),

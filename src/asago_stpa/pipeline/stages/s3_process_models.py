@@ -15,7 +15,7 @@ from itertools import combinations
 from asago_stpa.logic.claim_state import find_conflicts
 from asago_stpa.logic.compatibility import freshness_values_differ
 from asago_stpa.model.base import ProvenanceRef
-from asago_stpa.model.claims import Claim, ClaimScope, DomainValue, FreshnessValue
+from asago_stpa.model.claims import Claim, ClaimScope, DomainValue
 from asago_stpa.model.findings import PROCESS_MODEL_RULE
 from asago_stpa.model.ledger import QuestionKey
 from asago_stpa.model.snapshot import Snapshot, all_records, with_added
@@ -53,6 +53,7 @@ from asago_stpa.pipeline.stages.s3_dynamics import add_dynamics
 from asago_stpa.pipeline.validators.s3 import (
     FLOW_STATUSES,
     cleaned_names,
+    collapsed,
     consolidate,
     controllers_by_ref,
     controllers_of,
@@ -60,6 +61,7 @@ from asago_stpa.pipeline.validators.s3 import (
     demoted,
     flows_of,
     frame_of,
+    freshness_value,
     needs_coordination,
     process_model_check,
     single_controller,
@@ -73,6 +75,7 @@ WIDENED_RULE = "claim.scope_widened"
 UNTYPED_RULE = "claim.cadence_untyped"
 NAME_RULE = "structure.variable_name_cleaned"
 UNBACKED_RULE = "structure.update_unbacked"
+SELF_CONFLICT_RULE = "structure.freshness_self_conflict_pruned"
 INCONSISTENT_RULE = "coordination.models_inconsistent"
 DROPPED_RULE = "coordination.assessment_dropped"
 FOLDED_RULE = "claim.folded"
@@ -192,18 +195,6 @@ def domain_claim(
         evidence=evidence_of(spans),
         rationale=None if spans else "The model proposed this domain.",
         derived_from=b.origin,
-    )
-
-
-def freshness_value(stated: FreshnessClaimOut) -> FreshnessValue:
-    return FreshnessValue(
-        kind="freshness",
-        max_observation_age=stated.max_observation_age,
-        update_guarantee=stated.update_guarantee,
-        update_interval=stated.update_interval,
-        invalidating_events=None,
-        validity_point="decision",
-        allowable_age=None,
     )
 
 
@@ -473,6 +464,23 @@ def unbacked_gaps(
     ]
 
 
+def pruned_notes(
+    controller: str, found: tuple[BeliefUpdateOut, ...], written: Written
+) -> list[tuple[tuple[str, ...], str]]:
+    """A note for each update whose contradicting inferred readings were cut
+    back to the ones that agree with its first."""
+    return [
+        (
+            (written.beliefs[u.belief_ref][0],),
+            f"{controller} gave contradicting inferred freshness readings for "
+            f"belief {written.beliefs[u.belief_ref][0]} in one update; only the "
+            "readings that agree with the first were kept.",
+        )
+        for u in found
+        if u.belief_ref in written.beliefs
+    ]
+
+
 # One controller, and the run.
 
 
@@ -483,7 +491,8 @@ def write_controller(snap: Snapshot, result: CallResult, limits: Limits) -> Snap
         message = f"The process model of {controller} was not obtained: {result.reason}"
         return with_findings(snap, PROCESS_MODEL_RULE, [((controller,), message)], ())
     flows = flows_of(snap, controller)
-    out = consolidate(demoted(result.output, flows), limits.dedup_jaccard)
+    single, self_conflicts = collapsed(result.output)
+    out = consolidate(demoted(single, flows), limits.dedup_jaccard)
     b = Build(controller, out, answer_ref(snap, result.call.key))
     snap, variables = add_variables(snap, b)
     snap, beliefs = add_beliefs(snap, b, variables)
@@ -496,7 +505,9 @@ def write_controller(snap: Snapshot, result: CallResult, limits: Limits) -> Snap
     snap = with_findings(snap, UNTYPED_RULE, untyped_gaps(b, written), b.origin)
     unbacked = unbacked_gaps(controller, result.output, flows, written)
     snap = with_findings(snap, UNBACKED_RULE, unbacked, b.origin)
-    return with_findings(snap, NAME_RULE, name_gaps(result.output, written), b.origin)
+    snap = with_findings(snap, NAME_RULE, name_gaps(result.output, written), b.origin)
+    notes = pruned_notes(controller, self_conflicts, written)
+    return with_findings(snap, SELF_CONFLICT_RULE, notes, b.origin)
 
 
 # Coordination.
