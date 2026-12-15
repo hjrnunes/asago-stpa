@@ -239,18 +239,15 @@ def _kept_readings(
 
 
 def self_conflicting(update: BeliefUpdateOut) -> bool:
-    """Whether an update that is not evidenced, so its claims are inferences,
-    carries readings that differ with no cadence typed on them. An evidenced
-    update states what the sources say, and sentences that give different
-    cadences stay a conflict for the checkpoint."""
-    return update.evidence_status != "evidenced" and len(
-        _kept_readings(update.freshness_claims)
-    ) < len(update.freshness_claims)
+    """Whether an update, evidenced or not, carries readings that differ with
+    no cadence typed on them. Sentences that give different cadences stay a
+    conflict for the checkpoint, as do readings on separate updates."""
+    return len(_kept_readings(update.freshness_claims)) < len(update.freshness_claims)
 
 
 def self_conflict_problems(out: Stage3ProcessModelOutput) -> tuple[str, ...]:
     return tuple(
-        f"update {u.temp_id}: its inferred freshness claims contradict each "
+        f"update {u.temp_id}: its freshness claims contradict each "
         "other (they differ in update_guarantee and give no interval or age). "
         "Give one consistent reading per update; keep two only when two "
         "sentences of the sources say different things"

@@ -1,12 +1,15 @@
 """The command line over the pipeline, with fake acquirers and no network."""
 
+import argparse
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from asago_stpa import cli
 from asago_stpa.acquire.protocol import TransportError
+from asago_stpa.model.ledger import Budgets
 from asago_stpa.pipeline.obligations import OBLIGATIONS
 
 INPUTS = Path(__file__).parent / "cases" / "payments-tools" / "inputs"
@@ -120,3 +123,59 @@ def test_validate_reports_a_file_that_is_not_an_analysis(tmp_path, capsys):
     path.write_text("{}")
     assert cli.main(["validate", str(path)]) == 1
     assert json.loads(capsys.readouterr().out)
+
+
+def token_args(value: int | None) -> argparse.Namespace:
+    return argparse.Namespace(max_tokens=value)
+
+
+def test_the_token_cap_is_the_option_then_the_environment_then_none():
+    env = {cli.MAX_TOKENS_ENV: "1234"}
+    assert cli.token_cap(token_args(99), env) == 99
+    assert cli.token_cap(token_args(None), env) == 1234
+    assert cli.token_cap(token_args(None), {}) is None
+
+
+@pytest.mark.parametrize("text", ["0", "-5", "abc", ""])
+def test_a_bad_token_cap_in_the_environment_is_a_usage_error(text):
+    with pytest.raises(ValueError, match="ASAGO_STPA_MAX_TOKENS"):
+        cli.token_cap(token_args(None), {cli.MAX_TOKENS_ENV: text})
+
+
+def test_the_environment_cap_reaches_the_budgets_and_a_bad_one_exits_two(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv(cli.MAX_TOKENS_ENV, "abc")
+    assert cli.main(analyse_args(tmp_path / "o")) == 2
+    budgets = cli.capped(
+        Budgets(), None, cli.token_cap(token_args(None), {cli.MAX_TOKENS_ENV: "777"})
+    )
+    assert budgets.max_tokens == 777 and budgets.max_requests == Budgets().max_requests
+
+
+def spent_bundle(exhausted: bool, tokens: int) -> SimpleNamespace:
+    record = SimpleNamespace(input_tokens=tokens, output_tokens=0)
+    return SimpleNamespace(
+        run=SimpleNamespace(
+            budget_exhausted=exhausted, budgets=Budgets(max_tokens=100)
+        ),
+        snapshot=SimpleNamespace(requests=(record,)),
+    )
+
+
+def test_the_summary_names_the_cap_that_stopped_the_run():
+    assert cli.budget_line(spent_bundle(False, 5)) == "no"
+    line = cli.budget_line(spent_bundle(True, 120))
+    assert line == "yes (token_cap: the token cap of 100 is spent (120 used))"
+
+
+def test_a_token_cap_halt_leaves_a_budget_exhausted_line_in_the_diagnostics(tmp_path):
+    log = tmp_path / cli.DIAGNOSTICS_FILE
+    cli.log_budget_stop(spent_bundle(True, 120), tmp_path)
+    assert not log.exists()
+    log.write_text('{"request_id":"r"}\n')
+    cli.log_budget_stop(spent_bundle(False, 120), tmp_path)
+    cli.log_budget_stop(spent_bundle(True, 120), tmp_path)
+    first, last = (json.loads(x) for x in log.read_text().splitlines())
+    assert first == {"request_id": "r"}
+    assert last["event"] == "budget_exhausted" and last["reason"] == "token_cap"
