@@ -1,0 +1,11 @@
+# The bookkeeper's monthly paste is the practice that stands today. The
+# procedures note describes an earlier arrangement, so its nightly reading goes.
+# The digest is the sha256 of the checked-in analysis.json that the reviewer read.
+- conflict: CCF-1
+  bundle_sha256: a8f23df7352fec4f37355a4aa1a6e1085af8f05382c5ba05adbee39791fa7f15
+  claims:
+    - [CL-35, 0]
+    - [CL-36, 0]
+  outcome: keep
+  keep: [CL-35]
+  reason: The procedures note predates the current process. The bookkeeper pastes the supplier names into the assistant's instructions once a month, so the monthly reading describes how the list is kept up to date.

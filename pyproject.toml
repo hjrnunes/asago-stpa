@@ -1,0 +1,106 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "asago-stpa"
+version = "0.1.0"
+description = "Runs the STPA-Sec method over a use case and risk cards and writes a checked analysis."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.7",
+    "jinja2>=3.1",
+    "pyyaml>=6.0",
+    "openai>=2.0,<4",
+    "jsonschema>=4.21",
+]
+
+[project.scripts]
+asago-stpa = "asago_stpa.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "hypothesis",
+    "ruff>=0.6",
+    "pytest-cov>=7.1",
+    "pytest-xdist>=3.6",
+    "crap4py==0.1.1",
+    "mutmut==3.8.1",
+]
+
+# Hatch ships every file under the package directory, so the vocabulary YAML,
+# the Jinja2 templates and the JSON Schema copy travel with the wheel.
+[tool.hatch.build.targets.wheel]
+packages = ["src/asago_stpa"]
+
+# Branch coverage with `source` lists files that no test imports at 0%.
+[tool.coverage.run]
+source = ["src/asago_stpa"]
+branch = true
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# `--dist` has no effect without `-n`. With `-n N` it keeps the tests of one
+# recorded case on one worker, so each worker replays a case once.
+addopts = ["--dist", "loadgroup"]
+pythonpath = ["src", "tests", "scripts"]
+markers = [
+    "replay_heavy: replays a recorded case; the mutation run leaves it out",
+]
+
+# The mutation gate (scripts/mutation.sh) mutates only the critical modules.
+# An uncovered line must surface as "no tests", so mutate_only_covered_lines
+# stays false. The selection leaves out the tests marked replay_heavy: inside
+# mutmut one pass over them takes hours, and the unit tests cover every critical
+# function.
+[tool.mutmut]
+source_paths = ["src/asago_stpa"]
+only_mutate = [
+    "src/asago_stpa/logic/compatibility.py",
+    "src/asago_stpa/logic/graph.py",
+    "src/asago_stpa/logic/claim_state.py",
+    "src/asago_stpa/logic/availability.py",
+    "src/asago_stpa/logic/eligibility.py",
+    "src/asago_stpa/contract.py",
+    "src/asago_stpa/logic/cubes.py",
+    "src/asago_stpa/logic/context_table.py",
+    "src/asago_stpa/logic/judgements.py",
+    "src/asago_stpa/logic/seeds.py",
+    "src/asago_stpa/logic/freshness.py",
+    "src/asago_stpa/pipeline/dag.py",
+    "src/asago_stpa/pipeline/status.py",
+    "src/asago_stpa/pipeline/calls.py",
+    "src/asago_stpa/pipeline/validators/common.py",
+    "src/asago_stpa/pipeline/validators/s1.py",
+    "src/asago_stpa/pipeline/validators/s2.py",
+    "src/asago_stpa/pipeline/validators/s2_checks.py",
+    "src/asago_stpa/pipeline/validators/s3.py",
+    "src/asago_stpa/pipeline/validators/s4.py",
+    "src/asago_stpa/pipeline/validators/s5.py",
+    "src/asago_stpa/pipeline/stages/s2_structure.py",
+    "src/asago_stpa/pipeline/stages/s3_conflicts.py",
+    "src/asago_stpa/pipeline/stages/s3_process_models.py",
+    "src/asago_stpa/pipeline/stages/s4_ucas.py",
+    "src/asago_stpa/pipeline/stages/s4_records.py",
+    "src/asago_stpa/resolve.py",
+    "src/asago_stpa/acquire/approval.py",
+    "src/asago_stpa/logic/current.py",
+    "src/asago_stpa/pipeline/validators/s2_scope.py",
+    "src/asago_stpa/pipeline/stages/s2_scope.py",
+    "src/asago_stpa/logic/attribution.py",
+    "src/asago_stpa/pipeline/validators/s5_risk.py",
+    "src/asago_stpa/pipeline/stages/s5_risk.py",
+]
+also_copy = ["schema", "scripts", "mutation", "README.md"]
+pytest_add_cli_args = ["-q", "-p", "no:cacheprovider"]
+pytest_add_cli_args_test_selection = ["tests", "-m", "not replay_heavy"]
+mutate_only_covered_lines = false

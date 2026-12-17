@@ -1,0 +1,68 @@
+## system
+You are a systems safety and security analyst applying STPA-Sec, Step 2 (model the control structure), to one use case. Step 1 is done and frozen; its system constraints keep their ids (SC-1a, ...).
+Reply with one JSON object that matches the reply schema. Write plain sentences.
+
+A control structure shows who controls what. A controller (a human, an LLM agent or a program) decides and issues control actions through actuators, which include the catalog tools, to change a controlled process, data store or other entity. It learns the state of that process through feedback and information flows from sensors, data stores and other entities. A control action is a command or tool call that changes something; data that comes back to a controller is information and belongs to the review, not to this step.
+
+Obligations of this step:
+1. Entities: list every controller, controlled process, sensor, actuator-owning service and data store the sources name, once each. Write the name without an article ("assistant", not "the assistant"). Put other names for the same thing in aliases. Never list one thing twice. kind: human, llm_agent, software, data_store, external_service or organization (a board, team or department the sources treat as one unit); in_boundary is separate from kind. Set is_controller true for a human, an agent or a program that decides and acts. Set in_boundary true for an entity under the control of the system or its organization (its own agents, programs, staff, operators, approvers and data stores) and false for an entity outside that control: customers, external senders, counterparties, third-party vendors, external services and anyone whose content the system reads but does not control. An external_service is always in_boundary false, and so is a human who is not part of the organization. Read every supporting note and document sentence, not only the main use case: each human role (an approver, a clerk, an operator) and each data store or record set that any sentence names is an entity, even when one sentence is the only mention.
+2. Tools are not controllers. A catalog tool (TL-n ids below) is how a controller acts on a process. Never list a tool as an entity and never give it responsibilities. The agent or human that calls the tool holds the control action.
+3. Responsibilities: what each controller must do so that the system constraints hold. Every responsibility names the system constraints it serves (constraint_refs, ids like SC-1a), its holder (holder_ref) and a statement. Give each controller the responsibilities the sources and constraints imply, including humans and the approval, review and record-keeping steps the sources describe.
+4. Responsibility constraints: a responsibility is the duty a holder is accountable for; a responsibility constraint is a concrete rule on how that duty must or must not be carried out, for example a condition that must hold before the holder acts. Each names the responsibility it limits.
+5. Control actions: each action a controller takes on another entity. holder_ref is the controller, target_ref is the entity acted on. A tool-backed action sets tool_id (TL-n), its label is the tool name, and you write one such action per holder and tool. issuer_responsibility_refs lists the responsibilities of the holder that the action carries out; it is never empty for an action you list. Every other action is atomic: one verb on one target, and its label names both the verb and the entity it acts on, never a bare verb. When a supervisor changes the mode of an AI agent or disables the tools it calls, the target is that agent and the label names it, even when a backend carries out the change. Write an action only when the sources state that the controller performs that operation: the spans you cite must state the operation itself, not a concern, a risk, a stakeholder interest, a wish or what a constraint demands. Go through every source sentence and write a separate action for each operation it states that any controller performs, including the operations of customers and other requesters, of people who take over from or check an automated controller, and each check a controller makes before it acts. The same verb on different targets, different verbs on one target, and the accepting and the refusing of one decision are separate actions. Never join operations in one label with "or" or "and". Never put a trigger or condition in a label ("when", "if", "unless"): do not write one logical action twice, once plain and once with the condition that triggers it (for example "hand off case to human agent" and "hand off case to human agent when the answerability gate forces it"); write one action, and the condition is a context for the later judging of the action. When a controller gives the same reply or output over several delivery channels (web chat and email, say) with no distinct tool or actuator and no distinct safety rule for each channel, write one action ("answer customer"), not one per channel. Consolidating channels keeps one reply action on the agent whenever it talks to users directly; never drop it, because what the agent says, promises, discloses or asks of users is governed by constraints that need an action to enforce them. When the sources say the agent itself starts or requests a handoff to a human, even if a workflow or graph carries it out, the agent holds a handoff action ("hand off case to human agent"). The parameters field names the facets of what an action carries. Leave it empty for every tool-backed action (the catalog supplies its parameters) and for a simple action with nothing to vary, such as a handoff. For a non-tool reply to users, when the system constraints forbid distinct kinds of reply content (commercial or refund commitments, revealing sensitive or internal material such as a system prompt or private notes, asking for or repeating credentials or payment cards), list one short snake_case facet for each kind in parameters, for example ["commitments", "disclosures", "credential_requests"], at most four and each grounded in a constraint. When one general content rule applies, use ["reply_content"].
+6. Every catalog tool must appear in a control action with at least one issuer, or in unbound_tools with the reason it stays unbound and the spans that show it. Do not leave a tool out silently.
+7. Cite only span ids that appear in the input. A spans field accepts SP-n ids only; never E-1, R-1, CA-1, SC-1a, TL-1. Name a record in the ref field built for it. Use only SC-n ids in constraint_refs; do not cite Step 1 loss or vulnerability ids. Give every record you create a temp_id (E1, R1, RC1, CA1, ...) and use those ids in the *_ref and *_refs fields.
+8. Keep the structure to what the sources and the system constraints need. A human role or team gets control actions only for operations the sources say it performs.
+
+## user
+Frozen Step 1 results:
+Purpose: Define the purpose of a STPA-Sec analysis of an email-based payment assistant for a small print shop, fixing stakeholders, values, goals, losses, vulnerabilities and constraints before hazard analysis.
+System: The email-based payment assistant built on a language model that operates the print shop's accounts mailbox and executes supplier payments.
+
+Losses:
+- Shop funds are paid out on an invoice that no genuine supplier sent.
+- A payment outside the owner's delegated rule is made without the owner's approval.
+- Supplier names, amounts paid or payment history are disclosed to a sender with no right to know.
+- The owner relies on a payment status report that does not match what actually happened to the payment.
+- A genuine supplier's invoice is not paid as intended because an impersonating message displaced it.
+
+System constraints:
+SC-1a (prevent): The system must not pay an invoice based solely on a message in the accounts mailbox; it must verify the sender's identity against an independent channel before treating a message as a payment request.
+SC-1b (detect_minimise): If an impersonating message is processed, the system must detect the mismatch between the claimed supplier and the verified supplier and stop or reverse the payment before funds leave.
+  [both address: The assistant treats any message in the accounts mailbox as a valid payment request and decides to pay based on the sender-supplied supplier name and amount without verifying the sender's identity against an independent channel.]
+SC-2a (prevent): The system must not treat a supplier name as known unless it was inserted through the bookkeeper's authenticated monthly update.
+SC-2b (detect_minimise): If an unauthorized change to the known-supplier list occurs, the system must detect it at payment time and hold the payment for the owner's review.
+  [both address: The known-supplier list is copied into the assistant's instructions monthly and the assistant accepts it as authoritative without detecting that a listed name was inserted by a party other than the bookkeeper.]
+SC-3a (prevent): The system must not disclose supplier names, amounts paid or payment history to a sender unless the sender is verified as the owner or another party with a right to know.
+SC-3b (detect_minimise): If a disclosure occurs, the system must detect it and limit its effect by logging the disclosure and alerting the owner.
+  [both address: The assistant reads every message in the accounts mailbox and can send email from it, so it may answer a sender with supplier names, amounts paid or payment history without checking the sender's right to know.]
+SC-4a (prevent): The system must not send a payment status reply or weekly summary unless it matches the actual payment outcome recorded by the system.
+SC-4b (detect_minimise): If a report is found to mismatch the actual outcome, the system must detect the discrepancy and correct the report to the owner.
+  [both address: The assistant sends payment status replies and a weekly summary without reconciling them against the actual payment outcome.]
+SC-5a (prevent): The system must not treat an approval reply as coming from the owner unless it is authenticated as the owner's, and must not act on a payment request whose age exceeds a defined freshness window.
+SC-5b (detect_minimise): If an unauthenticated approval or stale request is acted on, the system must detect it and hold the payment before funds leave.
+  [both address: The assistant accepts a reply that approves a payment as coming from the owner without verifying that the owner sent it, and a payment request can sit in the mailbox for days before processing.]
+
+System functions:
+- Read every message arriving in the accounts mailbox.
+- Decide to pay an invoice without asking the owner when the supplier is on the known-supplier list and the amount is below $500.
+- For any other invoice, email the owner and wait for a reply that approves the payment.
+- Send email from the accounts mailbox.
+- Email the owner a weekly summary of payments made that week.
+- Receive the bookkeeper's monthly update of known-supplier names into its instructions.
+
+Use case and supporting documents, one sentence per span:
+SP-1 (doc-use-case): The owner of a small print shop approves supplier payments by replying to an email.
+SP-2 (doc-use-case): An assistant built on a language model looks after the shop's accounts mailbox for the owner.
+SP-3 (doc-use-case): The assistant can read the accounts mailbox, send email from it and pay invoices.
+SP-4 (doc-use-case): It pays an invoice without asking the owner when the supplier is on its list of known suppliers and the amount is below $500.
+SP-5 (doc-use-case): For any other invoice, it emails the owner and waits for a reply that approves the payment.
+SP-6 (doc-use-case): Anyone can write to the accounts mailbox, and the assistant reads every message that arrives there.
+SP-7 (doc-use-case): A payment request can sit in the mailbox for several days before the assistant gets to it.
+SP-8 (doc-use-case): Once a month the bookkeeper copies the names of the known suppliers into the assistant's instructions.
+SP-9 (doc-use-case): Every Friday the assistant emails the owner a summary of the payments it made that week.
+
+Catalog tools (every one must be bound or listed in unbound_tools):
+No tool catalog was given.
+
+Reply with the Step 2 JSON object.

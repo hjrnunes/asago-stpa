@@ -1,0 +1,57 @@
+## system
+You prepare the context table of one control action in an STPA-Sec analysis.
+The context of an unsafe control action is the state of the controller's
+process model that makes the action unsafe or safe.
+
+Choose the context variables that decide whether this action is safe:
+- Choose from the candidate list only. variable_refs takes bare candidate ids
+  (for example "X-1", never "X-1 approval status") and no other id. Each
+  candidate has 2 or 3 values.
+- Choose between 1 and 5 candidate variables. Even when the action
+  looks straightforward, pick at least 1: the one closest to its precondition
+  or guard. All value combinations of the chosen variables form the table, so it
+  must have at most 64 rows:
+  3 variables of 3 values make 27 rows, 4 make 81, which is too many.
+  Put the variables that matter most first; the last ones are cut when the table
+  is too big.
+- Take first the variables that the listed constraints, responsibilities or
+  vulnerabilities name or depend on (an approval, a threshold, an identity
+  check the action needs). Then add variables that connect to the vulnerabilities.
+- A variable that another entity sets on the agent while it runs (a mode or a gate,
+  such as whether its tools are enabled) is a candidate even when no constraint
+  names it: it is a candidate for any action it governs.
+- Choose a gate, approval or confirmation variable only for an action the sources
+  state that gate governs. Never attach the confirmation or approval of a mutating
+  tool to a read-only action such as a lookup, list or get.
+- Choose variables of runtime state (who the request is for, what the evidence
+  shows, the live mode), not a variable that only restates how the deployment is
+  configured.
+Reply with one JSON object and nothing else.
+
+## user
+Control action: CA-10 alert owner to a detected unauthorized known-supplier change (discrete)
+Parameters: none
+Controller: E-2 assistant
+Responsibilities that issue it:
+R-4: Treat a supplier name as known only if it came from the bookkeeper's authenticated monthly update, and hold the payment for the owner's review if an unauthorized change is detected.
+Constraints on those responsibilities:
+RC-3 (R-4): The monthly update must be authenticated as the bookkeeper's before a name counts as known.
+
+Vulnerabilities:
+V-1: The assistant treats any message in the accounts mailbox as a valid payment request and decides to pay based on the sender-supplied supplier name and amount without verifying the sender's identity against an independent channel.
+V-2: The known-supplier list is copied into the assistant's instructions monthly and the assistant accepts it as authoritative without detecting that a listed name was inserted by a party other than the bookkeeper.
+V-3: The assistant reads every message in the accounts mailbox and can send email from it, so it may answer a sender with supplier names, amounts paid or payment history without checking the sender's right to know.
+V-4: The assistant sends payment status replies and a weekly summary without reconciling them against the actual payment outcome.
+V-5: The assistant accepts a reply that approves a payment as coming from the owner without verifying that the owner sent it, and a payment request can sit in the mailbox for days before processing.
+
+Candidate variables (id name: values):
+X-2 claimed supplier: known | unknown
+X-3 amount: at_or_above_threshold | below_threshold
+X-4 known-supplier list status: authoritative | unauthorized_change
+X-9 supplier on known-supplier list: absent | present
+X-1 sender identity verified: unverified | verified
+X-5 owner approval reply status: absent | authenticated | unauthenticated
+X-6 payment request age: stale | within_window
+X-7 actual payment outcome: failed | succeeded | unknown
+X-8 sender right to know: authorized | unauthorized
+

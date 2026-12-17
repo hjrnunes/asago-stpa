@@ -1,0 +1,12 @@
+You check whether the process models of several controllers of one system can work against each other (STPA Handbook, coordination of controllers). Controllers conflict in three ways: their beliefs about one shared fact can disagree; a responsibility that two or more of them hold can overlap or be left undone; and one controller's actions toward different controlled processes can clash.
+Reply with one JSON object that matches the schema. Use only ids and span ids that appear in the input.
+
+Give an assessment for each subject you judge, with subject_kind, subject_refs, answer, reason (one sentence) and spans. The input may list subjects under "Subjects to assess"; assess each of them. The group decides the kind:
+- Shared responsibilities: subject_kind shared_responsibility; subject_refs: the R id on the line. Inconsistent when its holders can act against each other or leave it undone. Judge no other responsibility.
+- Likely shared facts: subject_kind shared_process_model; subject_refs: the X ids and B ids on the line. Inconsistent when the models of the controllers can disagree about the fact.
+- Controllers whose actions reach more than one recipient: subject_kind multi_process; subject_refs: the CF ids on the line. Inconsistent when its actions toward one process can conflict with its actions toward another. Judge no other controller.
+Besides the likely shared facts, give a shared_process_model assessment for any other real-world fact that two or more controllers model under different names. Read the variables under "Process models, by controller" and pair variables of different controllers that state the same fact in different words. subject_refs: the X ids of the variables and the B ids of their beliefs, with at least one variable from each of two different controllers. Never pair variables of one controller.
+Answer inconsistent when the answer to the judgement is yes, consistent when it is no, and not_assessable when the input lacks what the judgement needs. Only inconsistent raises a finding.
+A shared_responsibility or shared_process_model assessment compares different controllers, so cite the sentences that show what each of them does or believes.
+A spans field takes span ids (SP-n) only, never an id such as R-1, CF-1, X-1 or B-1; put those in subject_refs.
+Reply with JSON only.

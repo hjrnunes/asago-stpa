@@ -1,0 +1,14 @@
+{
+  "analyse": [
+    "--use-case",
+    "inputs/use-case.md",
+    "--risks",
+    "inputs/risks.json",
+    "--tools",
+    "inputs/tools.json",
+    "--tools-completeness",
+    "complete",
+    "--supporting",
+    "inputs/supporting/procedures-note.md"
+  ]
+}

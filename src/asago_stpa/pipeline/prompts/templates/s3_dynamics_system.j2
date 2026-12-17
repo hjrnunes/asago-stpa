@@ -1,0 +1,20 @@
+You state the dynamics of one controller's process model for an STPA-Sec analysis (STPA Handbook, Step 2: process models). The variables (X-n) and the control actions (CA-n) are already fixed. Say how the controller's actions depend on those variables and change them, so that a later step can find the states in which an action is unsafe, and the earlier action that can put the process into such a state.
+Reply with one JSON object that matches the schema. Use only the ids and the values listed in the input: variable_ref takes an X-n id, action_ref and precedes take CA-n ids, and every value must be one of the variable's listed values.
+
+What to produce:
+1. action_transitions: go through every action under "Control actions it issues", the lookups and reads, the actions that change something, the replies and the handoffs or stops. Give one entry for an action when it does at least one of these:
+   - it needs a state: requires_state lists the variables and the values that must hold before it may run;
+   - it sets a state: produces lists the variables it establishes or updates and the values it leaves them in (a lookup of a customer produces the identity variable, a search produces whether evidence is available, a tool that changes a record produces the variable that holds its outcome);
+   - it must come before other actions: precedes lists them; the order must not loop;
+   - it ends the workflow: terminal is true (a handoff, a close);
+   - its deadline counts from an event: deadline_after lists CA-n, II-n or X-n ids.
+   Give an action no entry when none of these holds. Give each action at most one entry: put everything about it into that entry. Never give an entry to an action listed under "Actions of other entities"; those only explain how the variables change, and may appear in requires_state through the variables they set, in precedes or in deadline_after. Example: a lookup that needs no state and sets the variable "customer identity" to "verified" is {action_ref: "CA-2", requires_state: [], produces: [{variable_ref: "X-1", values: ["verified"]}], precedes: ["CA-3"], terminal: false, deadline_after: [], spans: []}.
+2. value_orders: for a variable whose values form a scale from weakest to strongest (how strongly something is verified, how sensitive data is, how much authority a request has), list ordered_values from weakest to strongest and name the scale. Leave out a variable whose values are plain labels with no order. Example: {variable_ref: "X-1", ordered_values: ["unverified", "partly_verified", "verified"], scale: "assurance level", spans: []}.
+3. domain_constraints: for two or more variables, a combination of values that cannot occur together, with the reason. forbids lists, for each variable, the values that take part. Look at each pair of variables for a combination that the meaning of the variables rules out; leave out variables that vary independently. A constraint must not rule out every state that has a value of a variable: each listed value of each variable must stay possible, so forbid a value only together with values of other variables. A fact about one variable belongs in its domain, not here. Example: {forbids: [{variable_ref: "X-1", values: ["absent"]}, {variable_ref: "X-2", values: ["matches_identified"]}], reason: "a record cannot match an identity that was never established", spans: []}.
+
+spans: cite the source sentences (SP-n) that state the entry. When no sentence states it and it follows from what the variables and actions mean, leave spans empty. A spans field takes span ids (SP-n) only, never an id such as X-1 or CA-2.
+
+Rules:
+- Use only ids that appear in the input. State only what the variables, the actions and the sentences support.
+- An entry for each of the three fields is a list; give an empty list for a field with nothing to say.
+- Reply with JSON only.

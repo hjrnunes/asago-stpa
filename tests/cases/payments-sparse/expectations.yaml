@@ -1,0 +1,16 @@
+initial:
+  - kind: question
+    where: {action: trace_control_paths, subject: "@pay_action"}
+    status: answered
+  - kind: claim
+    where: {subject: "@pay_action", attribute: binding, value.kind: not_assessable}
+  - kind: absent_claim
+    where: {attribute: binding, value.kind: binding}
+  - kind: absent_record
+    table: tool_elements
+  - kind: finding
+    where: {rule: context.knowledge_undocumented, subjects: "@amount_variable"}
+  - kind: absent_finding
+    where: {rule: context.knowledge_undocumented, subjects: "@supplier_variable"}
+  - kind: absent_finding
+    where: {rule: claims.conflicting}

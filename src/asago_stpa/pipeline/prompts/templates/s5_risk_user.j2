@@ -1,0 +1,9 @@
+Unsafe control action:
+{{ uca.id }} [{{ uca.type }}] {{ uca.statement }}
+Control action {{ action.id }}: {{ action.label }}
+
+Causal factors, each with the risks to judge it against:
+{{ factors | join("\n") }}
+
+Input risks:
+{{ risks | join("\n") }}

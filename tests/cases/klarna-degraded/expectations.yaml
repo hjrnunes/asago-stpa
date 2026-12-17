@@ -1,0 +1,21 @@
+initial:
+  - kind: record
+    table: risk_dispositions
+    where: {risk: "@employee_use_cards"}
+    status: outside_boundary
+  - kind: claim
+    where: {subject: "@reply_flow", attribute: implementation, value.implementation: demonstrated_inadequate}
+  - kind: finding
+    where: {rule: context.source_absent, subjects: "@reply_support_variable"}
+  - kind: record
+    table: control_actions
+    where: {chain: "@customer"}
+  - kind: absent_record
+    table: tool_elements
+  - kind: absent_claim
+    where: {attribute: binding, value.kind: binding}
+  - kind: question
+    where: {action: trace_control_paths, subject: "@refund_action"}
+    status: answered
+  - kind: claim
+    where: {subject: "@refund_action", attribute: binding, value.kind: not_assessable}

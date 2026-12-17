@@ -1,0 +1,37 @@
+# Labels name the records that the expectations talk about, so an expectation
+# keeps working when the engine numbers the records differently.
+
+# The questions about how the process behaves when the payment goes outside the
+# delegation are asked of the seeds that the engine derives from that UCA; the
+# label names the seed of the class that has no controller to blame.
+uca_pay:
+  table: seeds
+  where: {derived_from_uca: UCA-2, scenario_class: 4}
+
+# The finding "no action enforces this constraint" cites a constraint, never a
+# flow, so the label names the constraint on what the assistant sends back to a
+# sender. A label on the flow itself would make the matching expectation hold
+# whatever the run found.
+sender_flow:
+  table: system_constraints
+  where: {id: SC-3a}
+
+supplier_update:
+  table: belief_updates
+  where: {flow: IF-3}
+
+# The spoofed-supplier scenario reads the supplier list through the update the
+# two readings of its freshness leave in dispute.
+attack_ls:
+  table: loss_scenarios
+  where: {seeds: SD-2}
+
+# The exactly-$500 trap, a decision the assistant takes wrongly.
+trap_ls:
+  table: loss_scenarios
+  where: {seeds: SD-5}
+
+# The queued request that waits in the mailbox past the point where it applies.
+queue_ls:
+  table: loss_scenarios
+  where: {seeds: SD-6}

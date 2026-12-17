@@ -1,0 +1,103 @@
+"""The command line over the pipeline, with fake acquirers and no network."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from asago_stpa import cli
+from asago_stpa.acquire.protocol import TransportError
+from asago_stpa.pipeline.obligations import OBLIGATIONS
+
+INPUTS = Path(__file__).parent / "cases" / "payments-tools" / "inputs"
+
+
+class Down:
+    """An acquirer whose every request fails in transport."""
+
+    async def acquire(self, request):
+        raise TransportError("gateway down", notes=("down",), attempts=2)
+
+
+def analyse_args(out: Path, *extra: str) -> list[str]:
+    return [
+        "analyse",
+        "--use-case", str(INPUTS / "use-case.md"),
+        "--risks", str(INPUTS / "risks.json"),
+        "--replay", "unused.jsonl",
+        "--out", str(out),
+        *extra,
+    ]  # fmt: skip
+
+
+def test_method_lists_every_obligation_of_a_stage(capsys):
+    assert cli.main(["method", "--stage", "4", "--format", "json"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert rows and {r["stage"] for r in rows} == {4}
+    assert len(rows) == len([o for o in OBLIGATIONS if o.stage == 4])
+
+
+def test_method_prints_a_table_of_all_stages_by_default(capsys):
+    assert cli.main(["method"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("| Stage | Obligation | Label | Title | Sources |")
+    assert len(out.splitlines()) == len(OBLIGATIONS) + 2
+
+
+def test_a_stage_outside_one_to_five_is_refused():
+    assert cli.main(["method", "--stage", "6"]) == 2
+
+
+@pytest.mark.parametrize("flag", ["0", "9", "x"])
+def test_concurrency_is_one_to_eight(tmp_path, flag):
+    assert cli.main(analyse_args(tmp_path / "o", "--concurrency", flag)) == 2
+
+
+def test_both_commands_take_concurrency():
+    parser = cli.build_parser()
+    for command in ("analyse", "resolve"):
+        base = {
+            "analyse": ["--use-case", "u", "--risks", "r"],
+            "resolve": ["--analysis", "a", "--resolutions", "r", "--person", "p"],
+        }
+        args = parser.parse_args(
+            [command, *base[command], "--out", "o", "--concurrency", "3"]
+        )  # fmt: skip
+        assert args.concurrency == 3
+
+
+def test_batch_cap_is_a_noted_no_op(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "make_acquirer", lambda args, env: Down())
+    cli.main(analyse_args(tmp_path / "o", "--batch-cap", "5"))
+    assert "--batch-cap is deprecated" in capsys.readouterr().err
+
+
+def test_a_run_without_batch_cap_prints_no_note(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "make_acquirer", lambda args, env: Down())
+    cli.main(analyse_args(tmp_path / "o"))
+    assert "deprecated" not in capsys.readouterr().err
+
+
+def test_a_transport_failure_writes_the_state_before_it_and_exits_1(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli, "make_acquirer", lambda args, env: Down())
+    out = tmp_path / "o"
+    assert cli.main(analyse_args(out)) == 1
+    assert (out / "analysis.json").exists() and not (out / "report.md").exists()
+    assert cli.main(["validate", str(out / "analysis.json")]) == 0
+    err = capsys.readouterr().err
+    assert "note: the run stopped early:" in err and "error:" in err
+
+
+def test_a_run_needs_a_replay_or_a_profile(tmp_path):
+    args = analyse_args(tmp_path / "o")
+    del args[args.index("--replay") : args.index("--replay") + 2]
+    assert cli.main(args) == 2
+
+
+def test_validate_reports_a_file_that_is_not_an_analysis(tmp_path, capsys):
+    path = tmp_path / "a.json"
+    path.write_text("{}")
+    assert cli.main(["validate", str(path)]) == 1
+    assert json.loads(capsys.readouterr().out)

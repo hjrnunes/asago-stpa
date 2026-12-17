@@ -1,0 +1,19 @@
+# Labels name the records that the expectations talk about, so an expectation
+# keeps working when the engine numbers the records differently.
+
+# The action that pays an invoice, the one whose binding the case is about.
+pay_action:
+  table: control_actions
+  where: {label: pay_supplier_invoice}
+
+# The invoice amount is the variable the inputs never say how the assistant
+# learns, so no belief of the assistant represents it.
+amount_variable:
+  table: variables
+  where: {name: "The invoice amount is below $500"}
+
+# The list of known suppliers is the one fact the assistant is said to hold, so a
+# belief of the assistant represents it.
+supplier_variable:
+  table: variables
+  where: {name: "The payee is a known supplier"}
