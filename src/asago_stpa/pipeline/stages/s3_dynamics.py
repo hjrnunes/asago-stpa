@@ -16,6 +16,7 @@ from asago_stpa.model.structure import (
     ActionTransition,
     DomainConstraint,
     ValueOrder,
+    VarDynamics,
     VarEffect,
 )
 from asago_stpa.pipeline.alloc import new_ids
@@ -25,6 +26,7 @@ from asago_stpa.pipeline.schemas.s3 import Stage3DynamicsOutput
 from asago_stpa.pipeline.stage import StageContext
 from asago_stpa.pipeline.stages.s3_common import (
     STRUCTURE_RULE,
+    VAR_DYNAMICS_RULE,
     answer_ref,
     basis_of,
     evidence_of,
@@ -35,6 +37,7 @@ from asago_stpa.pipeline.validators.s3_structure import (
     dynamics_frame_of,
     merged,
     needs_dynamics,
+    valid_var_dynamics,
 )
 
 Origin = tuple[ProvenanceRef, ...]
@@ -104,6 +107,33 @@ def add_transitions(
     return with_added(snap, *records)
 
 
+def add_var_dynamics(
+    snap: Snapshot, controller: str, out: Stage3DynamicsOutput, origin: Origin
+) -> Snapshot:
+    """One record per valid entry of the reply, and one finding per entry dropped:
+    an entry that would hide a state an agent test can reach never stays."""
+    kept, dropped = valid_var_dynamics(out, dynamics_frame_of(snap, controller))
+    ids = new_ids(snap, "VarDynamics", len(kept))
+    records = [
+        VarDynamics(
+            id=i,
+            variable=e.variable_ref,
+            origin=e.origin,
+            initial_values=tuple(dict.fromkeys(e.initial_values)),
+            basis=basis_of(e.spans),
+            evidence=evidence_of(e.spans),
+            derived_from=origin,
+        )
+        for i, e in zip(ids, kept, strict=True)
+    ]
+    snap = with_added(snap, *records)
+    gaps = [
+        ((variable,), f"The dynamics of {variable} were dropped: {why}")
+        for variable, why in dropped
+    ]
+    return with_findings(snap, VAR_DYNAMICS_RULE, gaps, origin)
+
+
 def write_dynamics(snap: Snapshot, result: CallResult) -> Snapshot:
     """The records of one controller's dynamics reply, or one finding when it
     failed."""
@@ -117,7 +147,8 @@ def write_dynamics(snap: Snapshot, result: CallResult) -> Snapshot:
     origin = answer_ref(snap, result.call.key)
     snap = add_constraints(snap, controller, out, origin)
     snap = add_orders(snap, out, origin)
-    return add_transitions(snap, out, origin)
+    snap = add_transitions(snap, out, origin)
+    return add_var_dynamics(snap, controller, out, origin)
 
 
 def dynamics_call(snap: Snapshot, controller: str) -> Call:
@@ -132,9 +163,12 @@ async def add_dynamics(
     """The dynamics of every controller that has some to state."""
     wanted = tuple(c for c in controllers if needs_dynamics(snap, c))
     calls = [dynamics_call(snap, c) for c in wanted]
-    checks = [dynamics_check(dynamics_frame_of(snap, c)) for c in wanted]
+    frames = [dynamics_frame_of(snap, c) for c in wanted]
     results = await asyncio.gather(
-        *(ask(ctx, call, check) for call, check in zip(calls, checks, strict=True))
+        *(
+            ask(ctx, call, dynamics_check(frame), dynamics_check(frame, final=True))
+            for call, frame in zip(calls, frames, strict=True)
+        )
     )
     ordered = sorted(results, key=lambda r: r.call.key.text())
     snap = record_calls(snap, ordered)

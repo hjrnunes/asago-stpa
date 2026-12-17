@@ -39,6 +39,7 @@ EXPECTED_PREFIXES = {
     "DomainConstraint": "DC",
     "ValueOrder": "VO",
     "ActionTransition": "AT",
+    "VarDynamics": "VD",
     "Claim": "CL",
     "ClaimConflict": "CCF",
     "ClaimResolution": "RES",

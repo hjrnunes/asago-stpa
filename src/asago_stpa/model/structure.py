@@ -287,6 +287,23 @@ class ValueOrder(Grounded):
     evidence: Evidence = ()
 
 
+# Where a variable's value comes from: the user's turn, what a tool returns, an
+# effect of the controller's own actions, or the deployment's configuration.
+VarOrigin = Literal["user_turn", "tool_data", "action_effect", "deployment_config"]
+
+
+class VarDynamics(Grounded):
+    """Where one process-model variable's value comes from and what it holds
+    when a session starts. Empty `initial_values` say nothing is known about the
+    start, so no reachability check may rely on the variable."""
+
+    variable: VarId
+    origin: VarOrigin
+    initial_values: tuple[str, ...] = ()
+    basis: Basis = "inference"
+    evidence: Evidence = ()
+
+
 class VarEffect(Frozen):
     variable: VarId
     values: SortedSet

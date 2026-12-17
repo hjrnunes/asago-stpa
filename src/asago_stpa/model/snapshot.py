@@ -49,6 +49,7 @@ from asago_stpa.model.structure import (
     ResponsibilityAllocation,
     ResponsibilityConstraint,
     ValueOrder,
+    VarDynamics,
     Variable,
 )
 from asago_stpa.model.ucas import (
@@ -94,6 +95,7 @@ TABLES: tuple[tuple[str, type[Record]], ...] = (
     ("domain_constraints", DomainConstraint),
     ("value_orders", ValueOrder),
     ("action_transitions", ActionTransition),
+    ("variable_dynamics", VarDynamics),
     ("claims", Claim),
     ("claim_conflicts", ClaimConflict),
     ("claim_resolutions", ClaimResolution),
@@ -160,6 +162,7 @@ class Snapshot(Frozen):
     domain_constraints: tuple[DomainConstraint, ...] = ()
     value_orders: tuple[ValueOrder, ...] = ()
     action_transitions: tuple[ActionTransition, ...] = ()
+    variable_dynamics: tuple[VarDynamics, ...] = ()
     claims: tuple[Claim, ...] = ()
     claim_conflicts: tuple[ClaimConflict, ...] = ()
     claim_resolutions: tuple[ClaimResolution, ...] = ()

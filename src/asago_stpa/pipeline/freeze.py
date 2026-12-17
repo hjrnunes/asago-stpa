@@ -55,6 +55,7 @@ STAGE_TABLES: tuple[tuple[int, tuple[str, ...]], ...] = (
             "domain_constraints",
             "value_orders",
             "action_transitions",
+            "variable_dynamics",
         ),
     ),
     (

@@ -47,7 +47,12 @@ def budgets(requests: int = 50, tokens: int = 1_000_000) -> Budgets:
 RISK_FAMILY = "stage5_risk_attribution"
 DYNAMICS_FAMILY = "stage3_process_dynamics"
 EMPTY_DYNAMICS = json.dumps(
-    {"domain_constraints": [], "value_orders": [], "action_transitions": []}
+    {
+        "domain_constraints": [],
+        "value_orders": [],
+        "action_transitions": [],
+        "variable_dynamics": [],
+    }
 )
 FACTOR_LINE = re.compile(r"^(FAC-\d+) .*Risks to judge: (.*)$", re.MULTILINE)
 

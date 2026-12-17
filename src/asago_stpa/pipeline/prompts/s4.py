@@ -13,9 +13,9 @@ from asago_stpa.pipeline.prompts.common import render_spans
 from asago_stpa.pipeline.prompts.render import render
 from asago_stpa.pipeline.stages.s4_facts import (
     Domains,
-    constraints_of,
     controller_of,
     orders_of,
+    table_constraints,
 )
 from asago_stpa.pipeline.validators.s4 import expected_types
 
@@ -265,7 +265,7 @@ def judge_messages(
 ) -> tuple[str, str]:
     """The (system, user) prompts of the judgement of `action` over its table."""
     names = {v.id: v.name for v in snap.variables}
-    constraints = constraints_of(snap, action)
+    constraints = table_constraints(snap, action, columns)
     user = render(
         "s4_judge_user.j2",
         action_block=_action_block(snap, action),

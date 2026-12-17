@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from asago_stpa.logic.constraints import satisfiability_problems
 from asago_stpa.logic.fsm import FsmFacts, fsm_problems
+from asago_stpa.logic.taint import untrusted_variables
 from asago_stpa.model.base import cube
 from asago_stpa.model.snapshot import Snapshot
 from asago_stpa.model.structure import ActionTransition, DomainConstraint, VarEffect
@@ -18,6 +19,7 @@ from asago_stpa.pipeline.schemas.s3 import (
     Stage3DynamicsOutput,
     StateOut,
     ValueOrderOut,
+    VarDynamicsOut,
 )
 from asago_stpa.pipeline.validators.common import (
     blank_problems,
@@ -38,6 +40,7 @@ class DynamicsFrame:
     own_actions: frozenset[str]
     facts: FsmFacts
     spans: frozenset[str]
+    tainted: frozenset[str] = frozenset()
 
 
 def domains_of(snap: Snapshot, controller: str) -> dict[str, tuple[str, ...]]:
@@ -73,6 +76,7 @@ def dynamics_frame_of(snap: Snapshot, controller: str) -> DynamicsFrame:
         own_actions=actions_issued_by(snap, controller),
         facts=facts,
         spans=frozenset(s.id for s in snap.spans),
+        tainted=untrusted_variables(snap),
     )
 
 
@@ -196,22 +200,115 @@ def span_problems(out: Stage3DynamicsOutput, known: frozenset[str]) -> tuple[str
     )
 
 
-def dynamics_problems(
+def _produced(out: Stage3DynamicsOutput) -> frozenset[str]:
+    return frozenset(s.variable_ref for t in out.action_transitions for s in t.produces)
+
+
+def _origin_problems(
+    label: str, entry: VarDynamicsOut, frame: DynamicsFrame, produced: frozenset[str]
+) -> tuple[str, ...]:
+    """What would make an origin hide a state an agent test can reach: an action
+    writes the variable but the origin is not its own effect, or the origin is a
+    deployment setting for a variable an outsider can set."""
+    var = entry.variable_ref
+    found = []
+    if var in produced and entry.origin != "action_effect":
+        found.append(
+            f"{label}: an action produces {var}, so its origin is action_effect"
+        )
+    if entry.origin == "deployment_config" and var in frame.tainted:
+        found.append(
+            f"{label}: {var} is fed by content an outsider writes, "
+            "so its origin is not deployment_config"
+        )
+    return tuple(found)
+
+
+def _entry_problems(
+    n: int, entry: VarDynamicsOut, frame: DynamicsFrame, produced: frozenset[str]
+) -> tuple[str, ...]:
+    label = f"variable_dynamics[{n}]"
+    domain = frame.facts.domains.get(entry.variable_ref)
+    if domain is None:
+        return (f"{label}: unknown variable {entry.variable_ref}",)
+    stray = tuple(v for v in entry.initial_values if v not in domain)
+    outside = (
+        (
+            f"{label}: initial_values {', '.join(stray)} are not values of "
+            f"{entry.variable_ref} ({', '.join(domain)})",
+        )
+        if stray
+        else ()
+    )
+    return (
+        *outside,
+        *_origin_problems(label, entry, frame, produced),
+        *check_spans(label, entry.spans, frame.spans),
+    )
+
+
+def var_dynamics_problems(
     out: Stage3DynamicsOutput, frame: DynamicsFrame
 ) -> tuple[str, ...]:
-    """Every problem of a dynamics reply: references, values, order and spans."""
+    """The problems of the variable dynamics: an unknown variable, a value outside
+    the domain, a variable listed twice, an origin that would hide a reachable
+    state, and bad spans."""
+    produced = _produced(out)
+    twice = tuple(
+        f"variable_dynamics: {var} listed more than once"
+        for var in repeated(e.variable_ref for e in out.variable_dynamics)
+    )
     return (
+        *(
+            p
+            for n, e in enumerate(out.variable_dynamics)
+            for p in _entry_problems(n, e, frame, produced)
+        ),
+        *twice,
+    )
+
+
+def valid_var_dynamics(
+    out: Stage3DynamicsOutput, frame: DynamicsFrame
+) -> tuple[tuple[VarDynamicsOut, ...], tuple[tuple[str, str], ...]]:
+    """The entries that have no problem, the first of a variable listed twice,
+    and a (variable, message) note for each entry dropped."""
+    produced = _produced(out)
+    kept: dict[str, VarDynamicsOut] = {}
+    dropped: list[tuple[str, str]] = []
+    for n, entry in enumerate(out.variable_dynamics):
+        issues = _entry_problems(n, entry, frame, produced)
+        if entry.variable_ref in kept:
+            issues = (*issues, f"{entry.variable_ref} is listed more than once")
+        if issues:
+            dropped.append((entry.variable_ref, issues[0]))
+        else:
+            kept[entry.variable_ref] = entry
+    return tuple(kept.values()), tuple(dropped)
+
+
+def dynamics_problems(
+    out: Stage3DynamicsOutput, frame: DynamicsFrame, final: bool = False
+) -> tuple[str, ...]:
+    """Every problem of a dynamics reply: references, values, order and spans.
+    The last attempt leaves the variable dynamics to the stage, which drops an
+    entry with a finding instead of losing the whole reply."""
+    own = (
         *constraint_problems(out, frame.controller, frame.facts.domains),
         *order_problems(out, frame.facts.domains),
         *transition_problems(out, frame),
         *span_problems(out, frame.spans),
     )
+    return own if final else (*own, *var_dynamics_problems(out, frame))
 
 
-def dynamics_check(frame: DynamicsFrame) -> Callable[[BaseModel], tuple[str, ...]]:
-    """The `check` of `ask` for one controller's dynamics call."""
+def dynamics_check(
+    frame: DynamicsFrame, final: bool = False
+) -> Callable[[BaseModel], tuple[str, ...]]:
+    """The `check` of `ask` for one controller's dynamics call; with `final`,
+    the check of the last attempt."""
 
     def check(out: BaseModel) -> tuple[str, ...]:
-        return dynamics_problems(cast(Stage3DynamicsOutput, out), frame)
+        return dynamics_problems(cast(Stage3DynamicsOutput, out), frame, final)
 
     return check

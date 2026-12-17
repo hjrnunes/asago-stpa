@@ -11,7 +11,12 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from asago_stpa.logic.claim_state import standings
-from asago_stpa.logic.fsm import CausalChainHint, backward_causal_chains
+from asago_stpa.logic.fsm import (
+    CausalChainHint,
+    backward_causal_chains,
+    reachability,
+    witness_for,
+)
 from asago_stpa.logic.ownership import agent_owned_loci
 from asago_stpa.logic.taint import direct_untrusted_flows, indirect_untrusted_flows
 from asago_stpa.model.base import Duration, Record
@@ -143,8 +148,21 @@ def _chain_line(h: CausalChainHint) -> str:
     )
 
 
+def _witness_lines(snap: Snapshot, uca: UCA) -> list[str]:
+    run = witness_for(snap, uca, reachability(snap))
+    if not run:
+        return []
+    steps = ", then ".join(f"{a} {get(snap, a).label}" for a in run)
+    return [
+        f"Shortest run of actions from the start of a session to the state this "
+        f"context names: {steps}, then {uca.action} (the actions the model "
+        f"records as writing that state)"
+    ]
+
+
 def _chain_lines(snap: Snapshot, uca: UCA) -> list[str]:
-    return [_chain_line(h) for h in backward_causal_chains(snap, uca)]
+    hints = [_chain_line(h) for h in backward_causal_chains(snap, uca)]
+    return _witness_lines(snap, uca) + hints
 
 
 def _flow_lines(snap: Snapshot, uca: UCA) -> list[str]:

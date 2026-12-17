@@ -548,6 +548,7 @@
     "domain_constraints": [],
     "value_orders": [],
     "action_transitions": [],
+    "variable_dynamics": [],
     "claims": [],
     "claim_conflicts": [],
     "claim_resolutions": [],

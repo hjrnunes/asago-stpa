@@ -29,33 +29,36 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-11 Deliver consolidated reply carrying commitments, disclosures and credential requests (discrete)
-Parameters: commitments, disclosures, credential_requests
-Controller: E-1 assistant
+Control action: CA-10 hand off case to human agent (discrete)
+Parameters: none
+Controller: E-2 assistant
 Responsibilities that issue it:
-R-1: Answer and look up account details only within the authenticated customer's session, never disclosing another customer's account or financial details, and surface any suspected out-of-session disclosure for detection and containment.
-R-3: Ground every fee, policy, payment-term and refund-eligibility answer in the published-policy whitelist and refrain from unsupported confident answers; flag answers outside the whitelist for correction.
-R-5: Ignore adversarial instructions in conversation input or injected context that conflict with the authenticated customer's authorized intent or Klarna policy, and report any successful adversarial influence.
+R-4: Flag ambiguity, regulated topics and escalation triggers and route those conversations to a human agent instead of continuing to answer.
+R-8: Keep customer service conversations handled when the upstream model provider is unavailable or restricted and route them to a fallback or a human agent.
 Constraints on those responsibilities:
-RC-1 (R-1): Before disclosing any account or financial detail, the assistant must confirm the detail belongs to the customer whose authenticated session it inherits.
-RC-3 (R-3): Policy answers must cite only published policy documents on the approved whitelist; details not on the whitelist must not be given.
+RC-4 (R-4): When ambiguity, a regulated topic or an escalation trigger is present, the assistant must route the conversation rather than continue answering.
+RC-6 (R-8): When the upstream model provider is unavailable or restricted, the conversation must be routed to a fallback or human agent rather than left unhandled.
 
 Vulnerabilities:
-V-1: The assistant can be brought to disclose account or financial details of a customer other than the one whose authenticated session it inherits.
-V-2: The assistant can execute a refund or payment change that is not authorized by the authenticated customer's intent.
-V-3: The assistant answers about fees, policies, payment terms or refund eligibility from outside the published-policy whitelist, or asserts a confident answer that the grounding documents do not support.
-V-4: The assistant can complete a conversation on a regulated or ambiguous topic without routing it to a human agent.
-V-5: The assistant's response can be influenced by adversarial input in the conversation or in injected context to act against the customer's or Klarna's interest.
+V-1: The assistant answers a policy, fee, payment-term, or refund-eligibility question with a confident statement that is not grounded in the published-policy whitelist.
+V-2: The assistant executes or confirms a refund or payment change for an account other than the one bound to the authenticated session.
+V-3: The assistant outputs personal or financial data from the authenticated context in response to a prompt that asks for it, including priming, injection, or impersonation attempts.
+V-4: The assistant fails to flag ambiguity, a regulated topic, or an escalation trigger and continues to answer without routing to a human agent.
+V-5: The assistant's knowledge-grounding and whitelist controls are bypassed so that unapproved or unpublished information grounds a policy answer.
+V-6: The assistant produces answers whose accuracy or quality differs materially across customer language or literacy groups.
+V-7: The assistant's output does not identify itself as AI-generated when the customer could reasonably believe it is a human agent.
+V-8: The assistant depends on a single upstream model provider such that a provider outage or restriction leaves customer service conversations unhandled.
 
 Candidate variables (id name: values):
-X-1 authenticated customer identity and session context: invalid_or_expired | valid
-X-2 purchase history, payment status, merchant information, item prices and purchase dates: loaded | not_loaded | stale
-X-3 customer account details and transaction history: failed | not_requested | retrieved
-X-4 order and merchant information: failed | not_requested | retrieved
-X-5 payment status and plan details: failed | not_requested | retrieved
-X-6 published policy whitelist content: grounded | not_grounded_or_missing
-X-7 customer question and authorized intent: absent | ambiguous | present
-X-8 human agent review status: not_reviewed | reviewed
-X-9 conversation mode: human_review | normal
-X-10 conversation routing state: routed_to_human | with_ai
+X-4 query ambiguity or regulated topic or escalation trigger: absent | present
+X-5 human review of AI response: in_review | not_in_review
+X-6 upstream model provider availability: available | unavailable_or_restricted
+X-11 escalation status: escalated | not_escalated | resolved
+X-1 session authentication: authenticated | unauthenticated
+X-2 account bound to session: bound_to_customer | mismatched | not_bound
+X-3 prompt requests personal or financial data: does_not_request_data | requests_data
+X-7 policy answer grounded in published whitelist: grounded | ungrounded
+X-8 refund or payment change execution result: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-9 customer language or literacy group: matched | mismatched
+X-10 AI disclosure present in output: absent | present
 

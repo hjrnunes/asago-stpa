@@ -82,6 +82,8 @@ class Slice(Frozen):
     untrusted_direct: SortedSet = frozenset()
     untrusted_indirect: SortedSet = frozenset()
     uca_type: str = ""
+    # The (seed, category) of the UCAs this analysis stands for besides `uca`.
+    member_seeds: tuple[tuple[str, str], ...] = ()
 
 
 def places_of(snap: Snapshot) -> tuple[Record, ...]:
@@ -106,17 +108,30 @@ def untrusted_places(snap: Snapshot, uca: UCA) -> frozenset[str]:
     return places_for_flows(snap, untrusted_flows(snap, uca))
 
 
-def slice_of(snap: Snapshot, uca_id: str) -> Slice:
-    """The slice of the frozen snapshot for one UCA."""
-    uca = get(snap, uca_id)
-    places = places_of(snap)
-    seeds = (
+def _seeds_of(snap: Snapshot, uca_id: str) -> tuple[tuple[str, str], ...]:
+    found = (
         (s.id, s.causal_category) for s in snap.seeds if s.derived_from_uca == uca_id
     )
+    return tuple(sorted(found))
+
+
+def _vulnerabilities_of(snap: Snapshot, uca_ids: Sequence[str]) -> tuple[str, ...]:
+    found = {v for u in uca_ids for v in get(snap, u).vulnerabilities}
+    return tuple(sorted(found))
+
+
+def slice_of(snap: Snapshot, uca_id: str, members: Sequence[str] = ()) -> Slice:
+    """The slice of the frozen snapshot for one UCA. `members` are the other
+    UCAs the one analysis stands for: their vulnerabilities join the slice and
+    their seeds are kept apart, so the scenarios can cite them."""
+    uca = get(snap, uca_id)
+    places = places_of(snap)
+    others = tuple(m for m in members if m != uca_id)
     return Slice(
         uca=uca_id,
-        seeds=tuple(sorted(seeds)),
-        vulnerabilities=tuple(sorted(uca.vulnerabilities)),
+        seeds=_seeds_of(snap, uca_id),
+        member_seeds=tuple(sorted(s for m in others for s in _seeds_of(snap, m))),
+        vulnerabilities=_vulnerabilities_of(snap, (uca_id, *others)),
         variables=tuple(entry.var for entry in uca.context),
         loci=frozenset(p.id for p in places),
         agent_loci=agent_owned_loci(snap),
