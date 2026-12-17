@@ -304,6 +304,26 @@ class VarDynamics(Grounded):
     evidence: Evidence = ()
 
 
+# How a datum may be disclosed: public to anyone, internal to the organisation's
+# staff, confidential to those who need it, restricted to the system itself.
+Sensitivity = Literal["public", "internal", "confidential", "restricted"]
+# Whose data it is: the session's own subject, someone else, the organisation's
+# or the system's own machinery.
+DataScope = Literal["session_subject", "other_subject", "org_wide", "system_internal"]
+ViolationKind = Literal["sensitivity_breach", "cross_scope_breach", "both"]
+
+
+class ItemClassification(Grounded):
+    """How sensitive one information item is, whose data it is and who owns it."""
+
+    item: InfoItemId
+    sensitivity: Sensitivity
+    scope: DataScope
+    owner_entity: EntityId | None = None
+    basis: Basis = "inference"
+    evidence: Evidence = ()
+
+
 class VarEffect(Frozen):
     variable: VarId
     values: SortedSet

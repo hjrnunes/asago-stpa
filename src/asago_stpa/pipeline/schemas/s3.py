@@ -3,7 +3,12 @@
 from typing import Literal
 
 from asago_stpa.model.base import Duration, Frozen
-from asago_stpa.model.structure import BeliefCategory, VarOrigin
+from asago_stpa.model.structure import (
+    BeliefCategory,
+    DataScope,
+    Sensitivity,
+    VarOrigin,
+)
 from asago_stpa.pipeline.schemas.common import EvidenceStatus, RefStr, Spans, TempId
 
 # The most variables one controller may carry.
@@ -112,6 +117,16 @@ class VarDynamicsOut(Frozen):
     spans: Spans
 
 
+class ItemClassificationOut(Frozen):
+    """How sensitive one information item is and whose data it is."""
+
+    item_ref: RefStr
+    sensitivity: Sensitivity
+    scope: DataScope
+    owner_ref: RefStr | None
+    spans: Spans
+
+
 class Stage3ProcessModelOutput(Frozen):
     """`stage3_process_model|<entity_id>|`"""
 
@@ -124,12 +139,14 @@ class Stage3ProcessModelOutput(Frozen):
 
 class Stage3DynamicsOutput(Frozen):
     """`stage3_process_dynamics|<entity_id>|`: what the controller's actions need
-    and do to the variables that stage 3 wrote, by their canonical ids."""
+    and do to the variables that stage 3 wrote, by their canonical ids, and how
+    sensitive the information items that reach it are."""
 
     domain_constraints: tuple[DomainConstraintOut, ...]
     value_orders: tuple[ValueOrderOut, ...]
     action_transitions: tuple[ActionTransitionOut, ...]
     variable_dynamics: tuple[VarDynamicsOut, ...]
+    item_classifications: tuple[ItemClassificationOut, ...]
 
 
 class CoordinationAssessmentOut(Frozen):

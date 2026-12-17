@@ -106,12 +106,13 @@ def test_a_contradicted_verdict_is_repaired_to_unresolved_with_a_finding():
     )
 
 
-def test_a_missing_pair_is_unresolved_on_the_last_attempt():
-    _, snap = stage({KEY.format("UCA-1"): [verdicts("UCA-1", ["FAC-1"])]})
+def test_an_omitted_pair_is_motivated_only_with_no_repair_note():
+    acquirer, snap = stage({KEY.format("UCA-1"): [verdicts("UCA-1", ["FAC-1"])]})
     held = {a.factor: a for a in snap.risk_attributions}
     assert held["FAC-1"].verdict == "tests"
-    assert held["FAC-2"].verdict == "unresolved"
-    assert "attribution.verdict_repaired" in rules(snap)
+    assert {held[f].verdict for f in ("FAC-2", "FAC-3", "FAC-4")} == {"motivated_only"}
+    assert len(acquirer.risk_requests) == 1
+    assert "attribution.verdict_repaired" not in rules(snap)
 
 
 def test_a_reply_that_stays_invalid_leaves_a_finding_and_no_verdict():
@@ -135,7 +136,8 @@ def test_a_reply_that_stays_invalid_leaves_a_finding_and_no_verdict():
 def test_a_correction_reaches_the_model_and_the_second_reply_is_taken():
     key = KEY.format("UCA-1")
     good = verdicts("UCA-1", ["FAC-1", "FAC-2", "FAC-3", "FAC-4"])
-    acquirer, snap = stage({key: [verdicts("UCA-1", ["FAC-1"]), good]})
+    bad = verdicts("UCA-1", ["FAC-1"], risk_ref="R9")
+    acquirer, snap = stage({key: [bad, good]})
     assert len(acquirer.risk_requests) == 2
     assert {a.verdict for a in snap.risk_attributions} == {"tests"}
     assert "attribution.verdict_repaired" not in rules(snap)
@@ -189,17 +191,17 @@ def test_a_uca_with_many_pairs_is_judged_in_parts_of_at_most_the_limit(monkeypat
 
 
 @pytest.mark.parametrize(
-    ("pairs", "parts"), [(1, 1), (30, 1), (31, 2), (60, 2), (61, 3)]
+    ("pairs", "parts"), [(1, 1), (150, 1), (151, 2), (300, 2), (301, 3)]
 )
-def test_the_limit_of_a_part_is_thirty_pairs(pairs, parts):
-    assert s5_risk.PAIR_LIMIT == 30
+def test_the_limit_of_a_part_is_a_hundred_and_fifty_pairs(pairs, parts):
+    assert s5_risk.PAIR_LIMIT == 150
     _, done = stage({})
     risks = tuple(f"R{n}" for n in range(1, pairs + 1))
     factor = next(f for f, _ in widened(done, risks)[0][1])
     split = parts_of(((widened(done, risks)[0][0], ((factor, risks),)),))
     sizes = [sum(len(r) for _, r in share) for _, _, share in split]
     assert len(split) == parts and sum(sizes) == pairs
-    assert all(size == 30 for size in sizes[:-1])
+    assert all(size == 150 for size in sizes[:-1])
 
 
 def test_each_part_is_asked_on_its_own_with_its_share_of_the_risks(monkeypatch):
@@ -225,7 +227,7 @@ def test_the_model_sees_the_risk_by_its_alias_and_the_records_keep_the_id():
 def test_a_reply_that_names_the_risk_id_instead_of_its_alias_is_not_a_listed_pair():
     reply = verdicts("UCA-1", ["FAC-1", "FAC-2", "FAC-3", "FAC-4"], risk_ref="R1")
     acquirer, snap = stage({KEY.format("UCA-1"): [reply]})
-    assert {a.verdict for a in snap.risk_attributions} == {"unresolved"}
+    assert {a.verdict for a in snap.risk_attributions} == {"motivated_only"}
     assert {a.risk for a in snap.risk_attributions} == {"R1"}
 
 

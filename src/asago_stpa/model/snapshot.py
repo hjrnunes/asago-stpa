@@ -44,6 +44,7 @@ from asago_stpa.model.structure import (
     EntityScope,
     InformationFlow,
     InformationItem,
+    ItemClassification,
     LoopConditionAssessment,
     Responsibility,
     ResponsibilityAllocation,
@@ -96,6 +97,7 @@ TABLES: tuple[tuple[str, type[Record]], ...] = (
     ("value_orders", ValueOrder),
     ("action_transitions", ActionTransition),
     ("variable_dynamics", VarDynamics),
+    ("item_classifications", ItemClassification),
     ("claims", Claim),
     ("claim_conflicts", ClaimConflict),
     ("claim_resolutions", ClaimResolution),
@@ -163,6 +165,7 @@ class Snapshot(Frozen):
     value_orders: tuple[ValueOrder, ...] = ()
     action_transitions: tuple[ActionTransition, ...] = ()
     variable_dynamics: tuple[VarDynamics, ...] = ()
+    item_classifications: tuple[ItemClassification, ...] = ()
     claims: tuple[Claim, ...] = ()
     claim_conflicts: tuple[ClaimConflict, ...] = ()
     claim_resolutions: tuple[ClaimResolution, ...] = ()

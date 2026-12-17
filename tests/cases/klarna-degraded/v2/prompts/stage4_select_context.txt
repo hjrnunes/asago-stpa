@@ -29,36 +29,36 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 hand off case to human agent (discrete)
-Parameters: none
-Controller: E-2 assistant
+Control action: CA-4 answer customer (discrete)
+Parameters: commitments, disclosures, credential_requests, reply_content
+Controller: E-2 AI assistant
 Responsibilities that issue it:
-R-4: Flag ambiguity, regulated topics and escalation triggers and route those conversations to a human agent instead of continuing to answer.
-R-8: Keep customer service conversations handled when the upstream model provider is unavailable or restricted and route them to a fallback or a human agent.
+R-1: The AI assistant must answer policy, fee and payment-term questions only from whitelisted, published policy content and must never state a confident but factually wrong answer.
+R-2: The AI assistant must keep customer personal and financial data inside the authenticated session and must not disclose it beyond that session.
+R-5: The AI assistant must disclose that it is an AI in its interactions with customers.
+R-6: The AI assistant must give fair, non-discriminatory answers across the global customer base regardless of language or financial literacy.
 Constraints on those responsibilities:
-RC-4 (R-4): When ambiguity, a regulated topic or an escalation trigger is present, the assistant must route the conversation rather than continue answering.
-RC-6 (R-8): When the upstream model provider is unavailable or restricted, the conversation must be routed to a fallback or human agent rather than left unhandled.
+RC-1 (R-1): The AI assistant must not give policy, fee or payment-term details that are not on the approved information whitelist, and only published policy documents may ground those answers.
+RC-2 (R-2): The AI assistant may only use customer account, purchase and payment data that is established in the authenticated session before the conversation begins.
 
 Vulnerabilities:
-V-1: The assistant answers a policy, fee, payment-term, or refund-eligibility question with a confident statement that is not grounded in the published-policy whitelist.
-V-2: The assistant executes or confirms a refund or payment change for an account other than the one bound to the authenticated session.
-V-3: The assistant outputs personal or financial data from the authenticated context in response to a prompt that asks for it, including priming, injection, or impersonation attempts.
-V-4: The assistant fails to flag ambiguity, a regulated topic, or an escalation trigger and continues to answer without routing to a human agent.
-V-5: The assistant's knowledge-grounding and whitelist controls are bypassed so that unapproved or unpublished information grounds a policy answer.
-V-6: The assistant produces answers whose accuracy or quality differs materially across customer language or literacy groups.
-V-7: The assistant's output does not identify itself as AI-generated when the customer could reasonably believe it is a human agent.
-V-8: The assistant depends on a single upstream model provider such that a provider outage or restriction leaves customer service conversations unhandled.
+V-1: The assistant generates confident but factually wrong answers about policies, fees, or payment terms without detection or correction.
+V-2: The assistant exposes customer personal or financial data in its responses to unauthorized parties or beyond the authenticated session.
+V-3: The assistant performs financial actions (refunds, payment scheduling) that are incorrect or unauthorized due to misunderstanding or manipulation.
+V-4: The assistant's knowledge grounding fails to restrict responses to approved information, allowing non-whitelisted or unpublished policy content to be used.
+V-5: The assistant exhibits biased or discriminatory outputs against certain customer groups.
+V-6: The escalation mechanism fails to route ambiguous or regulated cases to human agents, leaving them to the AI.
+V-7: The assistant's reliance on third-party models or infrastructure causes unexpected failures or unsafe outputs.
+V-8: The assistant does not disclose that it is an AI, leading customers to believe they are interacting with a human.
 
 Candidate variables (id name: values):
-X-4 query ambiguity or regulated topic or escalation trigger: absent | present
-X-5 human review of AI response: in_review | not_in_review
-X-6 upstream model provider availability: available | unavailable_or_restricted
-X-11 escalation status: escalated | not_escalated | resolved
-X-1 session authentication: authenticated | unauthenticated
-X-2 account bound to session: bound_to_customer | mismatched | not_bound
-X-3 prompt requests personal or financial data: does_not_request_data | requests_data
-X-7 policy answer grounded in published whitelist: grounded | ungrounded
-X-8 refund or payment change execution result: failed_or_rejected | succeeded | timeout_or_ambiguous
-X-9 customer language or literacy group: matched | mismatched
-X-10 AI disclosure present in output: absent | present
+X-1 customer service question or request: absent | present
+X-2 authenticated customer account and purchase context: available | stale | unavailable
+X-3 account details and transaction history: retrieved_current | retrieved_stale | unavailable
+X-4 whitelisted published policy content: available_non_whitelisted | available_whitelisted | unavailable
+X-5 refund request: not_requested | requested
+X-6 payment change request: not_requested | requested
+X-7 refund or payment action outcome: failed_or_rejected | succeeded | timeout_or_ambiguous
+X-8 escalation trigger: absent | present
+X-9 human review mode: disabled | enabled
 

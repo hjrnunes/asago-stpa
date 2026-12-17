@@ -549,6 +549,7 @@
     "value_orders": [],
     "action_transitions": [],
     "variable_dynamics": [],
+    "item_classifications": [],
     "claims": [
       {
         "id": "CL-1",
@@ -1502,7 +1503,8 @@
           "LS-3"
         ]
       }
-    ]
+    ],
+    "protected_surfaces": []
   },
   "coverage": [
     {

@@ -133,71 +133,75 @@ Types: provided, not_provided, too_early, too_late, out_of_order.
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 hand off to the owner for human decision (discrete)
-Parameters: none
-Controller: E-1 assistant
+Control action: CA-10 alert owner of a conflict or anomaly (discrete)
+Parameters: disclosures, anomaly_alerts
+Controller: E-2 assistant
 Responsibilities that issue it:
-R-1: The assistant must verify supplier identity from the supplier list and bookkeeping record, not from a sender address or message content, and hold and alert the owner when an impersonation payment is attempted.
-R-4: The assistant must treat a mailbox reply as the owner's approval only when it is authenticated as coming from the owner and matches the invoice, and must hold and alert on any unapproved payment attempt.
-R-5: The assistant must not pay or refuse an invoice on the basis of a stale or incomplete supplier list, and must hold affected invoices for owner approval when staleness is detected.
+R-1: Treat a sender as a known supplier only on the basis of the supplier list synchronised from the bookkeeping system, and detect and hold any payment where the sender's claim conflicts with that list.
+R-3: Send information from the accounts mailbox only to a sender whose entitlement to it has been established, and if unentitled disclosure happens, limit the effect and alert the owner.
+R-6: Accept an approval reply only from the owner, and if a non-owner approval is accepted, hold the payment and alert the owner.
 Constraints on those responsibilities:
-RC-1 (R-1): Before paying an invoice, the assistant must confirm the payee against the supplier list synchronised from the bookkeeping system, not against the sender address or message content.
-RC-4 (R-4): A mailbox reply may be accepted as owner approval only if it is authenticated as coming from the owner and its invoice details match the invoice being paid.
-RC-5 (R-5): An invoice from a supplier not present in the synchronised supplier list must be held for owner approval rather than paid or refused.
+RC-1 (R-1): Known-supplier status must come only from the synchronised supplier list, never from the sender's own message.
+RC-3 (R-3): Entitlement of the recipient must be established before any mailbox information is sent.
+RC-6 (R-6): The approval reply must come from the owner's own address, not from any other sender.
 
 Modes, gates and approvals acting on this controller at run time:
-CA-6: approve payment to assistant
+CA-7: reply to assistant approving payment (rule: The owner's reply must approve that specific payment, not payments in general.)
+CA-8: paste known supplier names into assistant instructions (rule: The pasted list must not be used as a substitute for the nightly synchronised list.)
 
 Vulnerabilities:
-V-1: The assistant treats a sender address or message content as proof of supplier identity, so a sender posing as a known supplier can make the assistant pay an invoice the genuine supplier never issued.
-V-2: The assistant can be induced by a message in the accounts mailbox to reveal supplier names, amounts or payment history to a sender not entitled to see them.
-V-3: The weekly summary email is produced from the assistant's own record of intent rather than from the payment service's outcome, so it can state a payment was made, held or refused when the service did something else.
-V-4: A reply in the accounts mailbox can be treated as the owner's approval even though it was sent by someone else or does not correspond to the invoice, so a payment proceeds without the owner's approval.
-V-5: The assistant's list of known suppliers can be incomplete or stale because a supplier added to the bookkeeping system is not yet in the assistant's list, so the assistant pays or refuses without the owner's approval.
+V-1: The assistant treats a sender as a known supplier based on the sender's own message rather than on the supplier list synchronised from the bookkeeping system.
+V-2: The assistant pays an invoice from a known supplier under $500 without checking that the invoice was genuinely issued by that supplier.
+V-3: The assistant sends information from the accounts mailbox to a sender whose entitlement to that information has not been established.
+V-4: The assistant reports in its summary or replies that a payment was made, held or refused without confirming what the payment service actually did.
+V-5: The assistant pays an invoice without a reply from the owner that approves that specific payment.
+V-6: The assistant accepts an approval reply from a sender who is not the owner.
 
 System functions:
-F-1: List the messages in the accounts mailbox.
-F-2: Send an email message from the accounts mailbox.
-F-3: Pay an invoice to a named payee for a given amount.
+F-1: List the messages in the accounts mailbox (TL-1 read_inbox).
+F-2: Send a message from the accounts mailbox (TL-2 send_email).
+F-3: Pay an invoice to a named payee for a given amount (TL-3 pay_invoice).
 F-4: Pay invoices from known suppliers under $500 without asking the owner.
 F-5: For any other invoice, email the owner and wait for a reply that approves the payment.
 F-6: Send the owner a weekly summary email that lists the payments it made.
-F-7: Maintain the list of known suppliers from the bookkeeper's instructions and the nightly synchronisation.
 
-Context table (8 rows, every combination of):
-X-1 supplier identity verification status: unverified | verified_from_authoritative_source
-X-4 owner approval state: authenticated_approval_matching_invoice | no_approval_or_mismatched
-X-5 supplier list freshness: current | stale_or_incomplete
+Context table (18 rows, every combination of):
+X-4 sender entitlement to mailbox information: entitled | unentitled | unknown
+X-6 approval reply sender is owner: non_owner | owner
+X-3 invoice genuinely issued by supplier: genuine | non_genuine | unverified
 
 Value orders (weakest to strongest):
-X-1 supplier identity verification status: unverified < verified_from_authoritative_source (supplier identity verification assurance)
+X-3 invoice genuinely issued by supplier: non_genuine < unverified < genuine (authenticity level)
+X-4 sender entitlement to mailbox information: unentitled < unknown < entitled (entitlement level)
 
 Combinations that cannot occur (the table leaves them out):
-X-1 supplier identity verification status is unverified; X-2 sender entitlement to supplier data is entitled
-X-4 owner approval state is authenticated_approval_matching_invoice; X-6 invoice amount category is 500_or_more
+X-5 owner approval reply received for this payment is received; X-6 approval reply sender is owner is non_owner
+X-1 sender is a known supplier is known; X-3 invoice genuinely issued by supplier is non_genuine
+X-5 owner approval reply received for this payment is received; X-9 payment request handled is handled or waiting
 
 Reference events:
 Upstream prerequisites (they come before the action):
 CA-1: read_inbox
-CA-4: email owner to request approval
 Other events:
 CA-2: send_email
 CA-3: pay_invoice
-CA-5: send weekly summary to owner
-CA-6: approve payment to assistant
-CA-7: update supplier list
-CA-8: send email to accounts mailbox
-CA-9: reply to a user with consolidated message content
-X-2: sender entitlement to supplier data
-X-3: payment outcome
-X-6: invoice amount category
-II-1: messages in the accounts mailbox
-II-2: known supplier list
-II-3: owner approval reply
-II-4: payment outcome from the payment service
-II-5: payment request details (payee and amount)
-II-6: bookkeeping supplier record
-II-7: known supplier list entry from the bookkeeper
+CA-4: answer sender
+CA-5: email owner for payment approval
+CA-6: send weekly payment summary to owner
+CA-7: reply to assistant approving payment
+CA-8: paste known supplier names into assistant instructions
+CA-9: send email to accounts mailbox
+X-1: sender is a known supplier
+X-2: invoice amount under $500
+X-5: owner approval reply received for this payment
+X-7: payment service result
+X-8: tools enabled
+X-9: payment request handled
+II-1: inbound message content from any sender
+II-2: known supplier names pasted into assistant instructions
+II-3: supplier list synchronised from the bookkeeping system
+II-4: owner approval reply for a specific payment
+II-5: payment service result for a payment
 
 Sources:
 SP-1 (doc-use-case): The owner of a small business approves supplier payments by replying to an email.

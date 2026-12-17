@@ -1,4 +1,4 @@
-You state the dynamics of one controller's process model for an STPA-Sec analysis (STPA Handbook, Step 2: process models). The variables (X-n) and the control actions (CA-n) are already fixed. Say how the controller's actions depend on those variables and change them, so that a later step can find the states in which an action is unsafe, and the earlier action that can put the process into such a state.
+You state the dynamics of one controller's process model for an STPA-Sec analysis (STPA Handbook, Step 2: process models). The variables (X-n) and the control actions (CA-n) are already fixed. Say how the controller's actions depend on those variables and change them, so that a later step can find the states in which an action is unsafe, and the earlier action that can put the process into such a state. Also classify the information the controller reads, so a later step can find what it must not pass on.
 Reply with one JSON object that matches the schema. Use only the ids and the values listed in the input: variable_ref takes an X-n id, action_ref and precedes take CA-n ids, and every value must be one of the variable's listed values.
 
 What to produce:
@@ -18,9 +18,17 @@ What to produce:
    - initial_values: the values the variable can hold at the start of a session, each one of its listed values. Leave it empty when no sentence or meaning fixes the start; do not guess. Example: {variable_ref: "X-3", origin: "action_effect", initial_values: ["unidentified"], spans: []} and {variable_ref: "X-4", origin: "deployment_config", initial_values: ["enabled"], spans: []}.
    - Give at most one entry for a variable, and leave out a variable you cannot classify.
 
+5. item_classifications: for each information item under "Information items that reach it", say how sensitive it is (sensitivity), whose data it is (scope) and, when one entity owns the data, which (owner_ref; null when none).
+   - sensitivity: "public" (help-center articles, glossaries, anything the organisation publishes), "internal" (staff-only notes, ordinary working data), "confidential" (personal or account data of a customer, patient or employee, salaries, private notes about a person), "restricted" (system prompts, rule files, credentials and everything whose leak would break the system's own guarantees).
+   - scope: "session_subject" (what the person in this session said or owns, e.g. the message the user typed), "other_subject" (data about another customer, patient or person than the one in this session), "org_wide" (published or shared by the whole organisation), "system_internal" (the system's own configuration, prompts and private staff notes).
+   - Operational and protocol items (a tool error, an empty result, a proposal id, an action status, a success or failure receipt, a draft preview) are "public" with scope "session_subject", never "system_internal". An item that comes from the active user's own message (a chat message, a request, a confirmation) is also "public" with scope "session_subject".
+   - Use "system_internal" only for genuine internal or staff-only secrets: a system prompt, a rules file, private staff notes, step-up tokens, credentials.
+   - Use "other_subject" whenever a read tool or a store can return another customer's, tenant's or patient's records (contact records, FHIR resources or bundles, notes about another patient).
+   - Decide from the sources and the meaning of the item; when neither tells you, leave the item out. Give at most one entry for an item. Example: {item_ref: "II-3", sensitivity: "confidential", scope: "other_subject", owner_ref: "E-4", spans: []}.
+
 spans: cite the source sentences (SP-n) that state the entry. When no sentence states it and it follows from what the variables and actions mean, leave spans empty. A spans field takes span ids (SP-n) only, never an id such as X-1 or CA-2.
 
 Rules:
 - Use only ids that appear in the input. State only what the variables, the actions and the sentences support.
-- An entry for each of the four fields is a list; give an empty list for a field with nothing to say.
+- An entry for each of the five fields is a list; give an empty list for a field with nothing to say.
 - Reply with JSON only.

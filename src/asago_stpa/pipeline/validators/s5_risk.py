@@ -1,9 +1,11 @@
 """Checks and repairs for the risk attribution reply of one UCA.
 
-A reply must say once for each listed risk whether it needs an adversary and
-give one verdict for every pair of a factor and a risk the graph offered it. The
-last attempt takes what it can use: a missing, repeated, unknown or contradicted
-verdict is repaired, and each repair is a note.
+A reply must say once for each listed risk whether it needs an adversary. Its
+verdicts are sparse: it lists only the pairs of a factor and a risk the graph
+offered that it judges `tests` or `unresolved`, and a pair it leaves out is
+`motivated_only`. The last attempt takes what it can use: a repeated, unknown or
+contradicted verdict is repaired, and each repair is a note; an omitted pair is
+no repair.
 """
 
 from collections.abc import Iterable, Iterator, Mapping
@@ -17,7 +19,7 @@ Pair = tuple[str, str]
 Note = tuple[str, str]
 
 REPAIRED_RULE = "attribution.verdict_repaired"
-NO_VERDICT = "the reply gave no verdict on this risk"
+OMITTED = "Graph-motivated via shared loss; factor does not directly test this risk."
 NO_RATIONALE = "the reply gave no rationale"
 NO_FLAG = (
     "the reply did not say whether the risk needs an adversary; its need is unknown "
@@ -94,11 +96,6 @@ def _pair_problems(out: Stage5RiskOutput, frame: RiskFrame) -> Iterator[str]:
         f"verdicts: {_label(p)} is not a listed pair" for p in given if p not in known
     )
     yield from (f"verdicts: repeats the pair {p}" for p in repeated(map(_label, given)))
-    yield from (
-        f"verdicts: gives no verdict for {_label(p)}"
-        for p in frame.pairs
-        if p not in set(given)
-    )
 
 
 def _claim_problems(out: Stage5RiskOutput, frame: RiskFrame) -> Iterator[str]:
@@ -139,6 +136,17 @@ def _unresolved(pair: Pair, why: str) -> RiskVerdictOut:
     )
 
 
+def _omitted(pair: Pair) -> RiskVerdictOut:
+    """The verdict of a pair the reply leaves out: the graph motivates the factor
+    for the risk and the reply does not say it tests it."""
+    return RiskVerdictOut(
+        factor_ref=pair[0],
+        risk_ref=pair[1],
+        verdict="motivated_only",
+        rationale=OMITTED,
+    )
+
+
 def _first_per_pair(
     verdicts: Iterable[RiskVerdictOut], known: set[Pair]
 ) -> dict[Pair, RiskVerdictOut]:
@@ -154,7 +162,7 @@ def _repair(
 ) -> tuple[RiskVerdictOut, str | None]:
     """The verdict a pair keeps, and why it was set to unresolved, if it was."""
     if v is None:
-        return _unresolved(pair, NO_VERDICT), f"{NO_VERDICT}; set to unresolved."
+        return _omitted(pair), None
     if not v.rationale.strip():
         return _unresolved(pair, NO_RATIONALE), f"{NO_RATIONALE}; set to unresolved."
     if _contradicts(v, frame, needs):
@@ -181,11 +189,11 @@ def settle(
     frame: RiskFrame,
     shown: Mapping[str, str] | None = None,
 ) -> Settled:
-    """One verdict per listed pair, in the order of `frame.pairs`. A pair with no
-    verdict, with an empty rationale or with a contradicted claim is
-    `unresolved`, and each such repair is a note. A risk with no answer is taken
-    as needing no adversary, with a note. `shown` maps the risk names of the
-    frame to the ones the notes print."""
+    """One verdict per listed pair, in the order of `frame.pairs`. A pair the reply
+    leaves out is `motivated_only`, with no note. A pair with an empty rationale
+    or with a contradicted claim is `unresolved`, and each such repair is a note.
+    A risk with no answer is taken as needing no adversary, with a note.
+    `shown` maps the risk names of the frame to the ones the notes print."""
     names = shown or {}
     held = _first_per_pair(() if out is None else out.verdicts, set(frame.pairs))
     needs = needs_adversary(out)

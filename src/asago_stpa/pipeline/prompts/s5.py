@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from asago_stpa.logic.claim_state import standings
+from asago_stpa.logic.confidentiality import LeakPath, leak_paths
 from asago_stpa.logic.fsm import (
     CausalChainHint,
     backward_causal_chains,
@@ -135,6 +136,26 @@ def _untrusted_lines(snap: Snapshot, flows: Iterable[InformationFlow]) -> list[s
         f"({_named(snap, f.source)} -> {_named(snap, f.sink)})"
         for f in flows
     ]
+
+
+_BREACH = {
+    "sensitivity_breach": "too sensitive for the recipient",
+    "cross_scope_breach": "data of a scope the recipient may not see",
+    "both": "too sensitive and of a scope the recipient may not see",
+}
+
+
+def _leak_line(snap: Snapshot, p: LeakPath) -> str:
+    return (
+        f"{p.source_flow}: {p.item_id} {p.item_label} "
+        f"({p.sensitivity}, {p.scope.replace('_', ' ')}; from "
+        f"{_named(snap, p.source_entity)}) -> {p.sink_action} to "
+        f"{_named(snap, p.sink_recipient)}: {_BREACH[p.violation_kind]}"
+    )
+
+
+def _leak_lines(snap: Snapshot, uca: UCA) -> list[str]:
+    return [_leak_line(snap, p) for p in leak_paths(snap, uca)]
 
 
 def _chain_line(h: CausalChainHint) -> str:
@@ -361,6 +382,7 @@ def user_prompt(snap: Snapshot, sl: Slice, span_limit: int = 40) -> str:
         flows=_flow_lines(snap, uca),
         untrusted_direct=_untrusted_lines(snap, direct_untrusted_flows(snap, uca)),
         untrusted_indirect=_untrusted_lines(snap, indirect_untrusted_flows(snap, uca)),
+        leaks=_leak_lines(snap, uca),
         causal_chains=_chain_lines(snap, uca),
         claims=_claim_lines(snap, uca),
         loci=_loci_lines(snap, uca),

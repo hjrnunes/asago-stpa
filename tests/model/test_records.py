@@ -57,6 +57,7 @@ from asago_stpa.model.structure import (
     InformationFlow,
     InformationItem,
     InputCondition,
+    ItemClassification,
     LoopConditionAssessment,
     Param,
     Responsibility,
@@ -355,6 +356,13 @@ MINIMAL: dict[type[BaseModel], dict] = {
     VarEffect: {"variable": "X-1", "values": frozenset({"a"})},
     ActionTransition: {"id": "AT-1", "action": "CA-1"} | BASED,
     VarDynamics: {"id": "VD-1", "variable": "X-1", "origin": "action_effect"} | BASED,
+    ItemClassification: {
+        "id": "IC-1",
+        "item": "II-1",
+        "sensitivity": "public",
+        "scope": "org_wide",
+    }
+    | BASED,
 }
 
 
@@ -402,6 +410,7 @@ def test_the_records_with_a_basis_are_the_expected_ones():
         "ValueOrder",
         "ActionTransition",
         "VarDynamics",
+        "ItemClassification",
     }
 
 
@@ -540,6 +549,10 @@ EXPECTED_REFERENCES = {
     ValueOrder: {ref("variable", "element", "X")},
     VarEffect: {ref("variable", "element", "X")},
     VarDynamics: {ref("variable", "element", "X")},
+    ItemClassification: {
+        ref("item", "element", "II"),
+        ref("owner_entity", "element", "E"),
+    },
     ActionTransition: {
         ref("action", "element", "CA"),
         ref("requires_state[].var", "element", "X"),

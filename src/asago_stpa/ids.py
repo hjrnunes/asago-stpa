@@ -39,6 +39,7 @@ PREFIXES: tuple[tuple[str, str], ...] = (
     ("ValueOrder", "VO"),
     ("ActionTransition", "AT"),
     ("VarDynamics", "VD"),
+    ("ItemClassification", "IC"),
     ("Claim", "CL"),
     ("ClaimConflict", "CCF"),
     ("ClaimResolution", "RES"),
