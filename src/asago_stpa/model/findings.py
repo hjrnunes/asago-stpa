@@ -80,6 +80,7 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="purpose.scope_contradiction", kind="coverage_gap"),
     RuleSpec(name="structure.tool_unbound", kind="coverage_gap"),
     RuleSpec(name="uca.gate_rejected", kind="review"),
+    RuleSpec(name="uca.vote_consensus", kind="review"),
     RuleSpec(name="uca.unconditional_claimed", kind="review"),
     RuleSpec(name="scenarios.uca_unanalysed", kind="coverage_gap"),
     RuleSpec(name="claim.reanchored", kind="review"),
@@ -87,6 +88,7 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="claim.folded", kind="review"),
     RuleSpec(name="structure.variable_name_cleaned", kind="review"),
     RuleSpec(name="structure.update_unbacked", kind="coverage_gap"),
+    RuleSpec(name="structure.freshness_self_conflict_pruned", kind="review"),
     RuleSpec(name="structure.process_model_missing", kind="coverage_gap"),
     RuleSpec(name="claim.cadence_untyped", kind="coverage_gap"),
     RuleSpec(name="reply.ref_label_stripped", kind="review"),
@@ -113,6 +115,12 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec(name="fsm.unreachable_uca", kind="review"),
     RuleSpec(name="fsm.deployment_only_uca", kind="review"),
     RuleSpec(name="scenarios.quotient_merged", kind="review"),
+    RuleSpec(name="scenarios.agent_flaw_misplaced", kind="coverage_gap"),
+    RuleSpec(name="scenarios.adversary_unlinked", kind="coverage_gap"),
+    RuleSpec(name="scenarios.knowledge_variable_unknown", kind="coverage_gap"),
+    RuleSpec(name="structure.reply_actions_merged", kind="review"),
+    RuleSpec(name="structure.domain_constraints_reduced", kind="review"),
+    RuleSpec(name="structure.dynamics_item_dropped", kind="review"),
 )
 
 _RULES_BY_NAME: dict[str, RuleSpec] = {rule.name: rule for rule in RULES}

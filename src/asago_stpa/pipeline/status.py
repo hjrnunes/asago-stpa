@@ -40,16 +40,25 @@ def question_unfinished(q: Question) -> bool:
     return q.status in UNFINISHED
 
 
-def spent_cap(snap: Snapshot, budgets: Budgets) -> str | None:
-    """The first cap that `budgets` leaves no room under, with what the run used,
-    or None when both the requests and the tokens have room."""
+def spent_cap_reason(snap: Snapshot, budgets: Budgets) -> tuple[str, str] | None:
+    """The first cap that `budgets` leaves no room under, as `request_cap` or
+    `token_cap` and a sentence with what the run used, or None when both the
+    requests and the tokens have room."""
     made = len(snap.requests)
     tokens = sum(r.input_tokens + r.output_tokens for r in snap.requests)
     if made >= budgets.max_requests:
-        return f"the request cap of {budgets.max_requests} is spent ({made} made)"
+        text = f"the request cap of {budgets.max_requests} is spent ({made} made)"
+        return "request_cap", text
     if tokens >= budgets.max_tokens:
-        return f"the token cap of {budgets.max_tokens} is spent ({tokens} used)"
+        text = f"the token cap of {budgets.max_tokens} is spent ({tokens} used)"
+        return "token_cap", text
     return None
+
+
+def spent_cap(snap: Snapshot, budgets: Budgets) -> str | None:
+    """The sentence of `spent_cap_reason`, or None."""
+    reason = spent_cap_reason(snap, budgets)
+    return None if reason is None else reason[1]
 
 
 def has_work_left(snap: Snapshot) -> bool:

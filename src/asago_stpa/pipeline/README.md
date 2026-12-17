@@ -12,7 +12,7 @@ initial snapshot (spans, tool elements)        stage 0, built by the caller
   -> stage1_purpose        1 call              FREEZE
   -> stage2_structure      2 calls             FREEZE
   -> stage3_process_models 2 calls/controller  FREEZE, checkpoint: open claim conflicts stop the run
-  -> stage4_ucas           2 calls/action      FREEZE
+  -> stage4_ucas           1 + N calls/action  FREEZE (N = stage4_votes, default 3)
   -> stage5_scenarios      1 call/UCA          FREEZE
 ```
 

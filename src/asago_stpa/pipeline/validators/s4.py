@@ -249,12 +249,20 @@ def check_judgement(output: Stage4ActionJudgement, facts: JudgeFacts) -> Problem
             "regions.rationale",
             ((f"[{i}]", r.rationale) for i, r in enumerate(output.regions)),
         ),
-        *blank_problems(
-            "function_needs.rationale",
-            ((f"[{i}]", n.rationale) for i, n in enumerate(output.function_needs)),
-        ),
+        *_need_blank_problems(output, facts),
     )
     return (*(p for p in head if p), *regions, *needs, *blank)
+
+
+def _need_blank_problems(output: Stage4ActionJudgement, facts: JudgeFacts) -> Problems:
+    """A blank need rationale costs a correction; the last attempt leaves it to
+    `apply_need_gates`, which drops that need and keeps the regions."""
+    if facts.final:
+        return ()
+    return blank_problems(
+        "function_needs.rationale",
+        ((f"[{i}]", n.rationale) for i, n in enumerate(output.function_needs)),
+    )
 
 
 def expected_types(continuous: bool) -> tuple[str, ...]:
@@ -727,6 +735,8 @@ def need_rejection(
         return f"{', '.join(stray)} is not a system function"
     if need.verdict == "needed" and not need.function_refs:
         return "a needed region names at least one function"
+    if not need.rationale.strip():
+        return "its rationale is blank"
     return None
 
 

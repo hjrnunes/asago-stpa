@@ -9,6 +9,7 @@ of `logic/` as they are and records one deterministic run for the action.
 
 import hashlib
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -18,10 +19,14 @@ from asago_stpa.logic.context_table import build_table
 from asago_stpa.logic.fsm import envelope_of
 from asago_stpa.logic.judgements import (
     CellAssessment,
+    Consensus,
+    consensus_cells,
+    consensus_function_judgements,
     contradictions,
     control_conflicts,
     derive_uca_drafts,
     expand_cells,
+    quorum_of,
 )
 from asago_stpa.logic.render import Names, render_constraint, render_context, render_uca
 from asago_stpa.logic.seeds import seed_scenarios
@@ -99,8 +104,20 @@ Note = tuple[str, tuple[str, ...], str]
 
 
 @dataclass(frozen=True)
+class Vote:
+    """One judgement reply of an action and the answer it came from."""
+
+    ref: ProvenanceRef
+    judgement: Stage4ActionJudgement
+
+
+@dataclass(frozen=True)
 class Written:
-    """One analysed action: the judgement and where it came from."""
+    """One analysed action: the judgement and where it came from.
+
+    `judge_ref` and `judgement` are the first vote that answered; `more_votes`
+    are the others in vote order, and `asked` is how many votes were asked.
+    """
 
     action: ControlAction
     columns: Domains
@@ -109,6 +126,34 @@ class Written:
     judgement: Stage4ActionJudgement
     trimmed: tuple[str, ...] = ()
     notes: tuple[Note, ...] = ()
+    more_votes: tuple[Vote, ...] = ()
+    asked: int = 1
+
+    @property
+    def votes(self) -> tuple[Vote, ...]:
+        return (Vote(self.judge_ref, self.judgement), *self.more_votes)
+
+
+@dataclass(frozen=True)
+class Gated:
+    """One vote after the gates: the regions and needs that stand and the
+    rejections that set the others aside."""
+
+    vote: Vote
+    kept: tuple[RegionOut, ...]
+    needs: tuple[FunctionNeedOut, ...]
+    rejected: tuple[Rejection, ...]
+
+
+@dataclass(frozen=True)
+class Judged:
+    """One vote as records: its judgements and the cells they give."""
+
+    gate: Gated
+    held: tuple[RegionJudgement, ...]
+    functions: tuple[FunctionJudgement, ...]
+    read: tuple[RegionJudgement, ...]
+    cells: tuple[CellAssessment, ...]
 
 
 def _words(label: str) -> str:
@@ -265,18 +310,19 @@ def add_judgements(
     table: ContextTable,
     regions: tuple[RegionOut, ...],
     needs: tuple[FunctionNeedOut, ...],
+    ref: ProvenanceRef | None = None,
 ) -> tuple[Snapshot, tuple[RegionJudgement, ...], tuple[FunctionJudgement, ...]]:
-    """The region and function judgements of the reply."""
+    """The region and function judgements of the reply `ref` names (by default
+    the first vote)."""
+    ref = ref or w.judge_ref
     ids = new_ids(snap, "RegionJudgement", len(regions))
     held = tuple(
-        region_record(i, table, r, w.judge_ref)
-        for i, r in zip(ids, regions, strict=True)
+        region_record(i, table, r, ref) for i, r in zip(ids, regions, strict=True)
     )
     snap = with_added(snap, *held)
     fids = new_ids(snap, "FunctionJudgement", len(needs))
     functions = tuple(
-        function_record(i, table, n, w.judge_ref)
-        for i, n in zip(fids, needs, strict=True)
+        function_record(i, table, n, ref) for i, n in zip(fids, needs, strict=True)
     )
     return with_added(snap, *functions), held, functions
 
@@ -439,20 +485,32 @@ def path_for(snap: Snapshot, action: ControlAction) -> tuple[str, ...] | None:
     return _distinct_hops(found)
 
 
+def uca_votes(
+    uca: UCA, w: Written, sources: Mapping[str, ProvenanceRef]
+) -> tuple[ProvenanceRef, ...]:
+    """The answers of the votes that judged the regions of `uca`; the first vote
+    when `sources` names none of them."""
+    cited = {sources[j] for j in uca.from_judgements if j in sources}
+    found = tuple(v.ref for v in w.votes if v.ref in cited)
+    return found or (w.judge_ref,)
+
+
 def add_ucas(
     snap: Snapshot,
     w: Written,
     ucas: tuple[UCA, ...],
     run: ProvenanceRef,
     named: dict[str, str],
+    sources: Mapping[str, ProvenanceRef] | None = None,
 ) -> tuple[Snapshot, tuple[UCA, ...]]:
-    """The UCAs with ids and statements, and their controller constraints."""
+    """The UCAs with ids and statements, and their controller constraints. A UCA
+    cites the votes whose judgements it comes from, in vote order."""
     ids = new_ids(snap, "UCA", len(ucas))
     stated = tuple(
         u.model_copy(
             update={
                 "id": i,
-                "derived_from": (w.judge_ref, run),
+                "derived_from": (*uca_votes(u, w, sources or {}), run),
                 "statement": render_uca(u, names_for(snap, u, w.action, named)),
             }
         )
@@ -715,7 +773,8 @@ def run_record(
     findings: tuple[Finding, ...],
 ) -> DeterministicRun:
     """The deterministic run that derived the UCAs of one action."""
-    basis = f"{w.judgement.model_dump_json()}|{w.columns}"
+    replies = "|".join(v.judgement.model_dump_json() for v in w.votes)
+    basis = f"{replies}|{w.columns}"
     return DeterministicRun(
         id=run_id,
         action=RUN_ACTION,
@@ -740,58 +799,175 @@ def label_notes(action: str, pairs: tuple[tuple[str, str], ...]) -> tuple[Note, 
     )
 
 
-def write_action(snap: Snapshot, written: Written) -> Snapshot:
-    """The snapshot with every record stage 4 derives for one action."""
-    judgement, stripped = strip_context_labels(written.judgement, dict(written.columns))
-    w = replace(
-        written,
-        judgement=judgement,
-        notes=(*written.notes, *label_notes(written.action.id, stripped)),
+def relabelled(written: Written) -> tuple[Written, tuple[Note, ...]]:
+    """`written` with the context labels of every vote read as ids, and a note for
+    each label read. A note of a run with several votes names its vote."""
+    columns = dict(written.columns)
+    done = tuple(strip_context_labels(v.judgement, columns) for v in written.votes)
+    votes = tuple(
+        Vote(v.ref, judgement)
+        for v, (judgement, _) in zip(written.votes, done, strict=True)
     )
-    (run_id,) = new_ids(snap, "DeterministicRun", 1)
-    run = ProvenanceRef(kind="deterministic", ref=run_id, rev=0)
+    notes = tuple(
+        n
+        for k, (_, pairs) in enumerate(done, 1)
+        for n in vote_tagged(label_notes(written.action.id, pairs), k, len(done))
+    )
+    first, *rest = votes
+    return (
+        replace(
+            written,
+            judge_ref=first.ref,
+            judgement=first.judgement,
+            more_votes=tuple(rest),
+        ),
+        notes,
+    )
+
+
+def vote_tagged(notes: tuple[Note, ...], vote: int, votes: int) -> tuple[Note, ...]:
+    """The notes of one vote, each message ending with the vote when there are
+    several votes."""
+    if votes == 1:
+        return notes
+    return tuple((rule, subjects, f"{m} (vote {vote})") for rule, subjects, m in notes)
+
+
+def gated(snap: Snapshot, w: Written, vote: Vote) -> Gated:
+    """One vote after the need gates and the region gates."""
+    domains = dict(w.columns)
+    judgement = vote.judgement
     needs, spurned = apply_need_gates(
-        w.judgement.function_needs,
-        dict(w.columns),
-        tuple(f.id for f in snap.system_functions),
+        judgement.function_needs, domains, tuple(f.id for f in snap.system_functions)
     )
     reply = Reply(
         action=w.action.id,
         continuous=w.action.temporality == "continuous",
         parameters=tuple(p.name for p in w.action.params),
-        regions=w.judgement.regions,
+        regions=judgement.regions,
         needs=needs,
         inbound_events=inbound_events(snap, w.action),
         inbound_triggers=inbound_triggers(snap, w.action),
         forbidden_events=envelope_of(snap, w.action.id).downstream_forbidden,
     )
-    kept, rejected = apply_region_gates(w.judgement.regions, dict(w.columns), reply)
-    snap, table = add_table(snap, w)
-    snap, held, functions = add_judgements(snap, w, table, kept, needs)
-    read = read_as_safe(held)
-    cells = cells_of(table, read)
-    snap, conflicts = add_conflicts(snap, table, cells, functions, run)
-    named = named_parameters(held, kept)
-    free = (
-        infeasible_rows(w.columns, table_constraints(snap, w.action, w.columns))
-        if table.coverage == "exhaustive"
-        else frozenset()
+    kept, rejected = apply_region_gates(judgement.regions, domains, reply)
+    return Gated(vote, kept, needs, (*rejected, *spurned))
+
+
+def judge_votes(
+    snap: Snapshot, w: Written, table: ContextTable, gates: tuple[Gated, ...]
+) -> tuple[Snapshot, tuple[Judged, ...]]:
+    """The judgement records of every vote, numbered in vote order, and the cells
+    each vote gives."""
+    done: list[Judged] = []
+    for gate in gates:
+        snap, held, functions = add_judgements(
+            snap, w, table, gate.kept, gate.needs, gate.vote.ref
+        )
+        read = read_as_safe(held)
+        done.append(Judged(gate, held, functions, read, cells_of(table, read)))
+    return snap, tuple(done)
+
+
+def cited_judgements(
+    held: tuple[RegionJudgement, ...], cells: tuple[CellAssessment, ...], votes: int
+) -> tuple[RegionJudgement, ...]:
+    """The judgements a UCA may cite: all of them for one vote, else those that
+    the consensus cells rest on, so a UCA never cites a vote the cell overruled."""
+    if votes == 1:
+        return held
+    cited = {j for c in cells for j in c.from_judgements}
+    return tuple(j for j in held if j.id in cited)
+
+
+def consensus_notes(w: Written, result: Consensus, answered: int) -> tuple[Note, ...]:
+    """A note when the votes outvoted a hazardous cell."""
+    if answered < 2 or not result.minority_hazardous_dropped:
+        return ()
+    action = w.action.id
+    return (
+        (
+            "uca.vote_consensus",
+            (action,),
+            f"{action} vote consensus: {result.minority_hazardous_dropped} cells "
+            f"judged hazardous by a vote were not kept hazardous, as fewer than "
+            f"{quorum_of(answered)} of the {answered} votes that answered agreed "
+            f"({w.asked} asked)",
+        ),
     )
-    drafts = derive_uca_drafts(table, cells, held, named, free)
+
+
+def vote_notes(
+    w: Written, table: ContextTable, judged: tuple[Judged, ...]
+) -> tuple[tuple[Note, ...], tuple[Note, ...]]:
+    """The gate notes and the contradiction notes of every vote."""
+    n = len(judged)
+    gates = tuple(
+        note
+        for k, j in enumerate(judged, 1)
+        for note in vote_tagged(gate_notes(w.action.id, j.gate.rejected), k, n)
+    )
+    clashes = tuple(
+        note
+        for k, j in enumerate(judged, 1)
+        for note in vote_tagged(contradiction_notes(table, j.read), k, n)
+    )
+    return gates, clashes
+
+
+def pooled(
+    judged: tuple[Judged, ...],
+) -> tuple[tuple[RegionJudgement, ...], tuple[RegionOut, ...]]:
+    """The region judgements of every vote and the replies regions they came from,
+    in vote order."""
+    held = tuple(h for j in judged for h in j.held)
+    return held, tuple(r for j in judged for r in j.gate.kept)
+
+
+def free_rows(
+    snap: Snapshot, w: Written, table: ContextTable
+) -> frozenset[tuple[str, ...]]:
+    """The rows an exhaustive table leaves out because they cannot occur."""
+    if table.coverage != "exhaustive":
+        return frozenset()
+    return infeasible_rows(w.columns, table_constraints(snap, w.action, w.columns))
+
+
+def write_action(snap: Snapshot, written: Written) -> Snapshot:
+    """The snapshot with every record stage 4 derives for one action."""
+    relabel, label_found = relabelled(written)
+    w = replace(relabel, notes=(*written.notes, *label_found))
+    (run_id,) = new_ids(snap, "DeterministicRun", 1)
+    run = ProvenanceRef(kind="deterministic", ref=run_id, rev=0)
+    gates = tuple(gated(snap, w, v) for v in w.votes)
+    snap, table = add_table(snap, w)
+    snap, judged = judge_votes(snap, w, table, gates)
+    result = consensus_cells(tuple(j.cells for j in judged))
+    cells = result.cells
+    functions = consensus_function_judgements(table, tuple(j.functions for j in judged))
+    snap, conflicts = add_conflicts(snap, table, cells, functions, run)
+    held, kept = pooled(judged)
+    named = named_parameters(held, kept)
+    free = free_rows(snap, w, table)
+    cited = cited_judgements(held, cells, len(judged))
+    drafts = derive_uca_drafts(table, cells, cited, named, free)
     kept_ucas, dropped = cap_unspecified(dedup_ucas(drafts, named))
-    snap, ucas = add_ucas(snap, w, kept_ucas, run, named)
+    sources = {h.id: h.derived_from[0] for h in held}
+    snap, ucas = add_ucas(snap, w, kept_ucas, run, named, sources)
     snap = add_seeds(snap, w.action, ucas, run, named)
+    gate_found, clash_found = vote_notes(w, table, judged)
     notes = (
         *left_out_notes(snap, w.action),
         *w.notes,
         *trimmed_notes(w),
-        *gate_notes(w.action.id, (*rejected, *spurned)),
+        *gate_found,
         *dropped_notes(snap, dropped),
         *unconditional_notes(kept, held, ucas),
         *conflict_notes(snap, table, conflicts),
-        *contradiction_notes(table, read),
+        *clash_found,
         *unassessed_notes(table, cells),
         *inversion_notes(snap, table, cells),
+        *consensus_notes(w, result, len(judged)),
     )
     findings = make_findings(snap, (run,), notes)
     snap = with_added(snap, *findings)

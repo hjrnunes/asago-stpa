@@ -9,7 +9,7 @@ from s4_helpers import replies, run_stage
 from asago_stpa.pipeline.calls import Call, CallResult
 from asago_stpa.pipeline.dag import make_context
 from asago_stpa.pipeline.schemas.s4 import Stage4ContextSelection
-from asago_stpa.pipeline.stage import DEFAULT_LIMITS
+from asago_stpa.pipeline.stage import Limits
 from asago_stpa.pipeline.stages import s4_records as records
 from asago_stpa.pipeline.stages import s4_ucas as stage
 from asago_stpa.pipeline.validators import s4 as rules
@@ -88,7 +88,7 @@ def run_select(replied):
     snap = snap_of_run()
     action = snap.control_actions[0]
     ctx = make_context(
-        snap, FakeAcquirer({SELECT_1: replied}), budgets(), DEFAULT_LIMITS, None
+        snap, FakeAcquirer({SELECT_1: replied}), budgets(), Limits(stage4_votes=1), None
     )
     pool = stage.candidates(snap, action)
     return asyncio.run(stage.select_context(snap, action, pool, ctx))
@@ -117,7 +117,7 @@ def test_the_columns_note_why_a_reply_gave_no_variable():
     facts = stage.select_facts(
         action,
         pool,
-        make_context(snap, FakeAcquirer({}), budgets(), DEFAULT_LIMITS, None),
+        make_context(snap, FakeAcquirer({}), budgets(), Limits(stage4_votes=1), None),
     )
     _, _, notes = stage.columns_of(pool, cut, facts)
     assert "(the reply was cut off)" in notes[0][2]
@@ -126,7 +126,7 @@ def test_the_columns_note_why_a_reply_gave_no_variable():
 def test_an_action_whose_selection_fails_keeps_its_action_and_its_selection():
     snap = snap_of_run()
     action = snap.control_actions[0]
-    ctx = make_context(snap, FakeAcquirer({}), budgets(0), DEFAULT_LIMITS, None)
+    ctx = make_context(snap, FakeAcquirer({}), budgets(0), Limits(stage4_votes=1), None)
     analysis = asyncio.run(stage.analyse(snap, action, ctx))
     assert analysis.action == action
     assert analysis.select is not None and not analysis.select.answered

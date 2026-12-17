@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from asago_stpa.logic.cubes import ROW_SEPARATOR, contains, product_size
+from asago_stpa.logic.cubes import ROW_SEPARATOR, contains, product_size, subsumes
 from asago_stpa.model.base import Cube, Frozen
 from asago_stpa.model.structure import DomainConstraint, ValueOrder
 from asago_stpa.model.ucas import ContextTable
@@ -186,6 +186,26 @@ def satisfiability_problems(
         "that value impossible, so drop it from the domain or relax them"
         for var, value in _dead_values(columns, constraints)
     )
+
+
+# Redundant constraints.
+
+MAX_DOMAIN_CONSTRAINTS = 16
+
+
+def _simplicity(cubes: Sequence[Cube], position: int) -> tuple[int, int, int]:
+    cube_ = cubes[position]
+    return (len(cube_), -sum(len(e.values) for e in cube_), position)
+
+
+def minimal_positions(cubes: Sequence[Cube]) -> tuple[int, ...]:
+    """The positions of the cubes that no other cube subsumes, an identical one
+    kept once, fewest variables first, then most values, then earliest."""
+    kept: list[int] = []
+    for i in sorted(range(len(cubes)), key=lambda p: _simplicity(cubes, p)):
+        if not any(subsumes(cubes[j], cubes[i]) for j in kept):
+            kept.append(i)
+    return tuple(kept)
 
 
 # Value dominance.

@@ -494,7 +494,8 @@ def test_the_last_attempt_keeps_the_valid_variables_and_says_what_it_set_aside()
 def test_a_selection_over_the_variable_limit_keeps_the_first_in_reply_order():
     long = selection("CA-1", "X-1", "X-3")
     snap = run_stage(
-        FakeAcquirer(replies({SELECT_1: [long]})), limits=Limits(max_context_vars=1)
+        FakeAcquirer(replies({SELECT_1: [long]})),
+        limits=Limits(max_context_vars=1, stage4_votes=1),
     ).snapshot
     (table,) = [t for t in snap.context_tables if t.action == "CA-1"]
     assert [var for var, _ in table.columns] == ["X-1"]
@@ -552,7 +553,7 @@ def test_a_table_over_the_row_limit_is_cut_with_a_finding_and_no_new_call():
     """A model chose five variables of three values (243 rows) and the
     selection failed three times."""
     acquirer = FakeAcquirer(replies())
-    result = run_stage(acquirer, limits=Limits(max_table_rows=2))
+    result = run_stage(acquirer, limits=Limits(max_table_rows=2, stage4_votes=1))
     snap = result.snapshot
     assert result.requests == 4
     assert [s.variables for s in snap.context_selections] == [("X-1",), ("X-2",)]
@@ -740,7 +741,9 @@ def test_no_actions_means_no_records_and_still_a_marker():
 
 
 def test_the_context_limits_come_from_the_context():
-    result = run_stage(FakeAcquirer(replies()), limits=Limits(max_context_vars=1))
+    result = run_stage(
+        FakeAcquirer(replies()), limits=Limits(max_context_vars=1, stage4_votes=1)
+    )
     snap = result.snapshot
     assert all(len(t.columns) == 1 for t in snap.context_tables)
     assert snap.context_tables and snap.ucas
@@ -750,7 +753,7 @@ def test_a_resumed_run_does_not_ask_again():
     first = run_stage(FakeAcquirer(replies())).snapshot
     acquirer = FakeAcquirer({})
     result = asyncio.run(
-        run_pipeline(first, acquirer, budgets(), Limits(), None, (STAGE,))
+        run_pipeline(first, acquirer, budgets(), Limits(stage4_votes=1), None, (STAGE,))
     )
     assert acquirer.requests == [] and result.snapshot == first
     assert json.loads(result.snapshot.model_dump_json())

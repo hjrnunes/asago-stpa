@@ -8,6 +8,7 @@ accounting and budgets; a stage never touches them.
 """
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
@@ -19,12 +20,17 @@ from asago_stpa.model.base import Frozen
 from asago_stpa.model.ledger import Budgets, RequestRecord
 from asago_stpa.model.snapshot import Snapshot
 
+LOG = logging.getLogger("asago_stpa.budget")
+# The share of the token cap at which the run warns, once.
+TOKEN_WARN_SHARE = 0.8
+
 
 class Limits(Frozen):
     """The bounds the stages apply. A stage reads them from the context so a
     test or a profile can change one without editing the stage."""
 
     concurrency: int = Field(default=4, ge=1, le=8)
+    stage4_votes: int = Field(default=3, ge=1, le=5)
     max_losses: int = 12
     max_vulnerabilities: int = 12
     max_constraints: int = 24
@@ -63,6 +69,7 @@ class Meter:
     requests: int = 0
     tokens: int = 0
     exhausted: bool = False
+    token_warned: bool = False
     aborted: str | None = None
     transport_failed: bool = False
     records: dict[str, RequestRecord] = field(default_factory=dict)
@@ -84,6 +91,20 @@ class Meter:
     def settle(self, record: RequestRecord) -> None:
         self.tokens += record.input_tokens + record.output_tokens
         self.records[record.request_id] = record
+        self.warn_near_token_cap()
+
+    def warn_near_token_cap(self) -> None:
+        """Log once per run when the tokens used reach 80% of the cap."""
+        cap = self.budgets.max_tokens
+        if self.token_warned or self.tokens < cap * TOKEN_WARN_SHARE:
+            return
+        self.token_warned = True
+        LOG.warning(
+            "token budget: %d of %d tokens used (%d%%); the run stops at the cap",
+            self.tokens,
+            cap,
+            self.tokens * 100 // cap,
+        )
 
     def abort(self, message: str, *, transport: bool = False) -> None:
         """Stop the run; the first message stays. `transport` says the acquirer

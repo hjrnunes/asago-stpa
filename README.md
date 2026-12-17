@@ -150,10 +150,14 @@ uv run --frozen asago-stpa resolve \
 
 Three options shape a run: `--max-requests N` caps the model requests of the
 whole run (default 800), `--max-tokens N` caps the input and output tokens that
-the requests report (default 5000000), and `--concurrency N` (1 to 8, default 4)
-sets the requests in flight at once. `--batch-cap` is deprecated and does
-nothing; the CLI prints a note when you give it. A run that reaches a cap stops
-`incomplete`. `resolve` takes `--max-requests` and `--max-tokens` too.
+the requests report (default 5000000; when the option is absent the tool reads
+`ASAGO_STPA_MAX_TOKENS`, which must be a positive integer), and `--concurrency N` (1 to 8, default 4)
+sets the requests in flight at once. `--stage4-votes N` (1 to 5, default 3) sets how many times Stage 4 judges each control action with the same prompt; a cell is kept when a majority of the votes that answered agree on its verdict, and the finding `uca.vote_consensus` reports the hazardous cells the majority outvoted. With 1 vote the call keeps the empty scope; with more, the calls are scoped `v1`, `v2`, ... and the replay file must hold each. `--batch-cap` is deprecated and does
+nothing; the CLI prints a note when you give it. A run logs a warning on
+standard error when it has used 80% of the token cap. A run that reaches a cap
+stops `incomplete`; the summary prints `budget_exhausted: yes (token_cap: ...)`
+(or `request_cap`), and a live run appends `{"event":"budget_exhausted",...}` to
+`diagnostics.jsonl`, so a cap halt differs from a structural failure. `resolve` takes `--max-requests` and `--max-tokens` too.
 
 ### Live run
 

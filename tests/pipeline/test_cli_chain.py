@@ -54,9 +54,10 @@ def chain_replies() -> ChainQueues:
         queues[f"stage4_select_context|{action}|"] = [
             s4_helpers.selection(action, *context)
         ]
-        queues[f"stage4_judge_action|{action}|"] = [
-            s4_helpers.judgement(action, (hazard,))
-        ]
+        for vote in ("v1", "v2", "v3"):
+            queues[f"stage4_judge_action|{action}|{vote}"] = [
+                s4_helpers.judgement(action, (hazard,))
+            ]
     return queues
 
 

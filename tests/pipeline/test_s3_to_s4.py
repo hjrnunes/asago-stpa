@@ -8,7 +8,7 @@ from helpers import FakeAcquirer, budgets
 from s4_helpers import cond, judgement, region, selection
 
 from asago_stpa.pipeline.dag import run_pipeline
-from asago_stpa.pipeline.stage import DEFAULT_LIMITS
+from asago_stpa.pipeline.stage import Limits
 from asago_stpa.pipeline.stages.s4_facts import domain_of
 from asago_stpa.pipeline.stages.s4_ucas import STAGE
 
@@ -37,7 +37,12 @@ def test_stage_three_domains_reach_stage_four():
     }
     result = asyncio.run(
         run_pipeline(
-            snap, FakeAcquirer(replies), budgets(), DEFAULT_LIMITS, None, (STAGE,)
+            snap,
+            FakeAcquirer(replies),
+            budgets(),
+            Limits(stage4_votes=1),
+            None,
+            (STAGE,),
         )
     )
     out = result.snapshot

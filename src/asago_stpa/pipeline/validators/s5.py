@@ -1124,6 +1124,91 @@ def _drop_scenarios(
     return tuple(new for _, new in pairs if new.temp_id not in lost), lost
 
 
+AGENT_FLAW_RULE = "scenarios.agent_flaw_misplaced"
+ADVERSARY_RULE = "scenarios.adversary_unlinked"
+KNOWLEDGE_RULE = "scenarios.knowledge_variable_unknown"
+
+
+def _remove_factors(
+    out: Stage5UcaOutput, gone: frozenset[str]
+) -> tuple[Stage5UcaOutput, tuple[Note, ...]]:
+    """The reply without the factors, the scenarios left with none and the
+    requirements that covered only those; a note for each scenario and requirement."""
+    scenarios, lost = _drop_scenarios(out.loss_scenarios, gone)
+    requirements, dropped = _drop_requirements(out.requirements, lost)
+    factors = tuple(f for f in out.causal_factors if f.temp_id not in gone)
+    reply = out.model_copy(
+        update={
+            "causal_factors": factors,
+            "loss_scenarios": scenarios,
+            "requirements": requirements,
+        }
+    )
+    return reply, (*_scenario_notes(lost), *dropped)
+
+
+def _unsound_reason(sl: Slice, f: CausalFactorOut) -> tuple[str, str] | None:
+    if f.origin == "agent_flaw" and f.locus_ref not in sl.agent_loci:
+        return AGENT_FLAW_RULE, "is an agent_flaw at a locus the agent does not own"
+    if _lacks_adversary(f):
+        return ADVERSARY_RULE, "is adversarial without an adversary_ref"
+    return None
+
+
+def _drop_unsound_factors(
+    sl: Slice, out: Stage5UcaOutput
+) -> tuple[Stage5UcaOutput, tuple[Note, ...]]:
+    found = [(f, _unsound_reason(sl, f)) for f in out.causal_factors]
+    bad = [(f, r) for f, r in found if r is not None]
+    if not bad:
+        return out, ()
+    gone = frozenset(f.temp_id for f, _ in bad)
+    reply, cascade = _remove_factors(out, gone)
+    notes = tuple((r[0], f"factor {f.temp_id} dropped: it {r[1]}") for f, r in bad)
+    return reply, (*notes, *cascade)
+
+
+def _drop_unknown_knowledge(
+    sl: Slice, out: Stage5UcaOutput
+) -> tuple[Stage5UcaOutput, tuple[Note, ...]]:
+    known = set(sl.variables)
+    stray = tuple(
+        k.variable_ref for k in out.context_knowledge if k.variable_ref not in known
+    )
+    if not stray:
+        return out, ()
+    kept = tuple(k for k in out.context_knowledge if k.variable_ref in known)
+    notes = tuple(
+        (KNOWLEDGE_RULE, f"context_knowledge for {v} dropped: no such context variable")
+        for v in stray
+    )
+    return out.model_copy(update={"context_knowledge": kept}), notes
+
+
+def drop_unsound(
+    sl: Slice, out: Stage5UcaOutput
+) -> tuple[Stage5UcaOutput, tuple[Note, ...]]:
+    """Leave out the last attempt's item-level faults: an agent_flaw factor at a
+    locus the agent does not own, an adversarial factor with no adversary_ref
+    (with the scenarios and requirements that lose all their factors), and a
+    context_knowledge entry for an unknown variable. Each drop comes back as a note.
+    The strict attempts report these as problems instead."""
+    reply, factor_notes = _drop_unsound_factors(sl, out)
+    reply, knowledge_notes = _drop_unknown_knowledge(sl, reply)
+    return reply, (*factor_notes, *knowledge_notes)
+
+
+def check_survivors(before: Stage5UcaOutput, after: Stage5UcaOutput) -> tuple[str, ...]:
+    """A problem when dropping unsound factors left the reply with no factor and no
+    category disposition: nothing of it would stand."""
+    emptied = before.causal_factors and not after.causal_factors
+    if emptied and not after.category_dispositions:
+        return (
+            "analysis: every causal factor was unsound and no category has a reason",
+        )
+    return ()
+
+
 def drop_degenerate(
     sl: Slice, out: Stage5UcaOutput
 ) -> tuple[Stage5UcaOutput, tuple[Note, ...]]:
@@ -1138,17 +1223,8 @@ def drop_degenerate(
     if not bare:
         return out, ()
     gone = frozenset(f.temp_id for f in bare)
-    scenarios, lost = _drop_scenarios(out.loss_scenarios, gone)
-    requirements, dropped = _drop_requirements(out.requirements, lost)
-    factors = tuple(f for f in out.causal_factors if f.temp_id not in gone)
-    reply = out.model_copy(
-        update={
-            "causal_factors": factors,
-            "loss_scenarios": scenarios,
-            "requirements": requirements,
-        }
-    )
-    return reply, (*_factor_notes(bare), *_scenario_notes(lost), *dropped)
+    reply, cascade = _remove_factors(out, gone)
+    return reply, (*_factor_notes(bare), *cascade)
 
 
 def check_output(

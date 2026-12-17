@@ -5,7 +5,7 @@ from helpers import FakeAcquirer
 from s4_helpers import cond, frozen, judgement, region, replies, run_stage
 
 from asago_stpa.pipeline.schemas.s4 import FunctionNeedOut, Stage4ActionJudgement
-from asago_stpa.pipeline.stage import DEFAULT_LIMITS
+from asago_stpa.pipeline.stage import Limits
 from asago_stpa.pipeline.validators.s4 import (
     JudgeFacts,
     apply_need_gates,
@@ -47,6 +47,19 @@ def facts(final: bool) -> JudgeFacts:
         spans=("SP-1",),
         final=final,
     )
+
+
+def test_a_blank_rationale_is_strict_then_dropped_alone_on_the_last_attempt():
+    blank = need("F-1").model_copy(update={"rationale": "  "})
+    out = reply_of(GOOD, blank)
+    assert any(
+        "function_needs.rationale" in p for p in check_judgement(out, facts(False))
+    )
+    assert check_judgement(out, facts(True)) == ()
+    kept, rejected = apply_need_gates(out.function_needs, DOMAINS, ("F-1",))
+    assert kept == (GOOD,) and len(out.regions) == 5
+    assert [r.label for r in rejected] == ["function_needs[1]"]
+    assert rejected[0].reason == "its rationale is blank"
 
 
 def reply_of(*needs):
@@ -112,7 +125,7 @@ def test_a_malformed_need_on_every_attempt_keeps_the_regions_and_the_good_need()
     bad = judgement("CA-1", (region("not_provided"),), (GOOD, BAD[3]))
     key = "stage4_judge_action|CA-1|"
     acquirer = FakeAcquirer(replies({key: [bad, bad, bad]}))
-    snap = run_stage(acquirer, snap=frozen(), limits=DEFAULT_LIMITS).snapshot
+    snap = run_stage(acquirer, snap=frozen(), limits=Limits(stage4_votes=1)).snapshot
     assert [u.type for u in snap.ucas if u.action == "CA-1"] == ["not_provided"]
     assert [f.functions for f in snap.function_judgements if f.action == "CA-1"] == [
         ("F-1",)

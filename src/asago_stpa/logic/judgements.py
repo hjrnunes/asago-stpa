@@ -13,6 +13,7 @@ import hashlib
 import itertools
 import json
 import math
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Literal
 
@@ -22,6 +23,7 @@ from asago_stpa.logic.cubes import contains, intersects
 from asago_stpa.model.base import (
     CAId,
     Cube,
+    Frozen,
     JudgementId,
     Record,
     TableId,
@@ -723,3 +725,157 @@ def _cell_groups(
     found = tuple((n,) for n in names_of(named, cell.from_judgements))
     bare = ((),) if any(j not in held for j in cell.from_judgements) else ()
     return (*bare, *found) or ((),)
+
+
+# Majority voting over repeated judgements of one table.
+
+CellKey = tuple[str, str, str, str]
+FunctionKey = tuple[str, str]
+
+
+class Consensus(Frozen):
+    """The cells that at least a quorum of the votes agree on, and how many
+    cells some vote judged hazardous that the quorum did not keep hazardous."""
+
+    cells: tuple[CellAssessment, ...]
+    minority_hazardous_dropped: int = 0
+
+
+def quorum_of(votes: int) -> int:
+    """The votes that make a majority of `votes`: 1 of 1, 2 of 2 or 3, 3 of 4 or 5."""
+    return votes // 2 + 1
+
+
+def cell_key(cell: CellAssessment) -> CellKey:
+    """What makes two cells of different votes the same cell."""
+    return cell.row, cell.type, cell.vulnerability, cell.partition
+
+
+def grouped_cells(
+    vote_cells: Sequence[Sequence[CellAssessment]],
+) -> dict[CellKey, list[CellAssessment]]:
+    """The cells of every vote under their key, in vote order and then cell order."""
+    groups: dict[CellKey, list[CellAssessment]] = {}
+    for cells in vote_cells:
+        for cell in cells:
+            groups.setdefault(cell_key(cell), []).append(cell)
+    return groups
+
+
+QUORUM_VERDICTS: tuple[CellVerdict, ...] = ("hazardous", "excluded")
+DECIDING: tuple[CellVerdict, ...] = ("hazardous", "excluded", "unresolved")
+
+
+def consensus_verdict(counts: Mapping[str, int], quorum: int) -> CellVerdict | None:
+    """The verdict a quorum of votes gives a cell, or None when none does.
+
+    A quorum of hazardous or of excluded votes decides. A quorum of unresolved
+    votes, or hazardous and excluded votes together that reach no quorum alone,
+    leave the cell unresolved: disagreement is never settled towards hazardous.
+    A cell no vote decided stays unassessed.
+    """
+    for verdict in QUORUM_VERDICTS:
+        if counts.get(verdict, 0) >= quorum:
+            return verdict
+    split = counts.get("hazardous", 0) and counts.get("excluded", 0)
+    if counts.get("unresolved", 0) >= quorum or split:
+        return "unresolved"
+    return None if any(counts.get(v, 0) for v in DECIDING) else "unassessed"
+
+
+def contributing(
+    cells: Sequence[CellAssessment], verdict: CellVerdict
+) -> tuple[CellAssessment, ...]:
+    """The cells whose votes make up the consensus verdict: those that gave it, or
+    every deciding cell when the verdict is a disagreement."""
+    if verdict == "unresolved":
+        return tuple(c for c in cells if c.verdict != "unassessed")
+    return tuple(c for c in cells if c.verdict == verdict)
+
+
+def consensus_cell(
+    cells: Sequence[CellAssessment], verdict: CellVerdict
+) -> CellAssessment:
+    """The cell of one key with the consensus verdict and the judgements of the
+    votes that make it up."""
+    held = contributing(cells, verdict)
+    sources = sorted({j for c in held for j in c.from_judgements})
+    return held[0].model_copy(
+        update={"verdict": verdict, "from_judgements": tuple(sources)}
+    )
+
+
+def consensus_cells(vote_cells: Sequence[Sequence[CellAssessment]]) -> Consensus:
+    """The cells a majority of the votes agree on.
+
+    Each vote is the cells of one reply that already passed the region gates. A
+    vote that leaves a cell out counts as undecided on it. With one vote the
+    cells are returned as they are. `minority_hazardous_dropped` counts the cells
+    some vote judged hazardous that the quorum did not keep hazardous.
+    """
+    if len(vote_cells) == 1:
+        return Consensus(cells=tuple(vote_cells[0]))
+    quorum = quorum_of(len(vote_cells))
+    kept: list[CellAssessment] = []
+    dropped = 0
+    for cells in grouped_cells(vote_cells).values():
+        counts = Counter(c.verdict for c in cells)
+        verdict = consensus_verdict(counts, quorum)
+        if verdict is not None:
+            kept.append(consensus_cell(cells, verdict))
+        dropped += bool(counts["hazardous"]) and verdict != "hazardous"
+    return Consensus(cells=with_handles(kept), minority_hazardous_dropped=dropped)
+
+
+def needed_functions(
+    table: ContextTable, judgements: Sequence[FunctionJudgement]
+) -> dict[FunctionKey, FunctionJudgement]:
+    """For each (row, function) that a `needed` judgement covers, the first
+    judgement that says so."""
+    found: dict[FunctionKey, FunctionJudgement] = {}
+    for row in table.rows:
+        for judgement in needing_judgements(table, row, judgements):
+            for name in judgement.functions:
+                found.setdefault((row_key(row), name), judgement)
+    return found
+
+
+def first_seen(
+    per_vote: Sequence[Mapping[FunctionKey, FunctionJudgement]],
+) -> dict[FunctionKey, FunctionJudgement]:
+    """Each key of the votes with the judgement of the first vote that holds it,
+    in order of first appearance."""
+    found: dict[FunctionKey, FunctionJudgement] = {}
+    for held in per_vote:
+        for key, judgement in held.items():
+            found.setdefault(key, judgement)
+    return found
+
+
+def consensus_function_judgements(
+    table: ContextTable, vote_judgements: Sequence[Sequence[FunctionJudgement]]
+) -> tuple[FunctionJudgement, ...]:
+    """The function judgements a majority of the votes agree on, for Thomas's
+    function conflicts (Eq. 5).
+
+    A function is needed in a row when a quorum of the votes say so; each such
+    (row, function) comes back as a `needed` judgement of that row, with the
+    id of the first vote that said it. With one vote the judgements are returned
+    as they are.
+    """
+    if len(vote_judgements) == 1:
+        return tuple(vote_judgements[0])
+    quorum = quorum_of(len(vote_judgements))
+    per_vote = [needed_functions(table, js) for js in vote_judgements]
+    counts = Counter(key for found in per_vote for key in found)
+    first = first_seen(per_vote)
+    return tuple(
+        first[key].model_copy(
+            update={
+                "cube": row_cube(row_from_key(key[0]), table.columns),
+                "functions": (key[1],),
+            }
+        )
+        for key in first
+        if counts[key] >= quorum
+    )

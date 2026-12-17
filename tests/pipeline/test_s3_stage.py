@@ -537,3 +537,49 @@ def test_a_process_model_with_an_unbacked_update_is_kept_with_a_finding():
         f.rule == "structure.feedback_undocumented" and "was not obtained" in f.message
         for f in snap.findings
     )
+
+
+UNTYPED = {"update_interval": None, "max_observation_age": None}
+
+
+def self_conflict_replies(status: str = "inferred") -> dict[str, list[str]]:
+    body = json.loads(assistant_reply(initial()).strip("`").removeprefix("json\n"))
+    update = body["belief_updates"][0]
+    update["evidence_status"] = status
+    first, second = update["freshness_claims"]
+    update["freshness_claims"] = [
+        {**first, "update_guarantee": "on_change", **UNTYPED},
+        {**second, "update_guarantee": "none", **UNTYPED},
+    ]
+    text = json.dumps(body)
+    return {**replies(initial()), KEYS["assistant"]: [text, text, text]}
+
+
+def test_a_self_contradicting_inferred_update_is_pruned_with_a_finding():
+    result = run_stages(FakeAcquirer(self_conflict_replies()))
+    snap = result.snapshot
+    (finding,) = [
+        f for f in snap.findings if f.rule == "structure.freshness_self_conflict_pruned"
+    ]
+    assert finding.subjects[0].startswith("B-") and "E-2" in finding.message
+    assert not snap.claim_conflicts
+    guarantees = [
+        c.value.update_guarantee
+        for c in snap.claims
+        if c.attribute == "freshness" and c.basis == "inference"
+    ]
+    assert guarantees == ["on_change"]
+
+
+def test_a_self_contradicting_evidenced_update_is_pruned_with_a_finding():
+    snap = run_stages(FakeAcquirer(self_conflict_replies("evidenced"))).snapshot
+    assert [f.rule for f in snap.findings].count(
+        "structure.freshness_self_conflict_pruned"
+    ) == 1
+    assert not snap.claim_conflicts
+    guarantees = [
+        c.value.update_guarantee
+        for c in snap.claims
+        if c.attribute == "freshness" and c.basis == "source"
+    ]
+    assert guarantees == ["on_change"]

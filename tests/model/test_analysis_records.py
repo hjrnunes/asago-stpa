@@ -69,10 +69,11 @@ DURATION = DurationSpec(
 )
 
 
-def test_seventy_three_rules():
+def test_eighty_one_rules():
     names = {r.name for r in RULES}
-    assert len(names) == 73
+    assert len(names) == 81
     assert {
+        "structure.freshness_self_conflict_pruned",
         "uca.monotonicity_inversion",
         "structure.variable_name_cleaned",
         "claim.scope_widened",
@@ -82,6 +83,7 @@ def test_seventy_three_rules():
         "purpose.scope_contradiction",
         "structure.tool_unbound",
         "uca.gate_rejected",
+        "uca.vote_consensus",
         "uca.unconditional_claimed",
         "scenarios.uca_unanalysed",
         "scenarios.direct_attack_unmodelled",

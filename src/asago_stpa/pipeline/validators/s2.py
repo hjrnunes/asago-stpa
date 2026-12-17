@@ -31,6 +31,7 @@ from asago_stpa.pipeline.validators.common import (
     unknown_refs,
 )
 from asago_stpa.pipeline.validators.s1 import Note
+from asago_stpa.pipeline.validators.s2_replies import merge_replies
 
 TOOL_SUFFIX = " tool"
 SNIPPET = 90
@@ -983,6 +984,16 @@ def extend(
     merged, dropped = merge_actions(grown)
     composed = {t: dropped.get(n, n) for t, n in new.ids.items()}
     return merged, Renamed({**dropped, **composed})
+
+
+def merge_reply_actions(
+    out: Stage2BuildOutput, renamed: Renamed
+) -> tuple[Stage2BuildOutput, Renamed, tuple[Note, ...]]:
+    """`out` with each agent's replies to one person merged into one action, the
+    ids map extended so a reference to a merged reply reaches the one kept."""
+    merged, dropped, notes = merge_replies(out)
+    composed = {t: dropped.get(n, n) for t, n in renamed.ids.items()}
+    return merged, Renamed({**dropped, **composed}), notes
 
 
 def renumber(out: Stage2BuildOutput, snap: Snapshot) -> Stage2BuildOutput:

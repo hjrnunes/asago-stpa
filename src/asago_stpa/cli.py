@@ -44,7 +44,12 @@ from asago_stpa.acquire.protocol import Acquirer
 from asago_stpa.acquire.replay import Recorder, ReplayAcquirer
 from asago_stpa.acquire.twostep import TwoStepAcquirer
 from asago_stpa.contract import ContractError, check_document, validate_bundle
-from asago_stpa.diagnostics import DIAGNOSTICS_FILE, DiagnosticsLog, TimedAcquirer
+from asago_stpa.diagnostics import (
+    DIAGNOSTICS_FILE,
+    DiagnosticsLog,
+    TimedAcquirer,
+    append_line,
+)
 from asago_stpa.export.bundle import build_bundle, write_failed, write_outputs
 from asago_stpa.export.schema import schema_bytes
 from asago_stpa.inputs.risks import load_risks
@@ -63,9 +68,12 @@ from asago_stpa.pipeline.status import (
     completed_stages,
     question_unfinished,
     spent_cap,
+    spent_cap_reason,
 )
 from asago_stpa.provider_calls import PROVIDER_CALLS_FILE, open_provider_call_log
 from asago_stpa.resolve import load_resolutions, resolve
+
+MAX_TOKENS_ENV = "ASAGO_STPA_MAX_TOKENS"
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -79,15 +87,25 @@ USE_CASE_ID = "doc-use-case"
 # Flags.
 
 
-def concurrency(text: str) -> int:
-    """The number of requests in flight that `text` spells, from 1 to 8."""
+def bounded_int(text: str, high: int) -> int:
+    """The integer that `text` spells, from 1 to `high`."""
     try:
         value = int(text)
     except ValueError:
         value = None
-    if value is None or not 1 <= value <= 8:
-        raise argparse.ArgumentTypeError("must be an integer from 1 to 8")
+    if value is None or not 1 <= value <= high:
+        raise argparse.ArgumentTypeError(f"must be an integer from 1 to {high}")
     return value
+
+
+def concurrency(text: str) -> int:
+    """The number of requests in flight that `text` spells, from 1 to 8."""
+    return bounded_int(text, 8)
+
+
+def stage4_votes(text: str) -> int:
+    """The number of stage 4 judgement votes that `text` spells, from 1 to 5."""
+    return bounded_int(text, 5)
 
 
 def positive_int(text: str) -> int:
@@ -141,6 +159,12 @@ def acquisition_options() -> argparse.ArgumentParser:
         type=concurrency,
         default=4,
         help="requests in flight at once, 1 to 8",
+    )
+    parent.add_argument(
+        "--stage4-votes",
+        type=stage4_votes,
+        default=3,
+        help="judgement votes per control action in stage 4, 1 to 5",
     )
     return parent
 
@@ -424,6 +448,20 @@ def observed(
     return timed, compose_observers(DiagnosticsLog(path, timed), calls)
 
 
+def token_cap(args: argparse.Namespace, env: Mapping[str, str]) -> int | None:
+    """The token cap: `--max-tokens`, else `$ASAGO_STPA_MAX_TOKENS`, else None.
+    `ValueError` (a usage error) when the variable is not a positive integer."""
+    if args.max_tokens is not None:
+        return args.max_tokens
+    text = env.get(MAX_TOKENS_ENV)
+    if text is None:
+        return None
+    try:
+        return positive_int(text)
+    except argparse.ArgumentTypeError:
+        raise ValueError(f"{MAX_TOKENS_ENV} must be a positive integer") from None
+
+
 def capped(
     budgets: Budgets, max_requests: int | None, max_tokens: int | None = None
 ) -> Budgets:
@@ -461,11 +499,32 @@ def incomplete_note(bundle: AnalysisBundle) -> str | None:
     )
 
 
+def budget_line(bundle: AnalysisBundle) -> str:
+    """`no`, or `yes` with the cap that stopped the run (`token_cap` or
+    `request_cap`), so a cap halt never reads as a structural failure."""
+    if not bundle.run.budget_exhausted:
+        return "no"
+    reason = spent_cap_reason(bundle.snapshot, bundle.run.budgets)
+    return "yes" if reason is None else f"yes ({reason[0]}: {reason[1]})"
+
+
+def log_budget_stop(bundle: AnalysisBundle, out: Path) -> None:
+    """Append a `budget_exhausted` line to a live run's diagnostics log, which
+    otherwise ends on the last request with no sign of why the run stopped."""
+    path = out / DIAGNOSTICS_FILE
+    reason = spent_cap_reason(bundle.snapshot, bundle.run.budgets)
+    if not bundle.run.budget_exhausted or reason is None or not path.exists():
+        return
+    event = {"event": "budget_exhausted", "reason": reason[0], "detail": reason[1]}
+    append_line(path, json.dumps(event, sort_keys=True, separators=(",", ":")))
+
+
 def print_summary(bundle: AnalysisBundle) -> None:
     print(f"run status: {bundle.run.status}")
     print(f"handoff status: {bundle.handoff.status}")
     print(f"requests: {bundle.run.requests}")
     print(f"questions: {bundle.run.questions}")
+    print(f"budget_exhausted: {budget_line(bundle)}")
     note = incomplete_note(bundle)
     if note is not None:
         print(note, file=sys.stderr)
@@ -509,6 +568,7 @@ def publish_run(
         write_failed(bundle, error, out)
         raise
     print_summary(bundle)
+    log_budget_stop(bundle, out)
     return EXIT_OK
 
 
@@ -524,10 +584,10 @@ def cmd_analyse(args: argparse.Namespace) -> int:
     require_valid(tools_problem(args), acquisition_problem(args), out_problem(args))
     inp = load_analysis_input(args)
     note_deprecated(args)
-    budgets = capped(Budgets(), args.max_requests, args.max_tokens)
+    budgets = capped(Budgets(), args.max_requests, token_cap(args, os.environ))
     acquirer = make_acquirer(args, os.environ)
     timed, observer = observed(args, acquirer, replace=True)
-    limits = Limits(concurrency=args.concurrency)
+    limits = Limits(concurrency=args.concurrency, stage4_votes=args.stage4_votes)
     try:
         result = asyncio.run(
             run_pipeline(initial_snapshot(inp), timed, budgets, limits, observer)
@@ -545,10 +605,11 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     entries = load_resolutions(args.resolutions)
     digest = hashlib.sha256(data).hexdigest()
     snap = resolve(bundle.snapshot, entries, args.person, digest)
-    budgets = capped(bundle.run.budgets, args.max_requests, args.max_tokens)
+    cap = token_cap(args, os.environ)
+    budgets = capped(bundle.run.budgets, args.max_requests, cap)
     acquirer = make_acquirer(args, os.environ)
     timed, observer = observed(args, acquirer, replace=False)
-    limits = Limits(concurrency=args.concurrency)
+    limits = Limits(concurrency=args.concurrency, stage4_votes=args.stage4_votes)
     try:
         result = asyncio.run(run_pipeline(snap, timed, budgets, limits, observer))
     except PipelineAborted as aborted:

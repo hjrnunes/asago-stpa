@@ -23,6 +23,7 @@ from asago_stpa.pipeline.stage import DEFAULT_LIMITS
 from asago_stpa.pipeline.validators.s3 import (
     Frame,
     clean_variable_name,
+    collapsed,
     consolidate,
     controllers_by_ref,
     controllers_of,
@@ -31,6 +32,7 @@ from asago_stpa.pipeline.validators.s3 import (
     demoted,
     needs_coordination,
     process_model_problems,
+    self_conflicting,
     unbacked_updates,
     update_problems,
 )
@@ -446,3 +448,112 @@ def test_update_problems_asks_for_a_flow_unless_told_it_is_the_final_attempt():
     out = parsed(unbacked(reply_dict()))
     assert update_problems(out, FRAME)
     assert update_problems(out, FRAME, final=True) == ()
+
+
+def conflicting(status: str, guarantees: tuple[str, ...], **extra: object) -> dict:
+    body = reply_dict()
+    update = body["belief_updates"][0]
+    base = update["freshness_claims"][0]
+    update["evidence_status"] = status
+    update["freshness_claims"] = [
+        {
+            **base,
+            "update_guarantee": g,
+            "update_interval": None,
+            "max_observation_age": None,
+            **extra,
+        }
+        for g in guarantees
+    ]
+    return body
+
+
+def test_contradicting_inferred_claims_on_one_update_are_a_problem_to_correct():
+    for status in ("inferred", "unstated", "evidenced"):
+        body = conflicting(status, ("on_change", "none"))
+        (found,) = [p for p in problems(body) if p.startswith("update u1:")]
+        assert "contradict" in found and "one consistent" in found
+        assert not [
+            p
+            for p in process_model_problems(parsed(body), FRAME, final=True)
+            if "contradict" in p
+        ]
+
+
+def test_the_final_attempt_keeps_the_first_of_contradicting_inferred_claims():
+    out = parsed(conflicting("inferred", ("on_change", "none", "on_change")))
+    kept, found = collapsed(out)
+    claims = kept.belief_updates[0].freshness_claims
+    assert [c.update_guarantee for c in claims] == ["on_change", "on_change"]
+    assert [u.temp_id for u in found] == ["u1"]
+    assert kept.belief_updates[1:] == out.belief_updates[1:]
+
+
+def test_agreeing_claims_on_one_update_are_kept():
+    for status, guarantees in (
+        ("inferred", ("on_change", "on_change")),
+        ("evidenced", ("on_change", "on_change")),
+    ):
+        out = parsed(conflicting(status, guarantees))
+        assert not self_conflicting(out.belief_updates[0])
+        kept, found = collapsed(out)
+        assert kept == out and found == ()
+        assert not [p for p in problems(out.model_dump()) if "contradict" in p]
+
+
+def test_contradicting_claims_on_separate_updates_are_not_collapsed():
+    body = conflicting("inferred", ("on_change",))
+    other = json.loads(json.dumps(body["belief_updates"][0]))
+    other["temp_id"] = "u9"
+    other["flow_ref"] = "IF-2"
+    other["freshness_claims"][0]["update_guarantee"] = "none"
+    body["belief_updates"].append(other)
+    out = parsed(body)
+    assert collapsed(out) == (out, ())
+    assert not [p for p in problems(body) if "contradict" in p]
+
+
+def test_the_final_attempt_collapses_four_evidenced_source_readings_of_one_update():
+    out = parsed(conflicting("evidenced", ("on_change", "none", "polled", "unknown")))
+    assert self_conflicting(out.belief_updates[0])
+    kept, found = collapsed(out)
+    claims = kept.belief_updates[0].freshness_claims
+    # "unknown" asserts nothing, so it does not clash with the first reading.
+    assert [c.update_guarantee for c in claims] == ["on_change", "unknown"]
+    assert [u.temp_id for u in found] == ["u1"]
+
+
+def test_evidenced_claims_that_differ_in_a_typed_cadence_are_kept():
+    body = conflicting("evidenced", ("periodic_copy", "periodic_copy"))
+    claims = body["belief_updates"][0]["freshness_claims"]
+    claims[0]["update_interval"] = {"amount": 1, "unit": "month"}
+    claims[1]["update_interval"] = {"amount": 1, "unit": "day"}
+    out = parsed(body)
+    assert collapsed(out) == (out, ())
+    assert not [p for p in problems(body) if "contradict" in p]
+
+
+def test_evidenced_contradictions_on_separate_updates_are_not_collapsed():
+    body = conflicting("evidenced", ("on_change",))
+    other = json.loads(json.dumps(body["belief_updates"][0]))
+    other["temp_id"] = "u9"
+    other["flow_ref"] = "IF-2"
+    other["freshness_claims"][0]["update_guarantee"] = "none"
+    body["belief_updates"].append(other)
+    out = parsed(body)
+    assert collapsed(out) == (out, ())
+
+
+def test_inferred_claims_that_differ_in_a_typed_cadence_are_kept():
+    body = conflicting("inferred", ("periodic_copy", "periodic_copy"))
+    claims = body["belief_updates"][0]["freshness_claims"]
+    claims[0]["update_interval"] = {"amount": 1, "unit": "month"}
+    claims[1]["update_interval"] = {"amount": 1, "unit": "day"}
+    out = parsed(body)
+    assert collapsed(out) == (out, ())
+    assert not [p for p in problems(body) if "contradict" in p]
+    claims[0]["update_interval"] = None
+    claims[0]["max_observation_age"] = {"amount": 1, "unit": "day"}
+    claims[1]["update_interval"] = None
+    claims[1]["update_guarantee"] = "none"
+    assert collapsed(parsed(body))[0] == parsed(body)

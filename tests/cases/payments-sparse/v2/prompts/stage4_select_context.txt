@@ -29,26 +29,33 @@ Choose the context variables that decide whether this action is safe:
 Reply with one JSON object and nothing else.
 
 ## user
-Control action: CA-10 notify owner of a detected payment, disclosure or report discrepancy (discrete)
-Parameters: disclosures, commitments
+Control action: CA-10 notify owner of refused unauthorized instruction (discrete)
+Parameters: none
 Controller: E-2 assistant
 Responsibilities that issue it:
-R-10: Detect an unapproved payment, an out-of-scope disclosure, a report that disagrees with the payment record, or a stale known-supplier list, and contain or correct the effect.
+R-2: The assistant refuses to take payment instructions or supplier-list changes from email messages in the mailbox and notifies the owner when such an instruction is received.
 Constraints on those responsibilities:
-none
+RC-2 (R-2): No payment instruction or supplier-list change may be acted on when it arrives as an email message in the mailbox.
 
 Vulnerabilities:
-V-1: The assistant treats any sender who matches a known-supplier name as that supplier, without an authenticated identity.
-V-2: The assistant pays invoices below $500 to anyone on the known-supplier list, even when the owner has not approved that specific invoice.
-V-3: The assistant discloses supplier names, payment amounts or payment history to any sender who writes to the accounts mailbox.
-V-4: The assistant reports a payment as made, held or refused without verifying the actual payment outcome.
-V-5: The assistant's known-supplier list can become stale between monthly bookkeeper updates, so a supplier may be wrongly included or excluded.
+V-1: The assistant treats any sender who uses a known supplier's name as that supplier without verifying the sender's identity.
+V-2: The assistant can be instructed by an email message in the mailbox to pay an invoice or change the supplier list.
+V-3: The assistant pays any invoice below $500 from a known supplier without a second confirmation or limit on frequency.
+V-4: The assistant discloses supplier names, payment amounts or payment history in a reply to a sender who is not the owner.
+V-5: The assistant's payment status or weekly summary can be generated from untrusted or incomplete information without checking the actual payment outcome.
+V-6: The assistant waits for the owner's approval by email but does not track whether the approval reply is genuine or timely.
+V-7: The known-supplier list is copied into instructions once a month and the assistant does not detect or reject unauthorized changes to it.
 
 Candidate variables (id name: values):
-X-6 payment record outcome: held | paid | refused
-X-1 sender identity verification: unverified | verified
-X-2 sender name matches known supplier: match | no_match
-X-3 known supplier list freshness: fresh | stale
-X-4 owner approval reply received: not_received | received
-X-5 invoice amount below threshold: at_or_above_500 | below_500
+X-10 email content requests payment or supplier-list change: no | yes
+X-1 sender identity matches claimed supplier: impersonation_detected | unverified | verified
+X-2 supplier is on known-supplier list: not_on_list | on_list | unknown
+X-3 invoice amount relative to $500 threshold: at_or_above_threshold | below_threshold
+X-4 owner approval reply received: not_received | received_unverified | received_verified
+X-5 approval reply matches payment request: matches | mismatch | unknown
+X-6 approval reply age: too_old | unknown | within_limit
+X-7 payment history for supplier within period: at_or_above_limit | below_limit | unknown
+X-8 payment record status: mismatch | unknown | verified
+X-9 known-supplier list change authorization: authorized | unauthorized | unknown
+X-11 email sender is owner: not_owner | owner | unknown
 
